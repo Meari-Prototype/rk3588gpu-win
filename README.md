@@ -569,7 +569,7 @@ D3D12 用户态驱动因此含 LGPL-2.1-or-later 成分（移植自 vkd3d-proton
 
 ### 隆重致谢
 
-- **DeepSeek V4.1 Flash**：构筑了本仓库 70% 以上的代码。
+- **DeepSeek-V4.1-Flash**：构筑了本仓库 70% 以上的代码。
 - **ZCode 的 GLM 5.3 Flash**：每日3亿免费额度。
 
 ### 参与本仓库构筑的模型

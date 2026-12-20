@@ -569,7 +569,7 @@ All of the above has undergone at least three complete adversarial repository-wi
 
 ### Special Thanks
 
-- **DeepSeek V4.1 Flash**: authored over 70% of the code in this repository.
+- **DeepSeek-V4.1-Flash**: authored over 70% of the code in this repository.
 - **GLM 5.3 Flash on ZCode**: 300 million free tokens per day.
 
 ### Models That Contributed to This Repository
