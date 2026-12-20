@@ -1,0 +1,112 @@
+# d3d9probe 的测试
+
+## 电脑自检
+
+电脑 x64 的 `-warp -tri` 为 `RESULT pass=23 fail=0`，四组的八项屏上取点与四项读回全过（第 4 组 vs_3_0/ps_3_0 经 `TANGENT1`、`BINORMAL1`、`DEPTH1`、`TEXCOORD8` 配对，`tri_read[3]` 内点读回 `0x00ffffff`，运行时收下以 `DEPTH1` 为输入的 ps_3_0）；`-warp -clear` 为 `RESULT pass=9 fail=0`。`-warp -states` 为 `RESULT pass=46 fail=0`（二十相里十九相通过、双源混合相 SKIP，约 25 秒）。`-warp -ff2` 为 `RESULT pass=23 fail=0`（八相全过，相保持合计约 9 秒），`-warp -const` 为 `RESULT pass=21 fail=0`（六相全过，相保持合计约 7 秒）。`-warp -pointclip` 为 `RESULT pass=8 fail=0`（点精灵裁剪两相全过；负载与判据见[D3D9 专有语义](../../shaders/semantics/testing.md)）。WARP 经 D3D9On12 上屏，不经过本项目的驱动。
+
+- `-warp -query` 为 `RESULT pass=12 fail=0`：`q_occl` 实测 5768（期望 5824，容差 ±291），`q_occl_zero` 为 0，`q_ts_inc` 的两个时间戳递增，`q_ts_freq` 读到 `freq=100000000`，`q_read` 两点正确。缺省模式（NVIDIA）的 `-query` 为 `RESULT pass=10 fail=0`，频率相同。`TIMESTAMPFREQ` 查询要先 `Issue(END)`：没发过时运行时的 `GetData` 不进驱动就回 `S_OK`、出参不写（读到 `0xdddddddddddddddd`）。（电脑实测）
+- `-share`：D3D9Ex 自建共享纹理、自读回、子进程按句柄打开读回都通过；D3D11 一侧在 5 个 DXGI 适配器里按厂商号与设备号选中 D3D9 设备所在的 `NVIDIA GeForce RTX 4070 SUPER`（`match=vendor+device`），`sh_d3d11`、`sh_d3d9` 都 PASS。加 `sh_d3d12` 之前缺省模式的 `-share` 为 `RESULT pass=9 fail=0 exit=0 mode=default adapters=1`、`-warp -share` 为 `RESULT pass=10 fail=0 exit=0 mode=warp adapters=1`（D3D11 双向都 `match`，`open desc 64x64 fmt=87 misc=0x2 bind=0x28`）。两个 `pass` 差 1 是因为两边各有对方没有的项：共同项之外缺省多计 `sh_rt_only`（D3D11 设备报 `DisplayableTexture=1`，记录行写 `counted`），`-warp` 多计 `warp_adapter` 与 `d3d12_device`。更早记的缺省 `pass=8` 是给 `-share` 加 `sh_rt_only` 那一次之前的旧数，那一次没有跟着改这一行。（电脑实测）
+- `-share` 的 `sh_d3d12`（D3D11On12 建、D3D9Ex 打开，做法见 [README](README.md) 的 `-share` 说明段）：缺省模式为 `RESULT pass=10 fail=0 exit=0 mode=default adapters=1`，`-warp -share` 为 `RESULT pass=11 fail=0 exit=0 mode=warp adapters=1`，两次都是 `TEST sh_d3d12      PASS` 与 `share: D3D9 read of the D3D12 shared texture match`。两次的 `pass` 比加这一项之前各多 1（缺省 `9 → 10`，`-warp` `10 → 11`），只多这一项。（电脑实测）
+- `sh_d3d12` 各步的返回码两次都相同：`share: D3D12CreateDevice("NVIDIA GeForce RTX 4070 SUPER" match=vendor+device) hr=0x00000000`、`share: D3D12 CreateCommandQueue(DIRECT) hr=0x00000000`、`share: D3D11On12CreateDevice hr=0x00000000 fl=0xb000`、`share: D3D11On12 CreateTexture2D(MISC_SHARED B8G8R8A8) hr=0x00000000`、`share: D3D11On12 GetSharedHandle hr=0x00000000`、`share: D3D9 CreateTexture(open d3d12 handle …) hr=0x00000000`。（电脑实测）
+- 两次的 `share: kmt d3d12-created` 行原文：`runtime=280`、`total=586`、`resource=0`、`allocations=1`、`open nt=0x00000000 allocation0 private=586` 两次相同；句柄与运行时私有数据的第 14 个双字每次不同（运行时自己写的每进程取值），其余 31 个双字相同。（电脑实测）
+  - 缺省模式：
+    ```
+      share: kmt d3d12-created handle=0x80001f02 query nt=0x00000000 runtime=280 total=586 resource=0 allocations=1
+      share: kmt d3d12-created runtime[280 B]: 00000068 00000004 00000040 00000040 00000057 00000001 00000000 00000000 000000ca 00000000 00000000 00000000 00000000 000000ae 00000003 00000040 00000040 00000001 00000001 00000057 00000001 00000000 00000000 00000028 00000000 00000002 00000048 00000006 00000000 00000000 00010000 00000000 ...
+    ```
+  - `-warp -share`：
+    ```
+      share: kmt d3d12-created handle=0xc0004c42 query nt=0x00000000 runtime=280 total=586 resource=0 allocations=1
+      share: kmt d3d12-created runtime[280 B]: 00000068 00000004 00000040 00000040 00000057 00000001 00000000 00000000 000000ca 00000000 00000000 00000000 00000000 00000068 00000003 00000040 00000040 00000001 00000001 00000057 00000001 00000000 00000000 00000028 00000000 00000002 00000048 00000006 00000000 00000000 00010000 00000000 ...
+    ```
+  - 这一行的 `runtime` 是 NVIDIA 运行时自己写的 280 字节，`resource=0`：电脑上建这张纹理的是 NVIDIA 的驱动，本项目的 208 字节资源级私有数据只在板上才看得到（板上 `resource` 一行应非 0）。探针只打运行时私有数据的前 32 个双字。
+- `-share` 的五项 FP16 与 sRGB（做法见 [README](README.md) 的 `-share` 说明段）：缺省模式为 `RESULT pass=13 fail=0 exit=0 mode=default adapters=1`，`-warp -share` 为 `RESULT pass=14 fail=0 exit=0 mode=warp adapters=1`。两次的 `pass` 比加这五项之前各多 3（缺省 `10 → 13`，`-warp` `11 → 14`），多的是 `sh_d12_f16`、`sh_d11_f16`、`sh_d9_f16`；两条 sRGB 项 SKIP，不计入 pass。（电脑实测）
+  - 两次的逐项行相同：
+    ```
+    TEST sh_d12_f16    PASS
+    TEST sh_d12_srgb   SKIP
+    TEST sh_d11_f16    PASS
+    TEST sh_d11_srgb   SKIP
+    TEST sh_d9_f16     PASS
+    ```
+  - 两条 sRGB 项 SKIP 的原因：电脑的 NVIDIA D3D9 不收 `A8B8G8R8` 作渲染目标纹理，`CheckDeviceFormat` 回 `0x8876086a`（`D3DERR_NOTAVAILABLE`），打开一次回 `0x8876086c`（`D3DERR_INVALIDCALL`）：`share: record sh_d12_srgb d3d9-format-not-supported fmt=32 check hr=0x8876086a open hr=0x8876086c` 与 `share: SKIP sh_d12_srgb reason=d3d9-format-not-supported fmt=32 hr=0x8876086a`（`sh_d11_srgb` 的两行同形）。因此 sRGB 采样与写出两步在电脑上没有运行过，第一次在开发板上。（电脑实测）
+  - 两条记录行两次都是 `0x80070057`：`share: record sh_d12_srgb dxgi=91 open hr=0x80070057 (the D3D9 runtime passes only DXGI 10, 24, 28, 29, 87, 88)` 与 `… dxgi=93 open hr=0x80070057 …`，与运行时放行集合（只有 10、24、28、29、87、88）一致。（电脑实测）
+  - `sh_d9_f16` 的各步行：`share: nonshared A16B16G16R16F render target hr=0x00000000`、`share: CreateTexture(shared) 64x64 A16B16G16R16F RENDERTARGET DEFAULT hr=0x00000000 …`、`share: d3d9 fill step=ok hr=0x00000000`、`share: d3d9 wait complete hr=0x00000000`、`share: D3D11 OpenSharedResource(0x…) hr=0x00000000 …`、`share: d3d11 opened desc 64x64 fmt=10 misc=0x2 bind=0x28`、`share: D3D11 read of the D3D9 shared A16B16G16R16F texture match`。`UpdateSurface` 之后先发一个事件查询等拷贝做完：两个 API 之间没有隐式同步，不等时 D3D11 一侧读到全 0（电脑实测）。（电脑实测）
+  - 五组 `share: kmt …-created` 行（缺省模式；`-warp` 的字节数与字段相同，句柄与未初始化的尾部字节不同。五组的 `open nt=0x00000000 allocation0 private=586` 与 `resource[0 B]:` 行与原有三组相同）：
+    ```
+      share: kmt d3d12-f16-created handle=0x80001d02 query nt=0x00000000 runtime=280 total=586 resource=0 allocations=1
+      share: kmt d3d12-f16-created runtime[280 B]: 00000068 00000004 00000040 00000040 0000000a 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00007ff8 00000003 00000040 00000040 00000001 00000001 0000000a 00000001 00000000 00000000 00000028 00000000 00000002 00000048 00000006 00000000 00000000 00010000 00000000 ...
+      share: kmt d3d12-srgb-created handle=0x800038c2 query nt=0x00000000 runtime=280 total=586 resource=0 allocations=1
+      share: kmt d3d12-srgb-created runtime[280 B]: 00000068 00000004 00000040 00000040 0000001d 00000001 00000000 00000000 44334420 6e4f3131 00000000 00000000 00000000 65727574 00000003 00000040 00000040 00000001 00000001 0000001d 00000001 00000000 00000000 00000028 00000000 00000002 00000048 00000006 00000000 7320200a 00010000 00000000 ...
+      share: kmt d3d11-f16-created handle=0x80002102 query nt=0x00000000 runtime=104 total=586 resource=0 allocations=1
+      share: kmt d3d11-f16-created runtime[104 B]: 00000068 00000004 00000040 00000040 0000000a 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000003 00000040 00000040 00000001 00000001 0000000a 00000001 00000000 00000000 00000028 00000000 00000002
+      share: kmt d3d11-srgb-created handle=0x80001182 query nt=0x00000000 runtime=104 total=586 resource=0 allocations=1
+      share: kmt d3d11-srgb-created runtime[104 B]: 00000068 00000004 00000040 00000040 0000001d 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000003 00000040 00000040 00000001 00000001 0000001d 00000001 00000000 00000000 00000028 00000000 00000002
+      share: kmt d3d9-f16-created handle=0x80002c42 query nt=0x00000000 runtime=88 total=586 resource=0 allocations=1
+      share: kmt d3d9-f16-created runtime[88 B]: 00000058 00000001 00000040 00000040 0000000a 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000071 00000003 08000001 00000000 00000040 00000040 00000001 00000000
+    ```
+    - 第 5 个双字（+0x10）在 FP16 三组是 `0000000a`（DXGI 10），在 sRGB 两组是 `0000001d`（DXGI 29），与探针建纹理时给的 DXGI 值相同；D3D9 自建的那一组第 15、16 个双字是 `00000071 00000003`（D3DFMT 113 与类型 3）。`d3d12-*` 两组 280 字节里的后半段是运行时没写的未初始化字节，每次运行不同（这一份里出现了上一段输出的文字），板上对照只看运行时写出的前 14 个双字。（电脑实测）
+
+- `-ff2` 与 `-const` 在电脑的 NVIDIA HAL 上也全过（`-ff2` 21 项、`-const` 19 项，没有 `warp_adapter`/`d3d12_device` 两项）（电脑实测）。
+- `-warp -removed -rmwait 10000` 为 `RESULT pass=6 fail=0 exit=0 mode=warp adapters=1`：`rm_window`、`rm_alive` 过；等待期间每次轮询先对 64×64 离屏渲染目标 `ColorFill`、事件查询 `Issue` 后轮询 `GetData` 到完成，再查 `CheckDeviceState`（另建同尺寸系统内存表面，设备已走后记录一次 `GetRenderTargetData`），轮询行形如 `removed: t=2110 ms ColorFill=0x00000000 Issue=0x00000000 GetData=0x00000000 CheckDeviceState=0x00000000`；等满窗口没有移除，`rm_removed` 与 `rm_calls` SKIP（`removed: SKIP rm_removed reason=no-device-removal-within-10000-ms`）。电脑的 WARP 与 D3D9On12 路径触发不了设备移除。（电脑实测）
+- `-fs` 在电脑上只运行 `-h`（帮助里写明全屏画什么、切换次数与间隔），不进全屏：`-fs` 要改显示模式，电脑上按规则不运行，端到端判据留给开发板。
+- 选适配器之后（`pick_adapter`）电脑上 `-warp` 的 `-clear` 9、`-tri` 23、`-ff` 15、`-tex` 24、`-states` 46、`-ff2` 23、`-const` 21、`-query` 12、`-share` 10、`-removed` 6 项，全部 `fail=0`；首行之后多一行 `d3d9: using adapter[0] of 1 … reason=9on12`。缺省模式（NVIDIA，一个 D3D9 适配器）打 `reason=only-adapter`，`RESULT pass=5 fail=0`。`-tri` 的屏上取点要求窗口在前台：运行中窗口被最小化时，`tri_screen[N]` 打 `CLR_INVALID` 与 -32000 附近的屏幕坐标，该相的两项取点 FAIL，再运行一次即过。（电脑实测）
+- 这台电脑上 `-warp` 的 D3D9 设备并不经 D3D9On12：`modules:` 行是 `d3d9on12=absent`（`d3d10warp` 是 D3D12 的 WARP 设备装进来的），在 `d3d9.dll` 与用户态驱动之间截调用看到运行时装的是 NVIDIA 的 `nvldumdx.dll`，设备也建在它上面，D3D9 适配器标识也是 NVIDIA。`-share` 的 D3D11 一侧按这个标识选适配器，因此与 D3D9 在同一块 GPU 上。（电脑实测）
+- `-states` 的线框相（底边 y=180.0）在缺省模式（NVIDIA）与 `-warp` 下都过，诊断列 `st_diag[5]` 只有 180 行是 0x00ff00，176～179、181～184 行是底色 0x404040。（电脑实测）
+- `-states` 的最后三相（坐标环绕、W 缓冲取值、双源混合）在电脑的 NVIDIA GeForce RTX 4070 SUPER 上，缺省模式为 `RESULT pass=44 fail=0`，`-warp` 为 `RESULT pass=46 fail=0`（多 `warp_adapter`、`d3d12_device` 两项；两种运行的设备都建在 NVIDIA 驱动上，见上一条"并不经 D3D9On12"）。（电脑实测）
+  - 坐标环绕 `st_read18` PASS：已变换顶点与 vs_2_0/ps_2_0 两个三角形的读回相同，(96,80)、(96,176) 是黄 `0x00ffff00`，(160,80)、(160,176) 是红 `0x00ff0000`。不设 `WRAP0` 时同样四点读回蓝 `0x000000ff` 与绿 `0x0000ff00`，判据分得出环绕有没有生效。
+  - W 缓冲取值 `st_read19` PASS：(128,145) 读回红 `0x00ff0000`。能力行是 `raster_wbuffer=0`，NVIDIA 驱动不报 W 缓冲，按 Z 缓冲工作。把 `ZENABLE` 换成 `D3DZB_FALSE` 时读回绿 `0x0000ff00`。
+  - 双源混合 `st_draw20`、`st_read20` SKIP：能力行是 `src_blend_caps=0x00003fff dest_blend_caps=0x00003fff srccolor2=0`，NVIDIA 驱动不报 `D3DPBLENDCAPS_SRCCOLOR2`。忽略能力位强行绘制时 (128,145) 读回 `0x00285000`，等于 `oC0` 的 (40,80,0)，目的因子按 `ZERO` 处理；因此期望值 `0x00489080` 只有按定义的手算，电脑上没有对照，第一次对照在开发板上。
+  - 这三相的 `Present` 都返回 0。
+- `-share` 的内核侧记录行：x64 与 x86 探针在缺省模式（NVIDIA）下，D3D11 建的共享纹理 `runtime=104 total=586 resource=0 allocations=1`，D3D9 建的 `runtime=88 total=586 resource=0 allocations=1`，运行时私有数据原文见[共享资源与显存让出](../../resources/shared-offer/README.md)；`-warp -share` 仍为 `RESULT pass=10 fail=0`（加 `sh_d3d12` 之前）。（电脑实测）
+- `-ff2` 的纹理坐标变换相用缩放矩阵（UV 0.25 乘 3 得 0.75）。平移矩阵在 2 分量纹理坐标上不生效（`_41/_42` 与 `_14/_24` 两种摆法都读回未变换的红），因此相里不用平移。（电脑实测；相注释见探针源码）
+- `-usermem` 在缺省模式（NVIDIA）下为 `pass=8 fail=0`，`-warp` 下为 `pass=10 fail=0`（多 `warp_adapter`、`d3d12_device` 两项）。读回目标是用户内存表面时，NVIDIA 驱动在 `GetRenderTargetData` 返回后直接读、等 200 毫秒再读都还是旧值，`LockRect(只读)` 之后才是新值，因此探针先 `LockRect`/`UnlockRect` 再比对程序内存。（电脑实测）
+
+## 开发板测试
+
+驱动包安装后，三个架构各运行 `-clear`、`-tri`、`-ff`、`-ff2`、`-tex`、`-states`、`-const`、`-query`、`-share`、`-usermem`、`-pointclip`、`-wpftier`，再运行一次 `-removed`（复位从外部触发）；`-fs` 与 `-fsgame` 都进全屏，要有人在场时单独运行。D3D9 的探针要在会话 1（交互会话）运行：从 ssh 的会话 0 起进程时 D3D9 枚举不到适配器（`TEST runtime FAIL hr=0x8876086a`、`adapters=0`，开发板实测），不是驱动的问题。判据：
+
+| 项 | 判据 |
+|---|---|
+| 每个子命令的 `d3d9: using adapter` 行 | `reason=driver-rk3588gpu_umd`，`driver="rk3588gpu_umd.dll"`。不是时下面各项测的不是本驱动，结果不作判据；`-ff` 的 `ff_umdlog` 行 `umd_devices=` 应不小于 1 |
+| 三个架构的 `-clear`，ARM64 的 `-tri`、`-ff`、`-tex` | 判定全过，含 `-tri` 的八项屏上取点 `tri_scr_in1～4`、`tri_scr_bg1～4` 与四项读回 `tri_read1～4` |
+| 每个探针进程的用户态日志 | 有一行 `present kit: registered with context=… owner=d3d9`，`context` 与 `D3D9PresentCb` 行的 `hContext` 相同；没有 `present skipped owner=d3d9` 行 |
+| 内核日志 | 有对应的 `escape PRESENT_BLT_REG: context … registered`；`0xc00000bb` 与 `without a present blt registration` 都是 0 行 |
+| Linkr 截图 | `-tri` 截到深灰窗口里的三角形；WPF 窗口截到浅灰底与黑字 |
+| `-states` | 三个架构各一次，`RESULT … fail=0`。前十七相各按相期望值判定：前四相（Alpha 测试、用户裁剪面、点精灵、sRGB 写入）按[渲染与采样状态](../../device/state/README.md)与[D3D9 专有语义](../../shaders/semantics/README.md)的现状；扩展十三相（剔除、线框/点填充、深度偏移、双面模板、混合运算与独立 alpha、颜色写掩码、多渲染目标、采样边框色、各向异性、mip 偏移、sRGB 采样、顶点纹理）按[渲染与采样状态](../../device/state/README.md)的现状记录。各相的期望值与取值依据见[图形测试程序](../../../testing/board/graphics-probes/README.md)的 `-states` 判据。线框相另带回 `st_diag[5]` 诊断列（应只有 180 行是绿）；用户态日志的 `point GS draw` 行带回 `vs=` 与 `vs_inputs=`（点精灵相应是 `vs=positiont vs_inputs=3`）。最后三相（坐标环绕、W 缓冲取值、双源混合）：`st_read18`～`20` 是 PASS，期望值见 [README](README.md) 的"`-states` 最后三相的画面、取值与期望"；能力位报告了双源混合（`srccolor2=1`）时 `st_read20` 判 PASS，本驱动上出现 SKIP 是缺陷；`st_draw18`～`20` 是 PASS，即每相 `Present` 返回 0。用户态日志没有 `WRAP`、`W-buffer`、`SRCCOLOR2` 的拒绝行，有 `fallback=z-buffer` 一行与 `wrap-gs` 的新建行。失败时把该相的 `st[<相号>]` 行与 `st_read[<相号>]` 行原样带回：坐标环绕读回蓝与绿时先看日志有没有 `wrap-gs` 新建行，双源混合读回不对时看混合状态的因子与渲染目标数，某相 `Present` 返回 `0x80004001` 时找日志里这一相第一个 `-> E_NOTIMPL` 的入口与取值 |
+| `-ff2` | `ff2_read1～8` 逐相判定：方向光、点光源、聚光灯、三盏灯相加、镜面读回纯色（绿或白），顶点雾与表雾读回纯雾色蓝，纹理坐标变换读回品红。开头 `ff2:` 行记最大灯数、雾与纹理变换能力位，是记录不是判据。板上首次实收多灯光、雾模式与纹理变换矩阵，失败相把内点与外点取值带回。x86 失败时带回用户态日志里 `d3d9ddi: runtime callback` 开头的各行（建分页队列、GPU 等待的失败行与 `ok` 对照行），并与同一进程的 `D3DKMT call failed` 行对照，读法见[固定功能](../../device/fixed-function/README.md) |
+| `-const` | `cn_read1～6` 逐相判定：整数常量循环白、布尔常量分支左绿右红、实例化左绿右黄、用户内存顶点青、多流黄、索引用户内存顶点黄。`cn_shaders`、`cn_decl`、`cn_buffers` 失败时依赖相打 SKIP。板上首次实收 `SetVertexShaderConstantI`、`SetPixelShaderConstantB`、`SetStreamSourceFreq` 与绘制 2 号入口，`umd` 日志里的分频与偏移原值带回 |
+| `-query` | `q_queries` 判六个查询建成与 4/4/8/8 的结果布局；`q_event` 判事件在 5 秒内完成；`q_occl` 判标准三角形计数 5824±291，`q_occl_zero` 判视口外计数 0；`q_ts_inc` 判两个时间戳递增，`q_ts_freq` 判频率 1e9 落在 1e3～1e12（本驱动 panfrost 时间戳是纳秒）；`q_read` 判读回内点绿、外点深灰。板上首次实收 `pfnCreateQuery`/`pfnIssueQuery`/`pfnGetQueryData` 的四个类型，失败项把计数、时间戳、频率与返回码原值带回 |
+| `-share`（FP16 与 sRGB 五项） | 切片 `D9-RES-SHR:share-formats`（三个架构各运行一次，会话 1，`RK_D3D12=1`）：`sh_d12_f16`、`sh_d12_srgb`、`sh_d11_f16`、`sh_d11_srgb`、`sh_d9_f16` 逐项判定。`sh_d11_f16`、`sh_d11_srgb`、`sh_d9_f16` 三个架构都判；`sh_d12_f16`、`sh_d12_srgb` 与两条 sRGB 子判（`share: sh_d12_srgb srgb-read match`、`… srgb-write match`）在 ARM64 与 x64 上判 PASS，x86 只记录（预期 `SKIP reason=no-d3d12-device`）。板上首次实收 D3D9 打开 `R16G16B16A16_FLOAT` 与 `R8G8B8A8_UNORM_SRGB` 的共享句柄、sRGB 采样与写出两步、以及 D3D11 打开 D3D9 自建的共享 FP16。另核对 D3D9 用户态日志：`CreateResource shape … format=113 … -> own-allocation`（共享 FP16 纹理）与 `… -> tiled-format`（非共享 FP16 渲染目标，证明它仍是屏建）各一行；`OpenResource exit hr=0x00000000 … format=113/32 … source=description` 与 `… source=head` 各至少一行；没有 `D3D12 shared description rejected`、`OpenResource unsupported format dxgi=`、`CreateResource shared resource rejected reason=no-dxgi-format` 三种行。任一路失败把该路的 `share:` 行（走到哪一步、返回码、首个坏像素与区间）带回；五组 `share: kmt …-created` 行原样带回，与[共享资源与显存让出](../../resources/shared-offer/README.md)和上文电脑实测的对照行逐字段比（第 5 个双字 FP16 三组应是 `0000000a`、sRGB 两组 `0000001d`） |
+| `-share` | 切片 `D9-RES-SHR:share-d3d12`（三个架构各运行一次，会话 1，`RK_D3D12=1`）：`sh_create`、`sh_self`、`sh_child`、`sh_d3d11`、`sh_d3d9`、`sh_d3d12` 逐项判定：自建共享纹理（`A8R8G8B8`、`RENDERTARGET`、`DEFAULT`）与自读回、子进程按句柄打开读回、D3D11 打开 D3D9Ex 纹理读回、D3D9Ex 打开 D3D11 纹理读回、D3D9Ex 打开 D3D11On12 建的（D3D12 驱动写描述块的）纹理读回。`sh_d3d12` 在 ARM64 与 x64 上判 PASS，x86 只记录：x86 进程用不上只注册 ARM64X 的 D3D12 用户态驱动，预期是 `TEST sh_d3d12 SKIP` 加`share: SKIP sh_d3d12 reason=no-d3d12-device hr=0x…`。板上首次实收带 `Flags.SharedResource`（0x800）的建资源、`pfnOpenResource` 与共享句柄原值；任一路失败把子进程行、`CreateTexture`/`OpenSharedResource`/`GetSharedHandle` 的返回码与首个坏像素带回；三组 `share: kmt` 行原样带回，与[共享资源与显存让出](../../resources/shared-offer/README.md)里电脑的对照行逐字段比 |
+| `-usermem` | 三个架构都 `RESULT … fail=0`：`um_create`、`um_surface`、`um_live`、`um_lock`、`um_texture` 全过。用户态日志有 `CreateResource2 user-memory resource=… -> cpu-only application memory` 一行，没有 `CreateResource2 refused … reason=user-memory-…` 行。任一项失败时把 `usermem:` 各行（坏像素坐标、读到与期望的值、被改的守卫字节）原样带回 |
+| `-pointclip` | 三个架构都 `RESULT … fail=0`：`pc_window`、`pc_create`、`pc_noclip`、`pc_clip` 全过（两个 32 像素的点精灵，`clip` 相设 `CLIPPLANEENABLE=1`、平面 (1,0,0,0)，NDC x<0 的点被裁掉）。判据与期望读点见[D3D9 专有语义](../../shaders/semantics/testing.md)；失败相把 `pointclip:` 记录行与各读点 `(x,y)=0x<实际> want 0x<期望>` 原样带回 |
+| `-removed` | 先起探针，再按 [GPU 内核驱动的故障与恢复](../../../kmd/README.md)里的引擎复位方法触发一次复位。判 `rm_window`、`rm_alive`、`rm_removed`、`rm_calls` 全过：等到 `CheckDeviceState` 回设备已走一类（整卡复位实测是 `D3DERR_DEVICEHUNG`），`rm_calls` 的判定项 `CheckDeviceState` 必须回设备已走一类、带 `D3DGETDATA_FLUSH` 的 `GetData` 必须失败（运行时认出移除后不再把查询送进驱动、按查询族自己返回失败码，整卡复位实测回 `D3DERR_INVALIDCALL`（`0x8876086c`）），回 `S_OK`/`S_FALSE` 才判 FAIL，进程退出码 0、不崩不挂。`TestCooperativeLevel`、`BeginScene`、`EndScene`、`Clear`、`ColorFill`、`SetRenderState`、`CreateTexture`、`GetRenderTarget`、`GetRenderTargetData`、`Present`、`Reset` 的返回码原样带回、不参与判定，理由见 [设备丢失与移除](../../present/device-lost/README.md)的"设备已走后应用侧各调用的返回码"（D3D9Ex 的 `TestCooperativeLevel` 恒 `S_OK`，渲染类调用由运行时缓冲后返回成功码）。把 `removed:` 开头的各调用返回码原值带回（板上首次实收这些返回码）。之后新开进程运行缺省模式，`create_hal` 应重新通过 |
+| `-fsgame` | 按 TrackMania 的建设备参数（`A8R8G8B8` 后备缓冲、自动 `D24S8`）`Reset` 到全屏后连续呈现 10 秒，判 `RESULT … fail=0`：`fr_create`、`fr_reset`、`fr_present`、`fr_rect` 判建设备、换到全屏与首帧；`fr_coop` 判这 10 秒里 `TestCooperativeLevel` 一直是 `D3D_OK`；`fr_loop` 判呈现成功帧数不少于 30、每帧 `Present` 都返回 `D3D_OK`、事件查询不超时。`fsgame:` 行另打印 `GetAvailableTextureMem`、`GetAdapterIdentifier`、`CheckDeviceType`、`CheckDepthStencilMatch` 的原值，只记录不判 |
+| `-fs` | 第二次上板（全屏，要有人在场）：就位后运行 ARM64 版，判 `RESULT … fail=0`。`fs_window` 判全屏设备建成并记 `GetAdapterDisplayMode`、`1280x720_listed`、`CheckDeviceType` 与 `CreateDeviceEx` 原值；`fs_read1～3`、`fs_rebuild` 判各帧读回中心与 (8,8) 都是中灰 0x808080（失败打两点取值与尺寸）；`fs_mode720`/`fs_modeback` 判两次 `ResetEx`；`fs_reset` 判最小化还原后的 `ResetEx`，`fs: minimized TestCooperativeLevel=…` 记失去焦点时观察到的返回码；`fs_gamma` 判 0.90 斜坡设进去与还原后两次 `GetGammaRamp` 的取值差（容差 512）；`fs_exit` 判释放设备后 `GetAdapterDisplayMode` 回到进入前的宽高与格式。全程只用 Linkr 截图判画面，结束后两个口回到原模式、桌面正常 |
+
+## 验证记录
+
+| 日期 | 驱动包 | 结论 |
+|---|---|---|
+| 2026-10-27 | 0.0.1027.1746 | 三个架构的会话 1 都建成 HAL 设备、读回正确；所有 `*_draw` 返回 `0x80004005`（后备缓冲没有 KMT 分配句柄）；`-states` 另有 Alpha 测试、用户裁剪面、点精灵三相读回错；WPF 渲染层级由 0 变 2 |
+| 2026-10-27 | 0.0.1027.1959 | 判定全过（`-clear` 三架构 pass=7，`-tri`/`-ff`/`-tex` pass=11/13/22），但画面没有上屏：内核拒掉每次 blt 呈现（`0xc00000bb`，交帧上下文没有登记 GPU 拷贝程序），窗口里是底色画刷 |
+| 2026-10-27 | 0.0.1027.2054 | 交帧上下文登记后画面上屏（登记行与 `escape PRESENT_BLT_REG` 齐全），`-clear` 三架构 pass=7，`-tri`/`-ff`/`-tex` 是 pass=14/13/22；屏上取点落后一帧：拷贝程序的模板流执行完计算就返回内核，像素还在 GPU 的 L2 里，机制见[窗口呈现](../../present/windowed/README.md)；`-states` pass=10 fail=3 |
+| 2026-10-27 | 0.0.1027.2235 | 判据全部通过：三架构 `-tri` 都是 pass=17 fail=0，`-clear` 都是 pass=7 fail=0，`-ff`、`-tex` 是 13、22 全过；`-states` pass=10 fail=3；WPF 第 16 秒的截图是浅灰底加黑字 `WPF on RK3588 D3D9`；回归 `RESULT: PASS (0 failed step(s))` |
+| 2026-11-01 | 0.0.1101.755 | 不作本驱动的判据：D3D9 列出 2 个适配器，0 号是 `driver="d3d10warp.dll" desc="Microsoft Basic Render Driver" vendor=0x1414`，1 号才是本 GPU；探针的设备全部建在 WARP 上——本驱动只被查询能力（日志只有 `OpenAdapter` 行，没有 `panfrost screen ok`），GPU 引擎复位后设备照样 `S_OK`。因此 `-clear` 7、`-tri` 17、`-ff` 13、`-tex` 22、`-const` 19、`-states` 40 的全过与 `-ff2` 聚光灯、多光源读回 0x00000000，`-query` 的 `TIMESTAMPFREQ` 未写（0xdddddddddddddddd），`-share` 的 D3D9 打开 D3D11 纹理回 0x80070057，`-ff` 的 `ff_umdlog hits=0`，都是 WARP 的结果 |
+| 2026-11-01 | 0.0.1101.1055 | D3D9 第一次在本驱动上运行：探针按驱动名选适配器，三架构 `using adapter` 都是本 GPU，`CreateDevice #1: ok … DriverVersion=0x4002 … runtime-rule=ok` 后没有紧跟 `DestroyDevice`。三架构 `-clear` 7、`-tri` 17、`-ff` 13、`-tex` 22、`-const` 19、`-query` 10 全过，ARM64 与 x64 的 `-ff2` 21/0，`-ff` 有 `$FF` 行；剩 `-states` 第 3、6、7 项读回错并在第 8 项断言中止（三架构相同），x86 `-ff2` pass=15 fail=6（第 2 项起只有背景色），`-share` pass=7 fail=1（本 GPU 两侧，D3D9 打开 D3D11 纹理回 `0x80070057`，`OpenResource` 无拒绝行，根因未定） |
+| 2026-11-01 | 0.0.1101.1602 | 三架构 `-states` 都运行到底，pass=37 fail=3：点精灵四点读回 0（已变换顶点的顶点着色器遗漏了 ps<3 的 COLOR0）、线框底边 (128,180) 是底色（底边压在 180/181 行分界上）、多渲染目标第 1 个目标是清屏色（混合状态 `max_rt` 留 0）；x86 `-ff2` pass=16 fail=5，多光源相起每次提交前的 GPU 等待回 `0xC000000D`；`-share` 三架构 pass=7 fail=1，D3D9 打开 D3D11 纹理是运行时在调驱动之前拒的（父进程没有 `OpenResource` 行，内核里打开后约 0.1 ms 关掉）。`-clear`、`-tri`、`-ff`、`-tex`、`-const`、`-query` 三架构全过，ARM64 与 x64 的 `-ff2` 全过 |
+| 2026-11-03 | 0.0.1103.36 | 整套回归在会话 1 运行三步：`-clear` 的 `clear_red` 通过，`-states` pass=40 fail=0，`-query` pass=10 fail=0 |
+| 2026-11-03 | 0.0.1103.242 | `-fs`（ARM64，只接一台 1920×1080@60）不通过：`CheckDeviceType(HAL, fullscreen, fmt=0x00000016)` 成功，`CreateDeviceEx(HAL, fullscreen 1920x1080 fmt=0x00000016)` 返回 `0x8876086c`（`D3DERR_INVALIDCALL`），`fs_window` FAIL，其余 SKIP。打开 D3D9 入口跟踪重运行相同：驱动日志只有能力查询，没有建设备，拒绝发生在运行时内部。显示模式没有切换 |
+| 2026-11-03 | 0.0.1103.707 | `-fs`（ARM64，只接一台 1920×1080@60，探针按桌面模式交 `D3DDISPLAYMODEEX`）通过：`CreateDeviceEx(HAL, fullscreen 1920x1080@60 fmt=0x00000016)` 成功，三次读回中心与 (8,8) 都是 0x808080，两次 `ResetEx`、最小化还原后的 `ResetEx` 与伽马都通过，`RESULT pass=13 fail=0`；Linkr 截图为全屏中灰，结束后回到 1920×1080，桌面正常 |
+| 2026-11-08 | 30.0.1108.543 | `-usermem` 三个架构都 `RESULT pass=8 fail=0`：用户内存平面表面与纹理写入后经 GPU 读回，程序内存逐像素正确 |
+| 2026-11-08 | 30.0.1108.623 | 缺省模式（跟在 OpenCL 短复现之后的同一段）输出 `RESULT pass=0 fail=1 mode=default adapters=0`，未判读 |
+| 2026-11-09 | 30.0.1109.127 | 三架构 `-ff`、`-ff2` 的设备都建在本驱动上（`using adapter[0] … driver="rk3588gpu_umd.dll"`，x86 为 `rk3588gpu_umd_x86.dll`）：`-ff` 为 `RESULT pass=13 fail=0`，`-ff2` 为 `RESULT pass=21 fail=0`，内核日志没有错误行；`-ff` 的 `ff_umdlog … hits=6 umd_devices=1`。三架构收到的 `$FF` 着色器完全相同：`-ff` 6 个、`-ff2` 11 个，合计 16 个不同的哈希，各哈希与令牌数见[固定功能](../../device/fixed-function/README.md)的"开发板实收的着色器"；电脑上截下的聚光灯 vs_2_0 `0x73e557ca` 与漫反射直通 ps_2_0 `0x55f26264` 在板上收到同一哈希 |
+| 2026-11-09 | 30.0.1109.350 | D3D9 完整回归，通过：三个架构 `-clear` 7、`-tri` 17、`-ff` 13、`-ff2` 21、`-tex` 22、`-states` 40、`-const` 19、`-query` 10、`-share` 9、`-usermem` 8、`-wpftier` 1、`-fsreset` 8、`-fsblack` 14、`-reclaim` 8，全部 `fail=0`，`using adapter` 都是本驱动；ARM64 `-fs` `pass=13 fail=0`；内核 E 0、超时恢复与页错误 0，`skipped-present 0`。`-removed -rmwait 60000` 加整卡复位：`RESULT pass=6 fail=0`，`rm_window`、`rm_alive`、`rm_removed`、`rm_calls` 都 PASS；之后新开进程的缺省模式 `pass=5 fail=0` |
+| 2026-11-11 | 30.0.1111.109 | D3D9 完整回归，通过：十四个子命令三个架构的结果与 2026-11-09 一行相同，全部 `fail=0`；ARM64 `-fs` `pass=13 fail=0`。只有 x64 `-ff2` 一段内核日志 E 2（`disp.ddc: scdc read: port 1 … hpd is low`、`disp.hdmi: port 1 link: hpd is low`），是第二台显示器掉线，属环境。`-removed` `pass=6 fail=0`，之后 ARM64 探针 `pass=5 fail=0` |
+
+- `*_draw` 的交帧失败口径：源是窗口交换链的后备缓冲，落在屏建时没有分配句柄，日志是 `unsupported pipe resource has no D3DKMT allocation … format=282 bind=0x100082` 与 `present skipped owner=d3d9 reason=no-source-allocation`（开发板实测）。原因与处理见[窗口呈现](../../present/windowed/README.md)与[资源与分配](../../resources/alloc/README.md)。
+- 读回与 Present 无关，因此除 `-states` 的三相外读回全部正确；`-states` 三相的读回错是渲染状态实现的问题，不在交帧范围内。
+- 模板流以写回结尾的处理同时用在 D3D10/11 共用的拷贝程序；D3D11 的只交一帧情况用 `d3d11probe -oneframe` 测（`pass=12 fail=0`），`d3d11probe -window` 连交 120 帧，后一帧的提交会把前一帧一起送上屏，测不出这个问题。
+- OpenGL 的可见窗口只交一帧时 500 ms 内上屏；它经 Vulkan 硬件呈现，不经过这里的拷贝程序（开发板实测）。
+- 交帧、登记与上屏路径的解释见[窗口呈现](../../present/windowed/README.md)的"交帧用的上下文与拷贝程序登记"与"拷贝完成后帧怎么到屏上"两节。

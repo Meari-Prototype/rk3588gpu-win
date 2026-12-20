@@ -1,0 +1,11 @@
+case,result,seconds
+dEQP-VK.fake.unique_fail,Fail,0.100
+dEQP-VK.fake.unique_crash,Crash,
+dEQP-VK.glsl.loops.special.do_while_dynamic_iterations.dowhile_trap_vertex,Pass,1.000
+dEQP-VK.binding_model.unused_invalid_descriptor.write.invalid.combined_image_sampler,Crash,
+dEQP-VK.memory.pipeline_barrier.host_write_uniform_buffer.1048576,Fail,0.200
+dEQP-VK.api.external.fence.sync_fd.export_multiple_times_temporary,Fail,0.300
+dEQP-VK.glsl.texture_functions.texturegradoffset.mirrored_repeat.isampler2d_fragment,Fail,0.400
+dEQP-VK.fake.quality_warning,QualityWarning,0.500
+dEQP-VK.fake.not_supported,NotSupported,0.600
+dEQP-VK.fake.pass,Pass,0.700

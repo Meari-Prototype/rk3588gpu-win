@@ -1,0 +1,50 @@
+# JPEG 的两个套件的名单：一行 <套件><TAB><相对 ext-src 的路径>，# 起到行尾是注释。
+# 给 new-vconf-suite.ps1 用（来源表的 Json 一列指向本文件），段名取文件名去掉扩展名。
+# JPEG-T83 是 ITU-T T.83 的二十一个流，都在 rkjpegd 的能力之外，只用来核拒绝路径；
+# JPEG-LOCAL 是本机的二十四个文件，其中十五个可解、与开发板上 WIC 解同一文件比 PSNR。
+# 哪些段可解见 conformance/testing.md 的「电脑扫描读数」，结论由探针的 -scan 给出。
+JPEG-T83	itu-t83-jpeg\extracted\A1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\B1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\B2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\C1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\C2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\D1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\D2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\E1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\E2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\F1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\F2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\G1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\H1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\J1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\K1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\L1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\N1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\O1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\O2.JPG
+JPEG-T83	itu-t83-jpeg\extracted\P1.JPG
+JPEG-T83	itu-t83-jpeg\extracted\P2.JPG
+JPEG-LOCAL	jpeg-testimages\fate-exif\image_small.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\12bpp.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\20242.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\Landscape_5.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\george-insect-rgb-baseline.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\george-insect-rgb-progressive.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\jpg-8930-1.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\jpg-8930-2.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\jpg-8930-3.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\jpg-8930-4.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\jpg-8930-5.jpg
+JPEG-LOCAL	jpeg-testimages\fate-jpg\ticket267.jpg
+JPEG-LOCAL	jpeg-testimages\libjpeg-turbo\testimgari.jpg
+JPEG-LOCAL	jpeg-testimages\libjpeg-turbo\testimgint.jpg
+JPEG-LOCAL	jpeg-testimages\libjpeg-turbo\testorig.jpg
+JPEG-LOCAL	chromium-jpeg-testimages\pixel-1280x720-yuv444.jpg
+JPEG-LOCAL	chromium-jpeg-testimages\ycbcr-444.jpg
+JPEG-LOCAL	jpeg-restart-420\go\video-001.restart2.jpeg
+JPEG-LOCAL	jpeg-restart-420\jpeg-js\black-6000x6000.jpg
+JPEG-LOCAL	jpeg-restart-420\pillow\truncated_exif_dpi.jpg
+JPEG-LOCAL	ms-camera-photo-jpeg-refs\Windows-Camera\Samples\ControlMonitorApp\content\CameraControlMonitorSampleApp_inaction.jpg
+JPEG-LOCAL	ms-camera-photo-jpeg-refs\Windows-Camera\Samples\ExtendedControlAndMetadata\WinRT_ExtendedControlAndMetadataSample\example_BACKGROUNDSEGMENTATIONMASK.jpg
+JPEG-LOCAL	ms-camera-photo-jpeg-refs\Windows-Camera\Samples\ExtendedControlAndMetadata\WinRT_ExtendedControlAndMetadataSample\example_FIELDOFVIEW2.jpg
+JPEG-LOCAL	ms-camera-photo-jpeg-refs\Windows-Camera\Samples\NetworkMediaStreamer\docs\RTSPVideoStreamer.jpg

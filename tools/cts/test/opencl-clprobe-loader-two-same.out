@@ -1,0 +1,113 @@
+# clprobe -loader 的输出节选，取自开发板实测原文（主仓库 logs/board/20261107-night/math-clprobe.txt 第 44～152 行）。
+# 包里的 OpenCL 驱动已向系统注册，-Icd 又指定同一份，加载器把同一份实现列成两个平台，
+# 两行的 driver version 都是 26.0.8 (git-b2743a7aee)：平台选择取第一个。
+# 设备一节里夹着 MESA: info 的 BO cache 行，是驱动自己打的，解析时忽略。
+clprobe 1.0 (gpu-win S14-126, 2026-10-29)
+mode=loader dll=OpenCL.dll
+== load
+   module C:\Windows\SYSTEM32\OpenCL.dll
+   clGetPlatformInfo                      00007FFFE430B1C0 (module export)
+   clGetDeviceIDs                         00007FFFE430A5F0 (module export)
+   clGetDeviceInfo                        00007FFFE430A890 (module export)
+   clCreateContext                        00007FFFE4306B50 (module export)
+   clCreateCommandQueueWithProperties     00007FFFE4306A50 (module export)
+   clCreateCommandQueue                   00007FFFE43069F0 (module export)
+   clCreateBuffer                         00007FFFE4306890 (module export)
+   clCreateProgramWithSource              00007FFFE43080E0 (module export)
+   clBuildProgram                         00007FFFE4306690 (module export)
+   clGetProgramBuildInfo                  00007FFFE430B250 (module export)
+   clCreateKernel                         00007FFFE4307CE0 (module export)
+   clSetKernelArg                         00007FFFE430C320 (module export)
+   clEnqueueNDRangeKernel                 00007FFFE4309350 (module export)
+   clEnqueueWriteBuffer                   00007FFFE430A040 (module export)
+   clEnqueueReadBuffer                    00007FFFE43094E0 (module export)
+   clFinish                               00007FFFE430A320 (module export)
+   clReleaseKernel                        00007FFFE430B860 (module export)
+   clReleaseProgram                       00007FFFE430B980 (module export)
+   clReleaseMemObject                     00007FFFE430B8F0 (module export)
+   clReleaseCommandQueue                  00007FFFE430B570 (module export)
+   clReleaseContext                       00007FFFE430B600 (module export)
+TEST load PASS
+== platforms
+   2 platform(s)
+platform[0] name=rusticl
+   vendor     Mesa/X.org
+   version    OpenCL 3.0 
+   profile    FULL_PROFILE
+   icd suffix MESA
+   extensions cl_khr_icd cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_priority_hints cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_khr_external_semaphore cl_khr_external_semaphore_win32 cl_khr_semaphore cl_khr_external_memory cl_khr_external_memory_win32
+platform[1] name=rusticl
+   vendor     Mesa/X.org
+   version    OpenCL 3.0 
+   profile    FULL_PROFILE
+   icd suffix MESA
+   extensions cl_khr_icd cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_priority_hints cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_khr_external_semaphore cl_khr_external_semaphore_win32 cl_khr_semaphore cl_khr_external_memory cl_khr_external_memory_win32
+TEST platforms PASS
+   module C:\rock5t\drivers\rk3588gpu\30.0.1107.353\wddm\RusticlOpenCL_arm64.dll
+   module C:\Windows\System32\DriverStore\FileRepository\rk3588gpu.inf_arm64_06bae3b9907b7dce\RusticlOpenCL.dll
+   module C:\Windows\System32\DriverStore\FileRepository\rk3588gpu.inf_arm64_06bae3b9907b7dce\RusticlOpenCL_arm64.dll
+== devices
+   platform[0]: 1 device(s)
+device[0.0] name=Mali-G610 MC4 (Panfrost)
+MESA: info: panfrost: BO cache fetch hit, size=4096 flags=0x0 (hit 1)
+MESA: info: panfrost: BO cache put, size=4096 flags=0x0 (put 2)
+MESA: info: panfrost: BO cache put, size=32768 flags=0x0 (put 3)
+MESA: info: panfrost: BO cache put, size=65536 flags=0x0 (put 4)
+MESA: info: panfrost: BO cache fetch hit, size=65536 flags=0x0 (hit 2)
+MESA: info: panfrost: BO cache fetch hit, size=32768 flags=0x0 (hit 3)
+MESA: info: panfrost: BO cache put, size=32768 flags=0x0 (put 5)
+MESA: info: panfrost: BO cache put, size=65536 flags=0x0 (put 6)
+MESA: info: panfrost: BO cache fetch hit, size=65536 flags=0x0 (hit 4)
+MESA: info: panfrost: BO cache fetch hit, size=32768 flags=0x0 (hit 5)
+MESA: info: panfrost: BO cache put, size=32768 flags=0x0 (put 7)
+MESA: info: panfrost: BO cache put, size=65536 flags=0x0 (put 8)
+MESA: info: panfrost: BO cache fetch hit, size=65536 flags=0x0 (hit 6)
+MESA: info: panfrost: BO cache fetch hit, size=32768 flags=0x0 (hit 7)
+MESA: info: panfrost: BO cache fetch hit, size=65536 flags=0x0 (hit 8)
+   vendor               Arm
+   type                 GPU (0x00000004)
+   version              OpenCL 3.0 
+   driver version       26.0.8 (git-b2743a7aee)
+   opencl c version     OpenCL C 1.2 
+   max compute units    4
+   max work group size  1024
+   max work item sizes  1024 1024 1024
+   local memory         32768 bytes (CL_GLOBAL)
+   global memory        4294967296 bytes (4096 MiB)
+   max mem alloc        2147483647 bytes
+   extensions           cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_priority_hints cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_khr_external_semaphore cl_khr_external_semaphore_win32 cl_khr_semaphore cl_khr_external_memory cl_khr_external_memory_win32
+   platform[1]: 1 device(s)
+device[1.0] name=Mali-G610 MC4 (Panfrost)
+   vendor               Arm
+   type                 GPU (0x00000004)
+   version              OpenCL 3.0 
+   driver version       26.0.8 (git-b2743a7aee)
+   opencl c version     OpenCL C 1.2 
+   max compute units    4
+   max work group size  1024
+   max work item sizes  1024 1024 1024
+   local memory         32768 bytes (CL_GLOBAL)
+   global memory        4294967296 bytes (4096 MiB)
+   max mem alloc        2147483647 bytes
+   extensions           cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_priority_hints cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_khr_external_semaphore cl_khr_external_semaphore_win32 cl_khr_semaphore cl_khr_external_memory cl_khr_external_memory_win32
+TEST devices PASS
+== context
+   context 000001F8B06666C8 queue 000001F8B06D36D8 (platform[0] device[0])
+TEST context PASS
+== build
+   build time 63.5 ms (clBuildProgram)
+TEST build PASS
+== vecadd
+   N=1000000 elements, global=1000000 local=64 groups=15625
+   upload 2 x 4000000 bytes in 2.2 ms
+   run 1: 1.58 ms
+   run 2: 1.53 ms
+   run 3: 1.55 ms
+   run 4: 1.53 ms
+   run 5: 1.49 ms
+   kernel time min=1.49 ms avg=1.53 ms (5 runs)
+   readback 16.0 ms, compare 8.7 ms
+   sample out[0]=0 out[1]=0.00450000027 out[999999]=1.49550009
+   mismatches 0 of 1000000
+TEST vecadd PASS
+RESULT pass=6 fail=0 exit=0

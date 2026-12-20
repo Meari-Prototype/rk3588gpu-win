@@ -1,0 +1,8 @@
+# 假设值：two-paths 还没有在开发板上运行过。行首时刻与各行的写法照开发板实测的 arrive 拓扑输出（ccd-topo.ps1 的 Say）；
+# 第二台按 Count 2 时的第 1 台写：target 257、connector-1、ContainerId 末字节 0x51（idd\rk3588idd.cpp 的 kMonitorContainerIds）。
+[2026-12-05 16:53:52.749] active paths=4 modes=7
+[2026-12-05 16:53:52.765] path[2] active=True adapter=00000000:0296CA76 source=0 target=256 output=HDMI position=(1920,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY323 idd=True disp=False
+[2026-12-05 16:53:52.770] path[3] active=True adapter=00000000:0296CA76 source=1 target=257 output=HDMI position=(3840,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY324 idd=True disp=False
+[2026-12-05 16:53:54.491] idd identity[1] adapter=00000000:0296CA76 source=0 target=256 position=(1920,0) monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7} container=b1f0a1c3-2d4e-4f60-9a71-0c1d2e3f4a50 connector=connector-0
+[2026-12-05 16:53:54.495] idd identity[2] adapter=00000000:0296CA76 source=1 target=257 position=(3840,0) monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID257#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7} container=b1f0a1c3-2d4e-4f60-9a71-0c1d2e3f4a51 connector=connector-1
+[2026-12-05 16:53:54.497] === done rc=0

@@ -1,0 +1,20 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_many.task：task-many 的任务段，4096 个任务各派生 1 个网格组。
+//
+// DrawMeshTasks(4096,1,1)：任务工作组把线性号 gl_WorkGroupID.x 写进 taskPayloadSharedEXT 变量，
+// 再按 (1,1,1) 派生 1 组。网格段按这个号盖住一个像素。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_many.task -o mesh2_many_task.spv
+//   python ../tools/spv2h.py mesh2_many_task.spv mesh2_many_task_spv.h mesh2_many_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+taskPayloadSharedEXT uint pl_task;
+
+void
+main()
+{
+   pl_task = gl_WorkGroupID.x;
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

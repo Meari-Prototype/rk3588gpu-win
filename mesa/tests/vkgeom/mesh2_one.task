@@ -1,0 +1,20 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_one.task：task-one 的任务段，1 个调用写颜色后派生 1 个网格组。
+//
+// 一个任务工作组、一个调用：把颜色 (40,200,70) 写进 taskPayloadSharedEXT 变量，再按 (1,1,1) 派生网格组。
+// 网格段（mesh2_one.mesh）按 payload 的颜色画 x[8,24) y[8,24) 的方块。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_one.task -o mesh2_one_task.spv
+//   python ../tools/spv2h.py mesh2_one_task.spv mesh2_one_task_spv.h mesh2_one_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+taskPayloadSharedEXT vec3 pl_col;
+
+void
+main()
+{
+   pl_col = vec3(40.0, 200.0, 70.0) / 255.0;
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

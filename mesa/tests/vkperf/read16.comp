@@ -1,0 +1,31 @@
+// gpu-win/mesa/tests/vkperf/read16.comp：读带宽探测，每线程每次读 2 字节（llama.cpp 读 Q4_0 权重块用 16 位读，
+// 因为 18 字节的块只保证 2 字节对齐），其余与 read.comp 相同。工作组大小是特化常量 0，缺省 256
+// （`local_size_x` 与 `local_size_x_id` 一并写，理由见 read.comp）。
+// 生成：glslc --target-env=vulkan1.1 -O read16.comp -o read16.spv && python ../tools/spv2h.py read16.spv read16_spv.h vkperf_read16_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+layout(local_size_x = 256, local_size_x_id = 0) in;
+layout(constant_id = 0) const uint LOCAL_SIZE = 256;
+layout(push_constant) uniform PC { uint n_elem; uint stride; uint pad0; uint pad1; } pc;
+layout(set = 0, binding = 0) readonly buffer Src { uint16_t v[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint v[]; } dst;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   uint s = pc.stride;
+   uint a0 = 0u, a1 = 0u, a2 = 0u, a3 = 0u;
+   uint i = gid;
+   for (; i + 3u * s < pc.n_elem; i += 4u * s) {
+      a0 += uint(src.v[i]);
+      a1 += uint(src.v[i + s]);
+      a2 += uint(src.v[i + 2u * s]);
+      a3 += uint(src.v[i + 3u * s]);
+   }
+   for (; i < pc.n_elem; i += s)
+      a0 += uint(src.v[i]);
+   dst.v[gid] = (a0 + a1) ^ (a2 + a3);
+}

@@ -1,0 +1,164 @@
+; gpu-win/mesa/tests/vkcompute/cmat_f16acc.spvasm：VK_KHR_cooperative_matrix 的 f16×f16→f16 乘加，
+; A、B 走 32 位打包指针（uvec2 数组，一个字两个半精度），累加矩阵也是 f16。这是 ncnn 的
+; gemm_cm.comp 一族的取法（src/layer/vulkan/shader/*_cm.comp：tmp_a/tmp_b/tmp_o 都是 uvec2 数组），
+; 用来核对"缓冲的指针目标是 32 位整数时，行距以指针目标为单位"这一条。
+;
+; 等价的 GLSL（只作说明；本文件是唯一来源）：
+;   #version 450
+;   #extension GL_KHR_cooperative_matrix : require
+;   #extension GL_KHR_memory_scope_semantics : require
+;   #extension GL_EXT_shader_explicit_arithmetic_types : require
+;   layout(constant_id = 0) const uint LS = 16u;
+;   layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+;   layout(constant_id = 1) const uint M = 16;
+;   layout(constant_id = 2) const uint N = 16;
+;   layout(constant_id = 3) const uint K = 16;
+;   layout(constant_id = 4) const int LAYOUT = 0;
+;   layout(constant_id = 5) const uint STRA = 5;
+;   layout(constant_id = 6) const uint STRB = 5;
+;   layout(constant_id = 7) const uint STRC = 10;
+;   layout(set = 0, binding = 0) buffer A { uvec2 a[]; };
+;   layout(set = 0, binding = 1) buffer B { uvec2 b[]; };
+;   layout(set = 0, binding = 2) buffer C { uint c[]; };
+;   void main() {
+;      coopmat<float16_t, gl_ScopeSubgroup, M, K, gl_MatrixUseA> ma;
+;      coopmat<float16_t, gl_ScopeSubgroup, K, N, gl_MatrixUseB> mb;
+;      coopmat<float16_t, gl_ScopeSubgroup, M, N, gl_MatrixUseAccumulator> mc;
+;      coopMatLoad(ma, a, 0, STRA, LAYOUT);
+;      coopMatLoad(mb, b, 0, STRB, LAYOUT);
+;      coopMatLoad(mc, c, 0, STRC, LAYOUT);
+;      mc = coopMatMulAdd(ma, mb, mc);
+;      coopMatStore(mc, c, 0, STRC, LAYOUT);
+;   }
+;
+; 要点：
+;   * 行距以指针目标为单位：A、B 的目标是 uvec2（4 个半精度），C 的目标是 uint（2 个半精度）。
+;     探针按这个单位填特化常量（半精度行距除以 4 或 2），主机填缓冲时按半精度下标算地址。
+;   * 累加矩阵是 f16：乘加前扩到 f32、算完收敛回 f16（v10 的模拟与 v11 的 MMUL 累加器都是 32 位）。
+;     输入取小整数且 K 不大时每一步的和都是 f16 里精确的整数，所以"每片 K 舍入一次"与"整条和舍入一次"
+;     的结果相同，探针的期望值可以按精确和算。
+;   * 乘加不带走带符号分量掩码：三者的分量都是浮点，掩码只对 8 位整数起作用。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.3 cmat_f16acc.spvasm -o cmat_f16acc.spv
+;   spirv-opt --eliminate-dead-const cmat_f16acc.spv -o cmat_f16acc.spv
+;   spirv-val --target-env vulkan1.3 cmat_f16acc.spv
+;   python ../tools/spv2h.py cmat_f16acc.spv cmat_f16acc_spv.h vkcompute_cmat_f16acc_spv
+;
+; SPIR-V 汇编正文（8 个 SpecId：0 局部大小、1 M、2 N、3 K、4 布局、5～7 三个行距）：
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %main "main" %_ %__0 %__1
+               OpExecutionModeId %main LocalSizeId %7 %uint_1 %uint_1
+               OpName %main "main"
+               OpName %M "M"
+               OpName %K "K"
+               OpName %ma "ma"
+               OpName %A "A"
+               OpMemberName %A 0 "a"
+               OpName %_ ""
+               OpName %STRA "STRA"
+               OpName %LAYOUT "LAYOUT"
+               OpName %N "N"
+               OpName %mb "mb"
+               OpName %B "B"
+               OpMemberName %B 0 "b"
+               OpName %__0 ""
+               OpName %STRB "STRB"
+               OpName %mc "mc"
+               OpName %C "C"
+               OpMemberName %C 0 "c"
+               OpName %__1 ""
+               OpName %STRC "STRC"
+               OpDecorate %7 SpecId 0
+               OpDecorate %M SpecId 1
+               OpDecorate %K SpecId 3
+               OpDecorate %_runtimearr_v2uint ArrayStride 8
+               OpDecorate %A Block
+               OpMemberDecorate %A 0 Offset 0
+               OpDecorate %_ Binding 0
+               OpDecorate %_ DescriptorSet 0
+               OpDecorate %STRA SpecId 5
+               OpDecorate %LAYOUT SpecId 4
+               OpDecorate %N SpecId 2
+               OpDecorate %_runtimearr_v2uint_0 ArrayStride 8
+               OpDecorate %B Block
+               OpMemberDecorate %B 0 Offset 0
+               OpDecorate %__0 Binding 1
+               OpDecorate %__0 DescriptorSet 0
+               OpDecorate %STRB SpecId 6
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpDecorate %C Block
+               OpMemberDecorate %C 0 Offset 0
+               OpDecorate %__1 Binding 2
+               OpDecorate %__1 DescriptorSet 0
+               OpDecorate %STRC SpecId 7
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+          %7 = OpSpecConstant %uint 1
+     %uint_1 = OpConstant %uint 1
+       %half = OpTypeFloat 16
+     %v2uint = OpTypeVector %uint 2
+     %uint_3 = OpConstant %uint 3
+          %M = OpSpecConstant %uint 16
+          %K = OpSpecConstant %uint 16
+     %uint_0 = OpConstant %uint 0
+         %14 = OpTypeCooperativeMatrixKHR %half %uint_3 %M %K %uint_0
+%_ptr_Function_14 = OpTypePointer Function %14
+%_runtimearr_v2uint = OpTypeRuntimeArray %v2uint
+          %A = OpTypeStruct %_runtimearr_v2uint
+%_ptr_StorageBuffer_A = OpTypePointer StorageBuffer %A
+          %_ = OpVariable %_ptr_StorageBuffer_A StorageBuffer
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_v2uint = OpTypePointer StorageBuffer %v2uint
+       %STRA = OpSpecConstant %uint 5
+     %LAYOUT = OpSpecConstant %int 0
+          %N = OpSpecConstant %uint 16
+         %29 = OpTypeCooperativeMatrixKHR %half %uint_3 %K %N %uint_1
+%_ptr_Function_29 = OpTypePointer Function %29
+%_runtimearr_v2uint_0 = OpTypeRuntimeArray %v2uint
+          %B = OpTypeStruct %_runtimearr_v2uint_0
+%_ptr_StorageBuffer_B = OpTypePointer StorageBuffer %B
+        %__0 = OpVariable %_ptr_StorageBuffer_B StorageBuffer
+       %STRB = OpSpecConstant %uint 5
+     %uint_2 = OpConstant %uint 2
+         %40 = OpTypeCooperativeMatrixKHR %half %uint_3 %M %N %uint_2
+%_ptr_Function_40 = OpTypePointer Function %40
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+          %C = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_C = OpTypePointer StorageBuffer %C
+        %__1 = OpVariable %_ptr_StorageBuffer_C StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+       %STRC = OpSpecConstant %uint 10
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+         %ma = OpVariable %_ptr_Function_14 Function
+         %mb = OpVariable %_ptr_Function_29 Function
+         %mc = OpVariable %_ptr_Function_40 Function
+         %24 = OpAccessChain %_ptr_StorageBuffer_v2uint %_ %int_0 %uint_0
+         %27 = OpCooperativeMatrixLoadKHR %14 %24 %LAYOUT %STRA None
+               OpStore %ma %27
+         %36 = OpAccessChain %_ptr_StorageBuffer_v2uint %__0 %int_0 %uint_0
+         %38 = OpCooperativeMatrixLoadKHR %29 %36 %LAYOUT %STRB None
+               OpStore %mb %38
+         %48 = OpAccessChain %_ptr_StorageBuffer_uint %__1 %int_0 %uint_0
+         %50 = OpCooperativeMatrixLoadKHR %40 %48 %LAYOUT %STRC None
+               OpStore %mc %50
+         %51 = OpLoad %14 %ma
+         %52 = OpLoad %29 %mb
+         %53 = OpLoad %40 %mc
+         %54 = OpCooperativeMatrixMulAddKHR %40 %51 %52 %53
+               OpStore %mc %54
+         %55 = OpLoad %40 %mc
+         %56 = OpAccessChain %_ptr_StorageBuffer_uint %__1 %int_0 %uint_0
+               OpCooperativeMatrixStoreKHR %56 %55 %LAYOUT %STRC None
+               OpReturn
+               OpFunctionEnd

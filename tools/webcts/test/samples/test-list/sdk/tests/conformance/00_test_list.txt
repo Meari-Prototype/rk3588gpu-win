@@ -1,0 +1,4 @@
+# 00_test_list.txt：单测用的三层清单的第二层。
+# 第一行只在 1.9.9 及以下取到（max-version 只对这一行生效，不传给下一层）；第二行递归展开 textures 层。
+--max-version 1.9.9 legacy.html
+textures/00_test_list.txt

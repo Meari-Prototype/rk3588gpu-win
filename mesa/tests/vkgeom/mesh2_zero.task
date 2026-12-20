@@ -1,0 +1,24 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_zero.task：task-zero 的任务段，奇数号任务不派生网格组。
+//
+// DrawMeshTasks(8,1,1)：任务号是奇数的任务按 (0,1,1) 派生、即不产生网格组；偶数号任务按 (1,1,1)
+// 派生 1 组，并把任务号写进 taskPayloadSharedEXT 变量。规范要求每个调用恰好执行一次
+// EmitMeshTasksEXT、且在一致的控制流里：gl_WorkGroupID 在同一个工作组内取值相同，这个分支是一致的。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_zero.task -o mesh2_zero_task.spv
+//   python ../tools/spv2h.py mesh2_zero_task.spv mesh2_zero_task_spv.h mesh2_zero_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+taskPayloadSharedEXT uint pl_task;
+
+void
+main()
+{
+   pl_task = gl_WorkGroupID.x;
+   if ((gl_WorkGroupID.x & 1u) != 0u)
+      EmitMeshTasksEXT(0u, 1u, 1u);
+   else
+      EmitMeshTasksEXT(1u, 1u, 1u);
+}

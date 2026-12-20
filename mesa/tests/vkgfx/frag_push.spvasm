@@ -1,0 +1,56 @@
+; gpu-win/mesa/tests/vkgfx/frag_push.spvasm：vkgfx 测试 3/4 的片元着色器（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明；电脑与容器里都没有 glslang，本文件是唯一来源）：
+;   #version 450
+;   layout(location = 0) out vec4 out_c;
+;   layout(push_constant) uniform Push { vec4 color; } pc;
+;   void main() { out_c = pc.color; }
+;
+; 要点：
+;   * 目标 vulkan1.1 → SPIR-V 1.3；接口表只列 Output（out_c）。
+;   * push constant 块只有 16 字节的 vec4（成员 Offset 0 + Block 装饰）；只有本片元着色器声明它，
+;     管线布局 layout_push 的 push constant range = {offset 0, size 16, FRAGMENT}。
+;   * 颜色在命令缓冲里 vkCmdPushConstants 下发：测试 3 一次 (0.2,0.8,0.4,1)（期望 (51,204,102,255)），
+;     测试 4 两次（绿、蓝）。片元读 push 而不是顶点传 varying，是为了同时覆盖"片元阶段读 push 常量"。
+;
+; 汇编与校验（容器 rock5t-accel-build 里的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.1 frag_push.spvasm -o frag_push.spv && spirv-val --target-env vulkan1.1 frag_push.spv
+;   python ../tools/spv2h.py frag_push.spv frag_push_spv.h frag_push_spv
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %out_c
+               OpExecutionMode %main OriginUpperLeft
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %out_c "out_c"
+               OpName %Push "Push"
+               OpMemberName %Push 0 "color"
+               OpName %pc "pc"
+
+               ; ---- 装饰 ----
+               OpDecorate %out_c Location 0
+               OpMemberDecorate %Push 0 Offset 0
+               OpDecorate %Push Block
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+     %fn_void = OpTypeFunction %void
+       %float = OpTypeFloat 32
+         %int = OpTypeInt 32 1
+     %v4float = OpTypeVector %float 4
+       %Push = OpTypeStruct %v4float
+%_ptr_PushConstant_Push = OpTypePointer PushConstant %Push
+%_ptr_PushConstant_v4float = OpTypePointer PushConstant %v4float
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+       %int_0 = OpConstant %int 0
+        %out_c = OpVariable %_ptr_Output_v4float Output
+          %pc = OpVariable %_ptr_PushConstant_Push PushConstant
+
+               ; ---- main ----
+       %main = OpFunction %void None %fn_void
+      %entry = OpLabel
+      %p_col = OpAccessChain %_ptr_PushConstant_v4float %pc %int_0
+        %col = OpLoad %v4float %p_col
+               OpStore %out_c %col
+               OpReturn
+               OpFunctionEnd

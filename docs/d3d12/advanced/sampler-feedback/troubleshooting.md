@@ -1,0 +1,9 @@
+# 采样器反馈的故障排查
+
+上级：[采样器反馈](README.md)。本文件按"现象 → 原因 → 怎么查 → 处理"记录反馈图的建立失败与转码失败。接受的取值见 [reference.md](reference.md) 的"资源描述与接受的取值"，识别规则见 [design.md](design.md) 的"概述"。
+
+| 现象 | 原因 | 怎么查 | 处理 |
+|---|---|---|---|
+| 两种反馈图（格式 189、190）都无法创建：提交资源回 `E_OUTOFMEMORY`（`0x8007000E`），放置资源回 `E_INVALIDARG`（`0x80070057`）；其后用到反馈图的子测试连锁失败 | 驱动要求反馈图带 `SAMPLER_FEEDBACK` 资源标志（0x800），而运行时交下的是 `Flags=0x98`（`SIMULTANEOUS_ACCESS`、`SHADER_RESOURCE`、`UNORDERED_ACCESS`），不带这一位。`pfnCheckResourceAllocationInfo` 因此写 `UINT64_MAX`：提交资源时运行时照这个大小建堆，建堆入口按取整溢出拒绝；放置资源时运行时按这个大小判放不下，自己回 `E_INVALIDARG`，不调建资源入口 | UMD 日志找 `texture desc rejected: ResourceType=3, Flags=152 (a sampler feedback map needs the SAMPLER_FEEDBACK resource flag)` 与 `ByteSize=18446744073709551615`；同一张图的 `pfnCreateHeapAndResource: args` 行写出 `Flags=0x98` | 反馈图按格式识别，0x800 带不带都收，运行时另给的两位也收下。普通格式带 0x800 仍按 `Format` 拒绝 |
+| 建反馈图时 UMD 日志出现 `d3d12_panvk_image_query: format 0 has no Vulkan counterpart` 与 `shared desc: ... the image query failed before the allocation was made (format 189 ...)` | 建堆与资源入口在建堆之前算共享描述，对反馈图按普通纹理做了图像查询；两种不透明格式没有 Vulkan 对应格式 | 看同一张图的 `shared desc` 行是否写出格式 189 或 190 | 共享描述跳过反馈图，写详细档 `sampler feedback map ... is not shared by layout`，描述块不带资源，资源仍然正常建立 |
+| 反馈图建得出，但每一项转码都失败：关闭命令列表回 `E_FAIL`（`0x80004005`），执行之后设备以 `DXGI_ERROR_INVALID_CALL`（`0x887A0001`）移除；驱动日志在最后一条屏障之后没有 `pfnResourceResolveSubresourceRegion` 的调用行，也没有拒绝行或错误行 | 驱动在 1006 报 `ProgrammableSamplePositionsTier=0`，运行时建设备时把命令列表表的 `pfnResourceResolveSubresourceRegion` 换成自己的桩；应用一调用 `ResolveSubresourceRegion`，桩就以 `E_FAIL` 把命令列表置为出错，不调用驱动，之后的命令也不再交给驱动。转码（方式 4、5）同样被拦下 | 驱动日志找 `pfnGetCaps: Type=1006` 一行的 `ProgrammableSamplePositionsTier=0` 与 `SamplerFeedbackTier=0 (NOT_SUPPORTED): the adapter reports ProgrammableSamplePositionsTier=0` 原因行；探针 `-sfb` 的 `sfb_caps` 读到 `value=0` | 能力按可编程采样位置层级回答 0（见 design.md 的"层级的判定"），运行时按层级 0 不让应用建反馈图 [推断]；应用与探针按层级跳过转码 |

@@ -1,0 +1,74 @@
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+;
+; rk3588regpeek.inf: read-only register peek driver for the ROCK 5T (RK3588)
+;
+; The comments in this file are intentionally in English: INF/.rc files stay ASCII.
+;
+; Device class System, matched by hardware ID Root\RK3588REGPEEK. The device node is created by
+; devgen.exe on the board (tools\install-regpeek.ps1: devgen /add /bus ROOT). The device object
+; accepts only SYSTEM and Administrators: the Security value below is applied by the PnP manager,
+; FILE_DEVICE_SECURE_OPEN makes the I/O manager check the security descriptor on every open, and
+; the driver assigns the same SDDL in code. The driver exposes one read-only IOCTL and no write
+; path. It does not depend on the GPU driver.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider    = %Provider%
+DriverVer   = 11/02/2026,1.0.0.0
+CatalogFile = rk3588regpeek.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588regpeek.sys = 1
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...16299
+
+[Meari.NTARM64.10.0...16299]
+%Regpeek.DeviceDesc% = Regpeek_Device, Root\RK3588REGPEEK
+
+[Regpeek_Device.NT]
+CopyFiles = Regpeek_CopyFiles
+
+[Regpeek_CopyFiles]
+rk3588regpeek.sys
+
+[Regpeek_Device.NT.HW]
+AddReg = Regpeek_HW_AddReg
+
+[Regpeek_HW_AddReg]
+HKR,,DeviceCharacteristics,0x10001,0x0100         ; FILE_DEVICE_SECURE_OPEN
+HKR,,Security,,"D:P(A;;GA;;;BA)(A;;GA;;;SY)"      ; administrators and SYSTEM only
+
+[Regpeek_Device.NT.Services]
+AddService = rk3588regpeek, 0x00000002, Regpeek_Service
+
+[Regpeek_Service]
+DisplayName   = %Regpeek.SvcDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\rk3588regpeek.sys
+
+[Regpeek_Device.NT.Wdf]
+KmdfService = rk3588regpeek, Regpeek_Wdf
+
+[Regpeek_Wdf]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+Provider         = "ROCK5T local"
+Mfg              = "Meari"
+DiskName         = "rk3588regpeek"
+Regpeek.DeviceDesc = "RK3588 Read-Only Register Peek"
+Regpeek.SvcDesc    = "RK3588 Read-Only Register Peek"

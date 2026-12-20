@@ -1,0 +1,29 @@
+# 假设值：two-paths 还没有在开发板上运行过。各行照 ccd-topo.ps1 的 Apply-Topology 与 Get-ActiveConfig 写出：
+# "--- before EXTEND" 与一份活动路径快照、两行 SetDisplayConfig、1.5 s 后的 "--- after EXTEND" 与第二份快照
+# （Write-Snapshot 每条路径三行；Apply-Topology 不打 idd identity 行），末行 === done rc=0。HDMI 口上的 Linkr 仍然在
+# (0,0) 当主屏；路径行、显示器名、适配器 LUID 与设备路径的写法取开发板实测的 arrive 拓扑输出
+# 切换前第 1 台还没进活动路径。
+[2026-12-06 13:20:00.100] --- before EXTEND
+[2026-12-06 13:20:00.110] dbTopology=EXTEND
+[2026-12-06 13:20:00.120] active paths=2 modes=4
+[2026-12-06 13:20:00.130] path[0] active=True adapter=00000000:0BEB51C9 source=0 target=1 output=HDMI position=(0,0) primary=True mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY369 idd=False disp=False
+[2026-12-06 13:20:00.131] path[0]   monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-06 13:20:00.132] path[0]   adapterPath=\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-06 13:20:00.140] path[1] active=True adapter=00000000:0BF14AD5 source=0 target=256 output=HDMI position=(1920,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY376 idd=True disp=False
+[2026-12-06 13:20:00.141] path[1]   monitor="RK3588 VMon" monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-06 13:20:00.142] path[1]   adapterPath=\\?\SWD#DRIVERENUM#{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-06 13:20:00.150] SetDisplayConfig(EXTEND|VALIDATE) rc=0 (ERROR_SUCCESS)
+[2026-12-06 13:20:00.250] SetDisplayConfig(EXTEND|APPLY) rc=0 (ERROR_SUCCESS)
+[2026-12-06 13:20:01.760] --- after EXTEND
+[2026-12-06 13:20:01.770] dbTopology=EXTEND
+[2026-12-06 13:20:01.780] active paths=3 modes=6
+[2026-12-06 13:20:01.790] path[0] active=True adapter=00000000:0BEB51C9 source=0 target=1 output=HDMI position=(0,0) primary=True mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY369 idd=False disp=False
+[2026-12-06 13:20:01.791] path[0]   monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-06 13:20:01.792] path[0]   adapterPath=\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-06 13:20:01.800] path[1] active=True adapter=00000000:0BF14AD5 source=0 target=256 output=HDMI position=(1920,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY376 idd=True disp=False
+[2026-12-06 13:20:01.801] path[1]   monitor="RK3588 VMon" monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-06 13:20:01.802] path[1]   adapterPath=\\?\SWD#DRIVERENUM#{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-06 13:20:01.810] path[2] active=True adapter=00000000:0BF14AD5 source=1 target=257 output=HDMI position=(3840,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY377 idd=True disp=False
+[2026-12-06 13:20:01.811] path[2]   monitor="RK3588 VMon 2" monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID257#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-06 13:20:01.812] path[2]   adapterPath=\\?\SWD#DRIVERENUM#{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-06 13:20:01.830] === done rc=0

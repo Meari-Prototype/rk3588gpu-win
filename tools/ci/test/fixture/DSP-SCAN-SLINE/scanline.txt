@@ -1,0 +1,21 @@
+kmtprobe: user-mode probe, shared header rk3588gpu_wddm.h abi 5 pid=9612 cmd=scanline adapter=(auto)
+T4A-00 INFO adapter=auto luid=0x00000000007C4394 how=qai-magic index=1 skipped_nonrender=0
+scanline: open ok adapter=0x00000000:0x007C4394 samples=400
+scanline: display config session 1: 2 active path(s) on all adapters, 2 on this adapter (targets 1,0)
+scanline: target 1 source 0 active 1080 total 1125 refresh 148500000/2475000 (QueryDisplayConfig)
+scanline: target 1 source 0 samples 400 span 100731.8 us (spin 250 us between calls)
+TEST scanline.t1.calls PASS calls=400 nt=0x00000000
+TEST scanline.t1.range PASS min=2 max=1079 active=1080
+TEST scanline.t1.vblank PASS in_vblank=12 line=1079 (the last active line in vertical blank is a driver convention)
+TEST scanline.t1.monotonic PASS wraps=6 vblank_period=666.7 us
+TEST scanline.t1.wraps PASS wraps=6
+scanline: target 1 rate 0.06749 lines/us expect 0.06750 (total 1125 x refresh 148500000/2475000) ratio 1.000 (recorded only)
+scanline: target 0 source 0 active 2160 total 2250 refresh 594000000/9900000 (QueryDisplayConfig)
+scanline: target 0 source 0 samples 400 span 100981.4 us (spin 250 us between calls)
+TEST scanline.t0.calls PASS calls=400 nt=0x00000000
+TEST scanline.t0.range PASS min=2 max=1079 active=2160
+TEST scanline.t0.vblank FAIL in_vblank=16 first_bad=32 line=1079 want=2159 note=in vertical blank this driver reports the last active line (driver convention)
+TEST scanline.t0.monotonic PASS wraps=6 vblank_period=666.7 us
+TEST scanline.t0.wraps PASS wraps=6
+scanline: target 0 rate 0.06751 lines/us expect 0.13500 (total 2250 x refresh 594000000/9900000) ratio 0.500 (recorded only)
+RESULT pass=9 fail=1

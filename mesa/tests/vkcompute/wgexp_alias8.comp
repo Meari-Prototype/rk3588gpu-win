@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkcompute/wgexp_alias8.comp：VK_KHR_workgroup_memory_explicit_layout 的 8 位别名块。
+// 两个 shared 块分别声明 uint[16] 与 uint8_t[64]；调用 i 把 0x03020100 + 0x04040404*i 写进 uint 视图，
+// 每个字的四个字节分别是 4i+0～4i+3，屏障后从 uint8_t 视图逐字节读出，输出应等于字节序号。
+// 要 workgroupMemoryExplicitLayout8BitAccess 与 shaderInt8。
+// 生成：glslangValidator --target-env vulkan1.3 -V wgexp_alias8.comp -o wgexp_alias8.spv &&
+//       spirv-val --target-env vulkan1.3 wgexp_alias8.spv &&
+//       python ../tools/spv2h.py wgexp_alias8.spv wgexp_alias8_spv.h vkcompute_wgexp_alias8_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_shared_memory_block : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : enable
+layout(local_size_x = 16) in;
+shared A { uint a[16]; } wa;
+shared B { uint8_t b[64]; } wb;
+layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+void main() {
+   uint i = gl_LocalInvocationIndex;
+   wa.a[i] = 0x03020100u + 0x04040404u * i;
+   barrier();
+   for (uint k = 0u; k < 4u; k++)
+      outb.o[4u * i + k] = uint(wb.b[4u * i + k]);
+}

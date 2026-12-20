@@ -1,0 +1,9 @@
+# 假设值：-Reset 的几行照开发板实测的 count 切片 restore 一步（复原之后 reported=1）；
+# Count 回 1 之后第 1 台离开，在场一台。
+=== vmon-config key=\REGISTRY\MACHINE\SYSTEM\ControlSet001\Enum\SWD\DRIVERENUM\{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0\Device Parameters device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+deleted  Presence, Count, Mode (the driver falls back to its defaults)
+readback presence=- count=- mode=-
+RESULT: applied gen=2 presence=1 count=1 mode=1920x1080@60 reported=1
+VMON-RESET exit=0
+VMON-MONITORS-AFTER 1
+exit=0

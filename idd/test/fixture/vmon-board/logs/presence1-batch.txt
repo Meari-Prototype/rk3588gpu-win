@@ -1,0 +1,26 @@
+# 假设值：VDP-CFG-POL 的 presence1 切片开始之前，当前宿主里已有的经过（按上板一批里的先后造出）。
+# 运行器把没有开关的切片排在有开关的组之前，presence1（开关 HpdForceMask = 3、不重启）排在显示器报告各片之后；
+# enable-cycle 最后一次启用起的宿主在 Presence 0 下一启动就报第 0 台并出首帧，其 restore 一步 vmon-config -Reset
+# 把 Presence 还原成 1，HDMI 口接着显示器（掩码 0x3），第 0 台随即离开；开关不重启，这个宿主一直用到 presence1。
+# 各行按 idd\rk3588idd.cpp 的格式串写：FinishInit 的 "VMON arrival (presence=0: …)" 与 "VMON config applied gen=0"，
+# VmonConfigTick 的 observed、"VMON config gen=1 … (changed: presence)" 与 applied 三行，对账的 "VMON departure"，
+# DepartMonitor 的 MONITOR_STOP 与两行 MONITOR_DEPART，取帧线程的 RUN enter、RUN exit；MONITOR_CREATE、MONITOR_ARRIVE、
+# FIRST_FRAME 的写法与标识照开发板实测宿主 12232 的原行。进程号用 12232：开关写下之后的几行（待确认、到达、建台、首帧）
+# 取 arrive-board\logs.txt 里开发板实测的 12232 原行，接在这几行之后。时刻与线程号是假设值。
+VMONLOG rk3588idd-12232.log 03:10:58.100 D0_ENTRY
+VMONLOG rk3588idd-12232.log 03:10:58.107 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-12232.log 03:10:58.120 VMON arrival (presence=0: reported without reading the connected mask)
+VMONLOG rk3588idd-12232.log 03:10:58.130 MONITOR_CREATE 0x00000000 slot=0 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-12232.log 03:10:58.140 MONITOR_ARRIVE 0x00000000 slot=0 OsAdapterLuid=00000000:031a0d1d OsTargetId=256
+VMONLOG rk3588idd-12232.log 03:10:58.141 VMON config applied gen=0 presence=0 count=1 mode=1920x1080@60 reported=1
+VMONLOG rk3588idd-12232.log 03:10:58.142 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change); display change notification armed, the same timer stays as fallback
+VMONLOG rk3588idd-12232.log 03:11:01.200 RUN enter tid=10804 slot=0
+VMONLOG rk3588idd-12232.log 03:11:01.210 FIRST_FRAME mode=dxgi tid=10804 slot=0
+VMONLOG rk3588idd-12232.log 03:11:20.100 VMON config observed presence=1 count=1 mode=1920x1080@60 read_failed=0 status=0x00000000 source presence=missing/type 0 count=missing/type 0 mode=missing/type 0 (reconcile queued)
+VMONLOG rk3588idd-12232.log 03:11:20.101 VMON config gen=1 presence=1 count=1 mode=1920x1080@60 (changed: presence)
+VMONLOG rk3588idd-12232.log 03:11:20.102 VMON config applied gen=1 presence=1 count=1 mode=1920x1080@60 reported=1
+VMONLOG rk3588idd-12232.log 03:11:20.110 VMON departure (connected mask 0x00000003)
+VMONLOG rk3588idd-12232.log 03:11:20.111 MONITOR_STOP slot=0: waiting for the processing thread
+VMONLOG rk3588idd-12232.log 03:11:20.130 RUN exit tid=10804
+VMONLOG rk3588idd-12232.log 03:11:20.131 MONITOR_DEPART begin slot=0: processing thread stopped
+VMONLOG rk3588idd-12232.log 03:11:20.180 MONITOR_DEPART 0x00000000 slot=0 (the monitor object is void after departure)

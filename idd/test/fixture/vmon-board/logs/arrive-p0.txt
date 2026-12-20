@@ -1,0 +1,14 @@
+# 假设值：宿主 12232 启动时 Presence 1、HDMI 口接着显示器（不报台），运行中由 vmon-config.ps1 改成 Presence 0。
+# 启动的几行照开发板实测宿主 4308 的写法；"VMON config gen=1 … (changed: presence)" 按 idd\rk3588idd.cpp 的
+# VmonConfigTick 的格式串写；MONITOR_CREATE、MONITOR_ARRIVE、RUN enter、FIRST_FRAME 是开发板实测 12232 的原行
+# （那次是 Presence 1 下的到达，台号、模式与标识与 Presence 0 相同）。
+VMONLOG rk3588idd-12232.log 03:10:58.100 D0_ENTRY
+VMONLOG rk3588idd-12232.log 03:10:58.107 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-12232.log 03:10:58.139 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-12232.log 03:10:58.141 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-12232.log 03:11:30.970 VMON config gen=1 presence=0 count=1 mode=1920x1080@60 (changed: presence)
+VMONLOG rk3588idd-12232.log 03:11:30.978 MONITOR_CREATE 0x00000000 slot=0 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-12232.log 03:11:30.986 MONITOR_ARRIVE 0x00000000 slot=0 OsAdapterLuid=00000000:031a0d1d OsTargetId=256
+VMONLOG rk3588idd-12232.log 03:11:30.988 VMON config applied gen=1 presence=0 count=1 mode=1920x1080@60 reported=1
+VMONLOG rk3588idd-12232.log 03:11:34.088 RUN enter tid=11532 slot=0
+VMONLOG rk3588idd-12232.log 03:11:34.091 FIRST_FRAME mode=dxgi tid=11532 slot=0

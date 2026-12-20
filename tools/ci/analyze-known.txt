@@ -1,0 +1,156 @@
+# host-ci.py --analyze 的已知告警表：tools/ci/host-ci.py 放过这里列出的 MSVC /analyze 告警，不判 FAIL，在汇总里计数。
+# 每行：<仓库相对路径> <告警码> <函数> <条数> <判定与理由>，字段用空白分隔，判定与理由占到行尾。
+# 不写行号：同一文件、告警码与函数下去重后的告警不超过条数时放过，超过时这一组全部判 FAIL（分不出哪条是新的）。
+# 函数取自 cl 写在目标文件旁的 <名字>.nativecodeanalysis.xml。规则与维护见
+# docs/testing/conformance/static-analysis/README.md 的"已知告警表"一节。只录入已判为误报的告警。
+driver/vmpolicy.h C6385 RkgPvTextDec 1 误报：V 是 uint32_t，十进制最多 10 位，do…while 每次除以 10、至多执行 10 次，结束时 N 在 1～10 之间，随后读 D[--N] 的下标都在 0～9 之内，分析器推不出这个上界。
+driver/bstor.c C6320 RkgBstorViewLockRange 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获探测异常，块内取异常码并拒绝；常量过滤器是设计选择。
+driver/dispout_blt.c C6054 RkgDispBltSurfaceOk 1 误报：*Why 只被赋成字符串字面量（自带结尾符），分析器把 _Out_ PCSTR * 当成要填写字符缓冲。
+driver/dispout_dp.c C6385 RkgDpReadEdid 1 误报：edid 缓冲 512 字节（RKG_DP_EDID_MAX=512），RkgDpCalcEdidBlocks 已按 512/128 把块数封顶到 4，写入不超过 512 字节。
+driver/dispout_dp.c C6386 RkgDpDpcdRead 1 误报：chunk 取 min(RKG_DP_AUX_MAX_BYTES, Size-done)，写到 Buffer+done 的末字节不超过 Size。
+driver/dispout_dp.c C6386 RkgDpAuxRead 1 误报：chunk 取 min(RKG_DP_AUX_MAX_BYTES, Size-done)，写到 Buffer+done 的末字节不超过 Size。
+driver/dispout_dp.c C6386 RkgDpI2cTransfer 1 误报：chunk 取 min(RKG_DP_AUX_MAX_BYTES, ReadLen-read)，写到 ReadBuf+read 的末字节不超过 ReadLen。
+driver/dispout_dp.c C6001 RkgDpDpcdRead 1 误报：读方向的请求只把数据写进 Buffer（RkgDpAuxOnce 的解包分支不读入参），传未初始化缓冲合法；_Inout_ 只是统一原型。
+driver/dispout_dp.c C6001 RkgDpAuxRead 1 误报：读方向的请求只把数据写进 Buffer（RkgDpAuxOnce 的解包分支不读入参），传未初始化缓冲合法；_Inout_ 只是统一原型。
+driver/dispout_dp.c C6001 RkgDpI2cTransfer 1 误报：读方向的请求只把数据写进 ReadBuf（RkgDpAuxOnce 的解包分支不读入参），传未初始化缓冲合法；_Inout_ 只是统一原型。
+driver/dispout_dp.c C6001 RkgDpEdidReadBlock 1 误报：EDID 读方向的请求只把数据写进 Buffer（RkgDpAuxOnce 的解包分支不读入参），传未初始化缓冲合法；_Inout_ 只是统一原型。
+driver/dispout_dpaux.c C6385 RkgDpAuxiI2cIoTransmission 1 误报：write 缓冲 132 字节（RKG_DPAUX_WRITE_MAX=128+4），RkgDpCalcI2cIoPlan 已把写段长度封顶到偏移 4 加 128，writeLen 不会超出。
+driver/dispout_dpconn.c C6014 RkgDpConnBind 1 误报：targetNotify 在发布失败时由 RkgDpConnBindCleanup 注销，发布成功时转存 Conn->TargetNotify，两条路径都不漏。
+driver/dispout_flip.c C6101 RkgDispVsyncFill 1 误报：Info3 只在 RKG_DDI_LEVEL>=30 的 MPO3 分支写；本构建 DDI 低于 30，两处调用方都把整组预清零，通知只读 Data。
+driver/dispout_hdmiqp.c C6054 RkgDispHdmiQpVsiEndCheck 1 误报：*Why 只被赋成字符串字面量（自带结尾符），分析器把 _Out_ PCSTR * 当成要填写字符缓冲。
+driver/dispout_hpd.c C6386 RkgDispHpdApplyEdidTest 1 误报：Len 在 1705 行已按 RKG_DISP_EDID_TEST_MAX_BYTES(512) 封顶，目标缓存 Edid 同为 512 字节。
+driver/dispout_mode.c C6385 RkgDispPowerStep 1 误报：入口已按 Port >= RKG_DISP_PORT_COUNT 或端口不在 PortMask 里拒绝，RkgDispPortHw 的下标只可能落在数组内。
+driver/dispout_vidpn.c C6385 RkgDispCommitRefreshRate 1 误报：RkgDispSourceCount 按约定返回 0～RKG_DISP_SRC_COUNT，Source < SrcCount 保证下标在 Src 数组内。
+driver/dispout_vidpn.c C6385 RkgDispEnumVidPnCofuncModality 1 误报：只有 RkgDispTargetModeTable 认为目标号有效（EdidCount != 0）才进这一支，目标下标已由该函数核对；同路径 3208 行也按 RKG_DISP_TGT_COUNT 判过。
+driver/dispout_vop2.c C6054 RkgDispVp0CommitGroup 1 误报：*Why 只被赋成字符串字面量（自带结尾符），分析器把 _Out_ PCSTR * 当成要填写字符缓冲。
+driver/group.c C6014 RkgGroupBuild 1 误报：失败路径 RkgGroupPut(G) 进释放链，RkgGroupFree 释放 X 与已建 KBO（含 Vm 引用）。
+driver/heap.c C28197 RkgHeapPoolCreate 1 误报：两个失败分支都调 RkgHeapPoolFree(Pool)，释放池与已建 BO；分析器未跟到该函数释放。
+driver/hwq.c C28112 RkgDxgkNotifyFocusPresent 1 误报：Calls 只作日志限流计数，偶发多写或少写一行不影响契约；不与其它状态配对。
+driver/hwq.c C6320 RkgDxgkCreateHwContext 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获探测异常，块内取异常码并拒绝；常量过滤器是设计选择。
+driver/hwq.c C6320 RkgDxgkCreateHwQueue 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获探测异常，块内取异常码并拒绝；常量过滤器是设计选择。
+driver/log.c C6386 GpuLogWrite 1 误报：RtlStringCbVPrintfA 的 cbDest 是 sizeof(Line)-Prefix-1，最多写 cbDest-1 个字符，Len 最大 sizeof(Line)-2，追加换行与结尾符后仍不越界。
+driver/mmu.c C6386 GpuQueryMcuRead 1 误报：McuPtReadRangeOk 要求 Length 是 4 的倍数，循环按 4 递增，Out+Off 每次写 4 字节都在 Length 内。
+driver/paging.c C6320 RkgPgPtLock 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获 MmProbeAndLockPages 的探测异常，块内取异常码并拒绝这条记录；常量过滤器是设计选择。
+driver/vdec.c C28197 RkgVidSubmit 1 误报：J 在 6725 行的失败分支 ExFreePoolWithTag(J) 释放；分析器未跟到该分支。
+driver/vdec.c C6320 RkgVidSubmit 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获探测异常，块内置 Copied=FALSE 并拒绝；常量过滤器是设计选择。
+driver/vm.c C6014 RkgVmMapKernel 1 误报：所有失败路径都汇到 MapKernelFail，1405 行 ExFreePoolWithTag(K) 释放。
+driver/acpi.c C6101 GpuPowerDown 1 AcpiResult 只在下电走 ACPI 路径时读，Step 只在失败路径读；两条路径各自写自己的出参，调用方按 Path 与返回值取用。
+driver/alloc.c C6387 RkgDxgkGetStandardAllocationDriverData 1 Dev 由 DDI 入口判过非空（hAdapter 为空直接拒绝），后面的日志包装不会拿空指针。
+driver/ddi.c C28182 RkgDxgkSetVirtualMachineData 1 误报：走到 ddi.c 的 RkgLockAcquire(&W->ProcessLock) 与 GUID *G = Args->pVmGuid 之前，vmpolicy.h 的 RkgPvSvmdReject 已在 HaveGuid 为 0 时返回 4、本函数随即返回 STATUS_INVALID_PARAMETER，所以 G 与 Args->pVmGuid 非空；分析器看不进这个纯函数。
+driver/ddi.c C28182 RkgHwqExecGdiRecord 1 误报：Rec = (PRKG_DISP_BLT_REC)PrivData 只在 hwq_calc.c 的 RkgHwqGdiRecordPlan 给出 RKG_HWQ_GDI_EXEC 时执行，而 EXEC 要求 PrivBytes >= sizeof(RKG_DISP_BLT_REC) 且从 PrivData 读到的魔数对得上（PrivData 为空时魔数读不到，判 NOP）；后面的两处解引用还在 __try 里。
+driver/ddi.c C28183 RkgHwqExecGdiRecord 1 误报：同上路径——传给 RtlCopyMemory 的源 Rec 由 RkgHwqGdiRecordPlan 的 EXEC 档保证非空（PrivBytes >= sizeof(RKG_DISP_BLT_REC)），且这次拷贝在 __try 里。
+driver/ddi.c C6011 RkgDxgkCalibrateGpuClock 2 误报：video_calc.h 的 RkgVidCalibrateSupported 给出的四种拒绝原因（ADAPTER/OUT/NODE/ENGINE）在 switch 里各自 return，能往下走到 Dev->Eng 与 RtlZeroMemory(pClockCalibration, ...) 就说明 Dev 与 pClockCalibration 都非空；分析器看不进这个纯函数。
+driver/ddi.c C6011 RkgDxgkSetVirtualMachineData 2 误报：W 与 Args->pVmGuid 由入口的 vmpolicy.h RkgPvSvmdReject 判过——WorkerKnown 为 0 返回 2、HaveGuid 为 0 返回 4，都在返回 STATUS_INVALID_PARAMETER 之前，所以 RkgLockAcquire(&W->ProcessLock) 与 *Args->pVmGuid 的 W、pVmGuid 非空；分析器看不进这个纯函数。
+driver/ddi.c C6101 RkgPbltRegCopy 1 误报：*Reg 只在 C->PBltValid 为真（即返回 TRUE）时写，调用方（ddi.c 的 RkgDxgkPresentStub 与 Escape 的呈现登记路径）按返回值读 *Reg；返回 FALSE 表示这个上下文没登记过，出参不写。
+driver/ddi.c C6320 RkgCreateUserContext 1 误报：__except (EXCEPTION_EXECUTE_HANDLER) 是有意捕获读调用方私有数据的探测异常（RtlCopyMemory(&Priv, A->pPrivateDriverData, sizeof(Priv))），块内取 GetExceptionCode() 记原因并 goto Reject；常量过滤器是设计选择。
+driver/ddi.c C6320 RkgCreateVideoContext 1 误报：__except (EXCEPTION_EXECUTE_HANDLER) 是有意捕获读调用方私有数据的探测异常（RtlCopyMemory(&Priv, A->pPrivateDriverData, sizeof(Priv))，读到才置 Have = 1），块内按不可读拒绝并记原因；常量过滤器是设计选择。
+driver/ddi.c C6320 RkgHwqExecGdiFences 2 误报：两处 __except 都是有意捕获读写私有数据的探测异常（把 RKG_PAGING_REC 拷到栈上、把执行过的 Op 清成 NOP），块内分别置 Ok = FALSE 与只读注释，常量过滤器是设计选择。
+driver/ddi.c C6320 RkgHwqExecGdiRecord 4 误报：四处 __except 都是有意捕获读写私有数据的探测异常（读魔数与 Size、整条拷记录到栈上、执行记录、清 Magic），块内分别按无操作/执行失败处理，常量过滤器是设计选择。
+driver/ddi.c C6320 RkgLogBltOnAppContext 1 误报：__except (EXCEPTION_EXECUTE_HANDLER) 是有意捕获读用户态私有数据的探测异常（P->pPrivateDriverData 可能落在用户空间），块内写 ReadSt 并置 HeadLen = 0；常量过滤器是设计选择。
+driver/ddi.c C6322 RkgHwqExecGdiFences 1 误报：空 __except 块是有意的——私有数据只读时清不掉记录头的 Op，块内注释写了“同一条记录再来时登记表按重放处理，不再写”。
+driver/ddi.c C6322 RkgHwqExecGdiRecord 1 误报：空 __except 块是有意的——私有数据只读时清不掉 Magic，块内注释写了“登记已放掉，同一条记录再来时按未登记拒绝”。
+driver/ddi.c C6387 RkgDxgkCalibrateGpuClock 3 误报：Dev 与 pClockCalibration 由入口的 video_calc.h RkgVidCalibrateSupported 判过（四种拒绝都在 switch 里 return），传给 RkgVidNodeRefuse、RkgGpuRtpmEntryRefuse 与 RtlZeroMemory 的实参非空。
+driver/ddi.c C6387 RkgDxgkPresentStub 2 误报：pPresent 是 DDI 的 _Inout_ 入参、按契约非空；函数自己用 P = (pPresent != NULL) ? pPresent : &Zero 兜住空值，分析器因此以为后面传给 RkgDispPBltPresent / RkgDispBltPresent 的 pPresent 可能为 0。
+driver/ddi.c C6387 RkgDxgkSetVirtualMachineData 1 误报：Args->pVmGuid 由入口的 vmpolicy.h RkgPvSvmdReject 判过非空（HaveGuid 为 0 时返回 4 并随即返回 STATUS_INVALID_PARAMETER），传给 RtlCompareMemory 的实参非空。
+driver/device.c C28182 GpuThermalProvideInterface 1 误报：F 只在 Check == GPU_THERMAL_QI_OK 之后由 QueryInterface->Interface 赋值，而 GpuThermalQiCheck（driver/gputhermal.h:50）只有在 HaveBuffer（即 QueryInterface->Interface != NULL）且 Size >= sizeof(*F) 时才返回 OK；版本不符与缓冲不足两条拒绝路径已在 device.c 的 if (Check != GPU_THERMAL_QI_OK) 里提前 return，此时 F 必非空。分析器不穿 inline 函数的枚举返回值，把 F 当成可能为 0。
+driver/device.c C28183 GpuThermalProvideInterface 1 误报：RtlZeroMemory(F, sizeof(*F)) 的 F 与上一条同源（QueryInterface->Interface），非空由 GpuThermalQiCheck 的 HaveBuffer 判据（driver/gputhermal.h:50）在返回 OK 时保证，缓冲不足与版本不符的分支已提前 return；分析器推不出「OK 蕴含 Interface != NULL」。
+driver/device.c C6385 GpuParseResources 1 误报：可读 108 字节 = sizeof(Dev->Vid.IrqGsiv) = RKG_VID_IRQ_COUNT（27，driver/video.h:184）× 4；-4 来自 ULONG 的 (IrqResCount - 1u) 在 Count == 0 时回绕成 0xFFFFFFFF 的下标。该读只在 device.c:703 的 else if (IrqLine == RKG_VID_IRQ_LINE_BAD) 分支执行，IrqLine 由 RkgVidIrqResLine(Dev->Vid.IrqResCount)（device.c:698）算出，而 RkgVidIrqResLine(0) 返回 RKG_VID_IRQ_LINE_NONE（driver/video_calc.h:2745），Count == 0 永远到不了 BAD，故下标 >= 0；上界由 GpuVidIrqResource 的 Index >= RKG_VID_IRQ_COUNT 早退（device.c:390）与 RkgVidIrqResCount 的 max(Cur, Index+1) 保证 IrqResCount <= 27、下标 <= 26。分析器不穿 inline 的 RkgVidIrqResLine，推不出 BAD 蕴含 Count >= 1；该前提已由单测 test/core/test_vid_mmu.c:2889 钉住。
+driver/dispout_audio.c C6387 RkgDispAudioCallback 1 RkgDispAudioRefuse 内部对 Msg==NULL 有分支（只打印对象指针），声明里的 _In_ 比实现严。
+driver/dispout_audio.c C6387 RkgDispAudioStatusStore 1 同上：拒绝函数接受 NULL 消息，仅用于“没有消息可打印”的拒绝行。
+driver/dispout_blt.c C6101 RkgDispBltSurfaceOk 1 Why 只在返回 FALSE 时写拒绝原因；返回 TRUE 时调用方不读。
+driver/dispout_ctm.c C6101 RkgDispCtmMstAddr 1 Addr 只在返回非 0 时写；调用方按返回值决定是否用。
+driver/dispout_diag.c C28182 RkgDispDiagProvideInterface 1 尺寸/缓冲不足的分支已提前 return，走到 F=QueryInterface->Interface 时接口缓冲非空。
+driver/dispout_diag.c C28183 RkgDispDiagProvideInterface 1 尺寸/缓冲不足的分支已提前 return，走到 F=QueryInterface->Interface 时接口缓冲非空。
+driver/dispout_dp.c C28183 RkgDpI2cTransfer 2 WriteBuf/ReadBuf 由调用方保证非空，chunk 已按剩余长度封顶；指针加法不会越过缓冲。
+driver/dispout_dpconn.c C6101 RkgDpConnAcquireInterface 1 Interface 只在返回 TRUE（已绑定）时写；调用方先看返回值。
+driver/dispout_eld.c C6101 RkgDispEldBuildPort 1 Info/Eld 在成功路径写满；无 EDID/参数不合格时清 Info 并返回 FALSE。
+driver/dispout_flip.c C6011 RkgDispSetVidPnSourceAddress 1 SetVidPnSourceAddress 的 DDI 入参契约非空；函数内对附加的可选字段另有判空。
+driver/dispout_flip.c C6101 RkgDispFlipDpTable 1 Out 只在返回非 0 时由写表填满；调用方按笔数使用。
+driver/dispout_flip.c C6101 RkgDispFlipRefuseMark 1 Plan 只在返回非 0 时写；调用方按返回值决定是否读。
+driver/dispout_flip.c C6387 RkgDispFlipRejectNote 1 hAlloc 允许为 NULL（分配记录查不到），RkgDispFlipTraceRecord 内部判空。
+driver/dispout_flip.c C6387 RkgDispFlipTraceOverlays 1 同上：跟踪记录接受空的分配句柄。
+driver/dispout_flip.c C6387 RkgDispMpo3Run 1 RkgDispMpoPublish 允许 Disp 为 NULL（显示关时只计数），函数内有判空。
+driver/dispout_hdmiqp.c C6101 RkgDispHdmiQpAudioRead 1 Value 只在返回 TRUE 时写；调用方按返回值读。
+driver/dispout_hdmiqp.c C6101 RkgDispHdmiQpCmuPeek 1 Cmu 只在返回 TRUE 时写；调用方按返回值读。
+driver/dispout_hdmiqp.c C6101 RkgDispHdmiQpVsiEndCheck 1 Why 只在返回 FALSE 时写原因；返回 TRUE 时调用方不读。
+driver/dispout_hdmiqp.c C6101 RkgDispHdmiQpVsiFrameSet 1 Skipped/Why 只在对应分支写；调用方按返回值与分支使用。
+driver/dispout_hdmiqp.c C6101 RkgDispHdmiQpVsiOff 1 Skipped 只在跳过分支写；调用方按返回值读。
+driver/dispout_hdptx.c C6101 RkgDispHdptxGrfCon0 1 Val 只在返回 TRUE 时写；映射失败时调用方不用。
+driver/dispout_hpd.c C28182 RkgDispHpdPort0DiscWorkRoutine 1 工作项只由 Kick 在 Dev 非空时分配并以 Dev 入队，回调时 Context 非空。
+driver/dispout_mode.c C6011 RkgDispPort1TryLocked 1 T 由 RkgDispCalcPort1NextTry 保证非空：Back/Fallback 为空时不会返回对应的 K。
+driver/dispout_mode.c C6011 RkgDispPowerProgram 2 Try/LitMode 由 RkgDispCalcPort0PowerOnNextTry 保证非空（请求模式与兜底都非空）。
+driver/dispout_mode.c C6101 RkgDispModeWireSame 1 四个出参只在返回 FALSE（线路格式不同）时写，调用方只在 FALSE 读。
+driver/dispout_mode.c C6387 RkgDispModeRestoreBody 1 Where 由调用方给字符串字面量，非空。
+driver/dispout_mpo.c C6001 RkgDispMpoFlipPrepare 1 Pa 数组在进入这一支之前已按层填好；只有当前层对应的下标被读。
+driver/dispout_mpo_calc.c C6011 RkgDispCalcMpoCheck3 1 Pool 在进入这一支前已按池是否可用判过，空池不会走到桌面窗口分支。
+driver/dispout_pfn.c C6101 RkgDispPfnCalcTargetLine 1 Line 只在返回 TRUE 时由纯函数写；调用方按返回值读。
+driver/dispout_pwr.c C6387 RkgDispPwrFState 2 Dev 可为 NULL 且函数先判；Work 只在 PwrWork 非空且 Queue 置位时才排。
+driver/dispout_resume.c C6387 RkgDispResetIommuOff 1 RkgDxgkSynchronize 的回调不需要上下文，第三参可空。
+driver/dispout_vidpn.c C6101 RkgDispReadyPreferred 1 Out 只在返回非 0（找到模式）时写；调用方按返回值读。
+driver/dispout_vidpn.c C6387 RkgDispSetTargetContentType 1 RkgDispContentRejectNote 对 Disp==NULL 有分支（只写原因与目标号）。
+driver/dispout_vop2.c C6001 RkgDispCluster0Move 1 G 是栈上定长写表，只有 N 项被读；N=0 时下面的使用不读 G。
+driver/dispout_vop2.c C6001 RkgDispLayerBindCommon 1 同上：G 逐项填、N 追踪已填项，读出不超过 N。
+driver/dispout_vop2.c C6001 RkgDispVop2Settle 1 Pred 由写表生成函数按 N 填满，只有 N 项被读。
+driver/dispout_vop2.c C6101 RkgDispDeskGeomReadOk 1 Out 只在有完整记录时写；调用方按返回值读。
+driver/dispout_vop2.c C6101 RkgDispVop2AddrWrites 1 Out 由调用方给栈数组且非空；C6011 指同一指针的判空已在上层完成。
+driver/dispout_vop2.c C6101 RkgDispVop2DeskTableBuild 1 Out 在成功路径由写表填满；调用方按返回笔数使用。
+driver/dispout_vop2.c C6101 RkgDispVp0CommitGroup 1 Step/Why 只在返回 FALSE 时写；调用方只在 FALSE 读。
+driver/dispout_vop2.c C6101 RkgDispVp0DeskTable 1 Out 在成功路径由写表填满；调用方按返回笔数使用。
+driver/dispout_vop2.c C6101 RkgDispVp0MixWrites 1 Out 在返回非 0 时写满 4 笔；调用方按笔数使用。
+driver/dispout_wb.c C6101 RkgWbRead 1 OutBytes 在成功路径写；失败由 Why 说明，调用方按返回值读。
+driver/escape.c C6387 RkgEscDispFillDesk 1 同上：状态填充函数接受 NULL 显示上下文。
+driver/escape.c C6387 RkgEscDispFillMpo 1 Disp 是 _In_opt_；被调函数对 NULL 有分支（没有显示上下文时只回软件记录）。
+driver/escape.c C6387 RkgEscDispFillMpoDdi 1 同上：DDI 状态填充接受 NULL。
+driver/escape.c C6387 RkgEscDispLink 3 没有显示上下文时走“零值端口”分支；查询函数对 NULL 有分支。
+driver/escape.c C6387 RkgEscDispState 1 RkgDispHpdQueryConn 接受 NULL Disp（只回掩码 0）。
+driver/escape.c C6320 RkgEscBoCpuSync 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获 MmProbeAndLockPages 对调用者地址的探测异常，块内取异常码、释放 MDL 并拒绝；常量过滤器是设计选择。
+driver/gpu_rtpm.c C28182 gpuRtpmWorkRoutine 1 工作项只在 Dev 非空时分配并以 Dev 入队，回调时 Context 非空。
+driver/group.c C28182 RkgSchedEvictVmLocked 1 H 已判非空且 H->Vm==G->Vm；G 是入参（调用方已判）。
+driver/group.c C6011 RkgAckTimerFire 1 定时器创建时以 Eng 作 Context，到期回调 Context 非空。
+driver/group.c C6011 RkgGroupSuspendContext 1 S 指向槽记录（Eng->Slots[Slot].Susp），非空。
+driver/group.c C6011 RkgSchedSuspendPollLocked 1 RkgSuspPollAct 只在 G 非空时返回进入这一支的动作。
+driver/group.c C6387 RkgGroupAddHwQueue 1 RkgKboDestroy 接受 NULL（未建成的 BO 直接返回）。
+driver/hw.c C28112 GpuIrqLogAllow 1 误报：mIrqLogSec 只作引擎态 DPC 的日志限流窗口（当前开机秒）；GpuIrqLogAllow 里唯一的一处直接读只为取紧随其后 InterlockedCompareExchange64 的比较值、并由该 CAS 校验，其余计数与清零全经 Interlocked；窗口切换的竞态最多让某个窗口多放或少放几行日志，不与任何状态或判据配对，不影响契约。
+driver/hwq.c C28182 RkgDxgkSignalMonitoredFence 1 pDmaBufferPrivateData/DmaBuffer 非空且 PrivBytes/DmaBytes 足够才走到写记录路径；Hdr 由同一块缓冲加 Skip 得到。
+driver/hwq.c C28183 RkgDxgkSignalMonitoredFence 1 pDmaBufferPrivateData/DmaBuffer 非空且 PrivBytes/DmaBytes 足够才走到写记录路径；Hdr 由同一块缓冲加 Skip 得到。
+driver/hwq.c C6011 RkgDxgkCreateHwContext 3 DDI 入参 A 与 D 由 Dxgk 保证非空；组创建失败分支的 G 已判，H 的登记走同一对象。
+driver/hwq.c C6011 RkgDxgkCreateHwQueue 1 组路径保证 O.Group 非空（Path 由上下文类型定），失败分支先判 Q 再摘队列。
+driver/hwq.c C6387 RkgDxgkCreateHwContext 3 DDI 入参 A 与 D 由 Dxgk 保证非空；组创建失败分支的 G 已判，H 的登记走同一对象。
+driver/hwq.c C6387 RkgDxgkCreateHwQueue 2 组路径保证 O.Group 非空（Path 由上下文类型定），失败分支先判 Q 再摘队列。
+driver/hwq.c C6387 RkgDxgkSignalMonitoredFence 1 pDmaBufferPrivateData/DmaBuffer 非空且 PrivBytes/DmaBytes 足够才走到写记录路径；Hdr 由同一块缓冲加 Skip 得到。
+driver/iface.c C28182 GpuHwcSample 2 HwcRing 只在非空且容量够时才进入采样循环，环下标按 Count 取模。
+driver/log.c C6387 GpuLogRenameToGen 1 Us.Buffer 指向栈上 Name，RtlInitUnicodeString 后非空。
+driver/log.c C6387 GpuLogRotateLocked 1 H 只在 From==0 的分支使用；打开失败的分支已提前返回。
+driver/paging.c C28182 RkgPvVmWorkerCleanup 1 Vms[i] 只存 G->Vm 非空的项（RkgPvVmLifeAction 的 gate 已判）。
+driver/paging.c C28183 RkgPvVmWorkerCleanup 1 Vms[i] 只存 G->Vm 非空的项（RkgPvVmLifeAction 的 gate 已判）。
+driver/paging.c C6011 RkgPvVmGuestTeardown 1 W 在 UNLINK 动作成立时必非空，动作位由 RkgPvVmLifeAction 保证。
+driver/paging.c C6101 RkgPagingGpuRead 1 Buf 逐块写入；返回 0（第一页没映射）时调用方不用已写部分。
+driver/paging.c C6101 RkgPgReadPhys 1 Buf 只在返回 TRUE 时由 MmCopyMemory 写满。
+driver/paging.c C6101 RkgProcessVmOwnRecord 1 Guid/Secure 只在返回 TRUE（记录有效）时写。
+driver/paging.c C6101 RkgProcessVmRecord 1 Guid/Secure 只在返回 TRUE（记录有效）时写。
+driver/paging.c C6387 RkgDxgkCreateProcess 1 pProcessName 由 VmNameChars!=0 保证非空（RkgPvNameCharsFrom 已判）。
+driver/paging.c C6387 RkgPvVmGuestTeardown 1 W 在 UNLINK 动作成立时必非空，动作位由 RkgPvVmLifeAction 保证。
+driver/paging.c C6387 RkgPvVmWorkerCleanup 1 Vms[i] 只存 G->Vm 非空的项（RkgPvVmLifeAction 的 gate 已判）。
+driver/qai.c C28182 RkgQaiLogCall 1 仅 QUERYSEGMENT4 且输出缓冲够大时才解引用 Out。
+driver/qai.c C6001 RkgQaiUmdPrivate 1 D 由 RkgIo_DEVICE_INFO 填（_Inout_ 出参，入口即 RtlZeroMemory）；分析器未跟到跨文件写入。
+driver/qai.c C6101 RkgQaiApertureReady 1 Plan 只在页表建好时写；调用方按返回值与可空指针使用。
+driver/reset.c C6387 RkgWatchdogDpc 1 误报：Dpc 由 engine.c 的 KeInitializeDpc(&Eng->WatchdogDpc, RkgWatchdogDpc, Eng) 注册，回调时 Context 就是引擎，不会是 0。
+driver/submit.c C28182 RkgBindWatchDpc 1 误报：Dpc 由 engine.c 的 KeInitializeDpc(&Eng->BindWatchDpc, RkgBindWatchDpc, Eng) 注册，从 Context 取到的 Eng 不会是 0。
+driver/submit.c C28183 RkgBindWatchDpc 1 误报：同上，Eng 是 DPC 注册时的 Context，非空，传给 RkgEngineWake 合规。
+driver/submit.c C28197 RkgHwqSubmitToGdiQueue 2 误报：私有数据副本挂进 X->SysPrivCopy、作业 X 挂进 W->Subs 之后归执行路径，两者都由 RkgJobFree 释放（SysPrivCopy 在它里面 ExFreePoolWithTag）；分配失败的分支各自当场 ExFreePoolWithTag，分析器跟不到跨函数的归属转移。
+driver/submit.c C28197 RkgHwqSubmitToQueue 1 误报：作业 X 经 RkgJobLinkTail 挂进 W->Subs 后归调度线程，最后 RkgJobFree 释放；分配失败的分支没有可漏的对象。
+driver/submit.c C28197 RkgHwqSubmitToSystemQueue 2 误报：同 GDI 队列那条路：X->SysPrivCopy 与作业 X 都在 RkgJobFree 里释放（副本还可能先经 RkgPagingDropRecords 结束页表令牌）。
+driver/submit.c C6011 RkgHwqFaultPlanFor 1 误报：C.Job 只在这一支被解引用，该支要求 Pf.Action = RKG_PFP_RECORD_NEXT，它只来自 Pin.Where = RKG_PFP_AT_CLEARED；Pin.Where 只在 C.Job 非空且不是硬件队列作业时才取 RkgFaultWhereLocked 的结果，因此 C.Job 必非空。
+driver/submit.c C6011 RkgHwqSubmitToQueue 1 误报：Queue = NULL 只有系统 / GDI 上下文队列（RkgHwqQueuePath），它们在函数开头按 OwnerKind = CONTEXT 且 Queue = NULL 就返回；有组的队列由 RkgGroupAddHwQueue 给出队列号，Q 必非空。
+driver/submit.c C6011 RkgSchedPreemptCutLocked 1 误报：这一支要求 RkgPfCutHold 返回非 0，而该函数对 GroupFound = 0 直接返回 0，实参就是 (G != NULL) ? 1u : 0u。
+driver/submit.c C6320 RkgHwqGdiHead 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获私有数据的探测异常，读不到时按 0 处理；常量过滤器是设计选择。
+driver/submit.c C6320 RkgHwqSubmitToGdiQueue 2 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获私有数据的探测异常，块内释放副本并拒绝；常量过滤器是设计选择。
+driver/submit.c C6320 RkgHwqSubmitToQueue 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获私有数据的探测异常，块内取异常码并拒绝这一次提交；常量过滤器是设计选择。
+driver/submit.c C6320 RkgHwqSubmitToSystemQueue 1 误报：__except(EXCEPTION_EXECUTE_HANDLER) 是有意捕获分页命令表的探测异常，块内释放副本并拒绝；常量过滤器是设计选择。
+driver/submit.c C6322 RkgHwqSubmitToGdiQueue 1 误报：清原缓冲 magic 的 __try 只探测可写性（写不了就不清，块内注释写了后果），空 __except 块是有意为之。
+driver/vdec.c C28182 vidRstWorkRoutine 1 工作项只在 E 非空时分配并入队；重排前 VidRstWork 另有非空判据。
+driver/vdec.c C6011 RkgVidSubmit 1 D 由节点号查表保证非空（前面的引擎号已核）。
+driver/vdec.c C6011 vidJobDpcRun 1 FailSoftReset 非空由 RkgVidFailSoftRst 的第一个参数判过。
+driver/vdec.c C6387 vidRstWorkRoutine 1 工作项只在 E 非空时分配并入队；重排前 VidRstWork 另有非空判据。
+driver/video_rtpm.c C28182 vidRtpmWorkRoutine 1 工作项只在 Dev 非空时分配并以 Dev 入队。
+driver/vmmu.c C6101 RkgVidShadPageGet 1 Status 只在失败路径写；调用方只在返回 0 时读。

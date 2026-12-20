@@ -1,0 +1,16 @@
+; mjpgdec.def: exports of the hardware MJPEG decoder MFT DLL.
+; This file is ASCII and its comments are English on purpose.
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+;
+; The five names match the ones umdfwd\mftshim.c implements, so the ARM64X shim
+; (-Kind mft) can reuse this DLL as its ARM64 and x64 entity. The linker warns
+; LNK4104 for exports that should be private (the COM server entry names), hence
+; the PRIVATE suffix; the exported names stay the same, they are only left out
+; of the import library, which nothing uses.
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllGetActivationFactory PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE

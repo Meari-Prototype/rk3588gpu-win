@@ -1,0 +1,19 @@
+# Linux 来宾档的 x86_64 交叉文件：把本机 gcc/g++ 固定成目标工具链，产物与 Windows
+# 文档：VRT-LNX-PANVK
+# 构建分开。x86_64 这一档只用来在电脑上核对枚举与编译路径，不打包进驱动包。
+# 用法见 docs/virtualization/linux-guest/panvk-linux/design.md 的"meson 交叉文件"。
+
+[binaries]
+c     = 'gcc'
+cpp   = 'g++'
+ar    = 'ar'
+strip = 'strip'
+
+[properties]
+needs_exe_wrapper = false
+
+[host_machine]
+system     = 'linux'
+cpu_family = 'x86_64'
+cpu        = 'x86_64'
+endian     = 'little'

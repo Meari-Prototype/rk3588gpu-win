@@ -1,0 +1,5 @@
+Writing test log into C:\cts\run-smoke\logs\b0002.qpa
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.api.smoke.asm_triangle'..

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自定义 WPR 档：dwm 一侧的 ETW 事件，用于分辨直接翻转 / 独立翻转的决定。
+     为什么不用内置的 GPU 档：它同时开一大批 GPU 与系统 provider，采集重、事件混进很多无关内容。
+     本档只开三个用户态 provider：
+       Dwm-Core       dwmcore 的判定与转变（DISPLAYSURFACE_SWAPCHAINCANDIDATE、DIRECTFLIP_TRANSITION 等）；
+       Dwm-Redir      交换链的重定向呈现；
+       Dwm-Compositor 直接翻转前固定应用缓冲的 Pinning_Start / Pinning_Stop（Stop 带返回值），
+                      dwm 进入直接翻转后在同一帧退出时，用它分辨固定是否失败。
+     DxgKrnl 不在本档里，由 dflip-trace.ps1 另开 logman 会话采。原因：本档的事件收集器没有声明
+     NonPagedMemory，WPR 按分页内存建会话，内核态 provider 写不进分页内存的会话，
+     开发板实测采到 0 条 DxgKrnl 事件；内置 GPU 档给 DxgKrnl 写的是 NonPagedMemory="true"
+     （本机 wpr -exportprofile GPU 导出可见）。logman 单开的会话在板上已采到 21.7 万条。
+     写法照 umdlog.wprp（同一档名两档，内存档用 Base 指文件档；采集统一带 -filemode 走文件档）。
+     关键字全开（不写 Keywords = 全部）、级别 5（verbose）。 -->
+<!-- 文档：TST-HLP-SCRPT -->
+<WindowsPerformanceRecorder Version="1.0" Author="rk3588gpu" Company="rk3588gpu">
+  <Profiles>
+    <EventCollector Id="DFlipCollector" Name="DFlipCollector">
+      <BufferSize Value="256"/>
+      <Buffers Value="96"/>
+    </EventCollector>
+    <!-- Microsoft-Windows-Dwm-Core：合成器的直接翻转判定（dwmcore 的 COverlayContext / CDirectFlipInfo） -->
+    <EventProvider Id="DwmCore" Name="9E9BBA3C-2E38-40CB-99F4-9E8281425164" Level="5"/>
+    <!-- Microsoft-Windows-Dwm-Redir：交换链的重定向呈现（合成表面绑定、呈现历史） -->
+    <EventProvider Id="DwmRedir" Name="7D99F6A4-1BEC-4C09-9703-3AAA8148347F" Level="5"/>
+    <!-- Microsoft-Windows-Dwm-Compositor：固定 / 解除固定直接翻转缓冲（Pinning_Stop 的返回值） -->
+    <EventProvider Id="DwmCompositor" Name="044A9015-D96C-5DD1-0199-72D258325298" Level="5"/>
+    <Profile Id="DFlip.Verbose.File" Name="DFlip" Description="DWM events for direct flip / independent flip decisions" DetailLevel="Verbose" LoggingMode="File">
+      <Collectors>
+        <EventCollectorId Value="DFlipCollector">
+          <EventProviders>
+            <EventProviderId Value="DwmCore"/>
+            <EventProviderId Value="DwmRedir"/>
+            <EventProviderId Value="DwmCompositor"/>
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+    <!-- 采集不用这一档：只为让不带 -filemode 的 wpr 命令查得到档 -->
+    <Profile Id="DFlip.Verbose.Memory" Name="DFlip" Description="DWM events for direct flip / independent flip decisions (memory mode)" Base="DFlip.Verbose.File" DetailLevel="Verbose" LoggingMode="Memory"/>
+  </Profiles>
+</WindowsPerformanceRecorder>

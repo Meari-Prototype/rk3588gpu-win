@@ -1,0 +1,71 @@
+; gpu-win/mesa/tests/vkgfx/vert_vbo.spvasm：vkgfx 测试 3/4/5 的顶点着色器（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明；电脑与容器里都没有 glslang，本文件是唯一来源）：
+;   #version 450
+;   layout(location = 0) in vec3 in_pos;      /* NDC，z 给测试 4 的深度用 */
+;   layout(location = 0) out vec2 out_uv;
+;   void main() {
+;      gl_Position = vec4(in_pos.xy, 0.0, 1.0);
+;      out_uv = in_pos.xy * 0.5 + 0.5;
+;   }
+;
+; 要点：
+;   * 目标 vulkan1.1 → SPIR-V 1.3；接口表只列 Input/Output（in_pos、out_pos、out_uv）。
+;   * gl_Position 写到 BuiltIn Position 的 Output（内置变量不用 Location；命名 Output 才要 Location 装饰）。
+;   * 顶点属性只有 location 0 的 vec3；管线 stride 12（R32G32B32_SFLOAT，offset 0）。
+;   * gl_Position 的 z 恒 0：测试 3/5 没有深度附件，z 无意义；测试 4 要 z ≠ 0，
+;     但同一管线也用于测试 4——所以 z 取自属性：矩形/四边形顶点 z=0，深度三角 z=0.3/0.7。
+;   * out_uv = pos*0.5+0.5：测试 5 的全屏四边形插值出 [0,1] 的 uv（w 恒 1，无透视校正问题）；
+;     测试 3 的 frag_push 不消费它（顶点输出可以没有对应的片元输入）。
+;   * 不声明 push constant：颜色由 frag_push 直接读 push 常量，顶点不碰。
+;
+; 汇编与校验（容器 rock5t-accel-build 里的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.1 vert_vbo.spvasm -o vert_vbo.spv && spirv-val --target-env vulkan1.1 vert_vbo.spv
+;   python ../tools/spv2h.py vert_vbo.spv vert_vbo_spv.h vert_vbo_spv
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %in_pos %out_pos %out_uv
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %in_pos "in_pos"
+               OpName %out_pos "out_pos"
+               OpName %out_uv "out_uv"
+
+               ; ---- 装饰 ----
+               OpDecorate %in_pos Location 0
+               OpDecorate %out_pos BuiltIn Position
+               OpDecorate %out_uv Location 0
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+     %fn_void = OpTypeFunction %void
+       %float = OpTypeFloat 32
+     %v2float = OpTypeVector %float 2
+     %v3float = OpTypeVector %float 3
+     %v4float = OpTypeVector %float 4
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_ptr_Output_v2float = OpTypePointer Output %v2float
+         %f_0 = OpConstant %float 0
+       %f_half = OpConstant %float 0.5
+         %f_1 = OpConstant %float 1
+      %in_pos = OpVariable %_ptr_Input_v3float Input
+      %out_pos = OpVariable %_ptr_Output_v4float Output
+       %out_uv = OpVariable %_ptr_Output_v2float Output
+
+               ; ---- main ----
+       %main = OpFunction %void None %fn_void
+      %entry = OpLabel
+          %p = OpLoad %v3float %in_pos
+         %px = OpCompositeExtract %float %p 0
+         %py = OpCompositeExtract %float %p 1
+        %pos = OpCompositeConstruct %v4float %px %py %f_0 %f_1
+               OpStore %out_pos %pos
+         %hx = OpFMul %float %px %f_half
+         %ux = OpFAdd %float %hx %f_half
+         %hy = OpFMul %float %py %f_half
+         %uy = OpFAdd %float %hy %f_half
+         %uv = OpCompositeConstruct %v2float %ux %uy
+               OpStore %out_uv %uv
+               OpReturn
+               OpFunctionEnd

@@ -1,0 +1,21 @@
+Writing test log into C:\cts\run-fraction3\logs\b0009.qpa
+Warning: WGL not supported: Failed to load WGL extension functions
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.api.debug_utils.long_labels_video_decode'..
+  NotSupported (No matching queue found: findQueueFamilyIndexWithCaps(requiredCaps=0x20, excludedCaps=0x3) at vktTestCase.cpp:509)
+
+Test case 'dEQP-VK.api.driver_properties.driver_id_match'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.driver_properties.name_zero_terminated'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.device_init.create_instance_name_version.basic'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.device_init.create_instance_extension_name_abuse.basic'..
+  Pass (Pass, creating instances with unsupported extensions were rejected.)
+
+Test case 'dEQP-VK.api.device_init.create_multiple_devices.basic'..

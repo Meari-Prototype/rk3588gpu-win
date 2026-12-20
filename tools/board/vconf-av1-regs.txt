@@ -1,0 +1,12 @@
+# VID-REG-AV1:argon-regs 切片的名单：两段 Argon，每行 <套件>/<段名>，# 起到行尾是注释。
+# 给 tools/vconf/new-vconf-suite.ps1 -Names 用来生成套件包，再由 tools/vconf/zip-vconf-suite.py 打成上传件；
+# 开发板上以 run-vconf.ps1 -Mode decode 运行，整段 MD5 与上游套件定义的 result 比。
+# 挑选：在 Argon 的 CORE 套件里按 vdecprobe -scan -regs -mem 的写表找，条件写在每段上方；满足条件、扫描为 ok
+# 的段里取没有局部扭曲（寄存器 5 的 bit18）的一段，避开 docs/video/testing/conformance/testing.md 已登记的
+# 两种扭曲偏差。
+# 色度环路恢复单位 32：寄存器 19（0x04C）的 U 或 V 单位写 0、寄存器 18（0x048）同一平面的方式不为 0。
+# 72x300、10 位、6 帧，其中 2 帧如此；没有局部扭曲、参考缩放与超分辨率。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test656
+# 尺寸不同的 primary ref 的段图：寄存器 81（0x144）的段图读地址落在解码器级块的全 0 段图区。
+# 193x564、10 位、解 9 帧输出 5 帧，其中 2 帧如此；有参考缩放（7 帧），没有局部扭曲与超分辨率。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test219

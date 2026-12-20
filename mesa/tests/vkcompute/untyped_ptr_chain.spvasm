@@ -1,0 +1,83 @@
+; gpu-win/mesa/tests/vkcompute/untyped_ptr_chain.spvasm：vkcompute -untyped 的元素步长指针链（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL 无直接写法（SPV_KHR_untyped_pointers 由 SPIR-V 汇编给出）：
+;   layout(local_size_x = 64) in;
+;   layout(set = 0, binding = 0) readonly buffer In  { uint v[]; } inb;
+;   layout(set = 0, binding = 1) writeonly buffer Out { uint v[]; } outb;
+;   void main() { uint i = gl_GlobalInvocationID.x; outb.v[i] = inb.v[i] + 1u; }
+;
+; 要点：
+;   * 先用 OpUntypedAccessChainKHR 取输入块的第 0 项作为基指针，再用 OpUntypedPtrAccessChainKHR
+;     按 uint 的元素大小（4 字节）走 i 项，读 uint、加 1 写进输出缓冲的类型化访问链。
+;   * OpUntypedPtrAccessChainKHR 的"Element"操作数按数据类型的大小成倍加到地址上，等于 C 语言的
+;     类型化指针算术；与 CTS vktSpvAsmUntypedPointersTests.cpp 的 OP_PTR_ACCESS_CHAIN_VARIABLE_PTR 一组相同。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.3 untyped_ptr_chain.spvasm -o untyped_ptr_chain.spv
+;   spirv-val --target-env vulkan1.3 untyped_ptr_chain.spv
+;   python ../tools/spv2h.py untyped_ptr_chain.spv untyped_ptr_chain_spv.h vkcompute_untyped_ptr_chain_spv
+               OpCapability Shader
+               OpCapability UntypedPointersKHR
+               OpCapability VariablePointersStorageBuffer
+               OpExtension "SPV_KHR_untyped_pointers"
+               OpExtension "SPV_KHR_variable_pointers"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID %inb %outb
+               OpExecutionMode %main LocalSize 64 1 1
+               OpName %main "main"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %In "In"
+               OpMemberName %In 0 "v"
+               OpName %inb "inb"
+               OpName %Out "Out"
+               OpMemberName %Out 0 "v"
+               OpName %outb "outb"
+
+               ; ---- 装饰 ----
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %untyped_stride4 ArrayStride 4
+               OpDecorate %rta_uint ArrayStride 4
+               OpDecorate %In Block
+               OpMemberDecorate %In 0 Offset 0
+               OpDecorate %inb DescriptorSet 0
+               OpDecorate %inb Binding 0
+               OpDecorate %inb NonWritable
+               OpDecorate %Out Block
+               OpMemberDecorate %Out 0 Offset 0
+               OpDecorate %outb DescriptorSet 0
+               OpDecorate %outb Binding 1
+               OpDecorate %outb NonReadable
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+        %fnv = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%_ptr_Input_uint = OpTypePointer Input %uint
+       %uint_0 = OpConstant %uint 0
+       %uint_1 = OpConstant %uint 1
+   %rta_uint = OpTypeRuntimeArray %uint
+         %In = OpTypeStruct %rta_uint
+        %Out = OpTypeStruct %rta_uint
+%_ptr_StorageBuffer_Out = OpTypePointer StorageBuffer %Out
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+%untyped_ptr = OpTypeUntypedPointerKHR StorageBuffer
+%untyped_stride4 = OpTypeUntypedPointerKHR StorageBuffer
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %inb = OpUntypedVariableKHR %untyped_ptr StorageBuffer %In
+       %outb = OpVariable %_ptr_StorageBuffer_Out StorageBuffer
+
+               ; ---- main ----
+       %main = OpFunction %void None %fnv
+      %entry = OpLabel
+     %p_gidx = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+          %i = OpLoad %uint %p_gidx
+       %base = OpUntypedAccessChainKHR %untyped_stride4 %In %inb %uint_0 %uint_0
+          %p = OpUntypedPtrAccessChainKHR %untyped_ptr %uint %base %i
+          %x = OpLoad %uint %p
+          %y = OpIAdd %uint %x %uint_1
+       %opv = OpAccessChain %_ptr_StorageBuffer_uint %outb %uint_0 %i
+               OpStore %opv %y
+               OpReturn
+               OpFunctionEnd

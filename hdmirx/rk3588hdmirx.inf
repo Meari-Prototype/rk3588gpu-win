@@ -1,0 +1,114 @@
+; rk3588hdmirx.inf: installation information of rk3588hdmirx.sys, the HDMI input capture
+; driver (AVStream miniport) for the ACPI device HRX0 (_HID RKCP3008). ASCII only.
+; Comments in this file are intentionally kept in English: the file must stay ASCII (project style rule).
+; tools\build.ps1 rewrites the DriverVer line (yesterday's date, build version) and runs
+; infverif on the stamped copy, same as the two GPU driver INFs.
+; The filter registers four device interface classes: the private category
+; (HRX_CAP_CATEGORY_PRIVATE in hdmirx\hrx_diag.h, hrxdiag opens the filter through it) and
+; the three camera categories (KSCATEGORY_VIDEO_CAMERA, KSCATEGORY_VIDEO, KSCATEGORY_CAPTURE;
+; camera apps, Media Foundation and DirectShow enumerate the device through them). Each
+; AddInterface below matches one category of hrx_filter.c's HrxFilterDescriptor with the
+; reference string GLOBAL that hrx_driver.c passes to KsCreateFilterFactory. The three
+; standard interface keys carry the ksproxy CLSID {17CCA71B-ECD7-11D0-B908-00A0C9223196}
+; and the friendly name; the private interface key carries a FriendlyName only, no proxy
+; CLSID (avstream/design.md "INF and installation").
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Camera
+ClassGuid   = {ca3e7ab9-b4c3-4ae6-8251-579ef933890f}
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588hdmirx.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir       = 13                        ; driver store (run from there)
+rk3588hdmirx.CopyFiles = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588hdmirx.sys = 1
+
+[rk3588hdmirx.CopyFiles]
+rk3588hdmirx.sys
+
+[Manufacturer]
+%Mfg% = Hrx, NTARM64.10.0...16299
+
+[Hrx.NTARM64.10.0...16299]
+%Hrx.DeviceDesc% = Hrx_Device, ACPI\RKCP3008
+
+[Hrx_Device]
+Include  = ks.inf, kscaptur.inf
+Needs    = KS.Registration, KSCAPTUR.Registration.NT
+CopyFiles = rk3588hdmirx.CopyFiles
+
+; Interfaces: one entry per registered device interface class, reference string GLOBAL
+; (the same string the filter factory is created with). The private category gets no
+; proxy CLSID: hrxdiag opens the filter through the interface path directly. The three
+; standard categories point ksproxy at the filter (same entries as the avshws sample INF).
+
+[Hrx_Device.Interfaces]
+AddInterface = %Hrx.Category.Private%,"GLOBAL",Hrx_Private_Interface,0
+AddInterface = %KSCATEGORY_VIDEO_CAMERA%,"GLOBAL",Hrx_Camera_Interface,0
+AddInterface = %KSCATEGORY_VIDEO%,"GLOBAL",Hrx_Video_Interface,0
+AddInterface = %KSCATEGORY_CAPTURE%,"GLOBAL",Hrx_Capture_Interface,0
+
+[Hrx_Private_Interface]
+AddReg = Hrx_Private_Interface.Reg
+
+[Hrx_Private_Interface.Reg]
+HKR, , FriendlyName, , "ROCK 5T HDMI Input"
+
+[Hrx_Camera_Interface]
+AddReg = Hrx_Camera_Interface.Reg
+
+[Hrx_Camera_Interface.Reg]
+HKR, , CLSID, , %Proxy.CLSID%
+HKR, , FriendlyName, , %Hrx.DeviceDesc%
+
+[Hrx_Video_Interface]
+AddReg = Hrx_Video_Interface.Reg
+
+[Hrx_Video_Interface.Reg]
+HKR, , CLSID, , %Proxy.CLSID%
+HKR, , FriendlyName, , %Hrx.DeviceDesc%
+
+[Hrx_Capture_Interface]
+AddReg = Hrx_Capture_Interface.Reg
+
+[Hrx_Capture_Interface.Reg]
+HKR, , CLSID, , %Proxy.CLSID%
+HKR, , FriendlyName, , %Hrx.DeviceDesc%
+
+[Hrx_Device.Services]
+AddService = rk3588hdmirx, 0x00000002, Hrx_Service
+
+[Hrx_Service]
+DisplayName   = %Hrx.DeviceDesc%
+ServiceType   = %SERVICE_KERNEL_DRIVER%
+StartType     = %SERVICE_DEMAND_START%
+ErrorControl  = %SERVICE_ERROR_NORMAL%
+ServiceBinary = %13%\rk3588hdmirx.sys
+
+[Strings]
+; non-localizable
+SERVICE_KERNEL_DRIVER  = 1
+SERVICE_DEMAND_START   = 3
+SERVICE_ERROR_NORMAL   = 1
+Hrx.Category.Private   = "{4C51C988-2997-4B8C-955D-8050FB10FEF7}"
+Proxy.CLSID            = "{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_VIDEO_CAMERA = "{E5323777-F976-4f5b-9B55-B94699C46E44}"
+KSCATEGORY_VIDEO        = "{6994AD05-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_CAPTURE      = "{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+
+; localizable
+Provider      = "ROCK5T local"
+Mfg           = "Meari"
+DiskName      = "rk3588hdmirx"
+Hrx.DeviceDesc = "ROCK 5T HDMI Input"

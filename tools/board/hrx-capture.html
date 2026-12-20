@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!--
+  hrx-capture.html：HDMI 采集设备的 Edge 测试页（Media Foundation 的 getUserMedia 路径，
+  avstream/design.md 的"标准属性"与 avstream/testing.md 的开发板步骤）。
+
+  用法：Edge 打开本文件（可带 URL 参数）。页面列出视频输入设备并自动选中友好名为
+  ROCK 5T HDMI Input 的设备，随即以 getUserMedia 的理想约束打开它。URL 参数（由
+  tools/board/hrx-check.ps1 按锁定的时序带出）：
+    width   宽（理想值，缺省 1920）
+    height  高（理想值，缺省 1080）
+    scan    p（逐行）或 i（隔行）；隔行时调用方传的是交帧率（场率 ÷ 2），页面只记录，不
+            再折算（浏览器没有隔行约束）
+    fps     帧率（理想值，缺省 60；隔行时是交帧率）
+  首次打开先经一次授权（相机权限）；授权前枚举不到设备名，先用缺省设备打开，授权后再
+  按名字改选。失败时按页面上的 "Open" 按钮重试。
+
+  窗口标题（document.title）：每秒写一行，固定前缀 HRXCAP，其后是三行读数，供会话 1 的
+  脚本按标题判（标题不是画面，页面可见内容与颜色不变）：
+    HRXCAP Settings: <width>x<height> @ <frameRate> | Track delivered: <n> fps |
+    Track total: <n> fps, discarded <d>
+  浏览器没有 videoTrack.stats 时后两项写 "not supported"；打开后第一秒写 "measuring"。
+
+  绘制的内容与更新频率（只画固定图样，不闪烁；规则见 docs/testing/display-safety.md）：
+  - 一个 <video> 元素显示采集到的输入图像；画面内容来自信号源，页面本身不生成任何图像。
+  - 六行固定位置与固定颜色的文字（英文，板上脚本的输出一律英文）：
+    1. Status：打开与否及失败原因，只在打开与出错的那一次变化。
+    2. Resolution：<video> 的实际分辨率，每 1 秒更新一次。
+    3. Settings：videoTrack.getSettings() 的宽、高与帧率，即浏览器协商到的值；每次打开
+       成功后写一次，其余时间不变。
+    4. Presented：浏览器送去合成的帧率，取 requestVideoFrameCallback 元数据里
+       presentedFrames 的差值。它受浏览器合成与显示刷新影响，不等于驱动的交帧率。
+    5. Track delivered：轨道交给接收端（这里是 <video>）的帧率，取
+       videoTrack.stats.deliveredFrames 的差值。
+    6. Track total：轨道从采集源处理过的帧率（totalFrames 的差值），以及同一间隔内为凑
+       目标帧率而丢弃的帧数（discardedFrames 的差值）。
+    浏览器没有 videoTrack.stats 时第 5、6 两行都写 "track stats: not supported by this
+    browser"。第 4～6 行每 1 秒更新一次；帧率按两次刷新之间实际经过的时间折算成每秒帧数
+    并取整（定时器在主线程繁忙时会晚到，直接用差值会把晚到的那一秒算多），丢弃数是该间隔
+    内的原始差值。每次打开后的第一秒只取基准，显示 "measuring"。
+  - 深灰背景、白色文字，样式固定；页面没有任何颜色交替、闪烁内容或动画。
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HDMI capture test</title>
+<style>
+  /* 样式固定不变：深灰背景、白色文字，无动画、无过渡、无颜色变化。 */
+  html, body {
+    background: #202020;
+    color: #f0f0f0;
+    font: 16px/1.6 "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 16px;
+  }
+  video {
+    display: block;
+    width: 960px;
+    max-width: 100%;
+    background: #000000;
+  }
+</style>
+</head>
+<body>
+<video id="preview" autoplay playsinline muted></video>
+<p>
+  <label for="device">Device</label>
+  <select id="device"></select>
+  <button id="open" type="button">Open</button>
+</p>
+<p id="status">Status: enumerating devices</p>
+<p id="resolution">Resolution: not opened</p>
+<p id="settings">Settings: not opened</p>
+<p id="presented">Presented: not opened</p>
+<p id="delivered">Track delivered: not opened</p>
+<p id="total">Track total: not opened</p>
+<script>
+'use strict';
+
+// 要选的设备：过滤器接口键的 FriendlyName（avstream/reference.md 的"INF 与设备接口"）。
+const DEVICE_LABEL = 'ROCK 5T HDMI Input';
+
+// 窗口标题的前缀（hrx-check.ps1 按它从本次 Edge 的窗口标题里认出这一页）。
+const TITLE_PREFIX = 'HRXCAP';
+
+// URL 参数：调用方传锁定到的宽、高、扫描方式与交帧率（隔行时已折半）。缺省值供手开页面时用。
+const params = new URLSearchParams(window.location.search);
+function numberParam(name, fallback) {
+  const value = Number(params.get(name));
+  return (params.get(name) !== null && Number.isFinite(value) && value > 0) ? value : fallback;
+}
+const TARGET = {
+  width: numberParam('width', 1920),
+  height: numberParam('height', 1080),
+  scan: (params.get('scan') === 'i') ? 'i' : 'p',
+  frameRate: numberParam('fps', 60),
+};
+
+const video = document.getElementById('preview');
+const deviceBox = document.getElementById('device');
+const openButton = document.getElementById('open');
+const statusLine = document.getElementById('status');
+const resolutionLine = document.getElementById('resolution');
+const settingsLine = document.getElementById('settings');
+const presentedLine = document.getElementById('presented');
+const deliveredLine = document.getElementById('delivered');
+const totalLine = document.getElementById('total');
+
+let activeStream = null;      // 当前打开的 MediaStream（重开时先停旧的轨道）
+let activeDeviceId = null;    // 当前打开的设备；null = 缺省设备（授权前的首次打开）
+let activeTrack = null;       // 当前打开的视频轨道（读 getSettings() 与 stats）
+let latestPresented = null;   // 最近一次 requestVideoFrameCallback 元数据的 presentedFrames
+let lastSample = null;        // 上一次每秒刷新时的计数快照；null = 打开后还没有取基准
+
+const TRACK_STATS_UNSUPPORTED = 'track stats: not supported by this browser';
+
+function setStatus(text) {
+  statusLine.textContent = 'Status: ' + text;
+}
+
+// 列出视频输入设备填进下拉框；返回友好名含 DEVICE_LABEL 的那台的 deviceId（没有时 null）。
+// 授权之前各设备的 label 为空字符串，此时匹配不到（由调用方按缺省设备先打开）。
+async function listDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  deviceBox.textContent = '';
+  let matched = null;
+  for (const d of devices) {
+    if (d.kind !== 'videoinput') {
+      continue;
+    }
+    const option = document.createElement('option');
+    option.value = d.deviceId;
+    option.textContent = d.label || ('device ' + d.deviceId);
+    deviceBox.appendChild(option);
+    if (d.label.indexOf(DEVICE_LABEL) >= 0) {
+      matched = d.deviceId;
+    }
+  }
+  if (matched !== null) {
+    deviceBox.value = matched;
+  }
+  return matched;
+}
+
+// 打开一台设备：给 deviceId 时按它，否则用缺省设备。约束是 URL 参数给的锁定时序的理想值
+//（宽、高、交帧率），浏览器协商别的时序时由调用脚本按 Settings 行判。
+async function openDevice(deviceId) {
+  const constraints = {
+    width: { ideal: TARGET.width },
+    height: { ideal: TARGET.height },
+    frameRate: { ideal: TARGET.frameRate },
+  };
+  if (deviceId) {
+    constraints.deviceId = { exact: deviceId };
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ video: constraints });
+  if (activeStream !== null) {
+    activeStream.getTracks().forEach((track) => { track.stop(); });
+  }
+  activeStream = stream;
+  activeDeviceId = deviceId || null;
+  activeTrack = stream.getVideoTracks()[0] || null;
+  // 新的流从零计数：换了 srcObject 后 presentedFrames 可能重新开始，轨道统计属于新轨道。
+  latestPresented = null;
+  lastSample = null;
+  video.srcObject = stream;
+  showSettings();
+}
+
+// 浏览器协商到的宽、高与帧率（Settings 行的文字）。
+function settingsText() {
+  if (activeTrack === null) {
+    return 'Settings: no video track';
+  }
+  const st = activeTrack.getSettings();
+  return 'Settings: ' + st.width + 'x' + st.height + ' @ ' + st.frameRate;
+}
+
+// 写一次 Settings 行（内容在打开后不变；每秒重写同样文字，画面像素不变）。
+function showSettings() {
+  settingsLine.textContent = settingsText();
+}
+
+// 把三行读数写进窗口标题（每秒一次；标题不是画面，页面可见内容不变）。
+function updateTitle(settings, delivered, total) {
+  document.title = TITLE_PREFIX + ' ' + settings + ' | ' + delivered + ' | ' + total;
+}
+
+// 打开成功（权限已给，设备名可见）之后的改选：匹配的设备与当前打开的不同时改开它。
+async function reselectAfterPermission() {
+  const matched = await listDevices();
+  if (matched !== null && matched !== activeDeviceId) {
+    await openDevice(matched);
+  }
+}
+
+// 每次有新帧送去合成时浏览器回调一次；主线程繁忙时会漏回调，所以只记元数据里的
+// presentedFrames（单调递增的累计数），不数回调次数。
+function onVideoFrame(now, metadata) {
+  latestPresented = metadata.presentedFrames;
+  video.requestVideoFrameCallback(onVideoFrame);
+}
+
+// 取一份计数快照：时刻、presentedFrames，以及轨道统计的三个累计数（浏览器没有
+// videoTrack.stats 时 stats 为 null）。
+function takeSample() {
+  const stats = (activeTrack !== null && activeTrack.stats) ? activeTrack.stats : null;
+  return {
+    time: performance.now(),
+    presented: latestPresented,
+    delivered: stats !== null ? stats.deliveredFrames : null,
+    discarded: stats !== null ? stats.discardedFrames : null,
+    total: stats !== null ? stats.totalFrames : null,
+  };
+}
+
+// 两份快照之间某个累计数折算成每秒帧数（取整）；任一侧缺值或计数倒退（重开）时返回 null。
+function ratePerSecond(curr, prev, key) {
+  if (curr[key] === null || prev[key] === null || curr[key] < prev[key]) {
+    return null;
+  }
+  return Math.round((curr[key] - prev[key]) * 1000 / (curr.time - prev.time));
+}
+
+openButton.addEventListener('click', () => {
+  openDevice(deviceBox.value)
+    .then(() => setStatus('opened'))
+    .catch((err) => setStatus('open failed: ' + err.name + ' ' + err.message));
+});
+
+video.requestVideoFrameCallback(onVideoFrame);
+
+// 文字的唯一周期刷新点：每 1 秒一次，写实际分辨率、Settings 与第 4～6 行，并把三行读数写进
+// 窗口标题（页面没有其他周期性更新）。
+setInterval(() => {
+  if (activeStream === null || video.videoWidth === 0) {
+    return;
+  }
+  resolutionLine.textContent = 'Resolution: ' + video.videoWidth + ' x ' + video.videoHeight;
+  showSettings();
+  const curr = takeSample();
+  const prev = lastSample;
+  lastSample = curr;
+  // 标题里的三行（Stats 不支持的写 not supported；第一秒写 measuring），供脚本按窗口标题判。
+  let deliveredTitle;
+  let totalTitle;
+  if (curr.delivered === null) {
+    deliveredLine.textContent = TRACK_STATS_UNSUPPORTED;
+    totalLine.textContent = TRACK_STATS_UNSUPPORTED;
+    deliveredTitle = 'Track delivered: not supported';
+    totalTitle = 'Track total: not supported';
+  } else if (prev === null) {
+    deliveredLine.textContent = 'Track delivered: measuring';
+    totalLine.textContent = 'Track total: measuring';
+    deliveredTitle = 'Track delivered: measuring';
+    totalTitle = 'Track total: measuring';
+  } else {
+    const delivered = ratePerSecond(curr, prev, 'delivered');
+    const total = ratePerSecond(curr, prev, 'total');
+    const discarded = (prev.discarded !== null && curr.discarded >= prev.discarded)
+      ? curr.discarded - prev.discarded : 'measuring';
+    deliveredLine.textContent = 'Track delivered: ' + (delivered !== null ? delivered : 'measuring')
+      + ' fps (track.stats)';
+    totalLine.textContent = 'Track total: ' + (total !== null ? total : 'measuring')
+      + ' fps, discarded ' + discarded;
+    deliveredTitle = 'Track delivered: ' + (delivered !== null ? delivered + ' fps' : 'measuring');
+    totalTitle = 'Track total: ' + (total !== null ? total + ' fps' : 'measuring')
+      + (total !== null ? ', discarded ' + discarded : '');
+  }
+  const presented = (prev === null) ? null : ratePerSecond(curr, prev, 'presented');
+  presentedLine.textContent = 'Presented: ' + (presented !== null ? presented : 'measuring')
+    + ' fps (requestVideoFrameCallback)';
+  updateTitle(settingsText(), deliveredTitle, totalTitle);
+}, 1000);
+
+// 未打开时也给标题一个前缀正确的内容（脚本只读打开后的行，这里只防别的窗口撞上）。
+updateTitle(settingsText(), 'Track delivered: not opened', 'Track total: not opened');
+
+// 打开页面即枚举并自动打开（测试判据的一步）；授权前匹配不到设备名时先开缺省设备，
+// 授权后的改选交给 reselectAfterPermission。失败时状态行给原因，可按 "Open" 重试。
+(async () => {
+  try {
+    const matched = await listDevices();
+    await openDevice(matched);
+    await reselectAfterPermission();
+    setStatus('opened' + (activeDeviceId !== null ? ' ' + DEVICE_LABEL : ''));
+  } catch (err) {
+    setStatus('open failed: ' + err.name + ' ' + err.message);
+  }
+})();
+</script>
+</body>
+</html>

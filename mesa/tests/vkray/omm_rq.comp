@@ -1,0 +1,79 @@
+// gpu-win/mesa/tests/vkray/omm_rq.comp：vkray -omm 组的光线查询计算着色器
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+//
+// 与光追管线一份同场景、同 19 条光线、同一套微贴图（四态、细分级 2、按编号循环的透明、不透明、
+// 未知透明、未知不透明）。rayQueryProceedEXT 对不透明的三角形候选不返回，对判为未知的候选返回
+// true 由本着色器确认或忽略：光线序号为偶数时忽略、为奇数时确认（与光追管线一份的任意命中同一条
+// 规则）。判为透明（含特殊下标 -1）的候选不会返回，直接继续遍历。
+//
+// 记录 8 个 uint：状态、几何号、图元号、光线序号、任意命中次数（本份恒为 0）、asuint(t)、
+// 命中种类、0。判定在 vkray.c 里与 CPU 参照比。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslangValidator --target-env vulkan1.3 omm_rq.comp -o omm_rq.comp.spv
+//   python ../tools/spv2h.py omm_rq.comp.spv omm_rq_comp_spv.h omm_rq_comp_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_opacity_micromap : require
+
+#define OMM_REC 8
+#define OMM_GRID 16
+#define OMM_RAYS 19
+
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_tlas;
+layout(set = 0, binding = 1, std430) buffer Records { uint rec[]; } g_record;
+
+layout(push_constant) uniform OmmParams {
+   float tmax;
+   uint mask;
+   uint flags;
+} pc;
+
+const vec2 OMM_UV[OMM_GRID] = vec2[](
+   vec2(1.0 / 12.0, 1.0 / 12.0), vec2(1.0 / 6.0, 1.0 / 6.0), vec2(1.0 / 3.0, 1.0 / 12.0),
+   vec2(1.0 / 12.0, 1.0 / 3.0), vec2(1.0 / 6.0, 5.0 / 12.0), vec2(1.0 / 3.0, 1.0 / 3.0),
+   vec2(5.0 / 12.0, 5.0 / 12.0), vec2(5.0 / 12.0, 1.0 / 6.0), vec2(7.0 / 12.0, 1.0 / 12.0),
+   vec2(2.0 / 3.0, 1.0 / 6.0), vec2(5.0 / 6.0, 1.0 / 12.0), vec2(7.0 / 12.0, 1.0 / 3.0),
+   vec2(1.0 / 3.0, 7.0 / 12.0), vec2(1.0 / 6.0, 2.0 / 3.0), vec2(1.0 / 12.0, 7.0 / 12.0),
+   vec2(1.0 / 12.0, 5.0 / 6.0));
+
+void main()
+{
+   const uint r = gl_GlobalInvocationID.x;
+
+   vec3 origin;
+   if (r < OMM_GRID)
+      origin = vec3(OMM_UV[r], 0.0);
+   else
+      origin = vec3(10.0 * float(r - (OMM_GRID - 1u)) + 1.0 / 3.0, 1.0 / 3.0, 0.0);
+
+   uint status = 0u, geom = 0u, prim = 0u, tbits = 0u, kind = 0u;
+   rayQueryEXT rq;
+   rayQueryInitializeEXT(rq, g_tlas, pc.flags, pc.mask, origin, 0.001, vec3(0.0, 0.0, 1.0), pc.tmax);
+   while (rayQueryProceedEXT(rq)) {
+      /* 能返回的只有非不透明的三角形候选：奇数光线序号确认，偶数忽略 */
+      if ((r & 1u) == 0u)
+         continue;
+      rayQueryConfirmIntersectionEXT(rq);
+   }
+   if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+      status = 1u;
+      geom = uint(rayQueryGetIntersectionGeometryIndexEXT(rq, true));
+      prim = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
+      tbits = floatBitsToUint(rayQueryGetIntersectionTEXT(rq, true));
+   }
+
+   const uint base = r * OMM_REC;
+   g_record.rec[base + 0u] = status;
+   g_record.rec[base + 1u] = geom;
+   g_record.rec[base + 2u] = prim;
+   g_record.rec[base + 3u] = r;
+   g_record.rec[base + 4u] = 0u;
+   g_record.rec[base + 5u] = tbits;
+   g_record.rec[base + 6u] = kind;
+   g_record.rec[base + 7u] = 0u;
+}

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- 画面：静态灰色渐变，一个 32×32 小方块向右移动（左侧 640×360 画布，右侧为其 WebRTC 回环副本）；不闪烁。 -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>vid-rtc</title>
+<style>html, body { margin: 0; } canvas, video { background: #202020; } #row { display: flex; }</style>
+</head>
+<body style="background:#202020;color:#808080;font:12px sans-serif">
+<div id="st">vid-rtc</div>
+<div id="row">
+<canvas id="c" width="1280" height="720" style="width:640px;height:360px"></canvas>
+<video id="v" width="640" height="360" muted autoplay></video>
+</div>
+<script src="vid-common.js"></script>
+<script>
+// WebRTC 回环（照 webrtc/samples 的 pc1 与 canvas-pc）：画布图样经 pc1 编码发给同页的 pc2，pc2 解码后显示在右边。
+// 每秒取两端的 getStats，到 secs 秒写结果行。stats=gum 时先取一路音频让页面处于"正在采集"，
+// 浏览器才暴露编码器、解码器的实现名与是否省电（W3C webrtc-stats）。画面只有 vid-common.js 的图样；出错时画面不变。
+'use strict';
+const p = vidParams(location.search, { codec: 'h264', secs: '20', stats: '', scalability: '' });
+const secs = Number(p.secs) > 0 ? Number(p.secs) : 20;
+let pc1 = null;
+let pc2 = null;
+let last = vidStatsSummary([]);
+let done = false;
+// 每秒一次的读数（t、w、h、帧数与丢帧），末尾交给 vidSteadyStats 算"分辨率稳定之后那一段"的帧数：
+// 编码器换分辨率就重建一次，接收端只在重建的爬坡期成段丢帧（L1T2 分层那一步）。
+const samples = [];
+const t0 = Date.now();
+// 离屏像素核对画布（不挂入 DOM，不影响可见画面）：每秒从解码后的 <video> 抓一帧与图样比对。
+const probeCanvas = document.createElement('canvas');
+probeCanvas.width = CFG_720P.w;
+probeCanvas.height = CFG_720P.h;
+const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+let pixSamples = 0;
+let pixWorst = -1;
+const pixPosSet = new Set();
+// getUserMedia 取得的音频流留在脚本级变量里、页面结束前不停止：流对象没有引用时可能被回收、音轨停止，
+// 页面随之不再"正在采集"，实现名与是否省电两个字段又变回不暴露。
+let gumStream = null;
+
+function finish(err) {
+  if (done) { return; }
+  done = true;
+  if (err) { vidError(err); }
+  const st = vidSteadyStats(samples, 3);
+  const pix = {
+    pixerr: pixSamples > 0 ? String(pixWorst) : 'na',
+    pixsamples: String(pixSamples),
+    pixmoved: String(pixPosSet.size),
+  };
+  // 分辨率稳定之后那一段（最后一个读数往回，连续三次同分辨率才算稳定）：判据只计这一段。
+  const steady = {
+    steadysecs: String(st.secs),
+    steadyw: st.w > 0 ? String(st.w) : 'na',
+    steadyh: st.h > 0 ? String(st.h) : 'na',
+    steadyenc: String(st.enc),
+    steadydec: String(st.dec),
+    steadyrecv: String(st.recv),
+    steadydropped: String(st.dropped),
+  };
+  console.log(vidResultLine('rtc', Object.assign({ codec: p.codec }, last, pix, steady, { error: err || 'na' })));
+}
+
+function samplePixels() {
+  const v = document.getElementById('v');
+  if (!probeCtx || !v || v.readyState < 2 || v.videoWidth <= 0 || v.videoHeight <= 0) { return; }
+  try {
+    probeCtx.drawImage(v, 0, 0, CFG_720P.w, CFG_720P.h);
+    const data = probeCtx.getImageData(0, 0, CFG_720P.w, CFG_720P.h).data;
+    const r = vidCheckFramePixels(data, CFG_720P.w, CFG_720P.h, CFG_720P);
+    pixSamples++;
+    if (r.err > pixWorst) { pixWorst = r.err; }
+    if (r.bx >= 0) { pixPosSet.add(Math.floor(r.bx / 16)); }
+  } catch (e) { vidInfo('pixel sample failed ' + vidErrText(e)); }
+}
+
+async function sample() {
+  if (!pc1 || !pc2) { return; }
+  const all = [...(await pc1.getStats()).values(), ...(await pc2.getStats()).values()];
+  last = vidStatsSummary(all);
+  samples.push({
+    t: Math.round((Date.now() - t0) / 1000), w: last.w, h: last.h,
+    enc: last.framesencoded, dec: last.framesdecoded, recv: last.framesrecv, dropped: last.framesdropped,
+  });
+  samplePixels();
+  vidStatus('vid-rtc ' + p.codec + ' encoded ' + last.framesencoded + ' decoded ' + last.framesdecoded);
+}
+
+async function main() {
+  const stopPattern = vidRunPattern(document.getElementById('c'), CFG_720P);
+  if (p.stats === 'gum') {
+    try {
+      gumStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      vidInfo('capturing one audio track for hardware stats exposure');
+    } catch (e) { vidInfo('getUserMedia failed ' + vidErrText(e) + '; hardware stats may be na'); }
+  }
+  const order = vidOrderCodecs(RTCRtpSender.getCapabilities('video').codecs, p.codec);
+  if (!order) { stopPattern(); return finish('codec_not_offered_' + p.codec); }
+  const stream = document.getElementById('c').captureStream(30);
+  pc1 = new RTCPeerConnection();
+  pc2 = new RTCPeerConnection();
+  pc1.onicecandidate = function (e) { pc2.addIceCandidate(e.candidate).catch(function (x) { vidInfo('pc2 addIceCandidate ' + vidErrText(x)); }); };
+  pc2.onicecandidate = function (e) { pc1.addIceCandidate(e.candidate).catch(function (x) { vidInfo('pc1 addIceCandidate ' + vidErrText(x)); }); };
+  pc2.ontrack = function (e) { document.getElementById('v').srcObject = e.streams[0]; };
+  if (p.scalability) {
+    const tr = pc1.addTransceiver(stream.getVideoTracks()[0], {
+      direction: 'sendonly',
+      streams: [stream],
+      sendEncodings: [{ scalabilityMode: p.scalability }],
+    });
+    tr.setCodecPreferences(order);
+    vidInfo('requested scalabilityMode ' + p.scalability);
+  } else {
+    pc1.addTrack(stream.getVideoTracks()[0], stream);
+    pc1.getTransceivers()[0].setCodecPreferences(order);
+  }
+  await pc1.setLocalDescription(await pc1.createOffer());
+  await pc2.setRemoteDescription(pc1.localDescription);
+  await pc2.setLocalDescription(await pc2.createAnswer());
+  await pc1.setRemoteDescription(pc2.localDescription);
+  vidInfo('loopback started codec ' + p.codec);
+  const timer = setInterval(function () { sample().catch(function (e) { vidInfo('getStats ' + vidErrText(e)); }); }, 1000);
+  await new Promise(function (ok) { setTimeout(ok, secs * 1000); });
+  clearInterval(timer);
+  await sample();
+  // 不关闭连接：关闭会让右边的视频变空，多一次大面积变化；浏览器由运行器结束。
+  stopPattern();
+  finish('');
+}
+
+main().catch(function (e) { finish(vidErrText(e)); });
+setTimeout(function () { finish('timeout_after_' + (secs + 30) + 's'); }, (secs + 30) * 1000);
+</script>
+</body>
+</html>

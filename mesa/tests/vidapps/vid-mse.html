@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- 画面：深色页面上 640×360 的视频，放 1280×720 的测试短片一遍（静态灰色渐变上一个 32×32 小方块向右移动）；
+     不给 src 时是 320×180 的画布画同一图样 10 秒、随后视频里放录制成品。不闪烁。 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>vid-mse</title>
+<style>html, body { margin: 0; } canvas, video { display: block; background: #202020; } video { margin: 0 auto; }</style>
+</head>
+<body style="background:#202020;color:#808080;font:12px sans-serif">
+<div id="st">vid-mse</div>
+<canvas id="c" width="640" height="360" style="width:320px;height:180px"></canvas>
+<video id="v" width="640" height="360" muted></video>
+<script src="vid-common.js"></script>
+<script>
+// MSE 播放：把一段 WebM 经 MediaSource 放进视频元素，播放到结束，取 getVideoPlaybackQuality 写结果行。
+// 给 src 时（运行器期望 hw 的四项）：WebM 是电脑上预先编好的 720p 短片（pattern-720p-vp9.webm、pattern-720p-av1.webm，
+// 各 300 帧，与三份 MP4 短片同一图样），用 XMLHttpRequest 读同目录的文件。file:/// 页面读本地文件要浏览器带
+// --allow-file-access-from-files（运行器的清单给），读不到时写 error=load_failed_<文件>。画布不画。
+// 不给 src 时：把画布图样用 MediaRecorder 录成 WebM 再放（只记读数的一项）。录的帧数取决于开发板上软件编码器的速度。
+// 画面只有本项目的图样（vid-common.js 与 docs/video/testing/apps/design.md）；出错时画面不变。
+'use strict';
+const p = vidParams(location.search, { codec: 'vp9', secs: '10', src: '' });
+const secs = Number(p.secs) > 0 ? Number(p.secs) : 10;
+const REC = { vp9: ['video/webm;codecs=vp9'], av1: ['video/webm;codecs=av01', 'video/webm;codecs=av1'] };
+const MSE = { vp9: 'video/webm; codecs="vp09.00.10.08"', av1: 'video/webm; codecs="av01.0.04M.08"' };
+// 720p 短片的编码串：VP9 profile 0 level 3.1、8 位；AV1 main level 4.0、8 位（与 vid-play 放 AV1 短片的 av01.0.08M.08 相同）。
+const CLIP = { vp9: 'video/webm; codecs="vp09.00.31.08"', av1: 'video/webm; codecs="av01.0.08M.08"' };
+const video = document.getElementById('v');
+const r = { codec: p.codec, src: p.src || 'rec', mime: 'na', chunks: 0, bytes: 0, frames: 'na', dropped: 'na', error: 'na' };
+let done = false;
+
+function finish(err) {
+  if (done) { return; }
+  done = true;
+  const q = video.getVideoPlaybackQuality();
+  r.frames = q.totalVideoFrames; r.dropped = q.droppedVideoFrames;
+  if (err) { r.error = err; vidError(err); }
+  console.log(vidResultLine('mse', r));
+}
+
+function once(target, name) { return new Promise(function (ok) { target.addEventListener(name, ok, { once: true }); }); }
+
+// 同目录文件的全部字节。file:/// 的应答状态是 0，成功与否看 vidLoadOk。
+function loadFile(name) {
+  return new Promise(function (ok, fail) {
+    const x = new XMLHttpRequest();
+    x.open('GET', name);
+    x.responseType = 'arraybuffer';
+    x.onload = function () {
+      if (vidLoadOk(x.status, x.response ? x.response.byteLength : 0)) { ok(x.response); } else { fail(new Error('status ' + x.status)); }
+    };
+    x.onerror = function () { fail(new Error('xhr error')); };
+    x.send();
+  });
+}
+
+// 录制：画布图样录 secs 秒，返回 { mime, buffers }；录不了时返回错误串。
+async function record() {
+  const canvas = document.getElementById('c');
+  // 先以 alpha:false 取上下文：vidRunPattern 里再取 '2d' 时浏览器返回同一个上下文。
+  canvas.getContext('2d', { alpha: false });
+  const stopPattern = vidRunPattern(canvas, CFG_360P);
+  r.mime = vidPickMime(REC[p.codec], function (m) { return MediaRecorder.isTypeSupported(m); }) || 'na';
+  if (r.mime === 'na') { stopPattern(); return 'recorder_unsupported_' + p.codec; }
+  const blobs = [];
+  const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: r.mime });
+  rec.ondataavailable = function (e) { if (e.data.size > 0) { blobs.push(e.data); r.chunks++; r.bytes += e.data.size; } };
+  rec.start(500);
+  vidInfo('recording ' + r.mime);
+  await new Promise(function (ok) { setTimeout(ok, secs * 1000); });
+  rec.stop();
+  await once(rec, 'stop');
+  stopPattern();
+  const mseMime = vidPickMime([rec.mimeType, r.mime, MSE[p.codec]], function (m) { return MediaSource.isTypeSupported(m); });
+  if (!mseMime) { return 'mse_unsupported_' + rec.mimeType; }
+  const buffers = [];
+  for (const b of blobs) { buffers.push(await b.arrayBuffer()); }
+  return { mime: mseMime, buffers: buffers };
+}
+
+// 短片：读同目录的 WebM，整段作为一块追加。
+async function clip() {
+  r.mime = CLIP[p.codec];
+  if (!MediaSource.isTypeSupported(r.mime)) { return 'mse_unsupported_' + r.mime; }
+  let buf;
+  try { buf = await loadFile(p.src); } catch (e) { vidInfo('load ' + p.src + ': ' + vidErrText(e)); return 'load_failed_' + p.src; }
+  r.chunks = 1; r.bytes = buf.byteLength;
+  vidInfo('loaded ' + p.src + ' ' + r.bytes + ' bytes');
+  return { mime: r.mime, buffers: [buf] };
+}
+
+async function main() {
+  if (!REC[p.codec]) { return finish('bad_codec_' + p.codec); }
+  const got = p.src ? await clip() : await record();
+  if (typeof got === 'string') { return finish(got); }
+  const ms = new MediaSource();
+  video.addEventListener('error', function () { finish('media_error_' + (video.error ? video.error.code : 'unknown')); });
+  video.src = URL.createObjectURL(ms);
+  await once(ms, 'sourceopen');
+  const sb = ms.addSourceBuffer(got.mime);
+  for (const b of got.buffers) {
+    sb.appendBuffer(b);
+    await once(sb, 'updateend');
+  }
+  ms.endOfStream();
+  vidInfo('mse ' + got.mime + ' chunks ' + r.chunks + ' bytes ' + r.bytes);
+  video.addEventListener('ended', function () { finish(''); });
+  setInterval(function () { vidStatus('vid-mse ' + p.codec + ' frames ' + video.getVideoPlaybackQuality().totalVideoFrames); }, 1000);
+  await video.play();
+}
+
+main().catch(function (e) { finish(vidErrText(e)); });
+// 读取、录制、追加或播放卡住时也要写结果行。
+setTimeout(function () { finish('timeout_after_' + (secs * 3 + 20) + 's'); }, (secs * 3 + 20) * 1000);
+</script>
+</body>
+</html>

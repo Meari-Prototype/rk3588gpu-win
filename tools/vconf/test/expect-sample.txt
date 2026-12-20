@@ -1,0 +1,9 @@
+# S 套件的预期清单样本：只登记不通过的段，结论词取 unsupported、parser、fail、error、timeout、crash 之一
+# 每行是 <suite>/<name>、制表符或空格、结论；# 起到行尾是注释，写原因的摘要。
+S/b	parser	# 解析器的限制：片头之后没有输出
+S/c	parser
+S/d	parser
+S/i	fail	# 扫描不解码，这一行对扫描方式不适用
+S/j	unsupported
+S/k	fail
+S/z	unsupported

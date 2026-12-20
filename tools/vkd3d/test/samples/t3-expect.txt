@@ -1,0 +1,4 @@
+# <case or *pattern> <Fail|Skip> <module> <reason>
+test_copy_* Fail D12-DRAW the copy group still fails on the board
+test_descriptor_tables Fail D12-BIND this entry is stale, the case passes now
+test_vkd3d_out_of_band_interop Skip - vkd3d-proton private interface

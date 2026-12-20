@@ -1,0 +1,47 @@
+// rk3588gpu.rc: version resource of rk3588gpu.sys. ASCII only.
+// The comments in this file are intentionally in English: .rc files stay ASCII.
+// The version resource provides FileVersion. The four numbers come from the vcxproj
+// ResourceCompile defines RKG_VER_A..D = tools\build.ps1 /p:Rk3588GpuVersion (the same a.b.c.d that build.ps1
+// stamps into the INF DriverVer line; 0.0.0.0 when built without it). Same stringizing scheme as the WDK's
+// ntverp.h / common.ver; no #include, so the kernel toolset's RC include path does not matter.
+// Constants: 1 = VS_VERSION_INFO, 0x3F = VS_FFI_FILEFLAGSMASK, 0x40004 = VOS_NT_WINDOWS32,
+// 3 = VFT_DRV, 4 = VFT2_DRV_DISPLAY.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+
+#define RKG_STR2(x) #x
+#define RKG_STR(x) RKG_STR2(x)
+#define RKG_VER_STR RKG_STR(RKG_VER_A) "." RKG_STR(RKG_VER_B) "." RKG_STR(RKG_VER_C) "." RKG_STR(RKG_VER_D)
+#ifdef RKG_MCDM
+#define RKG_DESC "RK3588 GPU (MCDM compute-only)"
+#else
+#define RKG_DESC "RK3588 GPU"
+#endif
+
+1 VERSIONINFO
+ FILEVERSION RKG_VER_A,RKG_VER_B,RKG_VER_C,RKG_VER_D
+ PRODUCTVERSION RKG_VER_A,RKG_VER_B,RKG_VER_C,RKG_VER_D
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x3L
+ FILESUBTYPE 0x4L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ROCK5T local"
+            VALUE "FileDescription", RKG_DESC
+            VALUE "FileVersion", RKG_VER_STR
+            VALUE "InternalName", "rk3588gpu.sys"
+            VALUE "OriginalFilename", "rk3588gpu.sys"
+            VALUE "ProductName", "gpu-win RK3588 GPU driver"
+            VALUE "ProductVersion", RKG_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

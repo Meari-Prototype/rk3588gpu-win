@@ -1,0 +1,89 @@
+; gpu-win/mesa/tests/vkgfx/vert_layer.spvasm：vkgfx 的 noattach-layers-256 项的顶点着色器（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明，本文件是唯一来源）：
+;   #version 450
+;   layout(location = 0) flat out uint out_layer;
+;   const vec2 p[6] = vec2[](vec2(-1, 1), vec2(1, 1), vec2(-1, -1),
+;                            vec2(-1, -1), vec2(1, 1), vec2(1, -1));
+;   void main() {
+;      gl_Position = vec4(p[gl_VertexIndex], 0.0, 1.0);
+;      gl_Layer = gl_InstanceIndex;      /* 顶点段写层号（shaderOutputLayer） */
+;      out_layer = uint(gl_InstanceIndex);
+;   }
+;
+; 要点：
+;   * 每个实例两个三角形盖满视口，实例号既是层号，也作平面插值的属性交给片元段：片元段不读
+;     gl_Layer，按这个属性计数。
+;   * 顶点段写 Layer 要 Vulkan 1.2 的 shaderOutputLayer 与 SPIR-V 1.5 的 ShaderLayer 能力。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 spirv-as/spirv-val）：
+;   spirv-as --target-env vulkan1.2 vert_layer.spvasm -o vert_layer.spv
+;   spirv-val --target-env vulkan1.2 vert_layer.spv
+;   python ../tools/spv2h.py vert_layer.spv vert_layer_spv.h vert_layer_spv
+               OpCapability Shader
+               OpCapability ShaderLayer
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %vid %iid %out_pos %out_rt_layer %out_layer
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %vid "gl_VertexIndex"
+               OpName %iid "gl_InstanceIndex"
+               OpName %out_pos "gl_Position"
+               OpName %out_rt_layer "gl_Layer"
+               OpName %out_layer "out_layer"
+
+               ; ---- 装饰 ----
+               OpDecorate %vid BuiltIn VertexIndex
+               OpDecorate %iid BuiltIn InstanceIndex
+               OpDecorate %out_pos BuiltIn Position
+               OpDecorate %out_rt_layer BuiltIn Layer
+               OpDecorate %out_layer Location 0
+               OpDecorate %out_layer Flat
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+    %fn_void = OpTypeFunction %void
+      %float = OpTypeFloat 32
+        %int = OpTypeInt 32 1
+       %uint = OpTypeInt 32 0
+    %v2float = OpTypeVector %float 2
+    %v4float = OpTypeVector %float 4
+       %u_6 = OpConstant %uint 6
+   %arr_v2 = OpTypeArray %v2float %u_6
+%_ptr_Function_arr_v2 = OpTypePointer Function %arr_v2
+%_ptr_Function_v2float = OpTypePointer Function %v2float
+%_ptr_Input_int = OpTypePointer Input %int
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_ptr_Output_int = OpTypePointer Output %int
+%_ptr_Output_uint = OpTypePointer Output %uint
+        %f_0 = OpConstant %float 0
+        %f_1 = OpConstant %float 1
+       %f_m1 = OpConstant %float -1
+     %p_m1_1 = OpConstantComposite %v2float %f_m1 %f_1
+      %p_1_1 = OpConstantComposite %v2float %f_1 %f_1
+    %p_m1_m1 = OpConstantComposite %v2float %f_m1 %f_m1
+     %p_1_m1 = OpConstantComposite %v2float %f_1 %f_m1
+      %c_pos = OpConstantComposite %arr_v2 %p_m1_1 %p_1_1 %p_m1_m1 %p_m1_m1 %p_1_1 %p_1_m1
+        %vid = OpVariable %_ptr_Input_int Input
+        %iid = OpVariable %_ptr_Input_int Input
+    %out_pos = OpVariable %_ptr_Output_v4float Output
+%out_rt_layer = OpVariable %_ptr_Output_int Output
+  %out_layer = OpVariable %_ptr_Output_uint Output
+
+               ; ---- main ----
+       %main = OpFunction %void None %fn_void
+      %entry = OpLabel
+        %tab = OpVariable %_ptr_Function_arr_v2 Function %c_pos
+          %v = OpLoad %int %vid
+         %pp = OpAccessChain %_ptr_Function_v2float %tab %v
+          %p = OpLoad %v2float %pp
+         %px = OpCompositeExtract %float %p 0
+         %py = OpCompositeExtract %float %p 1
+       %pos4 = OpCompositeConstruct %v4float %px %py %f_0 %f_1
+               OpStore %out_pos %pos4
+          %i = OpLoad %int %iid
+               OpStore %out_rt_layer %i
+         %iu = OpBitcast %uint %i
+               OpStore %out_layer %iu
+               OpReturn
+               OpFunctionEnd

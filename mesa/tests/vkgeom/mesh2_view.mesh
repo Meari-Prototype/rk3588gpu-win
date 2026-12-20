@@ -1,0 +1,36 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_view.mesh：multiview 的网格段，按 gl_ViewIndex 选颜色画同一个方块。
+//
+// 视图掩码 0b11 的渲染通道、两层帧缓冲：视图 0 画红色 (200,40,40)，视图 1 画蓝色 (40,40,200)，
+// 方块是 x[24,40) y[24,40) 的 16×16 区域。报视图号取错时两层颜色互换或同色。
+// 读 gl_ViewIndex 要 GL_EXT_multiview 与设备的 multiview 特性。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_view.mesh -o mesh2_view_mesh.spv
+//   python ../tools/spv2h.py mesh2_view_mesh.spv mesh2_view_mesh_spv.h mesh2_view_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+#extension GL_EXT_multiview : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const vec3 col = gl_ViewIndex == 0 ? vec3(200.0, 40.0, 40.0) / 255.0 : vec3(40.0, 40.0, 200.0) / 255.0;
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(16.0, 0.0), vec2(16.0, 16.0), vec2(0.0, 16.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(24.0, 24.0) + corner[i]);
+   v_col[i] = col;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

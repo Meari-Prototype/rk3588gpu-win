@@ -1,0 +1,18 @@
+[2026-12-05 17:01:36.353] === ccd-topo mode=query dryrun=False session=1 console=1 user=Meari ps=7.6.6
+[2026-12-05 17:01:36.371] log=%TEMP%\rk3588idd-ccd-topo.log
+[2026-12-05 17:01:36.719] dbTopology=CLONE
+[2026-12-05 17:01:36.737] db path[0] active=True available=True adapter=00000000:0000A9EE source=0 target=0 output=HDMI position=(0,0) idd=False disp=False
+[2026-12-05 17:01:36.739] db path[1] active=True available=True adapter=00000000:0000A9EE source=0 target=1 output=HDMI position=(0,0) idd=False disp=False
+[2026-12-05 17:01:36.740] db path[2] active=True available=True adapter=00000000:000156EE source=0 target=256 output=HDMI position=(1920,0) idd=True disp=False
+[2026-12-05 17:01:36.748] active paths=3 modes=5
+[2026-12-05 17:01:36.756] path[0] active=True adapter=00000000:0000A9EE source=0 target=0 output=HDMI position=(0,0) primary=True mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY1 idd=False disp=False
+[2026-12-05 17:01:36.761] path[0]   monitor="PX27U Wave" monitorPath=\\?\DISPLAY#PXO2700#3&2d6b397f&0&UID0#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-05 17:01:36.763] path[0]   adapterPath=\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-05 17:01:36.765] path[1] active=True adapter=00000000:0000A9EE source=0 target=1 output=HDMI position=(0,0) primary=True mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY1 idd=False disp=False
+[2026-12-05 17:01:36.766] path[1]   monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-05 17:01:36.768] path[1]   adapterPath=\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-05 17:01:36.770] path[2] active=True adapter=00000000:000156EE source=0 target=256 output=HDMI position=(1920,0) primary=False mode=1920x1080@60.000Hz targetMode=1920x1080 gdi=\\.\DISPLAY4 idd=True disp=False
+[2026-12-05 17:01:36.773] path[2]   monitor="RK3588 VMon" monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+[2026-12-05 17:01:36.775] path[2]   adapterPath=\\?\SWD#DRIVERENUM#{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+[2026-12-05 17:01:38.717] idd identity[1] adapter=00000000:000156EE source=0 target=256 position=(1920,0) monitorPath=\\?\DISPLAY#RKT0E04#4&c4d6c53&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7} container=b1f0a1c3-2d4e-4f60-9a71-0c1d2e3f4a50 connector=connector-0
+[2026-12-05 17:01:38.720] === done rc=0

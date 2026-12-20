@@ -1,0 +1,47 @@
+// gpu-win/mesa/tests/vkgeom/mesh_cull.mesh：mesh-cull 的网格段，用 gl_CullPrimitiveEXT 剔除两个方块。
+//
+// 1 组画 4 个互不重叠的 12×12 方块（每个 2 个三角共 8 个图元），方块 0～3 从左到右排在
+// x[2,14) x[18,30) x[34,46) x[50,62)、y[24,36)。图元 2、3 与 6、7（第 2、4 个方块）的剔除位写
+// true，其余写 false。编译命令同 mesh_tri.mesh（.mesh 换成 mesh_cull）。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 16) in;
+layout(triangles, max_vertices = 16, max_primitives = 8) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(16, 8);
+   const uint sq = gl_LocalInvocationIndex / 4u;
+   const uint cn = gl_LocalInvocationIndex % 4u;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(12.0, 0.0), vec2(12.0, 12.0), vec2(0.0, 12.0));
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position =
+      ndc(vec2(2.0 + 16.0 * float(sq), 24.0) + corner[cn]);
+   v_col[gl_LocalInvocationIndex] = vec3(40.0 / 255.0, 200.0 / 255.0, 70.0 / 255.0);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+      gl_PrimitiveTriangleIndicesEXT[2] = uvec3(4, 5, 6);
+      gl_PrimitiveTriangleIndicesEXT[3] = uvec3(4, 6, 7);
+      gl_PrimitiveTriangleIndicesEXT[4] = uvec3(8, 9, 10);
+      gl_PrimitiveTriangleIndicesEXT[5] = uvec3(8, 10, 11);
+      gl_PrimitiveTriangleIndicesEXT[6] = uvec3(12, 13, 14);
+      gl_PrimitiveTriangleIndicesEXT[7] = uvec3(12, 14, 15);
+      gl_MeshPrimitivesEXT[0].gl_CullPrimitiveEXT = false;
+      gl_MeshPrimitivesEXT[1].gl_CullPrimitiveEXT = false;
+      gl_MeshPrimitivesEXT[2].gl_CullPrimitiveEXT = true;
+      gl_MeshPrimitivesEXT[3].gl_CullPrimitiveEXT = true;
+      gl_MeshPrimitivesEXT[4].gl_CullPrimitiveEXT = false;
+      gl_MeshPrimitivesEXT[5].gl_CullPrimitiveEXT = false;
+      gl_MeshPrimitivesEXT[6].gl_CullPrimitiveEXT = true;
+      gl_MeshPrimitivesEXT[7].gl_CullPrimitiveEXT = true;
+   }
+}

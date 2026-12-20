@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "saved": "2026-11-30 04:20:08",
+  "computer": "BOARD",
+  "match": "RKCP3005",
+  "adapters": [
+    {
+      "adapterPath": "\\\\?\\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}",
+      "luid": "00000000:0000994C"
+    }
+  ],
+  "paths": [
+    {
+      "adapterPath": "\\\\?\\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}",
+      "sourceId": 0,
+      "targetId": 1,
+      "positionX": 0,
+      "positionY": 0,
+      "sourceModeValid": true,
+      "sourceWidth": 1920,
+      "sourceHeight": 1080,
+      "pixelFormat": 4,
+      "targetModeValid": true,
+      "targetActiveWidth": 1920,
+      "targetActiveHeight": 1080,
+      "targetTotalWidth": 2200,
+      "targetTotalHeight": 1125,
+      "refreshNumerator": 148500000,
+      "refreshDenominator": 2475000,
+      "scanLineOrdering": 1,
+      "sourceModeHex": "01000000000000004C99000000000000800700003804000004000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "targetModeHex": "02000000010000004C9900000000000020EED90800000000AC0701000100000020EED908F8C3250080070000380400009808000065040000FF00000001000000"
+    }
+  ]
+}
+

@@ -1,0 +1,26 @@
+# [自测样本] 本文件除本行与下面一行，逐行取自 mesa 的 src/panfrost/ci/panfrost-g610-fails.txt 原文：
+#   节段"OpenCL (rusticl) failures"（piglit 的 CL 用例）、"OpenCL-CTS quick profile"、
+#   "Failing after updating SPIR-V LLVM Translator in the test image"、"OpenCL-CTS uprev"。
+# OpenCL (rusticl) failures
+api@clgetextensionfunctionaddressforplatform,Fail
+api@cllinkprogram,Fail
+program@execute@builtin@builtin-float-nextafter-1.0.generated,Fail
+program@execute@vector-conversion,Fail
+
+# OpenCL-CTS quick profile
+Images (clCopyImage 1D),Fail
+Images (clCopyImage 1D)@1D,Fail
+Images (clCopyImage 1D)@1Darray,Fail
+Images (clCopyImage 2D)@2D,Fail
+Images (clCopyImage 3D)@3Dto2D,Fail
+
+# Failing after updating SPIR-V LLVM Translator in the test image
+Basic@get_enqueued_local_size,Fail
+Basic@get_global_linear_id,Fail
+
+#
+# OpenCL-CTS uprev
+#
+
+Basic,Fail
+Basic@enqueue_map_image,Fail

@@ -1,0 +1,116 @@
+diff --git a/libaom/examples/inspect.c b/libaom/examples/inspect.c
+--- a/libaom/examples/inspect.c
++++ b/libaom/examples/inspect.c
+@@ -775,6 +775,14 @@ int open_file(char *file) {
+   fprintf(stderr, "Using %s\n", aom_codec_iface_name(decoder));
+   if (aom_codec_dec_init(&codec, decoder, NULL, 0))
+     die("Failed to initialize decoder.");
++  // The video reader always parses OBU input as the length-prefixed Annex B
++  // form (video_reader.c sets obu_ctx.is_annexb = 1), but the decoder defaults
++  // to the section 5 framing; aomdec passes the same flag (AV1D_SET_IS_ANNEXB).
++  // Without it the decoder reads the Annex B length prefixes as OBU headers
++  // and the first frame fails with "Unspecified internal error".
++  if (aom_codec_control(&codec, AV1D_SET_IS_ANNEXB,
++                        (unsigned int)info->is_annexb))
++    die_codec(&codec, "Failed to set is_annexb.");
+   ifd_init(&frame_data, info->frame_width, info->frame_height);
+   ifd_init_cb();
+   return EXIT_SUCCESS;
+@@ -786,6 +794,38 @@ const unsigned char *frame;
+ const unsigned char *end_frame;
+ size_t frame_size = 0;
+ struct av1_ref_frame ref_dec;
++// Start of the temporal unit currently being walked, plus a scratch buffer for
++// the temporal unit length prefix synthesised on a continuation.
++static const unsigned char *tu_begin = NULL;
++static unsigned char *tu_wrap = NULL;
++static size_t tu_wrap_capacity = 0;
++
++static size_t leb128_encode(uint64_t value, unsigned char *dst) {
++  size_t n = 0;
++  do {
++    unsigned char byte = (unsigned char)(value & 0x7f);
++    value >>= 7;
++    if (value) byte |= 0x80;
++    dst[n++] = byte;
++  } while (value && n < 8);
++  return n;
++}
++
++static int leb128_decode(const unsigned char *src, size_t capacity,
++                         uint64_t *value, size_t *length) {
++  uint64_t result = 0;
++  size_t i = 0;
++  while (i < capacity && i < 8) {
++    result |= (uint64_t)(src[i] & 0x7f) << (7 * i);
++    if (!(src[i] & 0x80)) {
++      *value = result;
++      *length = i + 1;
++      return 1;
++    }
++    ++i;
++  }
++  return 0;
++}
+ 
+ EMSCRIPTEN_KEEPALIVE int read_frame(void);
+ 
+@@ -802,16 +842,54 @@ int read_frame(void) {
+ 
+       have_frame = 1;
+       end_frame = frame + frame_size;
++      tu_begin = frame;
+     }
+ 
+-    if (aom_codec_decode(&codec, frame, (unsigned int)frame_size, &adr) !=
++    const unsigned char *decode_buf = frame;
++    size_t decode_size = frame_size;
++    uint64_t frame_unit_size = 0;
++    size_t frame_unit_length = 0;
++    // A temporal unit carries more than one frame unit when it holds several
++    // frames. The decoder reads a temporal unit length prefix on every call,
++    // so a continuation needs a fresh prefix covering the rest of the unit.
++    const int continuation = info->is_annexb && frame != tu_begin;
++    if (continuation) {
++      if (!leb128_decode(frame, frame_size, &frame_unit_size,
++                         &frame_unit_length))
++        die("Failed to parse the frame unit length prefix.");
++      const size_t body = frame_unit_length + (size_t)frame_unit_size;
++      if (body > frame_size) die("Truncated frame unit.");
++      unsigned char prefix[8];
++      const size_t prefix_length = leb128_encode(body, prefix);
++      if (tu_wrap_capacity < prefix_length + body) {
++        free(tu_wrap);
++        tu_wrap = (unsigned char *)malloc(prefix_length + body);
++        if (!tu_wrap) die("Out of memory.");
++        tu_wrap_capacity = prefix_length + body;
++      }
++      memcpy(tu_wrap, prefix, prefix_length);
++      memcpy(tu_wrap + prefix_length, frame, body);
++      decode_buf = tu_wrap;
++      decode_size = prefix_length + body;
++    }
++
++    if (aom_codec_decode(&codec, decode_buf, (unsigned int)decode_size, &adr) !=
+         AOM_CODEC_OK) {
+       die_codec(&codec, "Failed to decode frame.");
+     }
+ 
+-    frame = adr.buf;
+-    frame_size = end_frame - frame;
+-    if (frame == end_frame) have_frame = 0;
++    if (continuation) {
++      frame += frame_unit_length + (size_t)frame_unit_size;
++    } else {
++      frame = adr.buf;
++    }
++    if (frame >= end_frame) {
++      have_frame = 0;
++      frame = end_frame;
++      frame_size = 0;
++    } else {
++      frame_size = end_frame - frame;
++    }
+   } while (adr.show_existing);
+ 
+   int got_any_frames = 0;

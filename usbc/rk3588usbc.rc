@@ -1,0 +1,38 @@
+/* rk3588usbc.rc: version resource of rk3588usbc.sys.
+   The comments in this file are intentionally in English: .rc files stay ASCII.
+   The four numbers and the version string come from usbc/usbcversion.h, which tools/build-usbc.ps1
+   writes for every package; the same four numbers are stamped into the DriverVer line of the
+   package INF. */
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#include <windows.h>
+#include "usbcversion.h"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION USBC_VER_A,USBC_VER_B,USBC_VER_C,USBC_VER_D
+ PRODUCTVERSION USBC_VER_A,USBC_VER_B,USBC_VER_C,USBC_VER_D
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DRV
+ FILESUBTYPE VFT2_DRV_SYSTEM
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "ROCK5T local"
+            VALUE "FileDescription", "RK3588 USB Type-C Connector"
+            VALUE "FileVersion", USBC_VER_STRING
+            VALUE "InternalName", "rk3588usbc.sys"
+            VALUE "OriginalFilename", "rk3588usbc.sys"
+            VALUE "ProductName", "RK3588 USB Type-C Connector"
+            VALUE "ProductVersion", USBC_VER_STRING
+            VALUE "LegalCopyright", "Copyright (C) 2026 Meari"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

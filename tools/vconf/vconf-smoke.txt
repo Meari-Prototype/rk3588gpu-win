@@ -1,0 +1,19 @@
+# 开发板短判据的名单：十二段，每行 <套件>/<段名>，# 起到行尾是注释。
+# 给 new-vconf-suite.ps1 -Names 用来生成套件包，再在开发板上以 run-vconf.ps1 -Mode decode 运行。
+# 段名按 suite.tsv 的 name 列原样写：VP9 两段的 name 带扩展名，AV1 的不带。
+# HEVC：两段主档次（8 位与 10 位）与一段宽 8440、布局被拒的码流。
+JCT-VC-HEVC_V1/WPP_A_ericsson_MAIN_2
+JCT-VC-HEVC_V1/WPP_A_ericsson_MAIN10_2
+JCT-VC-HEVC_V1/PICSIZE_B_Bossen_1
+# H.264：一段 FRExt、一段常用档次，以及一段片头解析停在 MMCO 的码流。
+JVT-FR-EXT/FRExt1_Panasonic_D
+JVT-AVC_V1/CVPA1_TOSHIBA_B
+JVT-AVC_V1/MR1_BT_A
+# VP9：8 位两段（一段固定尺寸，一段尺寸在过程中变化）与 10 位一段。
+VP9-TEST-VECTORS/vp90-2-02-size-66x66.webm
+VP9-TEST-VECTORS/vp90-2-05-resize.ivf
+VP9-TEST-VECTORS-HIGH/vp92-2-20-10bit-yuv420.webm
+# AV1：8 位两段（一段取自尺寸一组，一段全帧内）与一段单色（序列头拒绝）。
+AV1-TEST-VECTORS/av1-1-b8-01-size-226x226
+AV1-TEST-VECTORS/av1-1-b8-02-allintra
+AV1-TEST-VECTORS/av1-1-b10-24-monochrome

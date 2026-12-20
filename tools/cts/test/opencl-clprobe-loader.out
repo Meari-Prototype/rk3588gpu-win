@@ -1,0 +1,90 @@
+clprobe 1.0 (gpu-win S14-126, 2026-10-29)
+mode=loader dll=OpenCL.dll
+== load
+   module C:\WINDOWS\SYSTEM32\OpenCL.dll
+   clGetPlatformInfo                      00007FFA613E24A0 (module export)
+   clGetDeviceIDs                         00007FFA613E24B0 (module export)
+   clGetDeviceInfo                        00007FFA613E24C0 (module export)
+   clCreateContext                        00007FFA613E24D0 (module export)
+   clCreateCommandQueueWithProperties     00007FFA613E3060 (module export)
+   clCreateCommandQueue                   00007FFA613E2CF0 (module export)
+   clCreateBuffer                         00007FFA613E2650 (module export)
+   clCreateProgramWithSource              00007FFA613E2780 (module export)
+   clBuildProgram                         00007FFA613E2820 (module export)
+   clGetProgramBuildInfo                  00007FFA613E2860 (module export)
+   clCreateKernel                         00007FFA613E2880 (module export)
+   clSetKernelArg                         00007FFA613E2900 (module export)
+   clEnqueueNDRangeKernel                 00007FFA613E2BD0 (module export)
+   clEnqueueWriteBuffer                   00007FFA613E2A70 (module export)
+   clEnqueueReadBuffer                    00007FFA613E2A50 (module export)
+   clFinish                               00007FFA613E2A30 (module export)
+   clReleaseKernel                        00007FFA613E28E0 (module export)
+   clReleaseProgram                       00007FFA613E2800 (module export)
+   clReleaseMemObject                     00007FFA613E26A0 (module export)
+   clReleaseCommandQueue                  00007FFA613E2630 (module export)
+   clReleaseContext                       00007FFA613E2600 (module export)
+TEST load PASS
+== platforms
+   3 platform(s)
+platform[0] name=rusticl
+   vendor     Mesa/X.org
+   version    OpenCL 3.0 
+   profile    FULL_PROFILE
+   icd suffix MESA
+   extensions cl_khr_icd cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_ext_buffer_device_address
+platform[1] name=NVIDIA CUDA
+   vendor     NVIDIA Corporation
+   version    OpenCL 3.0 CUDA 13.1.123
+   profile    FULL_PROFILE
+   icd suffix NV
+   extensions cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_fp64 cl_khr_3d_image_writes cl_khr_byte_addressable_store cl_khr_icd cl_khr_gl_sharing cl_nv_compiler_options cl_nv_device_attribute_query cl_nv_pragma_unroll cl_nv_d3d10_sharing cl_khr_d3d10_sharing cl_nv_d3d11_sharing cl_nv_copy_opts cl_nv_create_buffer cl_khr_int64_base_atomics cl_khr_int64_extended_atomics cl_khr_device_uuid cl_khr_pci_bus_info cl_khr_external_semaphore cl_khr_external_memory cl_khr_external_semaphore_win32 cl_khr_external_memory_win32 cl_khr_semaphore
+platform[2] name=Intel(R) OpenCL Graphics
+   vendor     Intel(R) Corporation
+   version    OpenCL 3.0 
+   profile    FULL_PROFILE
+   icd suffix INTEL
+   extensions cl_khr_byte_addressable_store cl_khr_device_uuid cl_khr_fp16 cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_icd cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_intel_command_queue_families cl_intel_subgroups cl_intel_required_subgroup_size cl_intel_subgroups_short cl_khr_spir cl_intel_accelerator cl_intel_driver_diagnostics cl_khr_priority_hints cl_khr_throttle_hints cl_khr_create_command_queue cl_intel_subgroups_char cl_intel_subgroups_long cl_khr_il_program cl_intel_mem_force_host_memory cl_khr_subgroup_extended_types cl_khr_subgroup_non_uniform_vote cl_khr_subgroup_ballot cl_khr_subgroup_non_uniform_arithmetic cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_khr_subgroup_clustered_reduce cl_intel_device_attribute_query cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_suggested_local_work_size cl_intel_split_work_group_barrier cl_intel_spirv_media_block_io cl_intel_spirv_subgroups cl_khr_spirv_linkonce_odr cl_khr_spirv_no_integer_wrap_decoration cl_intel_unified_shared_memory cl_khr_mipmap_image cl_khr_mipmap_image_writes cl_ext_float_atomics cl_khr_external_memory cl_intel_planar_yuv cl_intel_packed_yuv cl_khr_int64_base_atomics cl_khr_int64_extended_atomics cl_khr_image2d_from_buffer cl_khr_depth_images cl_khr_3d_image_writes cl_intel_media_block_io cl_intel_subgroup_local_block_io cl_khr_integer_dot_product cl_khr_gl_sharing cl_khr_gl_depth_images cl_khr_gl_event cl_khr_gl_msaa_sharing cl_intel_dx9_media_sharing cl_khr_dx9_media_sharing cl_khr_d3d10_sharing cl_khr_d3d11_sharing cl_intel_d3d11_nv12_media_sharing cl_intel_sharing_format_query cl_khr_pci_bus_info cl_intel_simultaneous_sharing 
+TEST platforms PASS
+== devices
+   platform[0]: 1 device(s)
+device[0.0] name=llvmpipe (LLVM 20.1.8, 256 bits)
+   vendor               Mesa
+   type                 CPU (0x00000002)
+   version              OpenCL 3.0 
+   driver version       26.0.8 (git-977e8e322a)
+   opencl c version     OpenCL C 1.2 
+   max compute units    8
+   max work group size  1024
+   max work item sizes  1024 1024 1024
+   local memory         32768 bytes (CL_GLOBAL)
+   global memory        68487757824 bytes (65315 MiB)
+   max mem alloc        2147483647 bytes
+   extensions           cl_khr_byte_addressable_store cl_khr_create_command_queue cl_khr_expect_assume cl_khr_extended_bit_ops cl_khr_extended_versioning cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_il_program cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_integer_dot_product cl_khr_spirv_no_integer_wrap_decoration cl_khr_spirv_queries cl_khr_suggested_local_work_size cl_ext_immutable_memory_objects cl_khr_spirv_linkonce_odr cl_khr_fp16 cl_khr_kernel_clock cl_khr_image2d_from_buffer cl_khr_3d_image_writes cl_khr_depth_images cl_ext_image_unorm_int_2_101010 cl_khr_device_uuid cl_khr_subgroup_shuffle cl_khr_subgroup_shuffle_relative cl_ext_buffer_device_address
+   platform[1]: 1 device(s)
+device[1.0] name=NVIDIA GeForce RTX 4070 SUPER
+   vendor               NVIDIA Corporation
+   type                 GPU (0x00000004)
+   version              OpenCL 3.0 CUDA
+   driver version       591.86
+   opencl c version     OpenCL C 1.2 
+   max compute units    56
+   max work group size  1024
+   max work item sizes  1024 1024 64
+   local memory         49152 bytes (CL_LOCAL)
+   global memory        12878086144 bytes (12281 MiB)
+   max mem alloc        3219521536 bytes
+   extensions           cl_khr_global_int32_base_atomics cl_khr_global_int32_extended_atomics cl_khr_local_int32_base_atomics cl_khr_local_int32_extended_atomics cl_khr_fp64 cl_khr_3d_image_writes cl_khr_byte_addressable_store cl_khr_icd cl_khr_gl_sharing cl_nv_compiler_options cl_nv_device_attribute_query cl_nv_pragma_unroll cl_nv_d3d10_sharing cl_khr_d3d10_sharing cl_nv_d3d11_sharing cl_nv_copy_opts cl_nv_create_buffer cl_khr_int64_base_atomics cl_khr_int64_extended_atomics cl_khr_device_uuid cl_khr_pci_bus_info cl_khr_external_semaphore cl_khr_external_memory cl_khr_external_semaphore_win32 cl_khr_external_memory_win32 cl_khr_semaphore
+   platform[2]: 1 device(s)
+device[2.0] name=Intel(R) UHD Graphics 770
+   vendor               Intel(R) Corporation
+   type                 GPU (0x00000004)
+   version              OpenCL 3.0 NEO 
+   driver version       32.0.101.7088
+   opencl c version     OpenCL C 1.2 
+   max compute units    32
+   max work group size  512
+   max work item sizes  512 512 512
+   local memory         65536 bytes (CL_LOCAL)
+   global memory        31717384192 bytes (30248 MiB)
+   max mem alloc        4294959104 bytes
+   extensions           cl_khr_byte_addressab

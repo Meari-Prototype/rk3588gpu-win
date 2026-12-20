@@ -1,0 +1,50 @@
+# gpu-win/mesa/cross/aarch64-clangcl-zfill.txt：单元测试差异排查用的变体。由 aarch64-clangcl.txt 复制，唯一差别：cpp_args 末尾加
+# '-mllvm', '-inline-threshold=1000'（只影响 C++，即 nir_tests 的测试代码与 gtest；C 代码含常量求值不变）。目的：让
+# nir_algebraic_pattern_test.cpp 里 tmp_values.assign(n, nir_const_value{ 0 }) 的 std::vector::assign 被内联，填充值退化成 memset 0
+# （x64 构建本来就是这样），从而把"联合体只初始化了第 1 个字节、其余 7 字节是栈上残值"这一个因素单独去掉。不改任何源码。
+# 只用于构建 build/arm64-zfill 的 nir_tests，不用于出 ICD 包。以下为原文件内容：
+# 文档：VK
+#
+# 用法见 ../build.ps1（-Arch arm64）：先 vcvarsall x64_arm64（INCLUDE 与架构无关；LIB 指向 MSVC/SDK 的 arm64 库），
+# 再 meson setup --cross-file 本文件 --native-file build-x64-clangcl.txt（后者只给 build 机过探测，见那个文件）。
+#
+# 编译器参数与 x64 native file（win-x64-clangcl.ini）逐字相同；
+# 只多了 CRT 的链接参数（见 [built-in options] 的注释）。
+
+[constants]
+llvm = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/Llvm/x64/bin'
+
+[binaries]
+c       = [llvm / 'clang-cl.exe', '--target=aarch64-pc-windows-msvc']
+cpp     = [llvm / 'clang-cl.exe', '--target=aarch64-pc-windows-msvc']
+c_ld    = llvm / 'lld-link.exe'
+cpp_ld  = llvm / 'lld-link.exe'
+ar      = llvm / 'llvm-lib.exe'
+windres = llvm / 'llvm-rc.exe'
+
+[built-in options]
+# /volatile:ms：volatile 读写带 acquire/release 语义（13 第 8 节 u_atomic；补丁 0015 之后 p_atomic_* 已走 __atomic，这里是双保险）
+c_args   = ['/volatile:ms', '-Wno-pointer-arith', '-Wno-gnu-statement-expression', '-Wno-microsoft-anon-tag']
+cpp_args = ['/volatile:ms', '-mllvm', '-inline-threshold=1000']
+# CRT："混合 CRT"——编译用 /MT（vcruntime 静态链进 DLL），链接时把静态 UCRT（libucrt.lib）换成 UCRT 导入库（ucrt.lib）。
+# 结果：DLL 只依赖 api-ms-win-crt-*.dll（转到 ucrtbase.dll，Windows 10 起是系统组件，板子 Windows 11 IoT LTSC 26100 自带），
+# 不依赖 VCRUNTIME140.dll（VC++ 运行库，板上没装，本项目约定"板上不装 VC 运行库"，见 tools/build-smoke.ps1）。
+# 纯 /MD 会带上 VCRUNTIME140.dll，所以不用；这样做等于"动态 UCRT + 静态 vcruntime"。
+# /OPT:REF：debugoptimized 带 /DEBUG，lld-link 因此默认 /OPT:NOREF，会把 ARM64 libvcruntime 的 overrides.obj 里没人引用的
+# "函数覆盖"元数据段（memcpy_$fo_bdd$ 等，lld 19 不认识）原样留成 4 个属性为 0 的节（memcmp_/memcpy_/memmove_/memset_）。
+# 显式 /OPT:REF 把它们丢掉（MSVC Release 的默认行为；导出函数都有引用，不受影响）。/OPT:REF 在 lld-link 里会顺带打开 ICF
+# （相同机器码的函数合并成一个地址），Mesa 有按函数指针认类型的写法，所以再加 /OPT:NOICF 保持与 debugoptimized 相同。
+b_vscrt       = 'mt'
+c_link_args   = ['/NODEFAULTLIB:libucrt.lib', 'ucrt.lib', '/OPT:REF', '/OPT:NOICF']
+cpp_link_args = ['/NODEFAULTLIB:libucrt.lib', 'ucrt.lib', '/OPT:REF', '/OPT:NOICF']
+
+[properties]
+needs_exe_wrapper = true   # x64 主机跑不了 ARM64 程序：meson 不跑 host 程序，测试留到板上
+
+[host_machine]
+# cpu 写 'aarch64' 而不是 'cortex-a76'：Mesa 用 host_machine.cpu() 给 ICD JSON 起名（上游 meson.build 按 host_machine.cpu() 取名的那段），要 panfrost_icd.aarch64.json。
+# 这一项不产生 -mcpu，代码按 ARMv8.0 基线生成（RK3588 是 4×A76 + 4×A55）。
+system     = 'windows'
+cpu_family = 'aarch64'
+cpu        = 'aarch64'
+endian     = 'little'

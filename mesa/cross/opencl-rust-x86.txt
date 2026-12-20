@@ -1,0 +1,49 @@
+# gpu-win/mesa/cross/opencl-rust-x86.txt：OpenCL 档（rusticl）x86 交叉构建的叠加 cross file。
+# 文档：CMP-BLD-PROF
+#
+# 用法：mesa\build-opencl.ps1 -Arch x86 先给 cross\i686-clangcl.txt（目标机）与 cross\build-x64-clangcl.txt
+# （构建机），再用 --cross-file 叠加本文件（meson 支持多个 --cross-file，后面的文件覆盖它写到的项）。
+# 本文件只放 rusticl 才需要的项：Rust 编译器与目标、bindgen 的 clang 目标、链接器、资源编译器、
+# pkg-config 的 .pc 搜索目录。编译器、CRT 与链接参数仍由 cross\i686-clangcl.txt 决定，本文件只覆盖
+# 链接器与资源编译器两项（理由见下面 [binaries] 的注释）。
+#
+# 32 位 Windows 上 OpenCL 的入口是 __stdcall（include/CL/cl_platform.h 的 CL_API_CALL），
+# rusticl 的入口按 extern "system" 写：32 位 Windows 上它就是 stdcall，64 位与其它系统上等于 extern "C"。
+
+[constants]
+# 工具链根目录，版本与目录布局见 docs/compute/opencl-build/toolchain/README.md 的"构建环境"一节。
+# 缺省与覆盖的做法同 opencl-rust-arm64.txt 的同名注释：缺省是仓库相邻的 tools-dl/opencl-toolchain，
+# mesa\build-opencl.ps1 用 --cross-file 在本文件之后叠加一份按环境变量 RK3588GPU_TOOLS_DL 生成的同名项。
+# 换位置时设环境变量，不改这里。
+toolchain = '@DIRNAME@' / '..' / '..' / '..' / 'tools-dl' / 'opencl-toolchain'
+# 链接 DLL 用的 LLD：工具链里 LLVM 20.1.8 x64 包的 lld-link.exe。本机是 x64 主机，x86 目标也用这一份，
+# 与 cross\i686-clangcl.txt 用 VS 自带的 x64 llvm 目录同一个道理。版本 20.1.8 已含 raw-dylib 成员的修复，
+# 理由见 opencl-rust-arm64.txt 的 [binaries] c_ld 注释。
+rustlld = toolchain / 'llvm-20.1.8-x64/clang+llvm-20.1.8-x86_64-pc-windows-msvc/bin/lld-link.exe'
+
+[binaries]
+# rustc 装在 %USERPROFILE%\.cargo\bin，不在 PATH，所以写名字靠 PATH 找（build-opencl.ps1 把那目录前插进 PATH）。
+# --target i686-pc-windows-msvc：32 位目标的 Rust 标准库要 rustup target add 装。
+# -C target-feature=+crt-static：静态 CRT，理由见 opencl-rust-arm64.txt 的同名注释。
+rust = ['rustc', '--target', 'i686-pc-windows-msvc', '-C', 'target-feature=+crt-static']
+# 写名字靠 PATH 查找（build-opencl.ps1 把 %USERPROFILE%\.cargo\bin 或 %CARGO_HOME%\bin 前插进 PATH，与 rustc 同口径）。
+bindgen = 'bindgen'
+# 本机没有 pkg-config 可执行文件，写名字让 build-opencl.ps1 前插的替身上场（同 arm64 档）。
+pkg-config = 'pkg-config'
+# mesa 在 Windows 上经 cmake 找 LLVM（上游 meson.build 找 LLVM 的那段）。本机 CMake 在 VS BuildTools 下，不在 PATH。
+cmake = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+# 链接器换 LLD 20.1.8，理由见 opencl-rust-arm64.txt 的同名注释（VS 自带的 19 解不了 rustc 打进的
+# raw-dylib 导入库成员）。
+c_ld = rustlld
+cpp_ld = rustlld
+# 版本资源（RusticlOpenCL.dll 的 VS_VERSION_INFO）要资源编译器。cross\i686-clangcl.txt 写的是 VS 自带的
+# 那份（LLVM 19），这里换成与 c_ld 同一版本的 llvm-rc.exe：链接器已用 20.1.8，资源编译器也用它。
+windres = toolchain / 'llvm-20.1.8-x64/clang+llvm-20.1.8-x86_64-pc-windows-msvc/bin/llvm-rc.exe'
+
+[properties]
+# bindgen 用 clang 解析头文件。不写这一项时它按主机的 x64 目标解析，生成的类型宽度与对齐是 64 位的
+# （usize 8 字节、cl_context 等指针 8 字节），编 32 位目标时布局断言全错。
+bindgen_clang_arguments = ['--target=i686-pc-windows-msvc']
+# LLVMSPIRVLib（20.1）、SPIRV-Tools（2026.4.1）与 libclc（0.2.0）只有 .pc 文件，靠 pkg-config 找。
+# 机器文件逐行解析，数组要写在一行里。
+pkg_config_libdir = [toolchain / 'install/x86/lib/pkgconfig', toolchain / 'install/libclc/share/pkgconfig']

@@ -1,0 +1,18 @@
+ Initializing random seed to 0.
+Requesting Default device based on command line for platform index 0 and device index 0
+Compute Device Name = llvmpipe (LLVM 20.1.8, 256 bits), Compute Device Vendor = Mesa, Compute Device Version = OpenCL 3.0 , CL C Version = OpenCL C 1.2 
+Device latest conformance version passed: v0000-01-01-00
+Supports single precision denormals: NO
+sizeof( void*) = 8  (host)
+sizeof( void*) = 8  (device)
+global_linear_id...
+get_global_linear_id passed
+get_global_linear_id passed
+global_linear_id passed
+local_linear_id...
+get_local_linear_id passed
+get_local_linear_id passed
+local_linear_id passed
+PASSED sub-test.
+PASSED 2 of 2 tests.
+Saving results to C:\cts\run\basic.json: success!

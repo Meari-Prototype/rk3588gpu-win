@@ -1,0 +1,8 @@
+# 假设值：同一接法下掩码不算 DP 的驱动（开发板 2026-12-09 实测拔掉 Linkr 之后 0xE03 报 0x2 -> 0x0、虚拟显示器到达）。
+# 掩码读到 0，等 8 s 后虚拟显示器一条活动路径。
+DP-SINK yes
+VMON-ACTIVE-PATHS-BEFORE 0
+VMON-PRESENCE 1
+MASK-BEFORE connected         none (mask 0x00000000), seq 15
+MASK-AFTER connected         none (mask 0x00000000), seq 15
+VMON-ACTIVE-PATHS-AFTER 1

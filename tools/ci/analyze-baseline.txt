@@ -1,0 +1,5 @@
+# host-ci.py --analyze 的存量告警基线：tools/ci/host-ci.py 与 analyze-known.txt 合起来放过存量，只拦截新增或超出条数的告警。
+# 每行：<仓库相对路径> <告警码> <函数> <条数>，不写行号与理由，按路径、告警码、函数排序。
+# 仅作棘轮缩减：修掉告警后删减对应行，不要为新增告警加行；规则与全量重生成命令见
+# docs/testing/conformance/static-analysis/README.md 的"已知告警表"一节：
+#   python -I tools/ci/host-ci.py --analyze-baseline

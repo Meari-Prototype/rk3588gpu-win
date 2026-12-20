@@ -1,0 +1,42 @@
+# 开发板短判据（旧格式与 JPEG）的名单：十九段，每行 <套件>/<段名>，# 起到行尾是注释。
+# 给 new-vconf-suite.ps1 -Names 用来生成套件包，再在开发板上以 run-vconf.ps1 -Mode decode 运行。
+# 每段选的是一条要覆盖的行为；期望结论与期望帧数见 conformance/testing.md 的
+# 「开发板短判据（旧格式与 JPEG）」一节，帧数的出处是编写者的 ffref-list.tsv 与 vp8-expect.tsv。
+# MPEG-1/2：帧图像的重排。
+MPEG2_VIDEO-MAIN/tcela-6
+# 场图像对与 repeat_first_field（10 张图 7 帧）。
+MPEG2_VIDEO-MAIN/sony-ct3
+# 全是场图像（8 张图 4 帧）。
+MPEG2_VIDEO-MAIN/tcela-8
+# MPEG-1 语法（码流里没有序列扩展，CONF 行的 codec=mpeg1）。
+MPEG2_VIDEO-MAIN/MEI
+# MPEG-1 的 D 图像：预期 unsupported。
+MPEG2_VIDEO-MAIN/tcela-18
+# 32×32，小于库的下限 48：预期 unsupported。
+MPEG2_VIDEO-MAIN/att
+# MPEG-4 Part 2：四分之一像素，I 与 B-VOP。
+MPEG4_VIDEO-AdvancedSimpleProfile/a1ge12_asp_L1
+# 隔行，1920×1088。
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon_ge_1_asp_l4
+# GMC 与 S-VOP：预期 unsupported。
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp5L0
+# 数据分割：预期 unsupported。
+MPEG4_VIDEO-SimpleProfile/ti_vga
+# VP8：整段摘要与逐帧清单都对，29 帧。
+VP8-TEST-VECTORS/vp80-00-comprehensive-001
+# 第 0 帧不显示（show_frame 为 0），输出 28 帧。
+VP8-TEST-VECTORS/vp80-00-comprehensive-018
+# 奇数尺寸 175×143。
+VP8-TEST-VECTORS/vp80-00-comprehensive-006
+# 1920×96 的宽幅，8 帧。
+VP8-TEST-VECTORS/vp80-05-sharpness-1443
+# JPEG：4:2:2 与 DRI 10（与内置向量是同一文件）。
+JPEG-LOCAL/ticket267
+# 4:4:4。
+JPEG-LOCAL/pixel-1280x720-yuv444
+# 480×640 4:2:0 与 DRI 30。
+JPEG-LOCAL/truncated_exif_dpi
+# 宽高 6000×6000，大于库的上限 4096：预期 unsupported。
+JPEG-LOCAL/black-6000x6000
+# T.83 的 4 分量流：预期 unsupported。
+JPEG-T83/A1

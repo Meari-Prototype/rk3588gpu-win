@@ -1,0 +1,123 @@
+# 开发板实测：count 切片，Count 4 的日志原行。
+VMONLOG rk3588idd-4308.log 16:55:20.734 VMON config observed presence=1 count=4 mode=1920x1080@60 read_failed=0 status=0x00000000 source presence=missing/type 0 count=value/type 4 mode=missing/type 0 (reconcile queued)
+VMONLOG rk3588idd-4308.log 16:55:20.735 VMON config gen=1 presence=1 count=4 mode=1920x1080@60 (changed: count)
+VMONLOG rk3588idd-4308.log 16:55:20.737 MONITOR_CREATE 0x00000000 slot=1 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-4308.log 16:55:20.737 PARSE_MONITOR_DESCRIPTION size=128 in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.737 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.737 PARSE_MONITOR_DESCRIPTION size=128 in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.737 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.737 QUERY_TARGET_MODES in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.737 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.737 QUERY_TARGET_MODES in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.737 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.737 MONITOR_ARRIVE 0x00000000 slot=1 OsAdapterLuid=00000000:02cbf27a OsTargetId=257
+VMONLOG rk3588idd-4308.log 16:55:20.747 MONITOR_CREATE 0x00000000 slot=2 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-4308.log 16:55:20.753 PARSE_MONITOR_DESCRIPTION size=128 in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.755 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.757 PARSE_MONITOR_DESCRIPTION size=128 in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.757 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.762 QUERY_TARGET_MODES in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.764 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.778 QUERY_TARGET_MODES in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.781 COMMIT_MODES paths=2 active=2
+VMONLOG rk3588idd-4308.log 16:55:20.781 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.783 MONITOR_ARRIVE 0x00000000 slot=2 OsAdapterLuid=00000000:02cbf27a OsTargetId=258
+VMONLOG rk3588idd-4308.log 16:55:20.785 MONITOR_CREATE 0x00000000 slot=3 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-4308.log 16:55:20.787 PARSE_MONITOR_DESCRIPTION size=128 in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.789 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.790 PARSE_MONITOR_DESCRIPTION size=128 in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.792 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.799 QUERY_TARGET_MODES in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.803 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.805 QUERY_TARGET_MODES in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:55:20.808 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:55:20.812 MONITOR_ARRIVE 0x00000000 slot=3 OsAdapterLuid=00000000:02cbf27a OsTargetId=259
+VMONLOG rk3588idd-4308.log 16:55:20.817 VMON config applied gen=1 presence=1 count=4 mode=1920x1080@60 reported=4
+VMONLOG rk3588idd-4308.log 16:55:20.881 COMMIT_MODES paths=4 active=4
+VMONLOG rk3588idd-4308.log 16:55:20.914 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=1 swapchain=FFFFFD14BB9760F8
+VMONLOG rk3588idd-4308.log 16:55:21.411 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:21.413 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:21.415 RUN enter tid=6436 slot=1
+VMONLOG rk3588idd-4308.log 16:55:21.415 EVT_UNASSIGN_SWAPCHAIN tid=4368
+VMONLOG rk3588idd-4308.log 16:55:21.415 RUN_CORE enter tid=6436
+VMONLOG rk3588idd-4308.log 16:55:21.415 UNASSIGN_SWAPCHAIN enter tid=4368 slot=1
+VMONLOG rk3588idd-4308.log 16:55:21.417 VEH_EXCEPTION tid=6436 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:21.417 VEH_EXCEPTION tid=6436 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:21.419 SET_DEVICE render-adapter-device hr=0x887a0026
+VMONLOG rk3588idd-4308.log 16:55:21.419 RUN_CORE exit tid=6436 reached_frames=0 terminated=0 frames=0
+VMONLOG rk3588idd-4308.log 16:55:21.419 SWAPCHAIN_RESULT tid=6436 hr=0x887a0026 device_reason=0x00000000 stopped=1 had_frames=0 budget=ignore failures=0
+VMONLOG rk3588idd-4308.log 16:55:21.419 WDF_DELETE before tid=6436 swapchain=FFFFFD14BB9760F8 slot=1 stopped_by=unassign
+VMONLOG rk3588idd-4308.log 16:55:21.421 WDF_DELETE after tid=6436
+VMONLOG rk3588idd-4308.log 16:55:21.454 RUN exit tid=6436
+VMONLOG rk3588idd-4308.log 16:55:21.458 THREAD_STOP slot=1 by=unassign first=unassign wait=1 (thread exited)
+VMONLOG rk3588idd-4308.log 16:55:21.460 UNASSIGN_SWAPCHAIN exit tid=4368
+VMONLOG rk3588idd-4308.log 16:55:21.462 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=1 swapchain=FFFFFD14BB9760F8
+VMONLOG rk3588idd-4308.log 16:55:21.827 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:21.829 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:21.834 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=3 swapchain=FFFFFD14BBE16558
+VMONLOG rk3588idd-4308.log 16:55:21.839 RUN enter tid=8212 slot=1
+VMONLOG rk3588idd-4308.log 16:55:21.839 RUN_CORE enter tid=8212
+VMONLOG rk3588idd-4308.log 16:55:21.858 SET_DEVICE render-adapter-device hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:21.863 IN_SYSTEM_MEMORY hr=0x00000000 value=0 (0=DXGI 表面路径, 1=系统内存帧)
+VMONLOG rk3588idd-4308.log 16:55:21.863 ACQUIRE_PATH api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 (in_system_memory=0 use_system_buffer=0 sysmem_broken=0)
+VMONLOG rk3588idd-4308.log 16:55:21.863 FIRST_WAIT result=0 (0=frame ready, 1=terminate, 258=timeout)
+VMONLOG rk3588idd-4308.log 16:55:21.863 SURFACE meta_size=40 frame#=1 dirty=1 1920x1080 fmt=87
+VMONLOG rk3588idd-4308.log 16:55:21.863 ACQUIRE first api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:21.863 FIRST_FRAME mode=dxgi tid=8212 slot=1
+VMONLOG rk3588idd-4308.log 16:55:22.160 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:22.160 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:22.160 RUN enter tid=7400 slot=3
+VMONLOG rk3588idd-4308.log 16:55:22.160 EVT_UNASSIGN_SWAPCHAIN tid=4368
+VMONLOG rk3588idd-4308.log 16:55:22.160 RUN_CORE enter tid=7400
+VMONLOG rk3588idd-4308.log 16:55:22.160 UNASSIGN_SWAPCHAIN enter tid=4368 slot=3
+VMONLOG rk3588idd-4308.log 16:55:22.164 VEH_EXCEPTION tid=7400 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:22.164 VEH_EXCEPTION tid=7400 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:22.164 SET_DEVICE render-adapter-device hr=0x887a0026
+VMONLOG rk3588idd-4308.log 16:55:22.164 RUN_CORE exit tid=7400 reached_frames=0 terminated=0 frames=0
+VMONLOG rk3588idd-4308.log 16:55:22.166 SWAPCHAIN_RESULT tid=7400 hr=0x887a0026 device_reason=0x00000000 stopped=1 had_frames=0 budget=ignore failures=0
+VMONLOG rk3588idd-4308.log 16:55:22.166 WDF_DELETE before tid=7400 swapchain=FFFFFD14BBE16558 slot=3 stopped_by=unassign
+VMONLOG rk3588idd-4308.log 16:55:22.166 WDF_DELETE after tid=7400
+VMONLOG rk3588idd-4308.log 16:55:22.194 RUN exit tid=7400
+VMONLOG rk3588idd-4308.log 16:55:22.196 THREAD_STOP slot=3 by=unassign first=unassign wait=1 (thread exited)
+VMONLOG rk3588idd-4308.log 16:55:22.197 UNASSIGN_SWAPCHAIN exit tid=4368
+VMONLOG rk3588idd-4308.log 16:55:22.197 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=3 swapchain=FFFFFD14BB8CD148
+VMONLOG rk3588idd-4308.log 16:55:22.497 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:22.499 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:22.499 RUN enter tid=7392 slot=3
+VMONLOG rk3588idd-4308.log 16:55:22.499 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=2 swapchain=FFFFFD14BB80C138
+VMONLOG rk3588idd-4308.log 16:55:22.499 RUN_CORE enter tid=7392
+VMONLOG rk3588idd-4308.log 16:55:22.514 SET_DEVICE render-adapter-device hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:22.514 IN_SYSTEM_MEMORY hr=0x00000000 value=0 (0=DXGI 表面路径, 1=系统内存帧)
+VMONLOG rk3588idd-4308.log 16:55:22.516 ACQUIRE_PATH api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 (in_system_memory=0 use_system_buffer=0 sysmem_broken=0)
+VMONLOG rk3588idd-4308.log 16:55:22.516 FIRST_WAIT result=0 (0=frame ready, 1=terminate, 258=timeout)
+VMONLOG rk3588idd-4308.log 16:55:22.516 SURFACE meta_size=40 frame#=1 dirty=1 1920x1080 fmt=87
+VMONLOG rk3588idd-4308.log 16:55:22.516 ACQUIRE first api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:22.516 FIRST_FRAME mode=dxgi tid=7392 slot=3
+VMONLOG rk3588idd-4308.log 16:55:22.819 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:22.819 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:22.819 RUN enter tid=8692 slot=2
+VMONLOG rk3588idd-4308.log 16:55:22.819 EVT_UNASSIGN_SWAPCHAIN tid=4368
+VMONLOG rk3588idd-4308.log 16:55:22.819 RUN_CORE enter tid=8692
+VMONLOG rk3588idd-4308.log 16:55:22.819 UNASSIGN_SWAPCHAIN enter tid=4368 slot=2
+VMONLOG rk3588idd-4308.log 16:55:22.822 VEH_EXCEPTION tid=8692 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:22.822 VEH_EXCEPTION tid=8692 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:55:22.822 SET_DEVICE render-adapter-device hr=0x887a0026
+VMONLOG rk3588idd-4308.log 16:55:22.822 RUN_CORE exit tid=8692 reached_frames=0 terminated=0 frames=0
+VMONLOG rk3588idd-4308.log 16:55:22.824 SWAPCHAIN_RESULT tid=8692 hr=0x887a0026 device_reason=0x00000000 stopped=1 had_frames=0 budget=ignore failures=0
+VMONLOG rk3588idd-4308.log 16:55:22.824 WDF_DELETE before tid=8692 swapchain=FFFFFD14BB80C138 slot=2 stopped_by=unassign
+VMONLOG rk3588idd-4308.log 16:55:22.824 WDF_DELETE after tid=8692
+VMONLOG rk3588idd-4308.log 16:55:22.849 RUN exit tid=8692
+VMONLOG rk3588idd-4308.log 16:55:22.850 THREAD_STOP slot=2 by=unassign first=unassign wait=1 (thread exited)
+VMONLOG rk3588idd-4308.log 16:55:22.851 UNASSIGN_SWAPCHAIN exit tid=4368
+VMONLOG rk3588idd-4308.log 16:55:22.851 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=2 swapchain=FFFFFD14BB80C138
+VMONLOG rk3588idd-4308.log 16:55:23.139 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:55:23.139 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:55:23.139 RUN enter tid=2496 slot=2
+VMONLOG rk3588idd-4308.log 16:55:23.139 RUN_CORE enter tid=2496
+VMONLOG rk3588idd-4308.log 16:55:23.149 SET_DEVICE render-adapter-device hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:23.152 IN_SYSTEM_MEMORY hr=0x00000000 value=0 (0=DXGI 表面路径, 1=系统内存帧)
+VMONLOG rk3588idd-4308.log 16:55:23.152 ACQUIRE_PATH api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 (in_system_memory=0 use_system_buffer=0 sysmem_broken=0)
+VMONLOG rk3588idd-4308.log 16:55:23.153 FIRST_WAIT result=0 (0=frame ready, 1=terminate, 258=timeout)
+VMONLOG rk3588idd-4308.log 16:55:23.153 SURFACE meta_size=40 frame#=1 dirty=1 1920x1080 fmt=87
+VMONLOG rk3588idd-4308.log 16:55:23.153 ACQUIRE first api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:55:23.153 FIRST_FRAME mode=dxgi tid=2496 slot=2

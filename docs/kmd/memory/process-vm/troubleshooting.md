@@ -1,0 +1,19 @@
+# 进程地址空间的排障
+
+| 现象 | 原因 | 检查方法 | 处理 |
+|---|---|---|---|
+| `E vm: unhandled page fault in AS1 (vm 85) at va 0000000000111000: status 7cd002c3 (exception 0xc3, access 2, slave, source 0x7cd0)` | GPU 访问了未映射或无效的 VA。`status` 低 8 位是异常类型，bit8～9 是访问类型，bit10 是 decoder/slave，高 16 位是来源 | 看同一轮的 `pagefault: DMA_PAGE_FAULTED`，取 AS、VM、VA、fence；核对肇事进程的映射是否已解绑或页表项是否被置无效 | 自动处理：关该 AS、杀该 VM 在槽的组、上报页错误。下次激活时重新启用该 AS。持续出现时查页表与映射的建立方 |
+| `E vm: AS1 AS_ACTIVE bit stuck before UPDATE (AS_STATUS 00000001 after 100000 us; engine 1, faulted 0 reason 0): the MMU is marked unresponsive and one reset is requested; later AS commands are skipped until the reset rebuilds the address spaces` | AS 命令 100 ms 内没完成，硬件或固件无响应。`before`/`after` 指明是写命令之前就一直忙，还是写命令之后没做完 | 看 `reset:`、`tdr:` 日志和设备信息的 `last_reset_reason`；原因码 4 是 AS 命令超时 | 驱动已把 MMU 标为无响应、只排一次复位，复位后重新绑槽会重发 `TRANSTAB` 与 `UPDATE`。反复出现时查固件状态与 AS 寄存器转储 |
+| `E vm: AS2 -> UNMAPPED FAILED (page fault, status 0xc0000185): cache flush skipped` | 停用用户 AS 时 `UPDATE(UNMAPPED)` 没做成：AS 命令超时，或 MMU 早先已标记为无响应而跳过（`status` 为 `0xc0000185` 时是跳过，`0xc0000483` 时是这一次超时）。这时没有清缓存，AS 状态未知 | 看它前面的 `AS_ACTIVE bit stuck` 行（最初停止响应的 AS 与命令）与 `UPDATE skipped` 行；看随后的 `reset:` 行 | 已请求复位，等复位第 ⑤ 步收回全部 AS、清掉无响应标记；不需要手工处理。反复出现时按 `AS_ACTIVE bit stuck` 一行查固件状态与 AS 寄存器转储 |
+| `W vm: AS2 UPDATE skipped: the MMU has been unresponsive since AS1 got stuck …` | 同一轮里 MMU 已被判无响应，这条 AS 命令没有等待也没有写寄存器 | 看前面的 `AS_ACTIVE bit stuck` 行；看 `as_flush_fail` 与随后的复位 | 预期路径，只在第一次跳过时写一行。页表已经写好，TLB 失效等复位完成；不要按单条命令的失败处理 |
+| AS 命令跳过之后，分页包长时间不报完成 | TLB 失效没做成的分页包被压到整卡复位之后报完成 | 看 `retire: paging fence <n> held until the GPU reset` 行与 `tdr: retire table flushed … paging fence(s) held for the reset` | 预期路径。复位清退役表时一并报完成；看到压住的包说明这次运行会以整卡复位结束 |
+| `E vm: 12: process destroyed while groups are still on CSG slots (AS2, active 3); AS set UNMAPPED (0x00000000), kept until the last reference` | 拆除顺序不保证先拆完所有上下文；`DestroyProcess` 到达时组可能还在槽上，而 VidMm 马上回收该进程页表 | 看 `ddi: destroy context` 的顺序与 `pg destroy_process` 的时间；看该 VM 的活跃计数 | 预期路径：AS 当场关成 UNMAPPED，槽留到最后一个引用。组随后被拆时会走 AS 故障路径。不需要手工处理 |
+| `E vm: 12 released with 3 kernel mappings left in the kernel reservation (kernel BO leak)` | VM 释放时还有内核映射，说明某个内核 BO 没在组或堆销毁时拆 | 比诊断计数的 `kobj_map` 与 `kobj_unmap`；看 `kernel_bo_bytes` 是否不降；查组释放链与堆池销毁 | 记账错误。找出没调内核 BO 销毁的持有者；不要用重启掩盖 |
+| `W vm: 12: process FFFF... destroyed with 3 kernel mappings still alive (their contexts not destroyed yet); KMD leaf tables are kept until they are unmapped` | `DestroyProcess` 时组未拆完，内核对象还持 VM 引用 | 看随后是否出现 `ddi: destroy context`；看 `kernel_bo_bytes` 是否在几轮后归零 | 叶表与进程对象推迟到最后一次映射解除。若长期不降，按上一条的泄漏查 |
+| `E vm: unmap kernel va=0000000000201000 size=1000: no such kernel mapping (vm 12)` | 解除映射的 VA 不在区间树里：重复销毁或 VA 记错 | 比 `kobj_map` 与 `kobj_unmap`；对照创建时的 `vm: N kernel object ... -> kernel va ...` 日志 | 记账错误。检查调用方是否用了映射时的原 VA 和长度 |
+| `W vm: unmap kernel va=0000000000201000: size 2000, mapped 1000` | 解除长度与记录不一致 | 对照创建日志的字节数；看是否跨了两个内核 BO | 按原长度修正调用方。长度不一致时仍按记录释放 |
+| `W vm: 12 lvl-3 UPDATE root 4dc2e0000 differs from the SetRootPageTable root 4f030d000 (DDI value kept)` | 两种根表来源给出不同的物理地址 | 看 `pg set_root:` 与 `pg root:` 两行的时间与地址；看走表 Escape 的根表值 | DDI 值优先，驱动不覆盖。若随后出现页错误，查 VidMm 是否换了根表 |
+| `E vm: MCU window map va=0420e000 page 3 failed rc=3` | AS0 页表写失败：表页不足、参数非法或表项冲突 | 看 `rc`：3 是表页不足，1/2 是对齐或范围，4/5 是已映射或坏表 | 映射已回滚，调用方会收到错误。释放内存或检查地址范围后重试 |
+| `D vm: AS1 recycled from vm 14 (seq 14) for vm 21 (seq 21)` | 进程数超过 7 个用户 AS，回收了 LRU 上的 VM | 看设备信息的 `user_as_used` 是否停在 7；看被回收 VM 是否还有组在槽上 | 正常行为，不处理。被回收的 VM 下次绑槽时重新启用 AS |
+| 状态查询返回 `state = USABLE`，但该进程的组已经因页错误被杀 | VM 不会因页错误变成不可用：页表归 VidMm，用户 AS 页错误只关该 AS 并杀该 VM 的组，VM 下次激活时重新启用 AS | 查组的 `GROUP_GET_STATE`，页错误后应为 `FATAL_FAULT` | 用组状态判断故障，不用 VM 状态判断 |
+| `W vm: AS2 disable on suspend failed 0x…; slot released anyway (vm 12 kept)` | 休眠挂起时 AS 关不掉（寄存器超时） | 看前后是否有复位排程与 `reset:` 日志 | 槽照样解绑，VM 保留。恢复后绑槽时重新启用 AS |

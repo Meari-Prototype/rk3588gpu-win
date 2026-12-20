@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_atomic.task：task-atomic 的任务段，32 个调用对同一个字做原子加。
+//
+// payload 是一个 uint：32 个调用先把 payload 写成 0（payload 的初值未定义），barrier() 之后各对这个字做
+// 一次 atomicAdd(1)，再派生 1 个网格组。网格段按这个字是否为 32 判定原子操作在 payload 上生效。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_atomic.task -o mesh2_atomic_task.spv
+//   python ../tools/spv2h.py mesh2_atomic_task.spv mesh2_atomic_task_spv.h mesh2_atomic_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 32) in;
+
+taskPayloadSharedEXT uint pl_data;
+
+void
+main()
+{
+   if (gl_LocalInvocationIndex == 0u)
+      pl_data = 0u;
+   barrier();
+   atomicAdd(pl_data, 1u);
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

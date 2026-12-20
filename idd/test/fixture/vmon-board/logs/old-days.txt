@@ -1,0 +1,117 @@
+# 开发板实测：前几天的旧行，用于检查进程号重用时取的行。
+VMONLOG rk3588idd-6084.log 17:22:40.762 VMON 0xE03 connected mask 0x00000003 seq 2: no change (not reported)
+VMONLOG rk3588idd-6084.log 17:53:03.488 D0_EXIT target=5: stopping the poll timer, its work items (reconcile running=0, 0xE03 sample running=0) and the watchdog; waiting for running work to finish
+VMONLOG rk3588idd-6084.log 17:53:03.488 D0_EXIT poll timer, work items and watchdog stopped after 0 ms
+VMONLOG rk3588idd-6084.log 17:53:03.495 D0_EXIT recovery reset for the next adapter: stage gpu -> Gpu, render failures 0 -> 0, abandons 0/0/0/0 -> 0, warp wait 0 -> 0; kept: GPU instances 0 (per host 3), host armed 0; config generation 0 -> 0
+VMONLOG rk3588idd-6084.log 17:53:03.495 D0_EXIT done: 0 monitor slots cleared without IddCx calls, 0 handed-off threads joined; the next D0 entry creates a new adapter and reports the monitors again
+VMONLOG rk3588idd-1336.log 22:05:30.538 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-1336.log 22:05:30.569 DEVICE_ADD
+VMONLOG rk3588idd-1336.log 22:05:30.585 D0_ENTRY
+VMONLOG rk3588idd-1336.log 22:05:30.585 ADAPTER_INIT_ASYNC 0x00000000
+VMONLOG rk3588idd-1336.log 22:05:30.585 ADAPTER_CAPS MaxMonitorsSupported=4 slots=4
+VMONLOG rk3588idd-1336.log 22:05:30.585 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-1336.log 22:05:30.585 IDDCX_VERSION query=0x00000000 version=0x00001b01
+VMONLOG rk3588idd-1336.log 22:05:30.585 VMON presence=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Presence: open=0x00000000 read=0xc0000034 type=0 value=0 source=missing; 0 = report while the device is enabled, 1 = only while no HDMI port is connected; default 1)
+VMONLOG rk3588idd-1336.log 22:05:30.601 VMON count=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Count: open=0x00000000 read=0x00000000 type=4 value=1 source=value; 1..4 monitors, default 1)
+VMONLOG rk3588idd-1336.log 22:05:30.601 VMON mode=1920x1080@60 (HKLM\SOFTWARE\RK3588\VirtualMonitor Mode: open=0x00000000 read=0xc0000034 type=0 raw='' source=missing; format <width>x<height>@<refresh>, default 1920x1080@60)
+VMONLOG rk3588idd-1336.log 22:05:30.601 REG_SWITCH NoSetRenderAdapter read=0x00000000 value=0
+VMONLOG rk3588idd-1336.log 22:05:30.601 REG_SWITCH UseSystemBuffer read=0x00000000 value=0
+VMONLOG rk3588idd-1336.log 22:05:30.601 REG_SWITCH GpuInstancesPerHost read=0xc0000034 type=0 value=3 (default 3, 0 = no limit; non-DWORD ignored)
+VMONLOG rk3588idd-1336.log 22:05:30.680 ADAPTER_ENUM [0] luid=00000000:00015a7b flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=0 display=1 soft=0 indirect=1 computeonly=0
+VMONLOG rk3588idd-1336.log 22:05:30.680 ADAPTER_ENUM [1] luid=00000000:0000ae81 flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=1 display=1 soft=0 indirect=0 computeonly=0
+VMONLOG rk3588idd-1336.log 22:05:30.680 ADAPTER_ENUM [2] luid=00000000:0000bdd1 flags=0x2 vram=0 desc='Microsoft Basic Render Driver' kmt_nt=0x00000000 render=1 display=0 soft=1 indirect=0 computeonly=0
+VMONLOG rk3588idd-1336.log 22:05:30.680 RENDER_SELECT ours=found luid=00000000:0000ae81 / warp=found luid=00000000:0000bdd1
+VMONLOG rk3588idd-1336.log 22:05:30.680 BUDGET_READ none (no budget file: first host since install / last frame)
+VMONLOG rk3588idd-1336.log 22:05:30.680 RECYCLE_READ recycles=2 last=0 s ago -> 0 counted in the 30 min window (max 2; a reboot or 30 min resets it)
+VMONLOG rk3588idd-1336.log 22:05:30.680 SET_RENDER_ADAPTER preferred=00000000:0000ae81 (called)
+VMONLOG rk3588idd-1336.log 22:05:30.680 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-1336.log 22:05:30.680 WATCHDOG started: recycle the host after 60 s without a first frame on an active path (at most 2 recycles per 30 min)
+VMONLOG rk3588idd-1336.log 22:05:30.680 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-1336.log 22:05:32.688 VMON 0xE03 connected mask 0x00000001 seq 1: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:23:03.093 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-1336.log 23:23:03.140 DEVICE_ADD
+VMONLOG rk3588idd-1336.log 23:23:03.156 D0_ENTRY
+VMONLOG rk3588idd-1336.log 23:23:03.156 ADAPTER_INIT_ASYNC 0x00000000
+VMONLOG rk3588idd-1336.log 23:23:03.156 ADAPTER_CAPS MaxMonitorsSupported=4 slots=4
+VMONLOG rk3588idd-1336.log 23:23:03.156 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-1336.log 23:23:03.156 IDDCX_VERSION query=0x00000000 version=0x00001b01
+VMONLOG rk3588idd-1336.log 23:23:03.156 VMON presence=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Presence: open=0x00000000 read=0xc0000034 type=0 value=0 source=missing; 0 = report while the device is enabled, 1 = only while no HDMI port is connected; default 1)
+VMONLOG rk3588idd-1336.log 23:23:03.172 VMON count=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Count: open=0x00000000 read=0x00000000 type=4 value=1 source=value; 1..4 monitors, default 1)
+VMONLOG rk3588idd-1336.log 23:23:03.172 VMON mode=1920x1080@60 (HKLM\SOFTWARE\RK3588\VirtualMonitor Mode: open=0x00000000 read=0xc0000034 type=0 raw='' source=missing; format <width>x<height>@<refresh>, default 1920x1080@60)
+VMONLOG rk3588idd-1336.log 23:23:03.172 REG_SWITCH NoSetRenderAdapter read=0x00000000 value=0
+VMONLOG rk3588idd-1336.log 23:23:03.172 REG_SWITCH UseSystemBuffer read=0x00000000 value=0
+VMONLOG rk3588idd-1336.log 23:23:03.172 REG_SWITCH GpuInstancesPerHost read=0xc0000034 type=0 value=3 (default 3, 0 = no limit; non-DWORD ignored)
+VMONLOG rk3588idd-1336.log 23:23:03.251 ADAPTER_ENUM [0] luid=00000000:000187fc flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=0 display=1 soft=0 indirect=1 computeonly=0
+VMONLOG rk3588idd-1336.log 23:23:03.251 ADAPTER_ENUM [1] luid=00000000:0000eef8 flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=1 display=1 soft=0 indirect=0 computeonly=0
+VMONLOG rk3588idd-1336.log 23:23:03.251 ADAPTER_ENUM [2] luid=00000000:0000f019 flags=0x2 vram=0 desc='Microsoft Basic Render Driver' kmt_nt=0x00000000 render=1 display=0 soft=1 indirect=0 computeonly=0
+VMONLOG rk3588idd-1336.log 23:23:03.251 RENDER_SELECT ours=found luid=00000000:0000eef8 / warp=found luid=00000000:0000f019
+VMONLOG rk3588idd-1336.log 23:23:03.251 BUDGET_READ none (no budget file: first host since install / last frame)
+VMONLOG rk3588idd-1336.log 23:23:03.251 RECYCLE_READ recycles=2 last=42 s ago -> 2 counted in the 30 min window (max 2; a reboot or 30 min resets it)
+VMONLOG rk3588idd-1336.log 23:23:03.267 SET_RENDER_ADAPTER preferred=00000000:0000eef8 (called)
+VMONLOG rk3588idd-1336.log 23:23:03.267 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-1336.log 23:23:03.267 WATCHDOG started: recycle the host after 60 s without a first frame on an active path (at most 2 recycles per 30 min)
+VMONLOG rk3588idd-1336.log 23:23:03.267 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-1336.log 23:23:05.275 VMON 0xE03 connected mask 0x00000003 seq 1: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:42:01.277 VMON 0xE03 connected mask 0x00000001 seq 2: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:42:59.283 VMON 0xE03 connected mask 0x00000003 seq 3: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:43:01.279 VMON 0xE03 connected mask 0x00000001 seq 4: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:43:03.276 VMON 0xE03 connected mask 0x00000003 seq 5: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:52:59.274 VMON 0xE03 connected mask 0x00000001 seq 6: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:54:59.283 VMON 0xE03 connected mask 0x00000003 seq 7: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:55:15.269 VMON 0xE03 connected mask 0x00000001 seq 8: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:55:21.282 VMON 0xE03 connected mask 0x00000003 seq 9: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:58:23.277 VMON 0xE03 connected mask 0x00000001 seq 10: no change (not reported)
+VMONLOG rk3588idd-1336.log 23:58:41.330 VMON 0xE03 connected mask 0x00000003 seq 11: no change (not reported)
+VMONLOG rk3588idd-2396.log 18:44:59.083 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-2396.log 18:44:59.093 DEVICE_ADD
+VMONLOG rk3588idd-2396.log 18:44:59.093 D0_ENTRY
+VMONLOG rk3588idd-2396.log 18:44:59.093 ADAPTER_INIT_ASYNC 0x00000000
+VMONLOG rk3588idd-2396.log 18:44:59.093 ADAPTER_CAPS MaxMonitorsSupported=4 slots=4
+VMONLOG rk3588idd-2396.log 18:44:59.160 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-2396.log 18:44:59.160 IDDCX_VERSION query=0x00000000 version=0x00001b01
+VMONLOG rk3588idd-2396.log 18:44:59.162 VMON presence=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Presence: open=0x00000000 read=0xc0000034 type=0 length=256 value=0 source=missing; 0 = report while the device is enabled, 1 = only while no HDMI port is connected; default 1)
+VMONLOG rk3588idd-2396.log 18:44:59.162 VMON count=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Count: open=0x00000000 read=0x00000000 type=4 length=4 value=1 source=value; 1..4 monitors, default 1)
+VMONLOG rk3588idd-2396.log 18:44:59.164 VMON mode=1920x1080@60 (HKLM\SOFTWARE\RK3588\VirtualMonitor Mode: open=0x00000000 read=0xc0000034 type=0 length=256 raw='' source=missing; format <width>x<height>@<refresh>, default 1920x1080@60)
+VMONLOG rk3588idd-2396.log 18:44:59.166 REG_SWITCH NoSetRenderAdapter read=0x00000000 type=4 length=4 source=value value=0 (default 0)
+VMONLOG rk3588idd-2396.log 18:44:59.166 REG_SWITCH UseSystemBuffer read=0x00000000 type=4 length=4 source=value value=0 (default 0)
+VMONLOG rk3588idd-2396.log 18:44:59.169 REG_SWITCH GpuInstancesPerHost read=0xc0000034 type=0 length=256 source=missing value=3 (default 3)
+VMONLOG rk3588idd-2396.log 18:44:59.169 REG_SWITCH InjectWarpDeviceFailures read=0xc0000034 type=0 length=256 source=missing value=0 (default 0)
+VMONLOG rk3588idd-2396.log 18:44:59.184 ADAPTER_ENUM [0] luid=00000000:00925a1e flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU' kmt_nt=0x00000000 render=0 display=1 soft=0 indirect=1 computeonly=0
+VMONLOG rk3588idd-2396.log 18:44:59.188 ADAPTER_ENUM [1] luid=00000000:0092384d flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU' kmt_nt=0x00000000 render=1 display=1 soft=0 indirect=0 computeonly=0
+VMONLOG rk3588idd-2396.log 18:44:59.188 ADAPTER_ENUM [2] luid=00000000:0000a6a9 flags=0x2 vram=0 desc='Microsoft Basic Render Driver' kmt_nt=0x00000000 render=1 display=0 soft=1 indirect=0 computeonly=0
+VMONLOG rk3588idd-2396.log 18:44:59.192 RENDER_SELECT ours=found luid=00000000:0092384d / warp=found luid=00000000:0000a6a9 (first DXGI match; a failed D3DKMT type query counts as a match)
+VMONLOG rk3588idd-2396.log 18:44:59.192 HOST_STATE none (no file: first host since install): gpu=00000000:00000000 hosts_without_frame=0 (N=3) recycles=0 last=3802 s ago -> 0 counted in the 30 min window (max 2; a reboot or 30 min resets it); recovery stage gpu
+VMONLOG rk3588idd-2396.log 18:44:59.192 SET_RENDER_ADAPTER gpu luid=00000000:0092384d (adapter init)
+VMONLOG rk3588idd-2396.log 18:44:59.194 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-2396.log 18:44:59.194 WATCHDOG started: recycle the host after 60 s without a first frame on an active path (at most 2 recycles per 30 min)
+VMONLOG rk3588idd-2396.log 18:44:59.194 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-2396.log 18:45:01.204 VMON 0xE03 connected mask 0x00000003 seq 1: no change (not reported)
+VMONLOG rk3588idd-2396.log 18:48:22.642 D0_EXIT target=5: stopping the poll timer, its work items (reconcile running=0, 0xE03 sample running=0) and the watchdog; waiting for running work to finish
+VMONLOG rk3588idd-2396.log 18:48:22.645 D0_EXIT poll timer, work items and watchdog stopped after 0 ms
+VMONLOG rk3588idd-2396.log 18:48:22.646 D0_EXIT done: 0 monitor slots cleared without IddCx calls, 0 handed-off threads joined; the next D0 entry creates a new adapter and reports the monitors again
+VMONLOG rk3588idd-2852.log 21:34:44.371 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-2852.log 21:34:44.371 DEVICE_ADD
+VMONLOG rk3588idd-2852.log 21:34:44.390 D0_ENTRY
+VMONLOG rk3588idd-2852.log 21:34:44.390 ADAPTER_INIT_ASYNC 0x00000000
+VMONLOG rk3588idd-2852.log 21:34:44.390 ADAPTER_CAPS MaxMonitorsSupported=4 slots=4
+VMONLOG rk3588idd-2852.log 21:34:44.402 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-2852.log 21:34:44.404 IDDCX_VERSION query=0x00000000 version=0x00001b01
+VMONLOG rk3588idd-2852.log 21:34:44.404 VMON presence=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Presence: open=0x00000000 read=0xc0000034 type=0 value=0 source=missing; 0 = report while the device is enabled, 1 = only while no HDMI port is connected; default 1)
+VMONLOG rk3588idd-2852.log 21:34:44.404 VMON count=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Count: open=0x00000000 read=0x00000000 type=4 value=1 source=value; 1..4 monitors, default 1)
+VMONLOG rk3588idd-2852.log 21:34:44.404 VMON mode=1920x1080@60 (HKLM\SOFTWARE\RK3588\VirtualMonitor Mode: open=0x00000000 read=0xc0000034 type=0 raw='' source=missing; format <width>x<height>@<refresh>, default 1920x1080@60)
+VMONLOG rk3588idd-2852.log 21:34:44.404 REG_SWITCH NoSetRenderAdapter read=0x00000000 value=0
+VMONLOG rk3588idd-2852.log 21:34:44.404 REG_SWITCH UseSystemBuffer read=0x00000000 value=0
+VMONLOG rk3588idd-2852.log 21:34:44.404 REG_SWITCH GpuInstancesPerHost read=0xc0000034 type=0 value=3 (default 3, 0 = no limit; non-DWORD ignored)
+VMONLOG rk3588idd-2852.log 21:34:44.420 ADAPTER_ENUM [0] luid=00000000:00338035 flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=0 display=1 soft=0 indirect=1 computeonly=0
+VMONLOG rk3588idd-2852.log 21:34:44.420 ADAPTER_ENUM [1] luid=00000000:002e7aa4 flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU (WDDM render-only)' kmt_nt=0x00000000 render=1 display=1 soft=0 indirect=0 computeonly=0
+VMONLOG rk3588idd-2852.log 21:34:44.422 ADAPTER_ENUM [2] luid=00000000:0000f15a flags=0x2 vram=0 desc='Microsoft Basic Render Driver' kmt_nt=0x00000000 render=1 display=0 soft=1 indirect=0 computeonly=0
+VMONLOG rk3588idd-2852.log 21:34:44.423 RENDER_SELECT ours=found luid=00000000:002e7aa4 / warp=found luid=00000000:0000f15a
+VMONLOG rk3588idd-2852.log 21:34:44.423 BUDGET_READ none (no budget file: first host since install / last frame)
+VMONLOG rk3588idd-2852.log 21:34:44.423 RECYCLE_READ recycles=1 last=0 s ago -> 0 counted in the 30 min window (max 2; a reboot or 30 min resets it)
+VMONLOG rk3588idd-2852.log 21:34:44.423 SET_RENDER_ADAPTER preferred=00000000:002e7aa4 (called)
+VMONLOG rk3588idd-2852.log 21:34:44.426 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-2852.log 21:34:44.426 WATCHDOG started: recycle the host after 60 s without a first frame on an active path (at most 2 recycles per 30 min)
+VMONLOG rk3588idd-2852.log 21:34:44.426 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-2852.log 21:34:46.436 VMON 0xE03 connected mask 0x00000003 seq 1: no change (not reported)
+VMONLOG rk3588idd-2852.log 21:37:04.439 VMON config observed presence=1 count=1 mode=1920x1080@60 read_failed=1 status=0xc00000a2 (reconcile queued)
+VMONLOG rk3588idd-2852.log 21:37:04.441 VMON config read failed (HKLM\SOFTWARE\RK3588\VirtualMonitor: Presence open=0xc00000a2 read=0xc00000a2; Count read=0xc00000a2; Mode read=0xc00000a2): keeping the current config (presence=1 count=1 mode=1920x1080@60); the same result is counted, not logged again

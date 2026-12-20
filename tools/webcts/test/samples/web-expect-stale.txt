@@ -1,0 +1,4 @@
+# web-expect-stale.txt：单测用的本项目已知失败清单，登记一页写 fail。
+# 开发板实测这一页在 results-1.0.4.jsonl 里是 fail；比对用 texture-size-pass.jsonl 时它通过，
+# 该条目应当列进 stale。
+conformance/textures/misc/texture-size.html fail D3D-RES cube map mips draw cyan on a 32x32 texture

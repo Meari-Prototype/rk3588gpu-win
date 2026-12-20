@@ -1,0 +1,20 @@
+# Linux 来宾档的 aarch64 交叉文件：用 aarch64-linux-gnu-* 编 libvulkan_panfrost.so，
+# 文档：VRT-LNX-PANVK
+# 产物上板用。x86_64 的电脑不装 qemu，目标程序不在这里跑。代码按 ARMv8.0 基线生成，
+# 不写 -mcpu；cpu 写 aarch64，ICD 清单的文件名才是 panfrost_icd.aarch64.json。
+# 用法见 docs/virtualization/linux-guest/panvk-linux/design.md 的"meson 交叉文件"。
+
+[binaries]
+c     = 'aarch64-linux-gnu-gcc'
+cpp   = 'aarch64-linux-gnu-g++'
+ar    = 'aarch64-linux-gnu-ar'
+strip = 'aarch64-linux-gnu-strip'
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system     = 'linux'
+cpu_family = 'aarch64'
+cpu        = 'aarch64'
+endian     = 'little'

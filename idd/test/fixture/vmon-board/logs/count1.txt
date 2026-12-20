@@ -1,0 +1,19 @@
+# 假设值：count 切片 Count 4 改 1 的日志原行没有留在开发板证据里（旧的取日志步骤只写了汇总行）。
+# 这里按 idd\rk3588idd.cpp 的格式串（VMON config 三行、DepartMonitor 的 MONITOR_STOP 与两行 MONITOR_DEPART、取帧线程的 RUN exit）
+# 写出，台的次序取开发板实测的汇总行 "VMON-DEPART stop=3,2,1 depart=3,2,1 slot0stop=0"，applied 一行取开发板实测的
+# "RESULT: applied gen=2 presence=1 count=1 mode=1920x1080@60 reported=1"；线程号取 count4 里各台仍在取帧的线程，时刻是假设值。
+VMONLOG rk3588idd-4308.log 16:55:45.102 VMON config observed presence=1 count=1 mode=1920x1080@60 read_failed=0 status=0x00000000 source presence=missing/type 0 count=value/type 1 mode=missing/type 0 (reconcile queued)
+VMONLOG rk3588idd-4308.log 16:55:45.103 VMON config gen=2 presence=1 count=1 mode=1920x1080@60 (changed: count)
+VMONLOG rk3588idd-4308.log 16:55:45.104 MONITOR_STOP slot=3: waiting for the processing thread
+VMONLOG rk3588idd-4308.log 16:55:45.121 RUN exit tid=7392
+VMONLOG rk3588idd-4308.log 16:55:45.122 MONITOR_DEPART begin slot=3: processing thread stopped
+VMONLOG rk3588idd-4308.log 16:55:45.170 MONITOR_DEPART 0x00000000 slot=3 (the monitor object is void after departure)
+VMONLOG rk3588idd-4308.log 16:55:45.171 MONITOR_STOP slot=2: waiting for the processing thread
+VMONLOG rk3588idd-4308.log 16:55:45.188 RUN exit tid=2496
+VMONLOG rk3588idd-4308.log 16:55:45.189 MONITOR_DEPART begin slot=2: processing thread stopped
+VMONLOG rk3588idd-4308.log 16:55:45.236 MONITOR_DEPART 0x00000000 slot=2 (the monitor object is void after departure)
+VMONLOG rk3588idd-4308.log 16:55:45.237 MONITOR_STOP slot=1: waiting for the processing thread
+VMONLOG rk3588idd-4308.log 16:55:45.254 RUN exit tid=8212
+VMONLOG rk3588idd-4308.log 16:55:45.255 MONITOR_DEPART begin slot=1: processing thread stopped
+VMONLOG rk3588idd-4308.log 16:55:45.301 MONITOR_DEPART 0x00000000 slot=1 (the monitor object is void after departure)
+VMONLOG rk3588idd-4308.log 16:55:45.303 VMON config applied gen=2 presence=1 count=1 mode=1920x1080@60 reported=1

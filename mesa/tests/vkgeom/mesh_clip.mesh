@@ -1,0 +1,38 @@
+// gpu-win/mesa/tests/vkgeom/mesh_clip.mesh：mesh-clip 的网格段，0 号裁剪距离取 NDC 的 x。
+//
+// 1 组画一个铺满画布的方块（4 个顶点、2 个三角），0 号裁剪距离对每个顶点写它自己的 NDC x：
+// x < 0 的左半幅落在裁剪平面之外，读回是清屏色，右半幅是方块颜色。裁剪点落在 x = 0 这条像素边界上，
+// 没有半像素的取整歧义。
+// 显式重声明 gl_MeshPerVertexEXT：不重声明时 glslc 会给 gl_ClipDistance 与 gl_CullDistance 各留一个
+// 成员，两个数组的个数相加超过设备的 maxCombinedClipAndCullDistances 时报校验错误。这里只列
+// Position、PointSize 与 ClipDistance 三项（同 rast_clip.vert 的写法）。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh_clip.mesh -o mesh_clip.spv
+//   python ../tools/spv2h.py mesh_clip.spv mesh_clip_spv.h mesh_clip_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+out gl_MeshPerVertexEXT {
+   vec4 gl_Position;
+   float gl_PointSize;
+   float gl_ClipDistance[1];
+} gl_MeshVerticesEXT[];
+
+void
+main()
+{
+   const vec2 corner[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+   const uint i = gl_LocalInvocationIndex;
+   SetMeshOutputsEXT(4, 2);
+   gl_MeshVerticesEXT[i].gl_Position = vec4(corner[i], 0.0, 1.0);
+   gl_MeshVerticesEXT[i].gl_ClipDistance[0] = corner[i].x;
+   v_col[i] = vec3(40.0, 200.0, 70.0) / 255.0;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

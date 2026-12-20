@@ -1,0 +1,31 @@
+// gpu-win/mesa/tests/vkperf/read.comp：读带宽。每线程按网格步长读 uvec4（相邻线程读相邻 16 字节，访问合并），
+// 每次迭代 4 个互不依赖的读；结果写回一个 uint，防止读被删掉。工作组大小是特化常量 0，缺省 256（`local_size_x`
+// 与 `local_size_x_id` 一并写：不传特化数据时驱动按 SPIR-V 里的缺省值派发，只写 id 时 glslang 编出的缺省是 1，
+// 派发出去的线程只有应派发的 1/256），探测项取 16、64。
+// 生成：glslc --target-env=vulkan1.1 -O read.comp -o read.spv && python ../tools/spv2h.py read.spv read_spv.h vkperf_read_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(local_size_x = 256, local_size_x_id = 0) in;
+layout(constant_id = 0) const uint LOCAL_SIZE = 256;
+layout(push_constant) uniform PC { uint n_elem; uint stride; uint pad0; uint pad1; } pc;
+layout(set = 0, binding = 0) readonly buffer Src { uvec4 v[]; } src;
+layout(set = 0, binding = 1) writeonly buffer Dst { uint v[]; } dst;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   uint s = pc.stride;
+   uvec4 a0 = uvec4(0u), a1 = uvec4(0u), a2 = uvec4(0u), a3 = uvec4(0u);
+   uint i = gid;
+   for (; i + 3u * s < pc.n_elem; i += 4u * s) {
+      a0 += src.v[i];
+      a1 += src.v[i + s];
+      a2 += src.v[i + 2u * s];
+      a3 += src.v[i + 3u * s];
+   }
+   for (; i < pc.n_elem; i += s)
+      a0 += src.v[i];
+   uvec4 t = (a0 + a1) + (a2 + a3);
+   dst.v[gid] = t.x ^ t.y ^ t.z ^ t.w;
+}

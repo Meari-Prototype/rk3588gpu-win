@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- WebGL 一致性测试的续跑驱动页（替代 sdk/tests/js/webgl-test-harness.js 的运行部分）。
+     由 run-web-cts.ps1 的本地服务提供；Edge 无窗口（--headless=new）打开，屏幕上不画任何东西。
+     做法照 webgl-test-harness.js：每页一个 iframe，地址加 webglVersion=<主版本>&quiet=1；
+     测试页经 window.parent.webglTestHarness.reportResults / notifyFinished 报结果；
+     收到结果就把空闲超时推后（官方 20 秒，这里 60 秒），另设每页 1800 秒的总上限。
+     只跑 __plan-<版本>.json 里的项：一项是组（页面路径 sdk/tests/ 之后的前两段）时跑该组的全部页，
+     一项是页面路径时只跑这一页（run-web-cts.ps1 -Pages 写的就是路径）。
+     每页开跑前 POST __start、跑完 POST __result（一页一行），全部跑完 POST __finish。
+     开跑前 GET __done 取已有结果的页，跳过（断点续传）。
+     参数：version=1.0.4|2.0.1、limit=<只跑前 N 页，冒烟用>、ref=1、backend、compat=1。 -->
+<html><head><meta charset="utf-8"><title>web-cts webgl runner</title>
+<style>html,body{background:#202020;color:#808080;margin:0;font:12px sans-serif}iframe{width:1024px;height:768px;border:0;display:block}</style>
+</head><body><div id="s">starting</div>
+<script>
+const P = new URLSearchParams(location.search);
+const VER = P.get('version') || '2.0.1';
+const LIMIT = parseInt(P.get('limit') || '0');
+const REF = P.get('ref') === '1';
+const BACKEND = P.get('backend') || '';
+const COMPAT = P.get('compat') === '1';
+const WV = VER.split('.')[0];
+const IDLE_MS = 60000, HARD_MS = 1800000;
+const S = document.getElementById('s');
+function post(path, obj) {
+  return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(obj)}).catch(() => {});
+}
+// 组：页面路径 sdk/tests/ 之后的前两段，与运行器 Get-WebGroupOfUrl 的规则相同
+function groupOf(url) {
+  let p = String(url).replace(/\\/g, '/').replace(/^\/+/, '');
+  const i = p.indexOf('sdk/tests/');
+  if (i >= 0) p = p.slice(i + 'sdk/tests/'.length);
+  const q = p.split('/').filter(x => x);
+  if (q.length >= 2) return q[0] + '/' + q[1];
+  return q.length === 1 ? q[0] : '';
+}
+function rendererInfo() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext(WV === '2' ? 'webgl2' : 'webgl');
+    if (!gl) return 'no ' + (WV === '2' ? 'webgl2' : 'webgl') + ' context';
+    const e = gl.getExtension('WEBGL_debug_renderer_info');
+    const r = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) + ' | ' + gl.getParameter(e.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.RENDERER);
+    const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    return r;
+  } catch (x) { return 'error ' + x; }
+}
+let cur = null;
+window.webglTestHarness = {
+  reportResults(url, success, msg, skipped) {
+    if (!cur) return;
+    if (skipped) cur.skip++; else if (success) cur.pass++; else { cur.fail++; if (cur.msgs.length < 8) cur.msgs.push(String(msg).slice(0, 240)); }
+    cur.bump();
+  },
+  notifyFinished(url) { if (cur) cur.end('finished'); }
+};
+function runOne(url) {
+  return new Promise(resolve => {
+    const t0 = performance.now();
+    const f = document.createElement('iframe');
+    let idle = 0, hard = 0, over = false;
+    const c = {pass: 0, fail: 0, skip: 0, msgs: [],
+      bump() { clearTimeout(idle); idle = setTimeout(() => c.end('timeout'), IDLE_MS); },
+      end(how) {
+        if (over) return; over = true; clearTimeout(idle); clearTimeout(hard);
+        if (cur === c) cur = null;
+        try { f.src = 'about:blank'; f.remove(); } catch (x) {}
+        let status = how;
+        if (how === 'finished') status = c.fail > 0 ? 'fail' : (c.pass > 0 ? 'pass' : (c.skip > 0 ? 'skip' : 'noresult'));
+        setTimeout(() => resolve({status, how, pass: c.pass, fail: c.fail, skip: c.skip, ms: Math.round(performance.now() - t0), msgs: c.msgs}), 50);
+      }};
+    cur = c;
+    c.bump();
+    hard = setTimeout(() => c.end('hardtimeout'), HARD_MS);
+    f.src = url + (url.includes('?') ? '&' : '?') + 'webglVersion=' + WV + '&quiet=1';
+    document.body.appendChild(f);
+  });
+}
+async function main() {
+  let plan;
+  try {
+    plan = await (await fetch('__plan-' + VER + '.json', {cache: 'no-store'})).json();
+  } catch (e) {
+    await post('__info', {version: VER, error: 'plan not readable: ' + e, reference: REF, backend: BACKEND, compat: COMPAT});
+    S.textContent = 'no plan';
+    return;
+  }
+  const want = new Set(plan);
+  const list = await (await fetch('__list-' + VER + '.json', {cache: 'no-store'})).json();
+  const pick = [];
+  for (let i = 0; i < list.length; i++) { if (want.has(groupOf(list[i])) || want.has(list[i])) pick.push({i: i, url: list[i]}); }
+  const doneTxt = await (await fetch('__done?version=' + VER, {cache: 'no-store'})).text();
+  const done = new Set(doneTxt.split('\n').filter(x => x));
+  await post('__info', {version: VER, renderer: rendererInfo(), ua: navigator.userAgent,
+    groups: plan.length, total: pick.length, done: done.size, reference: REF, backend: BACKEND, compat: COMPAT});
+  let ran = 0;
+  for (const it of pick) {
+    if (done.has(it.url)) continue;
+    if (LIMIT && ran >= LIMIT) break;
+    S.textContent = VER + ' ' + it.i + '/' + list.length + ' ' + it.url;
+    await post('__start', {version: VER, index: it.i, url: it.url});
+    const r = await runOne(it.url);
+    await post('__result', Object.assign({version: VER, index: it.i, url: it.url}, r));
+    ran++;
+    if (ran % 100 === 0) await post('__info', {version: VER, index: it.i, renderer: rendererInfo()});
+  }
+  await post('__finish', {version: VER, ran, limit: LIMIT});
+  S.textContent = 'finished ' + VER;
+}
+main().catch(e => post('__info', {version: VER, error: String(e && e.stack || e)}));
+</script></body></html>

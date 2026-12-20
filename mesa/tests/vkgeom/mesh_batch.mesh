@@ -1,0 +1,49 @@
+// gpu-win/mesa/tests/vkgeom/mesh_batch.mesh：mesh-batch 的网格段，4096 组各画一个像素。
+//
+// 声明上限取 256 个顶点、256 个图元，每顶点除 gl_Position 外写 7 个 varying（location 0 的颜色与
+// location 1～6 的填充值）：这条形状就是驱动按最大图元数占位的那个用例，输出槽 36928 字节、一批 1817 组。
+// 组 g 画 4 个顶点、2 个三角，盖住像素 (g % 64, g / 64)；颜色 ((37g) % 200 + 40, (11g) % 200 + 40,
+// 40 + 50 × (g / 1024))。片元段读 location 0（mesh_col.frag）。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh_batch.mesh -o mesh_batch.spv
+//   python ../tools/spv2h.py mesh_batch.spv mesh_batch_spv.h mesh_batch_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 256, max_primitives = 256) out;
+layout(location = 0) out vec3 v_col[];
+/* 六个填充 varying：占据 location 1～6，让输出槽的每顶点步长按 7 个 varying 算。片元段不读它们 */
+layout(location = 1) out vec4 v_fill1[];
+layout(location = 2) out vec4 v_fill2[];
+layout(location = 3) out vec4 v_fill3[];
+layout(location = 4) out vec4 v_fill4[];
+layout(location = 5) out vec4 v_fill5[];
+layout(location = 6) out vec4 v_fill6[];
+
+void
+main()
+{
+   const uint g = gl_WorkGroupID.x;
+   const uint px = g % 64u;
+   const uint py = g / 64u;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+   const float x = float(px), y = float(py);
+   const vec3 col = vec3(float((37u * g) % 200u + 40u), float((11u * g) % 200u + 40u),
+                         float(40u + 50u * (g / 1024u))) / 255.0;
+   const uint i = gl_LocalInvocationIndex;
+   SetMeshOutputsEXT(4, 2);
+   const vec2 p = vec2(x, y) + corner[i];
+   gl_MeshVerticesEXT[i].gl_Position = vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+   v_col[i] = col;
+   v_fill1[i] = vec4(1.0, 0.0, 0.0, 0.0);
+   v_fill2[i] = vec4(0.0, 1.0, 0.0, 0.0);
+   v_fill3[i] = vec4(0.0, 0.0, 1.0, 0.0);
+   v_fill4[i] = vec4(0.0, 0.0, 0.0, 1.0);
+   v_fill5[i] = vec4(col, 1.0);
+   v_fill6[i] = vec4(0.5, 0.5, 0.5, 0.5);
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

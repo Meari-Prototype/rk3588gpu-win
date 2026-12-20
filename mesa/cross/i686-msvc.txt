@@ -1,0 +1,28 @@
+# gpu-win/mesa/cross/i686-msvc.txt：-Hmft 档 x86 交叉构建的 meson cross file（MSVC）。
+# 文档：VK
+# 用法见 ../build.ps1（-Hmft -Arch x86）：先 vcvarsall x64_x86，再 meson setup --cross-file 本文件
+# --native-file build-x64-msvc.txt（后者供 meson 探测 build 机的编译器，见该文件）。
+#
+# 为什么 -Hmft 档用 MSVC：见 win-x64-msvc.ini 的文件头（上游前端依赖 MSVC 把联合体的 "= {}" 整体清零）。
+#
+# vcvarsall x64_x86 把 Hostx64\x86 放在 PATH 的前面，这里的 cl、link、lib 按名字取到的就是 x86 的
+# 编译器与链接器；LIB 指向 MSVC 与 SDK 的 x86 库。rc 是 SDK 的 x64 工具，与目标架构无关。
+# CRT 取 -Db_vscrt=mt（静态 CRT，同上游 CI），由 build.ps1 的参数给出，不写在本文件。
+# 32 位产物由 32 位进程直接装载，不经 ARM64X 垫片（ARM64X 映像装不进 32 位进程）。
+
+[binaries]
+c       = 'cl'
+cpp     = 'cl'
+c_ld    = 'link'
+cpp_ld  = 'link'
+ar      = 'lib'
+windres = 'rc'
+
+[properties]
+needs_exe_wrapper = false   # 32 位程序在 x64 电脑上直接运行：meson 可以运行 host 程序
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'x86'
+cpu        = 'i686'
+endian     = 'little'

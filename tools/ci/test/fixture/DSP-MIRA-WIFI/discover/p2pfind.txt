@@ -1,0 +1,16 @@
+task registered for BOARD\user (watch 30 s); starting 17:50:35.109
+task state: Ready, last result: 0
+started as user in session 1, 17:50:35.765
+--- Wi-Fi Direct devices (WiFiDirectDevice.GetDeviceSelector(AssociationEndpoint))
+1 device(s)
+  name 'HOST-PC' id WiFiDirect#02:00:00:00:00:01
+--- wireless display receivers (ProjectionManager.GetDeviceSelector())
+2 device(s)
+  name 'Generic Monitor (PX27U Wave)' id \\?\DISPLAY#PXO2700#3&2d6b397f&0&UID0#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+  name 'Generic Monitor (Linkr 1080P60)' id \\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+done 17:51:36.926
+task deleted: True
+MIRA-P2PFIND wifidirect=1 receivers=2
+exit=0
+
+

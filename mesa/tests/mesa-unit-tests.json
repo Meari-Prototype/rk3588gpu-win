@@ -1,0 +1,364 @@
+{
+ "format": 1,
+ "generated": "2026-10-11 06:39:07",
+ "source": "mesa/build/arm64/meson-info/intro-tests.json",
+ "note": "exe is relative to run-mesa-tests.ps1 -Dir (the package's unit/ folder, same layout as the meson build dir); @EXE@ in env is replaced by the absolute path of that exe; the working directory is -Dir; pass = exit code 0 (gtest tests also return non-zero on any failed case)",
+ "exe_count": 26,
+ "tests": [
+  {
+   "name": "util_tests",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/util_tests.exe",
+   "args": [],
+   "env": {},
+   "timeout": 180,
+   "protocol": "gtest",
+   "is_parallel": false
+  },
+  {
+   "name": "process",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/process_test.exe",
+   "args": [],
+   "env": {
+    "BUILD_FULL_PATH": "@EXE@"
+   },
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "process_with_overrides",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/process_test.exe",
+   "args": [],
+   "env": {
+    "BUILD_FULL_PATH": "@EXE@",
+    "MESA_PROCESS_NAME": "hello"
+   },
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "clear",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/clear_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "collision",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/collision_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "delete_and_lookup",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/delete_and_lookup_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "delete_management",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/delete_management_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "destroy_callback",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/destroy_callback_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "insert_and_lookup",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/insert_and_lookup_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "insert_many",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/insert_many_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "null_destroy",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/null_destroy_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "random_entry",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/random_entry_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "remove_key",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/remove_key_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "remove_null",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/remove_null_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "replacement",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/hash_table/replacement_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "vma_random",
+   "suite": [
+    "mesa:util"
+   ],
+   "exe": "src/util/tests/vma/vma_random_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "srgb",
+   "suite": [
+    "mesa:format"
+   ],
+   "exe": "src/util/tests/format/srgb.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "u_format_test",
+   "suite": [
+    "mesa:format"
+   ],
+   "exe": "src/util/tests/format/u_format_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "u_format_compatible_test",
+   "suite": [
+    "mesa:format"
+   ],
+   "exe": "src/util/tests/format/u_format_compatible_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "nir_tests",
+   "suite": [
+    "mesa:compiler",
+    "mesa:nir"
+   ],
+   "exe": "src/compiler/nir/nir_tests.exe",
+   "args": [],
+   "env": {},
+   "timeout": 60,
+   "protocol": "gtest",
+   "is_parallel": true
+  },
+  {
+   "name": "spirv_tests",
+   "suite": [
+    "mesa:compiler",
+    "mesa:spirv"
+   ],
+   "exe": "src/compiler/spirv/spirv_tests.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "gtest",
+   "is_parallel": true
+  },
+  {
+   "name": "panfrost_tiling",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/shared/panfrost_tiling.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "gtest",
+   "is_parallel": true
+  },
+  {
+   "name": "cs_builder_tests",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/genxml/cs_builder_tests.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "gtest",
+   "is_parallel": true
+  },
+  {
+   "name": "panfrost_attribute",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/lib/panfrost_attribute_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "panfrost_blend",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/lib/panfrost_blend_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "panfrost_clear",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/lib/panfrost_clear_test.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "exitcode",
+   "is_parallel": true
+  },
+  {
+   "name": "panfrost_tests",
+   "suite": [
+    "mesa:panfrost"
+   ],
+   "exe": "src/panfrost/lib/panfrost_tests.exe",
+   "args": [],
+   "env": {},
+   "timeout": 30,
+   "protocol": "gtest",
+   "is_parallel": true
+  }
+ ],
+ "skipped": [
+  {
+   "name": "nir_algebraic_parser",
+   "reason": "host-side script (python.exe), not a test exe",
+   "suite": [
+    "mesa:compiler",
+    "mesa:nir"
+   ]
+  },
+  {
+   "name": "valhall_asm",
+   "reason": "host-side script (python.exe), not a test exe",
+   "suite": [
+    "mesa:panfrost"
+   ]
+  },
+  {
+   "name": "panvk symbols check",
+   "reason": "host-side script (python.exe), not a test exe",
+   "suite": [
+    "mesa:panfrost"
+   ]
+  }
+ ]
+}

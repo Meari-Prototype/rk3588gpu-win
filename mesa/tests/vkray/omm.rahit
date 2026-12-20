@@ -1,0 +1,29 @@
+// gpu-win/mesa/tests/vkray/omm.rahit：vkray -omm 组的任意命中着色器
+//
+// 每次调用把载荷的任意命中次数加一；光线序号为偶数时忽略这次命中（继续遍历），为奇数时接受。
+// 微贴图判为不透明或透明的候选不会走到这里；判为未知（四态的两态折算后仍未知）的候选才会调用，
+// 因此这一条决定判据里的"任意命中调了几次"与最终命中。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslangValidator --target-env vulkan1.3 omm.rahit -o omm.rahit.spv
+//   python ../tools/spv2h.py omm.rahit.spv omm_rahit_spv.h omm_rahit_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+#define OMM_REC 8
+
+struct Payload {
+   uint rec[OMM_REC];
+   uint status;
+   uint count;
+   uint ray;
+};
+
+layout(location = 0) rayPayloadInEXT Payload payload;
+
+void main()
+{
+   payload.count++;
+   if ((payload.ray & 1u) == 0u)
+      ignoreIntersectionEXT;
+}

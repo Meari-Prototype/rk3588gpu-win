@@ -1,0 +1,87 @@
+; The comments in this file are intentionally kept in English: INF files stay ASCII.
+; rk3588idd.inf:minimal IddCx (indirect display) smoke driver. The device is the software
+; component that rk3588idd-ext.inf adds to the GPU device: hardware ID SWC\RKCP3005_RK3588IDD
+; (the component ID with the SWC\ prefix). ASCII only; build.ps1 rewrites the DriverVer line (yesterday's date).
+; A newer package upgrades the component device in place (pnputil /add-driver of the extension INF;
+; the device and its software key stay).
+; Derives from MS-PL IddSampleDriver.inf (ref/Windows-driver-samples/video/IndirectDisplay) and the
+; inbox SDIddDriver.inf layout on 26100 (same UmdfExtensions=IddCx0102, UMDF 2.25.0).
+; Portions Copyright (c) Microsoft Corporation. This file is distributed under the MS-PL
+; (LICENSES/MS-PL.txt), like rk3588idd.cpp; see THIRD-PARTY-NOTICES.md.
+; The driver binary runs from the driver store: UMDriverCopy = 13, ServiceBinary = %13%\rk3588idd.dll.
+; HKR in DDInstall = the device software key (same convention as archive/display/rk3588disp.inf):
+; NoSetRenderAdapter=1 is the control-group switch the driver reads via PLUGPLAY_REGKEY_DRIVER.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Display
+ClassGuid   = {4D36E968-E325-11CE-BFC1-08002BE10318}
+ClassVer    = 2.0
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588idd.cat
+PnpLockDown = 1
+
+[DestinationDirs]
+UMDriverCopy = 13                        ; copy the binary into the driver store (DIRID 13)
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588idd.dll = 1
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...22000
+
+[Meari.NTARM64.10.0...22000]
+%Idd.DeviceDesc% = Idd_Device_Install, SWC\RKCP3005_RK3588IDD
+
+; =================== UMDF Device ==================================
+
+[Idd_Device_Install.NT]
+Include    = WUDFRD.inf
+Needs      = WUDFRD.NT
+CopyFiles  = UMDriverCopy
+AddReg     = Idd_SoftwareDeviceSettings
+
+[Idd_Device_Install.NT.hw]
+Include    = WUDFRD.inf
+Needs      = WUDFRD.NT.HW
+AddReg     = Idd_HardwareDeviceSettings
+
+[Idd_HardwareDeviceSettings]
+HKR,, "UpperFilters", %REG_MULTI_SZ%, "IndirectKmd"
+HKR, "WUDF", "DeviceGroupId", %REG_SZ%, "Rk3588IddGroup"   ; dedicated UMDF pool (sample README advice)
+
+[Idd_SoftwareDeviceSettings]
+HKR,, NoSetRenderAdapter, 0x00010001, 0     ; 1 = never call IddCxAdapterSetRenderAdapter (control group)
+HKR,, UseSystemBuffer, 0x00010001, 0        ; 1 = try IddCxSwapChainReleaseAndAcquireSystemBuffer when buffers are in system memory
+
+[Idd_Device_Install.NT.Services]
+Include = WUDFRD.inf
+Needs   = WUDFRD.NT.Services
+
+[Idd_Device_Install.NT.Wdf]
+UmdfService              = rk3588idd, Idd_Install
+UmdfServiceOrder         = rk3588idd
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+
+[Idd_Install]
+UmdfLibraryVersion = 2.25.0
+ServiceBinary      = %13%\rk3588idd.dll
+UmdfExtensions     = IddCx0102
+
+[UMDriverCopy]
+rk3588idd.dll
+
+; =================== Generic ==================================
+
+[Strings]
+Provider    = "ROCK5T local"
+Mfg         = "Meari"
+DiskName    = "rk3588idd"
+Idd.DeviceDesc = "RK3588 Virtual Monitor"
+
+REG_MULTI_SZ = 0x00010000
+REG_SZ       = 0x00000000

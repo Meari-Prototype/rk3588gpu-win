@@ -1,0 +1,27 @@
+# gpu-win/mesa/cross/aarch64-msvc.txt：-Hmft 档 ARM64 交叉构建的 meson cross file（MSVC）。
+# 文档：VK
+# 用法见 ../build.ps1（-Hmft -Arch arm64）：先 vcvarsall x64_arm64，再 meson setup --cross-file 本文件
+# --native-file build-x64-msvc.txt（后者供 meson 探测 build 机的编译器，见该文件）。
+#
+# 为什么 -Hmft 档用 MSVC：见 win-x64-msvc.ini 的文件头（上游前端依赖 MSVC 把联合体的 "= {}" 整体清零）。
+#
+# vcvarsall x64_arm64 把 Hostx64\arm64 放在 PATH 的前面，这里的 cl、link、lib 按名字取到的就是 ARM64 交叉
+# 编译器与链接器；LIB 指向 MSVC 与 SDK 的 arm64 库。rc 是 SDK 的 x64 工具，与目标架构无关。
+# CRT 取 -Db_vscrt=mt（静态 CRT，同上游 CI），由 build.ps1 的参数给出，不写在本文件。
+
+[binaries]
+c       = 'cl'
+cpp     = 'cl'
+c_ld    = 'link'
+cpp_ld  = 'link'
+ar      = 'lib'
+windres = 'rc'
+
+[properties]
+needs_exe_wrapper = true   # x64 主机运行不了 ARM64 程序：meson 不运行 host 程序
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'aarch64'
+cpu        = 'aarch64'
+endian     = 'little'

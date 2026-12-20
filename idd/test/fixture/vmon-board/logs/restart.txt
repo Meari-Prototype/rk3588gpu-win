@@ -1,0 +1,85 @@
+# 开发板实测：device-restart 切片，旧宿主 9060 的 D0 退出与新宿主 4308 启动到首帧。
+VMONLOG rk3588idd-9060.log 16:54:40.084 VEH_EXCEPTION tid=6488 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-9060.log 16:54:40.095 THREAD_EXIT acquire failed api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 hr=0x887a0026 frames=69
+VMONLOG rk3588idd-9060.log 16:54:40.095 RUN_CORE exit tid=6488 reached_frames=1 terminated=0 frames=69
+VMONLOG rk3588idd-9060.log 16:54:40.095 SWAPCHAIN_RESULT tid=6488 hr=0x887a0026 device_reason=0x00000000 stopped=0 had_frames=1 budget=reset failures=0
+VMONLOG rk3588idd-9060.log 16:54:40.095 D0_EXIT target=5: stopping the poll timer, its work items (reconcile running=0, 0xE03 sample running=0) and the watchdog; waiting for running work to finish
+VMONLOG rk3588idd-9060.log 16:54:40.095 WDF_DELETE before tid=6488 swapchain=FFFFFDC013ECF338 slot=0 stopped_by=none
+VMONLOG rk3588idd-9060.log 16:54:40.097 WDF_DELETE after tid=6488
+VMONLOG rk3588idd-9060.log 16:54:40.097 D0_EXIT poll timer, work items and watchdog stopped after 0 ms
+VMONLOG rk3588idd-9060.log 16:54:40.099 THREAD_STOP slot=0 by=depart first=none wait=0 (all departing monitors are asked first)
+VMONLOG rk3588idd-9060.log 16:54:40.475 RUN exit tid=6488
+VMONLOG rk3588idd-9060.log 16:54:40.476 THREAD_STOP slot=0 by=depart first=none wait=1 (thread exited)
+VMONLOG rk3588idd-9060.log 16:54:40.476 D0_EXIT recovery reset for the next adapter: stage gpu -> Gpu, render failures 0 -> 0, abandons 0/0/0/0 -> 0, warp wait 0 -> 0; kept: GPU instances 1 (per host 3), host armed 1; config generation 0 -> 0
+VMONLOG rk3588idd-9060.log 16:54:40.480 D0_EXIT done: 1 monitor slots cleared without IddCx calls, 0 handed-off threads joined; the next D0 entry creates a new adapter and reports the monitors again
+VMONLOG rk3588idd-9060.log 16:54:40.481 MONITOR_CLEANUP slot=0 processing_thread=0 d0=exited (monitor object cleanup callback)
+VMONLOG rk3588idd-4308.log 16:54:40.669 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-4308.log 16:54:40.676 DEVICE_ADD
+VMONLOG rk3588idd-4308.log 16:54:40.679 D0_ENTRY
+VMONLOG rk3588idd-4308.log 16:54:40.680 ADAPTER_INIT_ASYNC 0x00000000
+VMONLOG rk3588idd-4308.log 16:54:40.680 ADAPTER_CAPS MaxMonitorsSupported=4 slots=4
+VMONLOG rk3588idd-4308.log 16:54:40.686 ADAPTER_INIT_FINISHED status=0x00000000
+VMONLOG rk3588idd-4308.log 16:54:40.687 IDDCX_VERSION query=0x00000000 version=0x00001b01
+VMONLOG rk3588idd-4308.log 16:54:40.688 VMON presence=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Presence: open=0x00000000 read=0xc0000034 type=0 length=256 value=0 source=missing; 0 = report while the device is enabled, 1 = only while no HDMI port is connected; default 1)
+VMONLOG rk3588idd-4308.log 16:54:40.692 VMON count=1 (HKLM\SOFTWARE\RK3588\VirtualMonitor Count: open=0x00000000 read=0x00000000 type=4 length=4 value=1 source=value; 1..4 monitors, default 1)
+VMONLOG rk3588idd-4308.log 16:54:40.694 VMON mode=1920x1080@60 (HKLM\SOFTWARE\RK3588\VirtualMonitor Mode: open=0x00000000 read=0xc0000034 type=0 length=256 raw='' source=missing; format <width>x<height>@<refresh>, default 1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:54:40.696 REG_SWITCH NoSetRenderAdapter read=0x00000000 type=4 length=4 source=value value=0 (default 0)
+VMONLOG rk3588idd-4308.log 16:54:40.696 REG_SWITCH UseSystemBuffer read=0x00000000 type=4 length=4 source=value value=0 (default 0)
+VMONLOG rk3588idd-4308.log 16:54:40.697 REG_SWITCH GpuInstancesPerHost read=0xc0000034 type=0 length=256 source=missing value=3 (default 3)
+VMONLOG rk3588idd-4308.log 16:54:40.698 REG_SWITCH InjectWarpDeviceFailures read=0xc0000034 type=0 length=256 source=missing value=0 (default 0)
+VMONLOG rk3588idd-4308.log 16:54:40.710 ADAPTER_ENUM [0] luid=00000000:02cbf27a flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU' kmt_nt=0x00000000 render=0 display=1 soft=0 indirect=1 computeonly=0
+VMONLOG rk3588idd-4308.log 16:54:40.711 ADAPTER_ENUM [1] luid=00000000:0296a0d4 flags=0x0 vram=0 desc='RK3588 Mali-G610 GPU' kmt_nt=0x00000000 render=1 display=1 soft=0 indirect=0 computeonly=0
+VMONLOG rk3588idd-4308.log 16:54:40.712 ADAPTER_ENUM [2] luid=00000000:0000ad96 flags=0x2 vram=0 desc='Microsoft Basic Render Driver' kmt_nt=0x00000000 render=1 display=0 soft=1 indirect=0 computeonly=0
+VMONLOG rk3588idd-4308.log 16:54:40.714 RENDER_SELECT ours=found luid=00000000:0296a0d4 / warp=found luid=00000000:0000ad96 (first DXGI match; a failed D3DKMT type query counts as a match)
+VMONLOG rk3588idd-4308.log 16:54:40.717 HOST_STATE read: gpu=00000000:0296a0d4 hosts_without_frame=0 (N=3) recycles=0 last=19178 s ago -> 0 counted in the 30 min window (max 2; a reboot or 30 min resets it); recovery stage gpu
+VMONLOG rk3588idd-4308.log 16:54:40.717 SET_RENDER_ADAPTER gpu luid=00000000:0296a0d4 (adapter init)
+VMONLOG rk3588idd-4308.log 16:54:40.718 VMON config applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0
+VMONLOG rk3588idd-4308.log 16:54:40.719 WATCHDOG started: recycle the host after 60 s without a first frame on an active path (at most 2 recycles per 30 min)
+VMONLOG rk3588idd-4308.log 16:54:40.720 VMON poll started: config every 2000 ms, 0xE03 while presence=1 (no device restart on a config change)
+VMONLOG rk3588idd-4308.log 16:54:42.724 VMON arrival pending (connected mask 0x00000000 seq 2): confirm on the next check
+VMONLOG rk3588idd-4308.log 16:54:44.733 VMON arrival (connected mask 0x00000000)
+VMONLOG rk3588idd-4308.log 16:54:44.735 MONITOR_CREATE 0x00000000 slot=0 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-4308.log 16:54:44.736 PARSE_MONITOR_DESCRIPTION size=128 in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:54:44.737 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:54:44.738 PARSE_MONITOR_DESCRIPTION size=128 in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:54:44.739 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:54:44.740 QUERY_TARGET_MODES in=0 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:54:44.741 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:54:44.742 QUERY_TARGET_MODES in=28 mode=1920x1080@60
+VMONLOG rk3588idd-4308.log 16:54:44.742 MODE_LIST count=28 preferred=6 (1920x1080@60)
+VMONLOG rk3588idd-4308.log 16:54:44.744 MONITOR_ARRIVE 0x00000000 slot=0 OsAdapterLuid=00000000:02cbf27a OsTargetId=256
+VMONLOG rk3588idd-4308.log 16:54:45.009 COMMIT_MODES paths=1 active=1
+VMONLOG rk3588idd-4308.log 16:54:45.011 WATCHDOG armed: display path became active, waiting for the first frame (host recycles after 60 s without one)
+VMONLOG rk3588idd-4308.log 16:54:45.168 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=0 swapchain=FFFFFD14BBE915E8
+VMONLOG rk3588idd-4308.log 16:54:45.169 GPU_INSTANCE #1 luid=00000000:0296a0d4 (gpu_instances_per_host=3, 0 = no limit)
+VMONLOG rk3588idd-4308.log 16:54:47.372 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:54:47.373 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:54:47.373 RUN enter tid=2080 slot=0
+VMONLOG rk3588idd-4308.log 16:54:47.374 EVT_UNASSIGN_SWAPCHAIN tid=4368
+VMONLOG rk3588idd-4308.log 16:54:47.375 RUN_CORE enter tid=2080
+VMONLOG rk3588idd-4308.log 16:54:47.376 UNASSIGN_SWAPCHAIN enter tid=4368 slot=0
+VMONLOG rk3588idd-4308.log 16:54:47.378 VEH_EXCEPTION tid=2080 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:54:47.379 VEH_EXCEPTION tid=2080 code=0xe06d7363 addr=00007FF93EE64464 mod=KERNELBASE.dll+0x124464 flags=0x81
+VMONLOG rk3588idd-4308.log 16:54:47.381 SET_DEVICE render-adapter-device hr=0x887a0026
+VMONLOG rk3588idd-4308.log 16:54:47.381 RUN_CORE exit tid=2080 reached_frames=0 terminated=0 frames=0
+VMONLOG rk3588idd-4308.log 16:54:47.382 SWAPCHAIN_RESULT tid=2080 hr=0x887a0026 device_reason=0x00000000 stopped=1 had_frames=0 budget=ignore failures=0
+VMONLOG rk3588idd-4308.log 16:54:47.383 WDF_DELETE before tid=2080 swapchain=FFFFFD14BBE915E8 slot=0 stopped_by=unassign
+VMONLOG rk3588idd-4308.log 16:54:47.383 WDF_DELETE after tid=2080
+VMONLOG rk3588idd-4308.log 16:54:47.413 RUN exit tid=2080
+VMONLOG rk3588idd-4308.log 16:54:47.414 THREAD_STOP slot=0 by=unassign first=unassign wait=1 (thread exited)
+VMONLOG rk3588idd-4308.log 16:54:47.415 UNASSIGN_SWAPCHAIN exit tid=4368
+VMONLOG rk3588idd-4308.log 16:54:47.416 ASSIGN_SWAPCHAIN RenderAdapterLuid=00000000:0296a0d4 tid=4368 (enter) slot=0 swapchain=FFFFFD14BBE915E8
+VMONLOG rk3588idd-4308.log 16:54:47.770 CREATE_DEVICE render-luid hr=0x00000000 fl=0xb000
+VMONLOG rk3588idd-4308.log 16:54:47.771 ASSIGN_SWAPCHAIN accepted, device on render-adapter (render adapter our-gpu, stage gpu, teardowns=0) tid=4368 (exit)
+VMONLOG rk3588idd-4308.log 16:54:47.772 RUN enter tid=6316 slot=0
+VMONLOG rk3588idd-4308.log 16:54:47.773 RUN_CORE enter tid=6316
+VMONLOG rk3588idd-4308.log 16:54:47.788 SET_DEVICE render-adapter-device hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:54:47.789 IN_SYSTEM_MEMORY hr=0x00000000 value=0 (0=DXGI ????, 1=?????)
+VMONLOG rk3588idd-4308.log 16:54:47.790 ACQUIRE_PATH api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 (in_system_memory=0 use_system_buffer=0 sysmem_broken=0)
+VMONLOG rk3588idd-4308.log 16:54:47.792 BUDGET_ARM render-adapter 00000000:0296a0d4: consecutive_hosts_without_frame=1 (counted before the first acquire, cleared on the first frame; 3 starts the next host on WARP)
+VMONLOG rk3588idd-4308.log 16:54:47.793 FIRST_WAIT result=0 (0=frame ready, 1=terminate, 258=timeout)
+VMONLOG rk3588idd-4308.log 16:54:47.794 SURFACE meta_size=40 frame#=1 dirty=1 1920x1080 fmt=87
+VMONLOG rk3588idd-4308.log 16:54:47.794 ACQUIRE first api=IddCxSwapChainReleaseAndAcquireBuffer out_size=40 hr=0x00000000
+VMONLOG rk3588idd-4308.log 16:54:47.796 FIRST_FRAME mode=dxgi tid=6316 slot=0
+VMONLOG rk3588idd-4308.log 16:54:47.797 WATCHDOG ok: first frame 2781 ms after the stall timer started
+VMONLOG rk3588idd-4308.log 16:54:47.799 BUDGET_CLEAR first frame on our render adapter: cross-host count reset

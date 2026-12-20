@@ -1,0 +1,6 @@
+TEST dec_vp9_array PASS
+TEST dec_vp9_separate PASS
+TEST dec_vp9_counters PASS
+TEST dec_vp9p2_build PASS
+RESULT pass=25 fail=0 exit=0
+exit=0

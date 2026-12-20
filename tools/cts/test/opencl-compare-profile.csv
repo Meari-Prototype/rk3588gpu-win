@@ -1,0 +1,10 @@
+#
+# OpenCL Conformance Test Suite (quick version)
+#
+# 比对自测用的节选。两条 # 注释行照抄原文的头两行；下面 5 行取自原文对应的组名行。
+# 故意不收 Images (clCopyImage 3D)：基线里它的行要被"名字不在快速清单里"这条规则丢掉。
+Compute Info,computeinfo/test_computeinfo
+Basic,basic/test_basic
+API,api/test_api
+Images (clCopyImage 1D),images/clCopyImage/test_cl_copy_images 1D 1DTo1Dbuffer 1Darray 1Dbuffer 1DbufferTo1D
+Images (clCopyImage 2D),images/clCopyImage/test_cl_copy_images 2D 2Darray 2Darrayto2D 2Darrayto3D 2Dto2Darray 2Dto3D

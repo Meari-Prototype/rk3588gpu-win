@@ -1,0 +1,20 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_order.task：task-order 的任务段，3 个任务各派生 1 个网格组。
+//
+// DrawMeshTasks(3,1,1)：任务 t 把任务号写进 taskPayloadSharedEXT 变量，再按 (1,1,1) 派生 1 组。
+// 三组画同一个方块、颜色不同，用来核对派生的网格组按任务号次序光栅化。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_order.task -o mesh2_order_task.spv
+//   python ../tools/spv2h.py mesh2_order_task.spv mesh2_order_task_spv.h mesh2_order_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+taskPayloadSharedEXT uint pl_task;
+
+void
+main()
+{
+   pl_task = gl_WorkGroupID.x;
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions / 讨论区
+    url: https://github.com/Meari-Prototype/rk3588gpu-win/discussions
+    about: 一般使用问题、构建交流与技术讨论 / General usage questions, build help, and technical discussions.
+  - name: Security Vulnerability / 安全漏洞私密报告
+    url: https://github.com/Meari-Prototype/rk3588gpu-win/security/advisories/new
+    about: 安全问题请通过私密漏洞报告提交，勿开公开 issue / Report security issues privately instead of opening a public issue.

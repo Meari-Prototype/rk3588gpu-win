@@ -1,0 +1,39 @@
+// gpu-win/mesa/tests/vkgeom/mesh_points.mesh：mesh-points 的网格段，输出点拓扑与点大小。
+//
+// 1 组输出 8 个点，中心取在像素边界上：x = 8、24、40、56，上排 y = 8、下排 y = 40。
+// gl_PointSize = 4，点覆盖以中心为中点的 4×4 方块（x[cx-2,cx+2)、y[cy-2,cy+2)）。编译命令同
+// mesh_tri.mesh（.mesh 换成 mesh_points）。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 8) in;
+layout(points, max_vertices = 8, max_primitives = 8) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(8, 8);
+   const uint row = gl_LocalInvocationIndex / 4u;
+   const float x = 8.0 + 16.0 * float(gl_LocalInvocationIndex % 4u);
+   const float y = row == 0u ? 8.0 : 40.0;
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = ndc(vec2(x, y));
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_PointSize = 4.0;
+   v_col[gl_LocalInvocationIndex] = vec3(40.0 / 255.0, 200.0 / 255.0, 70.0 / 255.0);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitivePointIndicesEXT[0] = 0u;
+      gl_PrimitivePointIndicesEXT[1] = 1u;
+      gl_PrimitivePointIndicesEXT[2] = 2u;
+      gl_PrimitivePointIndicesEXT[3] = 3u;
+      gl_PrimitivePointIndicesEXT[4] = 4u;
+      gl_PrimitivePointIndicesEXT[5] = 5u;
+      gl_PrimitivePointIndicesEXT[6] = 6u;
+      gl_PrimitivePointIndicesEXT[7] = 7u;
+   }
+}

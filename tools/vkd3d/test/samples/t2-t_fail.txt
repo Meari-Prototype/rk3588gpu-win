@@ -1,0 +1,4 @@
+d3d12:511: Adapter: RK3588 Mali-G610 GPU, 50434b52:35303033.
+d3d12:308: Test failed: Got unexpected occlusion count 0.
+d3d12: 1 tests executed (1 failures, 0 successful todo, 0 skipped, 0 todo, 0 bugs).
+err: fixme: noise on the error stream

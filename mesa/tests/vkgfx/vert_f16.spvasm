@@ -1,0 +1,70 @@
+; gpu-win/mesa/tests/vkgfx/vert_f16.spvasm：vkgfx 测试 7 的顶点着色器（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明；电脑与容器里都没有 glslang，本文件是唯一来源）：
+;   #version 450
+;   #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+;   layout(location = 0) in vec3 in_pos;
+;   layout(location = 0) out f16vec4 out_f16;
+;   void main() {
+;      gl_Position = vec4(in_pos.xy, 0.0, 1.0);
+;      out_f16 = f16vec4(1.0hf, 0.0hf, 0.5hf, 1.0hf);
+;   }
+;
+; 要点：
+;   * 目标 vulkan1.1 → SPIR-V 1.3；16 位向量输出要 StorageInputOutput16 与 SPV_KHR_16bit_storage。
+;   * 16 位常量由 32 位向量经 OpFConvert 得到：SPV_KHR_16bit_storage 只允许接口变量的 16 位类型与
+;     转换，不用 Float16 能力就能汇编与校验。
+;   * 四个分量互不相同（1.0、0.0、0.5、1.0），片元着色器按分量写进颜色：驱动把 16 位输出按 32 位
+;     搬运时从分量 1 起就对不上，读回逐像素比对能查出来。
+;   * 顶点位置取顶点缓冲（顶点 20..22 是 T_TRI 同形的三角形），z 恒 0。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 spirv-as/spirv-val，容器与电脑上都可用）：
+;   spirv-as --target-env vulkan1.1 vert_f16.spvasm -o vert_f16.spv && spirv-val --target-env vulkan1.1 vert_f16.spv
+;   python ../tools/spv2h.py vert_f16.spv vert_f16_spv.h vert_f16_spv
+               OpCapability Shader
+               OpCapability StorageInputOutput16
+               OpExtension "SPV_KHR_16bit_storage"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %in_pos %out_pos %out_f16
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %in_pos "in_pos"
+               OpName %out_pos "out_pos"
+               OpName %out_f16 "out_f16"
+
+               ; ---- 装饰 ----
+               OpDecorate %in_pos Location 0
+               OpDecorate %out_pos BuiltIn Position
+               OpDecorate %out_f16 Location 0
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+     %fn_void = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %half = OpTypeFloat 16
+     %v3float = OpTypeVector %float 3
+     %v4float = OpTypeVector %float 4
+      %v4half = OpTypeVector %half 4
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_ptr_Output_v4half = OpTypePointer Output %v4half
+        %f_0 = OpConstant %float 0
+        %f_1 = OpConstant %float 1
+      %f_0_5 = OpConstant %float 0.5
+     %c_f16 = OpConstantComposite %v4float %f_1 %f_0 %f_0_5 %f_1
+      %in_pos = OpVariable %_ptr_Input_v3float Input
+     %out_pos = OpVariable %_ptr_Output_v4float Output
+     %out_f16 = OpVariable %_ptr_Output_v4half Output
+
+               ; ---- main ----
+       %main = OpFunction %void None %fn_void
+      %entry = OpLabel
+        %pos = OpLoad %v3float %in_pos
+        %px = OpCompositeExtract %float %pos 0
+        %py = OpCompositeExtract %float %pos 1
+       %pos4 = OpCompositeConstruct %v4float %px %py %f_0 %f_1
+               OpStore %out_pos %pos4
+     %color16 = OpFConvert %v4half %c_f16
+               OpStore %out_f16 %color16
+               OpReturn
+               OpFunctionEnd

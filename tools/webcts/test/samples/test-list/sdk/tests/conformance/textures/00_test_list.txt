@@ -1,0 +1,4 @@
+# 00_test_list.txt：单测用的三层清单的第三层。
+# 第一行两个版本都取到；第二行只在 2.0 及以上取到。
+alpha.html
+--min-version 2.0.0 beta.html

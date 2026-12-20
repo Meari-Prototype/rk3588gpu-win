@@ -1,0 +1,7 @@
+=== vmon-config key=HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+deleted  Presence, Count, Mode (the driver falls back to its defaults)
+INFO: the effective config is unchanged: the driver writes no new applied line
+RESULT: applied gen=0 presence=1 count=1 mode=1920x1080@60 reported=0 (unchanged)
+VMON-RESET exit=0
+VMON-AFTER presence=- count=- mode=default
+exit=0

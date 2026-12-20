@@ -1,0 +1,7 @@
+# gl-expect.txt：本项目 GL 一致性测试的已知失败清单，compare-baseline.ps1 -Suite gl 比对时读本文件。
+# 一行一条，写“用例名或带 * 的通配,结果”；行尾可以用 # 写模块号与原因，比对只用到 # 之前的两列，例如：
+#   KHR-GL33.packed_pixels.*,Fail  # VK-CMD：用例对像素格式的判定有问题，与本驱动的 GL 实现无关
+# 结果与 results.csv 的写法相同，取 Fail、Crash、Timeout、ResourceError、InternalError、DeviceLost 之一。
+# 用例名按 results.csv 的第一列比较；带 * 的按通配符匹配（* 匹配任意多个字符，区分大小写），其余按精确名字匹配。
+# 本文件里有、本次通过（Pass）的用例，比对把它列进报告的 stale 一段，表示这一条可以从清单里删掉。
+# 初始没有条目：首轮结果回填时逐条判读本项目的失败，确认属驱动以外原因的才登记到这里。

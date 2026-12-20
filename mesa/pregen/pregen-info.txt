@@ -1,0 +1,9 @@
+libpan 与 libpoly 预编译产物（design/13 第 7.7 节；design/s2k/S10-10.md）。重出方法见本目录 regen.sh 的文件头
+mesa            gpu-win 提交 185bd8f6e0295bf73dbd9ecd6eed74beb869e7f6（git archive 源码包 sha256 c5954b8d389eb7067d4562298827bdf50233320db3591feabd025f22b908df0c）
+generated (utc) 2026-12-12 03:44:28
+container       rock5t-accel-build（Ubuntu 26.04.1 LTS，llvm 21.1.8）；host tools 用同一份源码现编
+host tools      mesa_clc 6716208 3168344f3ab291c7; vtn_bindgen2 12136680 014b1ec12c655f09; panfrost_compile 14019224 47e81b873747fbb0; 
+meson           1.10.1   ninja 1.13.2   gcc 15.2.0
+host options    -Dbuildtype=release -Dgallium-drivers=panfrost -Dvulkan-drivers= -Dplatforms= -Dmesa-clc=enabled -Dprecomp-compiler=enabled -Dllvm=enabled -Dshared-llvm=enabled
+pregen options  -Dbuildtype=release -Db_ndebug=true -Dgallium-drivers=panfrost -Dvulkan-drivers= -Dplatforms= -Dmesa-clc=system -Dprecomp-compiler=system -Dllvm=disabled
+targets         libpan: 8 arch (4 5 6 7 9 10 12 13) x (spv, cpp+h, shaders c+h) = 40 files; libpoly: spv, cpp+h = 3 files

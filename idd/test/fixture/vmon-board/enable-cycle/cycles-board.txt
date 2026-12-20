@@ -1,0 +1,24 @@
+VMON-CYCLE 1 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 2 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 3 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 4 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 5 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 6 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 7 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 8 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 9 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 10 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 11 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 12 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 13 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 14 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 15 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 16 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 17 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 18 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 19 disable=0 enable=ok status=OK problem=0
+VMON-CYCLE 20 disable=0 enable=ok status=OK problem=0
+VMON-CYCLES 20 ok=20
+exit=0
+
+

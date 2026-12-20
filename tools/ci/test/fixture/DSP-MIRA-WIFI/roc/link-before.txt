@@ -1,0 +1,70 @@
+state: idle
+privacy exemption entries: 0
+tx_data                  0
+tx_dropped_disconnected  0
+tx_dropped_bad           0
+tx_busy                  0
+tx_inflight              0
+tx_failed                0
+tx_nomem                 0
+rx_data                  0
+rx_indicated             0
+rx_dropped_notours       130
+rx_dropped_protected     0
+rx_dropped_dup           0
+rx_dropped_frag          0
+rx_dropped_full          0
+rx_dropped_toolarge      0
+rx_dropped_other         0
+rx_mlme                  0
+mgmt_tx                  0
+mgmt_acked               0
+mgmt_failed              0
+queues_stopped           7
+connects                 0
+disconnects              0
+beacon_losses            0
+tx_protected             0
+tx_clear                 0
+tx_dropped_nokey         0
+rx_decrypted             0
+rx_exempt                0
+rx_dropped_unencrypted   0
+rx_dropped_nokey         0
+rx_dropped_replay        0
+key_adds                 0
+key_dels                 0
+restarts                 0
+rx_reordered             0
+rx_reorder_timeouts      0
+rx_dropped_old           0
+rx_bar                   0
+ba_rx_sessions           0
+ba_tx_sessions           0
+tx_ampdu                 0
+ba sessions now:        rx TIDs 0x00, tx TIDs 0x00
+management frame protection: off (Parameters\Pmf and the self-tests); crypto self-test passed
+mgmt_protected_tx        0
+mgmt_protected_rx        0
+mgmt_bip_rx              0
+mgmt_dropped_unprot      0
+mgmt_dropped_replay      0
+mgmt_dropped_mic         0
+mgmt_dropped_nokey       0
+sa_query_answered        0
+sa_query_started         0
+sa_query_timeouts        0
+assoc_comebacks          0
+sae_tx                   0
+sae_rx                   0
+sae_ind                  0
+sae_params               0
+Parameters\Bandwidth in effect: 5 GHz up to 80 MHz
+rx_amsdu                 0
+rx_dropped_amsdu         0
+rx_amsdu_skipped         0
+rx_htc                   0
+rx_mgmt_htc              0
+exit=0
+
+

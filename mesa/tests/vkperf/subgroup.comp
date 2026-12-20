@@ -1,0 +1,44 @@
+// gpu-win/mesa/tests/vkperf/subgroup.comp：子组运算的正确性与开销。
+// pc.iters == 0：正确性。每线程写 11 个 uint：子组号、车道号、subgroupAdd、shuffleXor 1/2/4/8、8 车道分簇加，
+//   以及三次下标逐车道不同的 subgroupShuffle（反序、循环移位、重复下标），由 CPU 按子组号与车道号核对。
+// pc.iters > 0：开销。每线程把一个 float 连续做 iters 次 subgroupAdd（每次结果参与下一次），量一次归约要多久。
+// 生成：glslc --target-env=vulkan1.1 -O subgroup.comp -o subgroup.spv && python ../tools/spv2h.py subgroup.spv subgroup_spv.h vkperf_subgroup_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_clustered : require
+layout(local_size_x = 64) in;
+layout(push_constant) uniform PC { uint iters; uint pad0; uint pad1; uint pad2; } pc;
+layout(set = 0, binding = 1) writeonly buffer Out { uint v[]; } dst;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   if (pc.iters == 0u) {
+      uint x = gid * 3u + 1u;
+      uint o = gid * 11u;
+      uint sg = gl_SubgroupSize;
+      uint lane = gl_SubgroupInvocationID;
+      dst.v[o + 0u] = gl_WorkGroupID.x * gl_NumSubgroups + gl_SubgroupID;
+      dst.v[o + 1u] = lane;
+      dst.v[o + 2u] = subgroupAdd(x);
+      dst.v[o + 3u] = subgroupShuffleXor(x, 1u);
+      dst.v[o + 4u] = subgroupShuffleXor(x, 2u);
+      dst.v[o + 5u] = subgroupShuffleXor(x, 4u);
+      dst.v[o + 6u] = subgroupShuffleXor(x, 8u);
+      dst.v[o + 7u] = subgroupClusteredAdd(x, 8u);
+      /* 下标逐车道不同：反序、循环移位 5 个车道、相邻两车道取同一车道。下标都在 [0, sg) 内 */
+      dst.v[o + 8u] = subgroupShuffle(x, sg - 1u - lane);
+      dst.v[o + 9u] = subgroupShuffle(x, (lane + 5u) % sg);
+      dst.v[o + 10u] = subgroupShuffle(x, lane / 2u);
+   } else {
+      float f = float(gid & 15u) * 0.001;
+      for (uint i = 0u; i < pc.iters; i++)
+         f = subgroupAdd(f) * 0.0625 + 0.001;
+      dst.v[gid] = floatBitsToUint(f);
+   }
+}

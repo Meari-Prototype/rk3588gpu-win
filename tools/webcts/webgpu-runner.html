@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- WebGPU 一致性测试的续跑驱动页（替代 out/common/runtime/standalone.js 的运行部分）。
+     由 run-web-cts.ps1 的本地服务提供；Edge 无窗口（--headless=new）打开，屏幕上不画任何东西。
+     做法照 standalone.js：DefaultTestFileLoader 逐个测试文件取用例（webgpu:<文件>:*），
+     每条用例 logger.record + leaf.run(rec)，结果 status = pass / fail / skip / warn。
+     只跑 __plan-<版本>.json 里列出的组：组是用例文件路径的前三段，api、shader 开头的取三段，其余取第一段。
+     每条开跑前 POST __start、跑完 POST __result（一条一行）；单条 180 秒没结束时记 timeout 并重载页面（重载后从下一条接着跑）。
+     开跑前 GET __done 取已有结果的用例，跳过（断点续传）。
+     参数：version=webgpu、limit=<只跑前 N 条，冒烟用>、ref=1（参照运行）、backend=d3d11|d3d12、compat=1。 -->
+<html><head><meta charset="utf-8"><title>web-cts webgpu runner</title>
+<style>html,body{background:#202020;color:#808080;margin:0;font:12px sans-serif}</style>
+</head><body><div id="s">starting</div>
+<script type="module">
+import { DefaultTestFileLoader } from './out/common/internal/file_loader.js';
+import { Logger } from './out/common/internal/logging/logger.js';
+import { parseQuery } from './out/common/internal/query/parseQuery.js';
+import { setBaseResourcePath, getResourcePath } from './out/common/framework/resources.js';
+import { dataCache } from './out/common/framework/data_cache.js';
+import { globalTestConfig } from './out/common/framework/test_config.js';
+import { setDefaultRequestAdapterOptions } from './out/common/util/navigator_gpu.js';
+const P = new URLSearchParams(location.search);
+const VER = P.get('version') || 'webgpu';
+const LIMIT = parseInt(P.get('limit') || '0');
+const REF = P.get('ref') === '1';
+const BACKEND = P.get('backend') || '';
+const COMPAT = P.get('compat') === '1';
+const CASE_MS = 180000;
+const S = document.getElementById('s');
+setBaseResourcePath('out/resources');
+// 兼容模式与参照适配器：先设 globalTestConfig，再照 out/common/runtime/server.js 的 requestAdapter 一段交给它。
+// 只设 globalTestConfig 不会影响 requestAdapter，框架的同一段代码两件都做。
+globalTestConfig.compatibility = COMPAT;
+globalTestConfig.forceFallbackAdapter = REF;
+setDefaultRequestAdapterOptions({featureLevel: COMPAT ? 'compatibility' : 'core', forceFallbackAdapter: REF});
+dataCache.setStore({ load: async (path) => {
+  const r = await fetch(getResourcePath(`cache/${path}`));
+  if (!r.ok) return Promise.reject(r.statusText);
+  return new Uint8Array(await r.arrayBuffer());
+}});
+globalTestConfig.frameworkDebugLog = () => {};
+function post(path, obj) {
+  return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(obj)}).catch(() => {});
+}
+// 组：用例文件路径的前三段，api、shader 开头的取三段，其余取第一段；与运行器 Get-WebGroupOfUrl 的规则相同
+function groupOf(file) {
+  const s = (file || []).filter(x => x);
+  if (!s.length) return '';
+  if (s[0] === 'api' || s[0] === 'shader') return s.slice(0, 3).join(',');
+  return s[0];
+}
+async function adapterInfo() {
+  try {
+    if (!navigator.gpu) return 'navigator.gpu missing';
+    const opt = {forceFallbackAdapter: REF};
+    if (COMPAT) opt.featureLevel = 'compatibility';
+    const a = await navigator.gpu.requestAdapter(opt);
+    if (!a) return 'requestAdapter returned null';
+    const i = a.info || {};
+    return JSON.stringify({vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description, backend: i.backend, type: i.type,
+      core: a.features.has('core-features-and-limits'), features: [...a.features].length});
+  } catch (x) { return 'error ' + x; }
+}
+// 结果行与 WebGL 一侧同一组字段：status 之外给出 how 与 pass/fail/skip 计数
+function resultRow(file, name, status, how, ms, msgs) {
+  return {version: VER, index: file, url: name, status: status, how: how,
+    pass: (status === 'pass' || status === 'warn') ? 1 : 0, fail: (status === 'pass' || status === 'warn' || status === 'skip') ? 0 : 1,
+    skip: status === 'skip' ? 1 : 0, ms: ms, msgs: msgs};
+}
+async function main() {
+  let plan;
+  try {
+    plan = await (await fetch('__plan-' + VER + '.json', {cache: 'no-store'})).json();
+  } catch (e) {
+    await post('__info', {version: VER, error: 'plan not readable: ' + e, reference: REF, backend: BACKEND, compat: COMPAT});
+    S.textContent = 'no plan';
+    return;
+  }
+  const want = new Set(plan);
+  const doneTxt = await (await fetch('__done?version=' + VER, {cache: 'no-store'})).text();
+  const done = new Set(doneTxt.split('\n').filter(x => x));
+  const loader = new DefaultTestFileLoader();
+  const listing = await loader.listing('webgpu');
+  const all = listing.filter(e => !('readme' in e) && e.file.length > 0);
+  const files = all.filter(e => want.has(groupOf(e.file)));
+  await post('__info', {version: VER, adapter: await adapterInfo(), ua: navigator.userAgent,
+    groups: plan.length, files: files.length, done: done.size, reference: REF, backend: BACKEND, compat: COMPAT});
+  let ran = 0;
+  for (let fi = 0; fi < files.length; fi++) {
+    const q = 'webgpu:' + files[fi].file.join(',') + ':*';
+    let cases;
+    try { cases = await loader.loadCases(parseQuery(q)); }
+    catch (e) { await post('__result', resultRow(fi, q, 'loaderror', 'loaderror', 0, [String(e).slice(0, 300)])); continue; }
+    const logger = new Logger();
+    for (const t of cases) {
+      const name = t.query.toString();
+      if (done.has(name)) continue;
+      if (LIMIT && ran >= LIMIT) { await post('__finish', {version: VER, ran, limit: LIMIT}); S.textContent = 'finished (limit)'; return; }
+      S.textContent = fi + '/' + files.length + ' ' + name;
+      await post('__start', {version: VER, index: fi, url: name});
+      const [rec, res] = logger.record(name);
+      const t0 = performance.now();
+      let timer = 0;
+      const timeout = new Promise(r => { timer = setTimeout(() => r('timeout'), CASE_MS); });
+      let how;
+      try { how = await Promise.race([t.run(rec).then(() => 'done'), timeout]); }
+      catch (e) { how = 'exception'; res.status = 'fail'; res.logs = [{toJSON: () => String(e)}]; }
+      clearTimeout(timer);
+      const ms = Math.round(performance.now() - t0);
+      if (how === 'timeout') {
+        await post('__result', resultRow(fi, name, 'timeout', 'timeout', ms, []));
+        location.reload();
+        return;
+      }
+      const msgs = [];
+      if (res.status !== 'pass' && res.logs) {
+        for (const l of res.logs.slice(0, 3)) { try { msgs.push(String(l.toJSON ? l.toJSON() : l).slice(0, 300)); } catch (x) {} }
+      }
+      await post('__result', resultRow(fi, name, res.status, how, Math.round(res.timems >= 0 ? res.timems : ms), msgs));
+      logger.results.delete(name);
+      ran++;
+    }
+  }
+  await post('__finish', {version: VER, ran});
+  S.textContent = 'finished';
+}
+main().catch(e => post('__info', {version: VER, error: String(e && e.stack || e)}));
+</script></body></html>

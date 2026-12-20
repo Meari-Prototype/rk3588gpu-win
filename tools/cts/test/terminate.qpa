@@ -1,0 +1,17 @@
+#sessionInfo releaseName dEQP-VK
+#sessionInfo releaseId 0x00000000
+#sessionInfo targetName "deqp-vk-sample"
+#sessionInfo logFormatVersion "0.3.4"
+#beginSession
+
+#beginTestCaseResult dEQP-VK.fake.case06
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.fake.case06" Version="0.3.4" CaseType="SelfValidate">
+ <Text>Crash handler wrote the terminate marker</Text>
+#terminateTestCaseResult Crash
+
+#beginTestCaseResult dEQP-VK.fake.case07
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.fake.case07" Version="0.3.4" CaseType="SelfValidate">
+ <Text>Watchdog wrote the terminate marker</Text>
+#terminateTestCaseResult Timeout

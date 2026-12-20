@@ -1,0 +1,73 @@
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+;
+; rk3588usbc.inf: Type-C connector driver for the FUSB302 on I2C4 (ACPI\RKCP3007)
+;
+; The comments in this file are intentionally in English: INF files stay ASCII.
+;
+; Device class System, matched by hardware ID ACPI\RKCP3007 (the \_SB.USBC node of the
+; test ACPI table). The device object accepts only SYSTEM and Administrators: the
+; Security value below is applied by the PnP manager, and FILE_DEVICE_SECURE_OPEN makes
+; the I/O manager check the security descriptor on every open.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider    = %Provider%
+DriverVer   = 11/02/2026,1.0.0.0
+CatalogFile = rk3588usbc.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588usbc.sys = 1
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...16299
+
+[Meari.NTARM64.10.0...16299]
+%Usbc.DeviceDesc% = Usbc_Device, ACPI\RKCP3007
+
+[Usbc_Device.NT]
+CopyFiles = Usbc_CopyFiles
+
+[Usbc_CopyFiles]
+rk3588usbc.sys
+
+[Usbc_Device.NT.HW]
+AddReg = Usbc_HW_AddReg
+
+[Usbc_HW_AddReg]
+HKR,,DeviceCharacteristics,0x10001,0x0100         ; FILE_DEVICE_SECURE_OPEN
+HKR,,Security,,"D:P(A;;GA;;;BA)(A;;GA;;;SY)"      ; administrators and SYSTEM only
+
+[Usbc_Device.NT.Services]
+AddService = rk3588usbc, 0x00000002, Usbc_Service
+
+[Usbc_Service]
+DisplayName   = %Usbc.SvcDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\rk3588usbc.sys
+Dependencies  = UcmTcpciCx      ; in-box class extension this driver is a client of
+
+[Usbc_Device.NT.Wdf]
+KmdfService = rk3588usbc, Usbc_Wdf
+
+[Usbc_Wdf]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+Provider         = "ROCK5T local"
+Mfg              = "Meari"
+DiskName         = "rk3588usbc"
+Usbc.DeviceDesc  = "RK3588 USB Type-C Connector"
+Usbc.SvcDesc     = "RK3588 USB Type-C Connector"

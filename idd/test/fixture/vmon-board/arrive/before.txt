@@ -1,0 +1,12 @@
+# 假设值：本步还没有在开发板上运行过。VMON-DEVICE 一行与显示器名取开发板实测；vmon-config 的各行按
+# idd\vmon-config.ps1 的写法，applied 的取值是 HDMI 口接着显示器时把 Presence 由 1 改成 0 之后驱动应写的值。
+VMON-DEVICE SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 status=OK problem=0
+=== vmon-config key=\REGISTRY\MACHINE\SYSTEM\ControlSet001\Enum\SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0\Device Parameters device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+set      Presence = 0 (REG_DWORD)
+set      Count = 1 (REG_DWORD)
+readback presence=0 count=1 mode=-
+RESULT: applied gen=1 presence=0 count=1 mode=1920x1080@60 reported=1
+VMON-APPLY exit=0
+VMON-MONITORS 1
+VMON-MONITOR OK Generic Monitor (RK3588 VMon)
+exit=0

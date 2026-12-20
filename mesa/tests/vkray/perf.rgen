@@ -1,0 +1,99 @@
+// gpu-win/mesa/tests/vkray/perf.rgen：vkray -perf 遍历用例的光线生成着色器
+//
+// 场景是 T(8, M256) 的 1280×720 条光线（vkray_perf.h 的 perf_trace_* 四项）。推常量 mode 选主光线（0）
+// 或散射光线（1）：
+//   主光线   起点 E = (0, 0, 12)，方向 normalize(P − E)，其中 P = (−12 + 24·(x + 0.5)/1280,
+//            −6.75 + 13.5·(y + 0.5)/720, 0)，tmin 0.001、tmax 100、掩码 0xff、光线标志 0。
+//   散射光线 只对主光线命中的像素发出：起点是主光线命中点沿 +z 抬高 0.001，方向按像素线性号的
+//            PCG 哈希在单位球面上均匀取（u、v 取哈希的高、低 16 位除以 65536，z = 1 − 2u、φ = 2πv），
+//            tmin 0、tmax 4。主光线未命中的像素不发散射光线，直接写一条未命中记录。
+//
+// 记录 4 个字：状态（1 命中、0 未命中）、实例自定义号、图元号、asuint(t)，按像素线性号 y·1280 + x
+// 排布。命中与未命中着色器各写自己那一条记录；本着色器只在散射光线下读主光线的记录（binding 2），
+// 并为主光线未命中的像素写记录（binding 1）。载荷两个字：状态与 t（散射光线据此判主光线是否命中）。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O perf.rgen -o perf.rgen.spv
+//   python ../tools/spv2h.py perf.rgen.spv perf_rgen_spv.h perf_rgen_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+#define PERF_W 1280
+#define PERF_H 720
+#define PERF_REC 4
+#define PERF_MODE_PRIMARY 0u
+#define PERF_MODE_SCATTER 1u
+
+/* 载荷：状态与命中距离 t（两个字），与 perf.rchit、perf.rmiss 逐字段对应 */
+struct Payload {
+   uint status;
+   float t;
+};
+
+layout(location = 0) rayPayloadEXT Payload payload;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_tlas;
+layout(set = 0, binding = 1, std430) buffer OutRec { uint rec[]; } g_out;
+layout(set = 0, binding = 2, std430) buffer InRec { uint rec[]; } g_in;
+
+/* 推常量：mode 选主光线或散射光线，与 vkray_perf.h 的 PERF_RTP_PARAMS 逐项对应 */
+layout(push_constant) uniform Params {
+   uint mode;
+} pc;
+
+/* PCG 32 位哈希（pcg_hash，一维像素线性号作输入） */
+uint pcg_hash(uint v)
+{
+   const uint state = v * 747796405u + 2891336453u;
+   const uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+   return (word >> 22u) ^ word;
+}
+
+/* 主光线方向：起点 E = (0, 0, 12)，P 落在 z = 0 平面上 */
+vec3 primary_dir(uint x, uint y)
+{
+   const vec3 p = vec3(-12.0 + 24.0 * (float(x) + 0.5) / float(PERF_W),
+                       -6.75 + 13.5 * (float(y) + 0.5) / float(PERF_H), 0.0);
+   return normalize(p - vec3(0.0, 0.0, 12.0));
+}
+
+void main()
+{
+   const uint x = gl_LaunchIDEXT.x;
+   const uint y = gl_LaunchIDEXT.y;
+   const uint idx = y * uint(PERF_W) + x;
+   const vec3 dir_primary = primary_dir(x, y);
+   const vec3 origin_primary = vec3(0.0, 0.0, 12.0);
+
+   payload.status = 0u;
+   payload.t = 0.0;
+
+   if (pc.mode == PERF_MODE_PRIMARY) {
+      /* sbtRecordOffset 0、sbtRecordStride 1、missIndex 0；载荷位置 0 */
+      traceRayEXT(g_tlas, 0u, 0xffu, 0u, 1u, 0u, origin_primary, 0.001, dir_primary, 100.0, 0);
+      return;
+   }
+
+   /* 散射光线：主光线未命中的像素不发光线，直接写未命中记录 */
+   const uint base = idx * uint(PERF_REC);
+   if (g_in.rec[base] != 1u) {
+      for (uint k = 0u; k < uint(PERF_REC); k++)
+         g_out.rec[base + k] = 0u;
+      return;
+   }
+
+   /* 起点：主光线命中点沿 +z 抬高 0.001（命中点 = E + 主光线方向 × t） */
+   const float t_primary = uintBitsToFloat(g_in.rec[base + 3u]);
+   const vec3 origin = origin_primary + dir_primary * t_primary + vec3(0.0, 0.0, 0.001);
+
+   /* 方向：PCG 哈希的高、低 16 位各除以 65536，在单位球面上均匀取 */
+   const uint h = pcg_hash(idx);
+   const float u = float(h >> 16u) / 65536.0;
+   const float v = float(h & 0xffffu) / 65536.0;
+   const float z = 1.0 - 2.0 * u;
+   const float r = sqrt(max(0.0, 1.0 - z * z));
+   const float phi = 6.283185307179586 * v;
+   const vec3 dir_scatter = vec3(r * cos(phi), r * sin(phi), z);
+
+   traceRayEXT(g_tlas, 0u, 0xffu, 0u, 1u, 0u, origin, 0.0, dir_scatter, 4.0, 0);
+}

@@ -1,0 +1,164 @@
+; gpu-win/mesa/tests/vkcompute/wgexp_size.spvasm：vkcompute -wgexp 的两个非别名显式布局块（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明；本文件是唯一来源）：
+;   layout(local_size_x = 64) in;
+;   layout(constant_id = 0) const uint N = 1u;
+;   shared A { uint a[N]; } wa;
+;   shared B { uint b[N]; } wb;
+;   layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+;   void main() { ... 两个块各写自己的 N 个元素，屏障后拷到 outb ... }
+;
+; 要点：
+;   * 两个块不带 Aliased 装饰：glslang 编 GL_EXT_shared_memory_block 的块时一律加 Aliased，两个块会
+;     排在同一位置，测不出"两个非别名块合计"的大小。spirv-as 手写才能去掉它。
+;   * 数组长度是特化常量 N（SpecId 0）：探针按设备的 maxComputeSharedMemorySize 取 N = 大小 / 8，
+;     两个块合计 N × 8 字节，不超过 maxComputeSharedMemorySize（大小不能被 8 整除时末尾几个字节不用）。
+;     各块占 N 个 32 位字，主机写 out[0..N) 应等于
+;     a 的内容、out[N..2N) 应等于 b 的内容；两个块别名时 a 的位置会被 b 覆盖，前半就不符。
+;   * 数组长度随设备变：探针按各设备的 maxComputeSharedMemorySize 算出 N 并作为特化常量传入。mesa 的
+;     SPIR-V 前端先把 VkSpecializationInfo 的值折进常量，再按该常量建数组类型，所以 N 与这里的缺省值
+;     4096 无关（缺省值只在没有特化信息时生效）。
+;   * 每个调用按 i = t, t+64, ... 的步长写满整块，屏障之后再把两块拷到 out。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.3 wgexp_size.spvasm -o wgexp_size.spv
+;   spirv-val --target-env vulkan1.3 wgexp_size.spv
+;   python ../tools/spv2h.py wgexp_size.spv wgexp_size_spv.h vkcompute_wgexp_size_spv
+               OpCapability Shader
+               OpCapability WorkgroupMemoryExplicitLayoutKHR
+               OpCapability UntypedPointersKHR
+               OpExtension "SPV_KHR_workgroup_memory_explicit_layout"
+               OpExtension "SPV_KHR_untyped_pointers"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex %wa %wb %outb
+               OpExecutionMode %main LocalSize 64 1 1
+               OpName %main "main"
+               OpName %gl_LocalInvocationIndex "gl_LocalInvocationIndex"
+               OpName %N "N"
+               OpName %A "A"
+               OpMemberName %A 0 "a"
+               OpName %wa "wa"
+               OpName %B "B"
+               OpMemberName %B 0 "b"
+               OpName %wb "wb"
+               OpName %Out "Out"
+               OpMemberName %Out 0 "o"
+               OpName %outb "outb"
+
+               ; ---- 装饰 ----
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %N SpecId 0
+               OpDecorate %arr ArrayStride 4
+               OpDecorate %A Block
+               OpMemberDecorate %A 0 Offset 0
+               OpDecorate %B Block
+               OpMemberDecorate %B 0 Offset 0
+               OpDecorate %rta ArrayStride 4
+               OpDecorate %Out Block
+               OpMemberDecorate %Out 0 Offset 0
+               OpDecorate %outb DescriptorSet 0
+               OpDecorate %outb Binding 0
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+        %fnv = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %bool = OpTypeBool
+       %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%_ptr_Input_uint = OpTypePointer Input %uint
+       %uint_0 = OpConstant %uint 0
+       %uint_1 = OpConstant %uint 1
+       %uint_2 = OpConstant %uint 2
+      %uint_64 = OpConstant %uint 64
+     %uint_264 = OpConstant %uint 264
+  %mask_a = OpConstant %uint 0x11111111
+  %mask_b = OpConstant %uint 0x22222222
+          %N = OpSpecConstant %uint 4096
+        %arr = OpTypeArray %uint %N
+          %A = OpTypeStruct %arr
+          %B = OpTypeStruct %arr
+%_ptr_Workgroup_A = OpTypePointer Workgroup %A
+%_ptr_Workgroup_B = OpTypePointer Workgroup %B
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+         %wa = OpVariable %_ptr_Workgroup_A Workgroup
+         %wb = OpVariable %_ptr_Workgroup_B Workgroup
+        %rta = OpTypeRuntimeArray %uint
+        %Out = OpTypeStruct %rta
+%_ptr_StorageBuffer_Out = OpTypePointer StorageBuffer %Out
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+       %outb = OpVariable %_ptr_StorageBuffer_Out StorageBuffer
+%_ptr_Function_uint = OpTypePointer Function %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+
+               ; ---- main ----
+       %main = OpFunction %void None %fnv
+      %entry = OpLabel
+          %i = OpVariable %_ptr_Function_uint Function
+          %t = OpLoad %uint %gl_LocalInvocationIndex
+               OpStore %i %t
+               OpBranch %a_head
+     %a_head = OpLabel
+               OpLoopMerge %a_merge %a_cont None
+               OpBranch %a_body
+     %a_body = OpLabel
+         %iv = OpLoad %uint %i
+       %cond = OpULessThan %bool %iv %N
+               OpBranchConditional %cond %a_store %a_merge
+    %a_store = OpLabel
+         %pa = OpAccessChain %_ptr_Workgroup_uint %wa %uint_0 %iv
+         %va = OpBitwiseXor %uint %iv %mask_a
+               OpStore %pa %va
+               OpBranch %a_cont
+     %a_cont = OpLabel
+       %next = OpIAdd %uint %iv %uint_64
+               OpStore %i %next
+               OpBranch %a_head
+    %a_merge = OpLabel
+               OpStore %i %t
+               OpBranch %b_head
+     %b_head = OpLabel
+               OpLoopMerge %b_merge %b_cont None
+               OpBranch %b_body
+     %b_body = OpLabel
+        %ivb = OpLoad %uint %i
+      %condb = OpULessThan %bool %ivb %N
+               OpBranchConditional %condb %b_store %b_merge
+    %b_store = OpLabel
+        %pb = OpAccessChain %_ptr_Workgroup_uint %wb %uint_0 %ivb
+        %vb = OpBitwiseXor %uint %ivb %mask_b
+               OpStore %pb %vb
+               OpBranch %b_cont
+     %b_cont = OpLabel
+      %nextb = OpIAdd %uint %ivb %uint_64
+               OpStore %i %nextb
+               OpBranch %b_head
+    %b_merge = OpLabel
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+               OpStore %i %t
+               OpBranch %o_head
+     %o_head = OpLabel
+               OpLoopMerge %o_merge %o_cont None
+               OpBranch %o_body
+     %o_body = OpLabel
+        %ivo = OpLoad %uint %i
+      %condo = OpULessThan %bool %ivo %N
+               OpBranchConditional %condo %o_store %o_merge
+    %o_store = OpLabel
+       %pao = OpAccessChain %_ptr_Workgroup_uint %wa %uint_0 %ivo
+       %vao = OpLoad %uint %pao
+       %oa = OpAccessChain %_ptr_StorageBuffer_uint %outb %uint_0 %ivo
+               OpStore %oa %vao
+       %pbo = OpAccessChain %_ptr_Workgroup_uint %wb %uint_0 %ivo
+       %vbo = OpLoad %uint %pbo
+    %nivo = OpIAdd %uint %ivo %N
+        %ob = OpAccessChain %_ptr_StorageBuffer_uint %outb %uint_0 %nivo
+               OpStore %ob %vbo
+               OpBranch %o_cont
+     %o_cont = OpLabel
+      %nexto = OpIAdd %uint %ivo %uint_64
+               OpStore %i %nexto
+               OpBranch %o_head
+    %o_merge = OpLabel
+               OpReturn
+               OpFunctionEnd

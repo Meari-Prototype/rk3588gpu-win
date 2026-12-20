@@ -1,0 +1,35 @@
+// gpu-win/mesa/tests/vkcompute/copyind_cmd.comp：把一条 VkCopyMemoryIndirectCommandKHR 写进命令区。
+// 一个调用写六个 32 位字：源地址、目的地址与 64 位大小的低、高半。地址与大小从推送常量给入，按 32 位字写，
+// 不依赖着色器里的 64 位整数与存储缓冲的 8 字节对齐（命令区起点只保证 4 字节对齐）。
+// vkcompute -copyind 的 copyind_gpu 用它：派发后屏障（计算着色器写 → COPY_INDIRECT 的 INDIRECT_COMMAND_READ）
+// 再调 vkCmdCopyMemoryIndirectKHR，然后屏障到主机读回核对。
+// 生成：glslangValidator --target-env vulkan1.3 -V copyind_cmd.comp -o copyind_cmd.spv &&
+//       spirv-opt --eliminate-dead-const copyind_cmd.spv -o copyind_cmd.spv &&
+//       spirv-val --target-env vulkan1.3 copyind_cmd.spv &&
+//       python ../tools/spv2h.py copyind_cmd.spv copyind_cmd_spv.h vkcompute_copyind_cmd_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 0, std430) buffer CmdWords {
+   uint words[];
+} cmd;
+
+layout(push_constant) uniform PC {
+   uint src_lo;
+   uint src_hi;
+   uint dst_lo;
+   uint dst_hi;
+   uint size_lo;
+   uint size_hi;
+} pc;
+
+void main() {
+   cmd.words[0] = pc.src_lo;
+   cmd.words[1] = pc.src_hi;
+   cmd.words[2] = pc.dst_lo;
+   cmd.words[3] = pc.dst_hi;
+   cmd.words[4] = pc.size_lo;
+   cmd.words[5] = pc.size_hi;
+}

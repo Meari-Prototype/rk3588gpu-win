@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<Project>
+  <!-- Directory.Build.props：rk3588usbc 用 ..\..\if_re\packages 里的 NuGet WDK/SDK（照 rk3588tsadc 与 driver\） -->
+  <PropertyGroup>
+    <R5tPkg>$(MSBuildThisFileDirectory)..\..\if_re\packages\</R5tPkg>
+  </PropertyGroup>
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.x64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.arm64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.WDK.ARM64.10.0.26100.6584\build\native\Microsoft.Windows.WDK.arm64.props" />
+</Project>

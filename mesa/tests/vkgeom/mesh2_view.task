@@ -1,0 +1,17 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_view.task：multiview 的任务段，1 个调用派生 1 个网格组。
+//
+// 视图掩码 0b11 的渲染通道里，整次绘制按视图重放一次，任务段也跟着重放；这里不读视图号，
+// 只验证重放本身（网格段按 gl_ViewIndex 选颜色，写进各自的层）。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_view.task -o mesh2_view_task.spv
+//   python ../tools/spv2h.py mesh2_view_task.spv mesh2_view_task_spv.h mesh2_view_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+void
+main()
+{
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

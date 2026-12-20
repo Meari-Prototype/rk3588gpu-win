@@ -1,0 +1,119 @@
+; rk3588gpu-mcdm.inf: MCDM variant of the WDDM 2.6 driver (D3 fallback). ASCII only.
+; The comments in this file are intentionally kept in English: INF files stay ASCII.
+; Same .sys source as the Display variant, built with /p:RkgMcdm=1
+; (RKG_MCDM=1: DXGK_DRIVERCAPS.MiscCaps.ComputeOnly=1). tools\build.ps1 rewrites the DriverVer line.
+; Differences from rk3588gpu.inf: Class/ClassGuid = ComputeAccelerator, service name rk3588gpuc (no collision with the
+; Display variant's service), no FeatureScore (the ComputeAccelerator class does not go through the display class
+; installer), description strings. Everything else (firmware CopyFiles, StartType, LoadOrderGroup, Parameters) is identical.
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = ComputeAccelerator
+ClassGuid   = {F01A9D53-3FF6-48D2-9F97-C8A7004BE10C}
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588gpu-mcdm.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir         = 13                      ; driver store (run from there); the firmware goes here too
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588gpu.sys  = 1
+mali_csffw.bin = 1                               ; firmware in the package; installed into %13% (build.ps1 copies firmware\mali_csffw.bin)
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...16299
+
+[Meari.NTARM64.10.0...16299]
+%Gpu.DeviceDesc% = Gpu_Device, ACPI\RKCP3005
+
+[Gpu_Device.NT]
+CopyFiles = Gpu_CopyFiles
+AddReg    = Gpu_Software_AddReg
+; HardwareInformation.* goes on this adapter's software key, same as the Display variant: an AddReg
+; section this DDInstall section refers to writes its HKR to the device software key.
+AddReg    = Gpu_HardwareInformation_AddReg
+
+[Gpu_CopyFiles]
+rk3588gpu.sys
+mali_csffw.bin                                   ; firmware next to the .sys in %13%; the KMD finds it through the service ImagePath
+
+[Gpu_Software_AddReg]
+; Adapter software key.
+; No VulkanDriverName here: the registration lives in rk3588gpu.inf (%13% DriverStore
+; JSON). The loader never reads this key under a ComputeOnly adapter anyway (the adapter is
+; not in the D3DKMTEnumAdapters2 default enumeration), and an absolute path such as C:\rock5t
+; would double-enumerate next to the disp key's DriverStore JSON (adapter-key dedup is by full path only).
+
+; HardwareInformation.* on the adapter software key, same as the Display variant (driver\rk3588gpu.inf
+; [Gpu_HardwareInformation_AddReg] carries the full note): dxgkrnl answers
+; D3DKMTQueryAdapterInfo(ADAPTERREGISTRYINFO) from these value names. A host reading (read only,
+; docs\kmd\diagnostics\registry\reference.md) put all five on the software key of two vendor display
+; adapters and on its Control\Video\{GUID}\000N mirror, and none under Enum\...; the hardware-key
+; section this INF carried before is gone because the board still answered 0xC0000033 with all five
+; present there.
+; AdapterString repeats [Strings] Gpu.DeviceDesc: this package is the compute-only accelerator and
+; says so. The other four values are the same hardware as the Display variant (Mali-G610 MC4; no
+; RAMDAC; the firmware blob has no option ROM; the KMD reports the same 1 GiB aperture segment).
+
+[Gpu_HardwareInformation_AddReg]
+HKR,,HardwareInformation.AdapterString,0x00010000,"RK3588 GPU Compute Accelerator (MCDM)"
+HKR,,HardwareInformation.ChipType,0x00010000,"Mali-G610 MC4"
+HKR,,HardwareInformation.DacType,0x00010000,"Internal"
+HKR,,HardwareInformation.BiosString,0x00010000,"mali_csffw.bin"
+HKR,,HardwareInformation.qwMemorySize,0x000B0001,00,00,00,40,00,00,00,00
+
+[Gpu_Device.NT.Services]
+AddService = rk3588gpuc, 0x00000002, Gpu_Service ; SPSVCINST_ASSOCSERVICE
+
+[Gpu_Service]
+DisplayName    = %Gpu.SvcDesc%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START
+ErrorControl   = 0               ; SERVICE_ERROR_IGNORE
+LoadOrderGroup = Video
+ServiceBinary  = %13%\rk3588gpu.sys
+AddReg         = Gpu_Service_AddReg
+DelReg         = Gpu_Service_DelReg
+
+[Gpu_Service_AddReg]
+; Service key Parameters (LiveLog, FirmwarePath). FirmwarePath is not written: the firmware ships in
+; the driver store next to rk3588gpu.sys and the KMD finds it from this service's ImagePath.
+; LiveLog is the kernel log switch: 0 = the KMD writes no log file (the release default), 1 = the ring is
+; written to the log directory; the board install scripts write 1 before the device starts.
+; Parameters\DiagPhysAccess is deliberately not written here: the KMD accepts escape codes 0x811
+; (READ_PHYS) and 0x812 (WRITE_PHYS) only when that value reads back as REG_DWORD 1, so a release install
+; has both refused. The board install scripts write 1 before the device starts.
+HKR,Parameters,LiveLog,0x00010003,0                                                       ; REG_DWORD 0, keep existing value
+; User-facing switches: the defaults of this driver build (same values as the display variant; the
+; display-only ones are ignored here because the MCDM variant hooks no display DDI). 0x00010003 =
+; REG_DWORD, no clobber: an existing value survives an upgrade. The values the KMD writes back itself
+; live in the driver's persistent state key, which is read before this key.
+HKR,Parameters,GpuDisplay,0x00010003,1
+HKR,Parameters,PostComp,0x00010003,0
+HKR,Parameters,HwSch,0x00010003,1
+HKR,Parameters,HwFlipQueue,0x00010003,0
+HKR,Parameters,Vrr,0x00010003,1
+HKR,Parameters,PeriodicFrame,0x00010003,1
+HKR,Parameters,GpuPv,0x00010003,1
+HKR,Parameters,GpuRtpm,0x00010003,0
+HKR,Parameters,VideoRtpm,0x00010003,2
+HKR,Parameters,DisplayRtpm,0x00010003,0
+
+[Gpu_Service_DelReg]
+; Drop the old FirmwarePath default (\SystemRoot\System32\drivers\rk3588gpu\mali_csffw.bin), same as the Display
+; variant. A board that still carries it is handled by the KMD: it treats the old default as "no override".
+HKR,Parameters,FirmwarePath
+
+[Strings]
+Provider       = "ROCK5T local"
+Mfg            = "Meari"
+DiskName       = "rk3588gpu"
+Gpu.DeviceDesc = "RK3588 GPU Compute Accelerator (MCDM)"
+Gpu.SvcDesc    = "RK3588 GPU Compute Accelerator (MCDM)"

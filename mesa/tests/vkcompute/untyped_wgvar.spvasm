@@ -1,0 +1,88 @@
+; gpu-win/mesa/tests/vkcompute/untyped_wgvar.spvasm：vkcompute -untyped 工作组存储上的无类型变量（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL 无直接写法（SPV_KHR_untyped_pointers 由 SPIR-V 汇编给出）：
+;   layout(local_size_x = 64) in;
+;   shared S { uint v[64]; } s;          // 显式布局块，不带 Aliased
+;   layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+;   void main() { uint i = gl_LocalInvocationIndex; s.v[i] = 5 * i + 2; barrier();
+;                 outb.o[i] = s.v[(i + 1) & 63]; }
+;
+; 要点：
+;   * OpUntypedVariableKHR 也可以放在 Workgroup 存储类，本项按 CTS
+;     vktSpvAsmUntypedPointersTests.cpp 的 WORKGROUP_MEMORY_VARIABLE_PTR 一组确认合法：
+;     数据类型是带成员偏移的 Block 结构，OpUntypedAccessChainKHR 先选成员 0 再取元素。
+;   * 屏障用 OpControlBarrier（执行与内存范围都是 Workgroup = 2，语义 AcquireRelease | WorkgroupMemory
+;     = 8 | 256 = 264）；读的位置是下一个调用写的那一项，写读顺序靠屏障保证。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 SPIRV-Tools）：
+;   spirv-as --target-env vulkan1.3 untyped_wgvar.spvasm -o untyped_wgvar.spv
+;   spirv-val --target-env vulkan1.3 untyped_wgvar.spv
+;   python ../tools/spv2h.py untyped_wgvar.spv untyped_wgvar_spv.h vkcompute_untyped_wgvar_spv
+               OpCapability Shader
+               OpCapability WorkgroupMemoryExplicitLayoutKHR
+               OpCapability UntypedPointersKHR
+               OpExtension "SPV_KHR_workgroup_memory_explicit_layout"
+               OpExtension "SPV_KHR_untyped_pointers"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex %s %outb
+               OpExecutionMode %main LocalSize 64 1 1
+               OpName %main "main"
+               OpName %gl_LocalInvocationIndex "gl_LocalInvocationIndex"
+               OpName %S "S"
+               OpMemberName %S 0 "v"
+               OpName %s "s"
+               OpName %Out "Out"
+               OpMemberName %Out 0 "o"
+               OpName %outb "outb"
+
+               ; ---- 装饰 ----
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %arr_uint ArrayStride 4
+               OpDecorate %S Block
+               OpMemberDecorate %S 0 Offset 0
+               OpDecorate %rta_uint ArrayStride 4
+               OpDecorate %Out Block
+               OpMemberDecorate %Out 0 Offset 0
+               OpDecorate %outb DescriptorSet 0
+               OpDecorate %outb Binding 0
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+        %fnv = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+       %uint_0 = OpConstant %uint 0
+       %uint_1 = OpConstant %uint 1
+       %uint_2 = OpConstant %uint 2
+       %uint_5 = OpConstant %uint 5
+      %uint_63 = OpConstant %uint 63
+      %uint_64 = OpConstant %uint 64
+     %uint_264 = OpConstant %uint 264
+   %arr_uint = OpTypeArray %uint %uint_64
+          %S = OpTypeStruct %arr_uint
+%untyped_wg_ptr = OpTypeUntypedPointerKHR Workgroup
+%_ptr_Input_uint = OpTypePointer Input %uint
+       %rta_uint = OpTypeRuntimeArray %uint
+        %Out = OpTypeStruct %rta_uint
+%_ptr_StorageBuffer_Out = OpTypePointer StorageBuffer %Out
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+          %s = OpUntypedVariableKHR %untyped_wg_ptr Workgroup %S
+       %outb = OpVariable %_ptr_StorageBuffer_Out StorageBuffer
+
+               ; ---- main ----
+       %main = OpFunction %void None %fnv
+      %entry = OpLabel
+          %i = OpLoad %uint %gl_LocalInvocationIndex
+          %p = OpUntypedAccessChainKHR %untyped_wg_ptr %S %s %uint_0 %i
+      %five = OpIMul %uint %i %uint_5
+        %val = OpIAdd %uint %five %uint_2
+               OpStore %p %val
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+        %i1 = OpIAdd %uint %i %uint_1
+         %j = OpBitwiseAnd %uint %i1 %uint_63
+         %q = OpUntypedAccessChainKHR %untyped_wg_ptr %S %s %uint_0 %j
+         %r = OpLoad %uint %q
+       %opv = OpAccessChain %_ptr_StorageBuffer_uint %outb %uint_0 %i
+               OpStore %opv %r
+               OpReturn
+               OpFunctionEnd

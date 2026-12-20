@@ -1,0 +1,103 @@
+// gpu-win/mesa/tests/vkray/perf_rq.comp：vkray -perf 遍历用例的光线查询计算段（8×8 工作组，一个线程一条光线）
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+//
+// 场景、光线与记录见 perf.rgen：1280×720 条光线，主光线与散射光线两种，推常量 mode 选（0 主光线、
+// 1 散射光线）；记录 4 个字（状态、实例自定义号、图元号、asuint(t)），按像素线性号 y·1280 + x 排布。
+// 散射光线的起点取主光线记录里的 t（binding 2），主光线未命中的像素直接写未命中记录。
+// 场景全是不透明三角形：候选一律确认，循环结束后取已确认的三角形命中。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O perf_rq.comp -o perf_rq.comp.spv
+//   python ../tools/spv2h.py perf_rq.comp.spv perf_rq_comp_spv.h perf_rq_comp_spv
+#version 460
+#extension GL_EXT_ray_query : require
+
+#define PERF_W 1280
+#define PERF_H 720
+#define PERF_REC 4
+#define PERF_MODE_PRIMARY 0u
+#define PERF_MODE_SCATTER 1u
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_rtas;
+layout(set = 0, binding = 1, std430) buffer OutRec { uint rec[]; } g_out;
+layout(set = 0, binding = 2, std430) buffer InRec { uint rec[]; } g_in;
+
+/* 推常量：mode 选主光线或散射光线，与 vkray_perf.h 的 PERF_RQ_PARAMS 逐项对应 */
+layout(push_constant) uniform Params {
+   uint mode;
+} pc;
+
+/* PCG 32 位哈希，与 perf.rgen 的 pcg_hash 相同 */
+uint pcg_hash(uint v)
+{
+   const uint state = v * 747796405u + 2891336453u;
+   const uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+   return (word >> 22u) ^ word;
+}
+
+vec3 primary_dir(uint x, uint y)
+{
+   const vec3 p = vec3(-12.0 + 24.0 * (float(x) + 0.5) / float(PERF_W),
+                       -6.75 + 13.5 * (float(y) + 0.5) / float(PERF_H), 0.0);
+   return normalize(p - vec3(0.0, 0.0, 12.0));
+}
+
+/* 写一条未命中记录 */
+void write_miss(uint base)
+{
+   for (uint k = 0u; k < uint(PERF_REC); k++)
+      g_out.rec[base + k] = 0u;
+}
+
+void main()
+{
+   const uint x = gl_GlobalInvocationID.x;
+   const uint y = gl_GlobalInvocationID.y;
+   const uint idx = y * uint(PERF_W) + x;
+   const uint base = idx * uint(PERF_REC);
+   const vec3 origin_primary = vec3(0.0, 0.0, 12.0);
+   const vec3 dir_primary = primary_dir(x, y);
+   vec3 origin = origin_primary;
+   vec3 dir = dir_primary;
+   float tmin = 0.001;
+   float tmax = 100.0;
+
+   if (pc.mode == PERF_MODE_SCATTER) {
+      if (g_in.rec[base] != 1u) {
+         write_miss(base);
+         return;
+      }
+      const float t_primary = uintBitsToFloat(g_in.rec[base + 3u]);
+      origin = origin_primary + dir_primary * t_primary + vec3(0.0, 0.0, 0.001);
+      const uint h = pcg_hash(idx);
+      const float u = float(h >> 16u) / 65536.0;
+      const float v = float(h & 0xffffu) / 65536.0;
+      const float z = 1.0 - 2.0 * u;
+      const float r = sqrt(max(0.0, 1.0 - z * z));
+      const float phi = 6.283185307179586 * v;
+      dir = vec3(r * cos(phi), r * sin(phi), z);
+      tmin = 0.0;
+      tmax = 4.0;
+   }
+
+   rayQueryEXT q;
+   rayQueryInitializeEXT(q, g_rtas, 0u, 0xffu, origin, tmin, dir, tmax);
+   while (rayQueryProceedEXT(q)) {
+      /* 场景没有 alpha 测试，也不含程序化几何：三角形候选一律确认 */
+      if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+         rayQueryConfirmIntersectionEXT(q);
+   }
+
+   if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
+      write_miss(base);
+      return;
+   }
+
+   g_out.rec[base + 0u] = 1u;
+   g_out.rec[base + 1u] = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true);
+   g_out.rec[base + 2u] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+   g_out.rec[base + 3u] = floatBitsToUint(rayQueryGetIntersectionTEXT(q, true));
+}

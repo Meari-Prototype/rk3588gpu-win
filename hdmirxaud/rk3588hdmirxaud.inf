@@ -1,0 +1,129 @@
+; rk3588hdmirxaud.inf: installation information of rk3588hdmirxaud.sys, the HDMI input audio
+; driver (KMDF + ACX) for the ACPI device HRXA (_HID RKCP3009). ASCII only.
+; Comments in this file are intentionally kept in English: the file must stay ASCII (project style rule).
+; tools\build.ps1 rewrites the DriverVer line (yesterday's date, build version) and runs
+; infverif on the stamped copy, same as the capture driver INF.
+; The capture endpoint interface (AddInterface for KSCATEGORY_AUDIO / KSCATEGORY_CAPTURE /
+; KSCATEGORY_REALTIME) follows the AudioCodec sample's [Device.NT.Interfaces]: the reference
+; string must match the AcxCircuit name assigned in aud_circuit.c (AUD_CIRCUIT_NAME_ASCII in
+; aud_calc.h, "HdmiIn1"); the endpoint adapter name comes from Aud.DeviceDesc ("ROCK 5T HDMI
+; Input"), the endpoint description from the bridge pin name registered under MediaCategories
+; ("HDMI Input"). The endpoint builder keeps an endpoint's property store (including its
+; description) per device interface, so the reference string is one that was never used before.
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = MEDIA
+ClassGuid   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588hdmirxaud.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13                        ; driver store (run from there)
+rk3588hdmirxaud.CopyFiles = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588hdmirxaud.sys = 1
+
+[rk3588hdmirxaud.CopyFiles]
+rk3588hdmirxaud.sys
+
+[Manufacturer]
+%Mfg% = Aud, NTARM64.10.0...16299
+
+[Aud.NTARM64.10.0...16299]
+%Aud.DeviceDesc% = Aud_Device, ACPI\RKCP3009
+
+; ks.inf and wdmaudio.inf provide the KS and WDM audio registration of an audio device
+; (friendly-names-for-audio-endpoint-devices.md; the sysvad sample does the same).
+[Aud_Device.NT]
+Include = ks.inf, wdmaudio.inf
+Needs = KS.Registration, WDMAUDIO.Registration
+CopyFiles = rk3588hdmirxaud.CopyFiles
+AddReg = Aud_Device.AddReg
+
+[Aud_Device.AddReg]
+; The WDM audio user-mode driver (wdmaud.drv) for the wave and mixer classes, as in the sysvad sample.
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,rk3588hdmirxaud.sys
+HKR,Drivers,SubClasses,,"wave,midi,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\midi\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%Aud.DeviceDesc%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%Aud.DeviceDesc%
+; Endpoint description names in this device's software key: KSPROPERTY_PIN_NAME looks up the
+; bridge pin's name GUID first, then its category GUID.
+HKR,MediaCategories\%Aud.BridgePinNameGuid%,Name,,%Aud.EndpointName%
+HKR,MediaCategories\%KSNODETYPE_DIGITAL_AUDIO_INTERFACE%,Name,,%Aud.EndpointName%
+
+; KMDF 1.31 (the same version the project is built against; the build maps it to the
+; installed KMDF runtime, so a plain KmdfLibraryVersion is used instead of the
+; $KMDFVERSION$ marker, which only the WDK build stamping would replace)
+[Aud_Device.NT.Wdf]
+KmdfService = rk3588hdmirxaud, Aud_wdfsect
+
+[Aud_wdfsect]
+KmdfLibraryVersion = 1.31
+
+[Aud_Device.NT.Services]
+AddService = rk3588hdmirxaud, 0x00000002, Aud_Service
+
+[Aud_Service]
+DisplayName   = %Aud.DeviceDesc%
+ServiceType   = %SERVICE_KERNEL_DRIVER%
+StartType     = %SERVICE_DEMAND_START%
+ErrorControl  = %SERVICE_ERROR_NORMAL%
+ServiceBinary = %13%\rk3588hdmirxaud.sys
+
+; The capture endpoint interface; the reference string matches the ACX circuit name.
+[Aud_Device.NT.Interfaces]
+AddInterface = %KSCATEGORY_AUDIO%,   %KSNAME_HdmiIn%, Aud_Device.I.HdmiIn
+AddInterface = %KSCATEGORY_CAPTURE%, %KSNAME_HdmiIn%, Aud_Device.I.HdmiIn
+AddInterface = %KSCATEGORY_REALTIME%, %KSNAME_HdmiIn%, Aud_Device.I.HdmiIn
+
+[Aud_Device.I.HdmiIn]
+AddReg = Aud_Device.I.HdmiIn.AddReg
+
+[Aud_Device.I.HdmiIn.AddReg]
+; the KS proxy CLSID so the interface is opened through the kernel streaming proxy
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%Aud.DeviceDesc%
+; opt in to event-driven (pull mode) realtime streaming
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+; default shared-mode format: 48 kHz, 16-bit, stereo (serialized WAVEFORMATEXTENSIBLE, 48 bytes;
+; the same bytes as AudCalcBuildOemFormatBlob in aud_calc.h, checked by the host test)
+HKR,EP\0,%PKEY_AudioEngine_OEMFormat%,%REG_BINARY%,41,00,00,00,28,00,00,00,FE,FF,02,00,80,BB,00,00,00,EE,02,00,04,00,10,00,16,00,10,00,03,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
+
+[Strings]
+; non-localizable
+SERVICE_KERNEL_DRIVER  = 1
+SERVICE_DEMAND_START   = 3
+SERVICE_ERROR_NORMAL   = 1
+REG_BINARY             = 0x00000001
+KSNAME_HdmiIn          = "HdmiIn1"
+Proxy.CLSID            = "{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO       = "{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_CAPTURE     = "{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME    = "{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSNODETYPE_ANY         = "{00000000-0000-0000-0000-000000000000}"
+KSNODETYPE_DIGITAL_AUDIO_INTERFACE = "{DFF21FE2-F70F-11D0-B917-00A0C9223196}"
+PKEY_AudioEndpoint_Association               = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
+PKEY_AudioEngine_OEMFormat                   = "{E4870E26-3CC5-4CD2-BA46-CA0A9A70ED04},3"
+Aud.BridgePinNameGuid  = "{8E6A4C31-5D19-4F3A-9B72-1C4E8A90D2F1}"
+
+; localizable
+Provider      = "ROCK5T local"
+Mfg           = "Meari"
+DiskName      = "rk3588hdmirxaud"
+Aud.DeviceDesc = "ROCK 5T HDMI Input"
+Aud.EndpointName = "HDMI Input"

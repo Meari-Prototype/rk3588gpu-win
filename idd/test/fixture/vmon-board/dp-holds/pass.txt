@@ -1,0 +1,8 @@
+# 假设值：照 dp-holds 的 hold 步骤写法造的输出。Pixio 接在 Type-C 的 DP 上，Linkr 接第二个口，HpdForceMask = 3 盖掉
+# 两个 HDMI 口；gpudiag disp 的 connected 行照 Show-KV 的写法（键名补到 17 列），修好的驱动掩码留 0x4，虚拟显示器不出现。
+DP-SINK yes
+VMON-ACTIVE-PATHS-BEFORE 0
+VMON-PRESENCE 1
+MASK-BEFORE connected         dp (mask 0x00000004), seq 14
+MASK-AFTER connected         dp (mask 0x00000004), seq 14
+VMON-ACTIVE-PATHS-AFTER 0

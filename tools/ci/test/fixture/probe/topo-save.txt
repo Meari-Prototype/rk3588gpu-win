@@ -1,0 +1,14 @@
+display-topo: mapping the call into session 1 (this shell is in session 0)
+  console user BOARD\user: task rock5t-displaytopo-042005 runs the script once in session 1
+  command: c:\program files\powershell\7\pwsh.exe -NoProfile -File "C:\rock5t\drivers\rk3588gpu\30.0.1130.324\display-topo.ps1" -Session1 -Mode save -File "C:\rock5t\tmp\e735-p28\topo-probe.json"
+-- session 1 output --
+  display-topo mode=save dryrun=no size=1920x1080 keepTargetModes=no scaling=aspect match=RKCP3005 on BOARD, process session 1, console session 1
+  save: 1 active path(s) on adapter 00000000:0000994C (\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599})
+  save path: source 0 -> target 1 at (0,0) mode=1920x1080 pixelFormat=4 targetMode=1920x1080 refresh=60.000
+  wrote C:\rock5t\tmp\e735-p28\topo-probe.json (1183 byte(s), 1 path(s))
+  VERIFY ok: the file reads back with the same 1 path(s)
+  RESULT mode=save validate=none apply=none verify=ok
+  DISPLAYTOPO_EXIT_0
+  session 1 exit 0
+  output kept: C:\rock5t\tmp\display-topo-042005.txt
+RESULT mode=save validate=none apply=none verify=ok

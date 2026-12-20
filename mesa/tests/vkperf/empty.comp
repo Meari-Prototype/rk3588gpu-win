@@ -1,0 +1,12 @@
+// gpu-win/mesa/tests/vkperf/empty.comp：空着色器，量派发与工作组本身的开销。工作组大小是特化常量 0，缺省 64
+// （`local_size_x` 与 `local_size_x_id` 一并写，理由见 read.comp）。
+// 生成：glslc --target-env=vulkan1.1 -O empty.comp -o empty.spv && python ../tools/spv2h.py empty.spv empty_spv.h vkperf_empty_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(local_size_x = 64, local_size_x_id = 0) in;
+layout(constant_id = 0) const uint LOCAL_SIZE = 64;
+
+void main()
+{
+}

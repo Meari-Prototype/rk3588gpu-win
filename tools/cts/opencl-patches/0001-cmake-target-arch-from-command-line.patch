@@ -1,0 +1,26 @@
+让命令行给的 CLConform_TARGET_ARCH 优先于推断
+
+CTS 在 MSVC 分支里按 CLConform_TARGET_ARCH 判断要不要给所有目标加 /D__SSE__
+（未打补丁时 CMakeLists.txt 的 159-166 行），而 CLConform_TARGET_ARCH 由 CMAKE_SYSTEM_PROCESSOR
+与 CMAKE_VS_PLATFORM_NAME 推断。用 Ninja 生成器在 x64 主机上编 ARM64 时，这两个变量
+都没有 ARM64 的取值，于是推断成 x86_64，每个翻译单元都被加上 /D__SSE__，包含 xmmintrin.h
+时报 C1189 "This header is specific to X86, X64, ARM64, and ARM64EC targets"。
+
+本补丁让显式给出的 CLConform_TARGET_ARCH 不再被推断覆盖。调用方在两档都从命令行给这个值，
+x64 档的取值（x86_64）与原来的推断结果相同。
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -95,7 +95,11 @@
+ include(CheckFunctionExists)
+ include(CheckIncludeFiles)
+ include(CheckCXXCompilerFlag)
+ 
+-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64.*|AARCH64.*|arm64.*|ARM64.*)" OR
++# 交叉编译时下面两个变量报的都是宿主架构：x64 主机上编 ARM64 会落到 x86_64，
++# 再给非 x86 目标加上 /D__SSE__。所以命令行显式给了就不再推断。
++if(DEFINED CLConform_TARGET_ARCH AND NOT "${CLConform_TARGET_ARCH}" STREQUAL "")
++    message(STATUS "Target architecture given on the command line: ${CLConform_TARGET_ARCH}")
++elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64.*|AARCH64.*|arm64.*|ARM64.*)" OR
+    CMAKE_VS_PLATFORM_NAME MATCHES "^(aarch64.*|AARCH64.*|arm64.*|ARM64.*)")
+     set(CLConform_TARGET_ARCH ARM64)

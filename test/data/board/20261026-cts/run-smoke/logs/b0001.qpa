@@ -1,0 +1,66 @@
+#sessionInfo releaseName vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e
+#sessionInfo releaseId 0xaa481ab6
+#sessionInfo targetName "Default"
+#sessionInfo logFormatVersion "0.3.4"
+#sessionInfo vendorID 0x13b5
+#sessionInfo deviceID 0xa8670005
+#sessionInfo deviceName Mali-G610 MC4
+#sessionInfo commandLineParameters "--deqp-caselist-file=C:\cts\run-smoke\caselists\b0001.txt --deqp-log-filename=C:\cts\run-smoke\logs\b0001.qpa --deqp-archive-dir=C:\cts\20261026-173047 --deqp-log-shader-sources=disable --deqp-log-images=disable"
+
+#beginSession
+
+#beginTestCaseResult dEQP-VK.api.smoke.create_sampler
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.api.smoke.create_sampler" Version="0.3.4" CaseType="SelfValidate">
+ <Number Name="TestDuration" Description="Test case duration in microseconds" Tag="Time" Unit="us">9612</Number>
+ <Result StatusCode="Pass">Creating sampler succeeded</Result>
+</TestCaseResult>
+
+#endTestCaseResult
+
+#beginTestCaseResult dEQP-VK.api.smoke.create_shader
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.api.smoke.create_shader" Version="0.3.4" CaseType="SelfValidate">
+ <Section Name="test" Description="Program: test">
+  <ShaderProgram LinkStatus="OK">
+   <InfoLog></InfoLog>
+   <VertexShader CompileStatus="OK">
+    <ShaderSource></ShaderSource>
+    <InfoLog></InfoLog>
+</VertexShader>
+</ShaderProgram>
+  <Number Name="VertexCompileTime" Description="Vertex shader compile time" Tag="Time" Unit="ms">99.295998</Number>
+  <Number Name="LinkTime" Description="Link time" Tag="Time" Unit="ms">0.006000</Number>
+</Section>
+ <Number Name="TestDuration" Description="Test case duration in microseconds" Tag="Time" Unit="us">104851</Number>
+ <Result StatusCode="Pass">Creating shader module succeeded</Result>
+</TestCaseResult>
+
+#endTestCaseResult
+
+#beginTestCaseResult dEQP-VK.api.smoke.triangle
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.api.smoke.triangle" Version="0.3.4" CaseType="SelfValidate">
+ <Section Name="frag" Description="Program: frag">
+  <ShaderProgram LinkStatus="OK">
+   <InfoLog></InfoLog>
+   <FragmentShader CompileStatus="OK">
+    <ShaderSource></ShaderSource>
+    <InfoLog></InfoLog>
+</FragmentShader>
+</ShaderProgram>
+  <Number Name="FragmentCompileTime" Description="Fragment shader compile time" Tag="Time" Unit="ms">0.863000</Number>
+  <Number Name="LinkTime" Description="Link time" Tag="Time" Unit="ms">0.005000</Number>
+</Section>
+ <Section Name="vert" Description="Program: vert">
+  <ShaderProgram LinkStatus="OK">
+   <InfoLog>Loaded from cache</InfoLog>
+   <VertexShader CompileStatus="OK">
+    <ShaderSource></ShaderSource>
+    <InfoLog></InfoLog>
+</VertexShader>
+</ShaderProgram>
+  <Number Name="VertexCompileTime" Description="Vertex shader compile time" Tag="Time" Unit="ms">0.000000</Number>
+  <Number Name="LinkTime" Description="Link time" Tag="Time" Unit="ms">0.000000</Number>
+</Section>
+ <ImageSet Name="ComparisonResult" Description="Image comparison result

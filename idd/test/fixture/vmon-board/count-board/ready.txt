@@ -1,0 +1,11 @@
+VMON-LOGSEL mode=current files=rk3588idd-12232.log lines=72
+VMON-D0-ENTRY 1
+VMON-CREATE-SLOTS 0
+VMON-ARRIVE-SLOTS 0
+VMON-FIRST-SLOTS 0
+VMON-STOP-ORDER none
+VMON-DEPART-ORDER none
+VMON-SLOT 0 state=arrived create=0x00000000 arrive=0x00000000 first=yes thread=11532 running=yes
+VMON-TEARDOWN cleanup=0 handoff=0 wdf=0 watch=0
+VMON-WAIT found=yes ms=800
+exit=0

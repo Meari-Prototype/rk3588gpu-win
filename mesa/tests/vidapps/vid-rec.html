@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- 画面：静态灰色渐变，一个 32×32 小方块向右移动（640×360 画布，全程绘制）；不闪烁。 -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>vid-rec</title>
+<style>html, body { margin: 0; } canvas { display: block; background: #202020; }</style>
+</head>
+<body style="background:#202020;color:#808080;font:12px sans-serif">
+<div id="st">vid-rec</div>
+<canvas id="c" width="1280" height="720" style="width:640px;height:360px"></canvas>
+<script src="vid-common.js"></script>
+<script>
+// 录制：src=canvas 录画布；src=screen 经 getDisplayMedia 录整屏（要用户激活：等一次按键，由运行器 vid-apps.ps1 经 CDP 发空格键）。录 secs 秒，
+// 只数块数与字节数，不保存、不回放。画布一直按 vid-common.js 的图样绘制；出错时画面不变。
+'use strict';
+const p = vidParams(location.search, { src: 'canvas', mime: '', secs: '10' });
+const secs = Number(p.secs) > 0 ? Number(p.secs) : 10;
+const MIMES = ['video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=h264'];
+const r = { src: p.src, mime: 'na', chunks: 0, bytes: 0, error: 'na' };
+let done = false;
+
+function finish(err) {
+  if (done) { return; }
+  done = true;
+  if (err) { r.error = err; vidError(err); }
+  console.log(vidResultLine('rec', r));
+}
+
+async function getStream() {
+  if (p.src === 'canvas') { return document.getElementById('c').captureStream(30); }
+  vidInfo('waiting for a key press');
+  await new Promise(function (ok) { window.addEventListener('keydown', ok, { once: true }); });
+  return navigator.mediaDevices.getDisplayMedia({ video: true });
+}
+
+async function main() {
+  vidRunPattern(document.getElementById('c'), CFG_720P);
+  if (p.src !== 'canvas' && p.src !== 'screen') { return finish('bad_src_' + p.src); }
+  const list = p.mime ? [p.mime] : MIMES;
+  r.mime = vidPickMime(list, function (m) { return MediaRecorder.isTypeSupported(m); }) || 'na';
+  if (r.mime === 'na') { return finish('recorder_unsupported_' + list.join(',')); }
+  const stream = await getStream();
+  const rec = new MediaRecorder(stream, { mimeType: r.mime });
+  rec.ondataavailable = function (e) { if (e.data.size > 0) { r.chunks++; r.bytes += e.data.size; } };
+  rec.onerror = function (e) { finish('recorder_error_' + vidErrText(e.error)); };
+  rec.start(1000);
+  vidInfo('recording ' + p.src + ' ' + r.mime);
+  const timer = setInterval(function () { vidStatus('vid-rec ' + p.src + ' chunks ' + r.chunks + ' bytes ' + r.bytes); }, 1000);
+  await new Promise(function (ok) { setTimeout(ok, secs * 1000); });
+  rec.stop();
+  await new Promise(function (ok) { rec.addEventListener('stop', ok, { once: true }); });
+  clearInterval(timer);
+  if (p.src === 'screen') { stream.getTracks().forEach(function (t) { t.stop(); }); }
+  finish('');
+}
+
+main().catch(function (e) { finish(vidErrText(e)); });
+// 等按键或录制卡住时也要写结果行；屏幕源给按键留出 30 秒（运行器见到等按键的一行后约 1 秒内发键，它自己只等 secs + 40 秒）。
+setTimeout(function () { finish('timeout_after_' + (secs + 30) + 's'); }, (secs + 30) * 1000);
+</script>
+</body>
+</html>

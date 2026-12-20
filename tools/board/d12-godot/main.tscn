@@ -1,0 +1,59 @@
+[gd_scene load_steps=7 format=3]
+
+; 静态场景：正交相机 size=4、位于 (0,0,10) 看向 -Z；三个 1x1x1 的 BoxMesh 在 x=-1.5、0、1.5，
+; 材质无光照，颜色红、绿、白；Environment 背景为纯黑、色调映射 Linear、曝光 1。
+; 视口 640x360 时每世界单位 90 像素，三个色块在屏上各占 90x90 像素（见 main.gd 的取样点）。
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 1
+background_color = Color(0, 0, 0, 1)
+background_energy_multiplier = 1.0
+tonemap_mode = 0
+tonemap_exposure = 1.0
+glow_enabled = false
+fog_enabled = false
+
+[sub_resource type="BoxMesh" id="BoxMesh_unit"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_red"]
+shading_mode = 0
+albedo_color = Color(1, 0, 0, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_green"]
+shading_mode = 0
+albedo_color = Color(0, 1, 0, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_white"]
+shading_mode = 0
+albedo_color = Color(1, 1, 1, 1)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10)
+projection = 1
+keep_aspect = 1
+current = true
+size = 4.0
+
+[node name="Red" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0, 0)
+mesh = SubResource("BoxMesh_unit")
+material_override = SubResource("Material_red")
+
+[node name="Green" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("BoxMesh_unit")
+material_override = SubResource("Material_green")
+
+[node name="White" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0, 0)
+mesh = SubResource("BoxMesh_unit")
+material_override = SubResource("Material_white")

@@ -1,0 +1,46 @@
+SMOKE-00 INFO step=plan tool=kmtsmoke arch=arm64 pid=3564 mode=full dryrun=0 timeout_ms=10000 adapter_arg="" contexts=1 submits=1 abi=5 sizeof{alloc_priv2=48 ctx_priv=104 sub_priv=336 diag=1064} cs_bytes=24
+SMOKE-00 INFO step=enum_adapters via=EnumAdapters3(computeonly+displayonly) count=3 skipped_nonrender=1
+SMOKE-00 INFO step=adapter index=0 luid=0x00000000:0x009D7CD2 open_nt=0x00000000(SUCCESS) type_nt=0x00000000(SUCCESS) render=0 display=1 computeonly=0 soft=0 desc="RK3588 Virtual Monitor" priv_nt=0x00000000(SUCCESS) ours=1 ours_display=0 how=qai-magic
+SMOKE-00 INFO step=adapter index=1 luid=0x00000000:0x009D36B6 open_nt=0x00000000(SUCCESS) type_nt=0x00000000(SUCCESS) render=1 display=1 computeonly=0 soft=0 desc="RK3588 GPU" priv_nt=0x00000000(SUCCESS) ours=1 ours_display=0 how=qai-magic
+SMOKE-00 INFO step=adapter mode=auto luid=0x00000000:0x009D36B6 how=qai-magic
+SMOKE-01 PASS step=open_adapter luid=0x00000000:0x009D36B6 hadapter=0x40000180 nt=0x00000000(SUCCESS)
+SMOKE-02 PASS step=create_device hdevice=0x400001C0 nt=0x00000000(SUCCESS)
+SMOKE-10 INFO step=chain_path path=software caps_ok=1 HwSchSupported=0 HwSchEnabled=0 HwSchEnabledByDefault=0 raw=0x00000000 note=the OS has not opened hardware scheduling for this adapter (HwSchEnabled=0, or HwSchSupported=0), so the software chain is kept unchanged: the contexts carry no HwQueueSupported, D3DKMTSubmitCommand submits and the per-context monitor fence is waited
+SMOKE-03 PASS step=gpu_info code=0xC00 nt=0x00000000(SUCCESS) esc_status=0x00000000 gpu_id=0xA8670005 shader_present=0x50005 tiler_present=0x1 l2_present=0x1 as_present=0xFF coherency=31
+SMOKE-03 PASS step=counters_before code=0xE01 nt=0x00000000(SUCCESS) abi=5 size=1064 ddi{create_context=20 submit_virtual=9098} notify_interrupt=13195
+SMOKE-03 PASS step=csif_info code=0xC00 nt=0x00000000(SUCCESS) esc_status=0x00000000 csg_slots=8 cs_slots=8 regs=96 scoreboards=8 unpreserved=4 note=cs_slots caps -Queues (the KMD must refuse QueueCount above it, group.c:1133)
+SMOKE-04 PASS step=create_paging_queue hqueue=0x40000240 hsync=0x40000200 cpu_fence=7000 nt=0x00000000(SUCCESS)
+SMOKE-05 PASS step=create_allocation alloc=cs size=4096 priv_size=48 priv_flags=0x0000 halloc=0x40000280 nt=0x00000000(SUCCESS)
+SMOKE-05 PASS step=create_allocation alloc=data size=4096 priv_size=48 priv_flags=0x0004 halloc=0x400002C0 nt=0x00000000(SUCCESS)
+SMOKE-06 PASS step=map_gpu_va alloc=cs va=0x10000 pages=1 protection=0x3 drvprot=0x0 fence=7001 nt=0x00000103(PENDING)
+SMOKE-06 PASS step=va_check alloc=cs va=0x10000 below_1g=1
+SMOKE-06 PASS step=map_gpu_va alloc=data va=0x11000 pages=1 protection=0x1 drvprot=0x6 fence=7002 nt=0x00000103(PENDING)
+SMOKE-06 PASS step=va_check alloc=data va=0x11000 below_1g=1
+SMOKE-07 PASS step=make_resident n=2 num_out=2 fence=7004 nt=0x00000103(PENDING)
+SMOKE-08 PASS step=wait_paging_fence fence=7004 cpu_fence=7004 ms=15
+SMOKE-09 PASS step=write_cs cpu_va=000001A7DD000000 gpu_va=0x10000 streams=1 stride=64 stream_bytes=24 words=512 bytes=4096 readback=match
+SMOKE-09 INFO step=cs_instr i=0 gpu_va=0x10000 word=0x0100000000011000 op=1(MOVE48) dst=r0:r1 imm=0x000000011000
+SMOKE-09 INFO step=cs_instr i=1 gpu_va=0x10008 word=0x0102000000000001 op=1(MOVE48) dst=r2:r3 imm=0x000000000001
+SMOKE-09 INFO step=cs_instr i=2 gpu_va=0x10010 word=0x3300000200000001 op=51(SYNC_ADD64) addr=r0:r1 data=r2:r3 slot=0 wait=0x0000 scope=0(system) propagate=1
+SMOKE-09 PASS step=zero_data cpu_va=000001A7DD001000 gpu_va=0x11000 bytes=4096 expect_after{data0=1 status=0}
+SMOKE-10 INFO step=ctx_priv bytes=104 magic=0x584B4752 version=1 prio=1 max_c/f/t=4/4/1 queues=1 masks=0x50005/0x50005/0x1 q0{prio=0 ring=4096} hex=52474B5801000000010404010100000005000500000000000500050000000000010000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+SMOKE-10 PASS step=create_context_virtual index=0 node=0 affinity=1 path=software priv_size=104 hcontext=0x40000300 nt=0x00000000(SUCCESS)
+SMOKE-11 PASS step=create_sync_object ctx=0 type=monitored_fence flags=0x80(no_gpu_access) hsync=0x40000340 cpu_va=000001A7DBF30040 gpu_va=0x0 value=0 nt=0x00000000(SUCCESS)
+SMOKE-12 INFO step=sub_priv ctx=0 bytes=336 magic=0x534B4752 version=1 flags=0x0000 queue_count=1 q0{index=0 latest_flush=0 stream_addr=0x10000 stream_size=24 fence_gpu_va=0x0 fence_value=0} hex=52474B5301000000010000000000000000000000000000000000010000000000180000000000000000000000000000000000000000000000
+SMOKE-12 INFO step=submit_command i=1 ctx=0 commands=0x10000 length=24 priv_size=336 hcontext=0x40000300 nt=0x00000000(SUCCESS)
+SMOKE-13 INFO step=signal_from_gpu i=1 ctx=0 hcontext=0x40000300 hsync=0x40000340 value=1 nt=0x00000000(SUCCESS)
+SMOKE-14 PASS step=wait_from_cpu ctx=0 path=software value=1 fence_now=1 ms=0
+SMOKE-15 PASS step=verify ctx=0 cpu_va=000001A7DD001000 data0=0x0000000000000001 data8=0x0000000000000000 other_nonzero_words=0 expect{data0=1 status=0} match=1
+SMOKE-20 PASS step=destroy_sync_object index=0 hsync=0x40000340 nt=0x00000000(SUCCESS)
+SMOKE-21 PASS step=destroy_context index=0 hcontext=0x40000300 nt=0x00000000(SUCCESS)
+SMOKE-22 PASS step=free_gpu_va alloc=data va=0x11000 nt=0x00000000(SUCCESS)
+SMOKE-22 PASS step=free_gpu_va alloc=cs va=0x10000 nt=0x00000000(SUCCESS)
+SMOKE-23 PASS step=destroy_allocation alloc=data halloc=0x400002C0 nt=0x00000000(SUCCESS)
+SMOKE-23 PASS step=destroy_allocation alloc=cs halloc=0x40000280 nt=0x00000000(SUCCESS)
+SMOKE-24 PASS step=destroy_paging_queue nt=0x00000000(SUCCESS)
+SMOKE-25 INFO step=counters_delta ddi{create_context=1 destroy_context=1 submit_virtual=7 preempt=0 set_root_pt=1 build_paging=14 create_alloc=2 destroy_alloc=2 query_engine_status=0} isr{job=13 mmu=0 gpu=13} dpc=31 notify_interrupt=9 note=record only; the device/adapter teardown comes after this snapshot
+SMOKE-25 INFO step=counters_delta paging{records=14 executed=14 reserved_hits=1 set_root=1 evict_notify=0 resv_fail=0} ext{resv_rewrite=1 resv_unlink=1 kobj_map=2 kobj_unmap=2 kobj_fail=0 as_flush=5 as_flush_fail=0 root_as_update=0 proc_gone=0} alloc{created=2 destroyed=2 freed=2 opened=2 closed=2 rejected=0 null_submits=0}
+SMOKE-26 PASS step=destroy_device nt=0x00000000(SUCCESS)
+SMOKE-27 PASS step=close_adapter nt=0x00000000(SUCCESS)
+RESULT PASS mode=full fails=0
+exit=0

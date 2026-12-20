@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkray/rtp_hg2.rint：vkray 光追管线组命中组 HG2 的相交着色器
+//
+// HG2 是底层结构 1（程序化 AABB）的命中组。AABB 在物体空间是 (0.25,0.25,-0.25)～(0.75,0.75,0.25)，
+// 光线沿 +z 进入该盒，进入距离取 minZ 平面与光线的交点，命中种类 5（程序化命中）。
+// 命中属性没有重心坐标，写 0；最近命中不读它。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O rtp_hg2.rint -o rtp_hg2.rint.spv
+//   python ../tools/spv2h.py rtp_hg2.rint.spv rtp_hg2_rint_spv.h rtp_hg2_rint_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+hitAttributeEXT vec2 attrib;
+
+/* 场景 AABB 的物体空间 z0（vkray.c 的 vkray_box_min[2]） */
+const float k_box_z0 = -0.25;
+
+void main()
+{
+   const float t = (k_box_z0 - gl_ObjectRayOriginEXT.z) / gl_ObjectRayDirectionEXT.z;
+   attrib = vec2(0.0, 0.0);
+   reportIntersectionEXT(t, 5u);
+}

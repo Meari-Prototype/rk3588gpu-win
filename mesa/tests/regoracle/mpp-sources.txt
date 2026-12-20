@@ -1,0 +1,291 @@
+# regoracle 的 MPP 编译输入清单。
+# 每行一个相对 MPP 源码根的 .c 路径；以 # 开头的行是注释。本清单由人维护、入库，
+# 构建时不扫描目录：新增的 MPP 文件不会悄悄进入编译输入。
+#
+# 列解码路径与 H.264、HEVC、JPEG 三条编码路径。其余编码器（VP8）与视频后处理的
+# 源文件不在清单里：编码器的表按 HAVE_H264E、HAVE_H265E、HAVE_JPEGE 只开三项，后处理的入口由
+# 桩函数提供；平台、运行时、分配器与设备几组由本程序自己的替身顶替（见 docs/video/testing/reg-oracle/design.md
+# 的取舍表）。
+# 路径按 MPP 的目录分组，组内次序多与各自的 CMake 文件一致，JPEG 编码的 HAL 一组例外
+# （四份的先后不取自 CMakeLists）。
+
+# osal 核心：登记机制、单例、内存与线程、日志、环境变量、SOC 识别、分配器的分派。
+# mpp_platform.c 与 mpp_runtime.c 由假平台顶替；allocator_ion/drm/dma_heap/ext_dma
+# 与 mpp_ring.c 由 rofake_plat.c 顶替；driver/ 下的五个文件由设备替身顶替。
+# linux/os_mem.c、os_env.c、os_log.c 里的代码都包在只对 linux 生效的条件编译里，
+# Windows 上即使被编译也是空的翻译单元；本清单不含它们，因此它们不参与编译。
+# OS 层的符号（os_malloc、os_get_env_*、os_set_env_*、os_log_* 等）由
+# mppwin/os_layer.c 提供。
+# mpp_ring.c 不编：它用 memfd_create 与两次 mmap 做双映射，替身让它们失败，
+# HEVC 的分帧解析器要的正是这块内存；rofake_plat.c 用页面文件节区实现同样的
+# 双映射。
+osal/mpp_sgln_base.c
+osal/mpp_singleton.c
+osal/mpp_soc.c
+osal/mpp_mem_pool.c
+osal/mpp_callback.c
+osal/mpp_eventfd.c
+osal/mpp_dmabuf.c
+osal/mpp_thread.c
+osal/mpp_compat.c
+osal/mpp_common.c
+osal/mpp_queue.c
+osal/mpp_trace.c
+osal/mpp_lock.c
+osal/mpp_time.c
+osal/mpp_list.c
+osal/mpp_mem.c
+osal/mpp_env.c
+osal/mpp_log.c
+osal/osal_2str.c
+osal/mpp_allocator.c
+osal/allocator/allocator_std.c
+
+# kmpp 的对象层：内核对象与 ioctl 表的用户态定义、缓冲、帧、元数据、包与解码配置。
+kmpp/base/kmpp_ioc.c
+kmpp/base/kmpp_obj.c
+kmpp/base/kmpp_info.c
+kmpp/base/kmpp_meta.c
+kmpp/base/kmpp_frame.c
+kmpp/base/kmpp_buffer.c
+kmpp/base/kmpp_venc_cfg.c
+kmpp/base/kmpp_vdec_cfg.c
+kmpp/base/kmpp_packet.c
+
+# mpp/base：缓冲、帧、包、元数据、任务、端口、配置读写与位流读写的实现。
+mpp/base/mpp_2str.c
+mpp/base/mpp_bitput.c
+mpp/base/mpp_bitread.c
+mpp/base/mpp_bitwrite.c
+mpp/base/mpp_buf_slot.c
+mpp/base/mpp_buffer.c
+mpp/base/mpp_buffer_impl.c
+mpp/base/mpp_cfg.c
+mpp/base/mpp_cfg_io.c
+mpp/base/mpp_cluster.c
+mpp/base/mpp_dec_cfg.c
+mpp/base/mpp_dec_hdr_meta.c
+mpp/base/mpp_enc_cfg.c
+mpp/base/mpp_enc_ref.c
+mpp/base/mpp_enc_refs.c
+mpp/base/mpp_frame.c
+mpp/base/mpp_meta.c
+mpp/base/mpp_packet.c
+mpp/base/mpp_sys_cfg.c
+mpp/base/mpp_sys_cfg_st.c
+mpp/base/mpp_task.c
+mpp/base/mpp_task_impl.c
+mpp/base/mpp_trie.c
+
+# mpp/codec 的解码框架：解析器的登记与分派、有线程与无线程两种解码器。
+mpp/codec/mpp_parser.c
+mpp/codec/mpp_dec.c
+mpp/codec/mpp_dec_normal.c
+mpp/codec/mpp_dec_no_thread.c
+
+# 解码器共用的 SEI 解析。
+mpp/codec/dec/common/h2645d_sei.c
+
+# H.264 解析器与填表。
+mpp/codec/dec/h264/h264d_api.c
+mpp/codec/dec/h264/h264d_dpb.c
+mpp/codec/dec/h264/h264d_fill.c
+mpp/codec/dec/h264/h264d_init.c
+mpp/codec/dec/h264/h264d_parse.c
+mpp/codec/dec/h264/h264d_pps.c
+mpp/codec/dec/h264/h264d_scalist.c
+mpp/codec/dec/h264/h264d_sei.c
+mpp/codec/dec/h264/h264d_slice.c
+mpp/codec/dec/h264/h264d_sps.c
+
+# HEVC 解析器与填表。
+mpp/codec/dec/h265/h265d_api.c
+mpp/codec/dec/h265/h265d_dpb.c
+mpp/codec/dec/h265/h265d_flow.c
+mpp/codec/dec/h265/h265d_pps.c
+mpp/codec/dec/h265/h265d_sei.c
+mpp/codec/dec/h265/h265d_spliter.c
+mpp/codec/dec/h265/h265d_sps.c
+mpp/codec/dec/h265/h265d_syntax.c
+mpp/codec/dec/h265/h265d_vps.c
+
+# VP9 解析器。
+mpp/codec/dec/vp9/vp9d_api.c
+mpp/codec/dec/vp9/vp9d_codec.c
+mpp/codec/dec/vp9/vp9d_parser.c
+
+# 旧格式与 JPEG 的解析器：MPEG-1/2（m2v，MPEG-1 与 MPEG-2 同一个解析器）、
+# MPEG-4 Part 2、VP8、JPEG。JPEG 的接口与解析在同一文件。
+mpp/codec/dec/m2v/m2vd_api.c
+mpp/codec/dec/m2v/m2vd_parser.c
+mpp/codec/dec/mpg4/mpg4d_api.c
+mpp/codec/dec/mpg4/mpg4d_parser.c
+mpp/codec/dec/vp8/vp8d_api.c
+mpp/codec/dec/vp8/vp8d_parser.c
+mpp/codec/dec/jpeg/jpegd_parser.c
+
+# AV1 解析器与熵解码。
+mpp/codec/dec/av1/av1d_api.c
+mpp/codec/dec/av1/av1d_codec.c
+mpp/codec/dec/av1/av1d_entropy.c
+mpp/codec/dec/av1/av1d_parser.c
+
+# mpp/codec 的编码框架：MPI 编码入口、编码器的分派与码率控制的公共部分。
+# mpp_enc_impl.c 实现 mpp.c 的编码上下文、编码控制与配置读写；enc_impl.c 的
+# 编码器表开 H.264 与 HEVC 两项（按 HAVE_H264E、HAVE_H265E 条件编译，JPEG、VP8
+# 两项不进清单）。
+# 次序同 mpp/codec/CMakeLists.txt。
+mpp/codec/mpp_enc_impl.c
+mpp/codec/mpp_enc_v2.c
+mpp/codec/enc_impl.c
+mpp/codec/mpp_rc.c
+
+# H.264 编码器：接口、SPS、PPS、SEI、参考帧管理与片。
+# 次序同 mpp/codec/enc/h264/CMakeLists.txt。
+mpp/codec/enc/h264/h264e_api_v2.c
+mpp/codec/enc/h264/h264e_sps.c
+mpp/codec/enc/h264/h264e_pps.c
+mpp/codec/enc/h264/h264e_sei.c
+mpp/codec/enc/h264/h264e_dpb.c
+mpp/codec/enc/h264/h264e_slice.c
+
+# JPEG 编码器：接口与配置的读写。它在 HAVE_JPEGE 下被编码器表与支持表引用
+# （mpp/codec/enc_impl.c 的 api_jpege、mpp/mpi.c 的 MPP_CTX_ENC 一项）。
+# 同目录的 jpege_debug.h 是头，不单独编；mpp/common/jpege_syntax.h 同理。
+# 次序同 mpp/codec/enc/jpeg/CMakeLists.txt，位置同 mpp/codec/enc/CMakeLists.txt
+# 的子目录次序（h264、jpeg、h265）。
+mpp/codec/enc/jpeg/jpege_api_v2.c
+
+# HEVC 编码器：接口、参考帧管理、参数集、片、片头生成、码流读写、语法与熵编码。
+# 次序同 mpp/codec/enc/h265/CMakeLists.txt。
+mpp/codec/enc/h265/h265e_api.c
+mpp/codec/enc/h265/h265e_dpb.c
+mpp/codec/enc/h265/h265e_ps.c
+mpp/codec/enc/h265/h265e_slice.c
+mpp/codec/enc/h265/h265e_header_gen.c
+mpp/codec/enc/h265/h265e_stream.c
+mpp/codec/enc/h265/h265e_syntax.c
+mpp/codec/enc/h265/h265e_enctropy.c
+
+# 码率控制：rc_api.c 登记六种缺省模型，链接要四个模型的实现一起编（VP8 编码器
+# 不在清单，它的模型仍被登记表引用）；test/ 下两个文件带 main，
+# 不进清单。次序同 mpp/codec/rc/CMakeLists.txt。
+mpp/codec/rc/h264e_rc.c
+mpp/codec/rc/h265e_rc.c
+mpp/codec/rc/jpege_rc.c
+mpp/codec/rc/vp8e_rc.c
+mpp/codec/rc/rc_model_v2_smt.c
+mpp/codec/rc/rc_model_v2.c
+mpp/codec/rc/rc_api.c
+mpp/codec/rc/rc.c
+mpp/codec/rc/rc_base.c
+
+# mpp/hal 的框架：HAL 的登记与按芯片、客户端选取，作业与公共缓冲。
+# mpp_enc_hal.c 是编码一侧的同一机制（MPP_ENC_HAL_API_REGISTER 经 MPP_MODULE_ADD），
+# 按编码与客户端登记，一份编码最多两个客户端。
+mpp/hal/mpp_hal.c
+mpp/hal/mpp_enc_hal.c
+mpp/hal/hal_task.c
+mpp/hal/common/hal_bufs.c
+mpp/hal/common/hal_dbg.c
+mpp/hal/common/hal_info.c
+
+# H.264 编码器与 HAL 共用的码流改写（从片头的地址表里补齐参数集的写表）。
+mpp/hal/common/h264/hal_h264e_stream_amend.c
+
+# HEVC 编码 HAL 共用的码流改写：按参数集的时域层编号改写码流里的 temporal_id。
+# hal_h265e_vepu580.c 调用其中的 hal_h265e_amend_temporal_id，链接所需。
+mpp/hal/common/h265/hal_h265e_stream_amend.c
+
+# VDPU381 与 VDPU34X 寄存器段共用的定义。
+# vdpu38x_com.c 提供三个 RKVDEC HAL（H.264、HEVC、VP9）共用的 RCB（行缓冲）与
+# 像素格式换算；AV1 的 HAL 不引用 vdpu38x_*。它引用
+# vdpu34x_com.c 的段偏移，两者一起编。
+mpp/hal/rkdec/common/vdpu_com.c
+mpp/hal/rkdec/common/vdpu34x_com.c
+mpp/hal/rkdec/common/vdpu38x_com.c
+
+# H.264 的 VDPU34X HAL（RK3588）。
+mpp/hal/rkdec/h264d/hal_h264d_com.c
+mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c
+
+# HEVC 的 VDPU34X HAL（RK3588）。
+mpp/hal/rkdec/h265d/hal_h265d_com.c
+mpp/hal/rkdec/h265d/hal_h265d_vdpu34x.c
+
+# VP9 的 VDPU34X HAL（RK3588）。
+mpp/hal/rkdec/vp9d/hal_vp9d_com.c
+mpp/hal/rkdec/vp9d/hal_vp9d_vdpu34x.c
+
+# AV1 的 VPU HAL（RK3588 的 AV1 解码单元）。
+mpp/hal/vpu/av1d/hal_av1d_vdpu.c
+
+# VDPU121 的 HAL：MPEG-1/2、MPEG-4 Part 2 与 VP8（RK3588 的 vdpu2 单元）。
+# 这三个格式的 HAL 只列 RK3588 用到的 vdpu2 一份；vdpu1 一组不编，它们不被登记。
+mpp/hal/vpu/m2vd/hal_m2vd_vdpu2.c
+mpp/hal/vpu/mpg4d/hal_m4vd_com.c
+mpp/hal/vpu/mpg4d/hal_m4vd_vdpu2.c
+mpp/hal/vpu/vp8d/hal_vp8d_vdpu2.c
+
+# rkjpegd 的 HAL（VPU720）。hal_jpegd_rkv.c 是 RK3588 上 MJPEG 取到的一份
+# （客户端 VPU_CLIENT_JPEG_DEC）；它调用 vpu7xx 的公共部分，两者一起编。
+# hal_jpegd_vdpu2.c 不编：它登记的是客户端 VPU_CLIENT_VDPU2 的 MJPEG HAL，
+# MPP 在 mpp_hal_init 里先试 VPU_CLIENT_JPEG_DEC，RK3588 的能力掩码含这一位，
+# 因此这一份在 RK3588 上不会被选到（见 docs/video/testing/reg-oracle/platform.md）。
+mpp/hal/vpu/jpegd/hal_jpegd_common.c
+mpp/hal/vpu/jpegd/hal_jpegd_rkv.c
+mpp/hal/vpu/jpegd/hal_jpegd_vpu7xx_com.c
+
+# AV1 的胶片颗粒噪声表。
+mpp/hal/common/av1/film_grain_noise_table.c
+
+# VEPU580 的 H.264 与 HEVC 编码 HAL（RK3588，客户端 VPU_CLIENT_RKVENC）。公共部分
+# 只列 RK3588 用到的两份：vepu5xx_common.c 是按 VEPU5xx 的段结构改写寄存器，
+# vepu580_common.c 是 VEPU580 七段与状态段的定义。vepu580_tune.c 提供调优用的
+# 两张常量表（ctu_madp_cnt_thd、madp_num_map），两份 HAL 的 _tune.c 都引用它们，
+# 也是链接所需。两份 _tune.c 都不是独立编译单元：由 hal_h264e_vepu580.c 第 175 行
+# 与 hal_h265e_vepu580.c  #include，不列。其余编码核的公共文件
+# （vepu541、vepu51x、vepu510、vepu511、vepu511a、vepu540c）不属 RK3588 或不被选到，
+# 不编；vepu541_common.c 的五个 ROI 与 OSD 函数只被 hal_h264e_vepu541.c 与
+# hal_h265e_vepu541.c 调用，两份都不在清单里。
+# 次序同 mpp/hal/rkenc/common/CMakeLists.txt、h264e 与 h265e 两个目录。
+mpp/hal/rkenc/common/vepu5xx_common.c
+mpp/hal/rkenc/common/vepu580_tune.c
+mpp/hal/rkenc/common/vepu580_common.c
+mpp/hal/rkenc/h264e/hal_h264e_vepu580.c
+mpp/hal/rkenc/h265e/hal_h265e_vepu580.c
+
+# MPP 的 ROI 工具库：VEPU580 的 ROI 配置由调用方给矩形区域，这一份把矩形换成两块
+# 配置块的字节（H.264 的 gen_vepu580_roi_h264、HEVC 的 gen_vepu580_roi_h265），
+# 从自己的内部缓冲组取四块缓冲。它不属于编码栈（CMake 的 mpp 库与编码 HAL 都不
+# 引用它），只是 MPP 的样例与测试用的工具（test/mpi_enc_test.c 的用法），因此单独
+# 成一组；本程序用它让 MPP 一侧按同样的矩形生成 ROI 配置。
+# 依赖 rk_type.h、mpp_env.h、mpp_mem.h、mpp_soc.h、mpp_common.h、mpp_debug.h 与
+# 同目录的 mpp_enc_roi_utils.h（后者包含 inc 下的 rk_venc_cmd.h）；缓冲、元数据与
+# 日志的符号由 mpp/base 一组的 mpp_buffer.c、mpp_meta.c 与 osal/mpp_log.c 提供。
+utils/mpp_enc_roi_utils.c
+
+# VEPU2 的 JPEG 编码 HAL：接口表的客户端是 VPU_CLIENT_VEPU2（18），芯片表含
+# ROCKCHIP_SOC_RK3588（mpp/hal/vpu/jpege/hal_jpege_vepu2_v2.c:1047-1080）。
+# hal_jpege_vepu1_v2.c 不编：它的接口表登记 VEPU1 的客户端，芯片表也不含 RK3588。
+# 头与量化表的生成在 mpp/hal/common/jpeg/hal_jpege_hdr.c，量化表的换算在
+# mpp/hal/vpu/jpege/hal_jpege_base.c；hal_jpege_base.h 包含 hal_jpege_hdr.h，
+# 三份一起编。vepu_common.c 提供 get_vepu_fmt、get_vepu_pixel_stride 与
+# get_vepu_offset_cfg（mpp/hal/vpu/common/vepu_common.h:81-85），hal_jpege_base.h 引用
+# 它的头、hal_jpege_vepu2_v2.c 调用这三个函数，链接所需。
+# mpp/hal/rkenc/jpege/ 的三个文件（vepu511、vepu540c、vpu720）不编：它们是别的芯片的
+# 编码核。本组即上面点到的四份：vpu/common 的 vepu_common.c、vpu/jpege 的量化表换算
+# 与 VEPU2 的接口表、common/jpeg 的头与量化表生成；四份的先后不取自 CMakeLists。
+mpp/hal/vpu/common/vepu_common.c
+mpp/hal/vpu/jpege/hal_jpege_base.c
+mpp/hal/vpu/jpege/hal_jpege_vepu2_v2.c
+mpp/hal/common/jpeg/hal_jpege_hdr.c
+
+# MPI 层：创建与销毁、无线程解码的入口、信息查询。
+# mpp_sys.c 不在清单里：它的命令管道调用 mkfifo，替身头里没有 sys/stat.h，
+# Windows 上也没有这个函数；mpp_sys_attach 与 mpp_sys_detach 由 rofake_plat.c
+# 提供，返回"没有系统服务线程"（MPP 在 mpp_sys_debug 未置位时也是这一结果）。
+mpp/mpi.c
+mpp/mpp.c
+mpp/mpp_impl.c
+mpp/mpp_info.c

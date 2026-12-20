@@ -1,0 +1,42 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_cond.mesh：条件渲染的网格段，按推送常量给的格号画一个 8×8 格。
+//
+// 四项都用这条管线：每次绘制之前把格号 0、1、2、3 推进推送常量，条件渲染按条件值决定画或不画。
+// 条件值为 1 时画第 0 格、为 0 时画第 1 格；带反转标志时条件值为 1 不画第 2 格、为 0 画第 3 格。
+// 颜色 (40+50×格号, 40, 70)，格子按 8×8 排、每行 8 格。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_cond.mesh -o mesh2_cond_mesh.spv
+//   python ../tools/spv2h.py mesh2_cond_mesh.spv mesh2_cond_mesh_spv.h mesh2_cond_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+layout(push_constant) uniform PC {
+   uint cell;
+} pc;
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const uint c = pc.cell;
+   const float x0 = float((c % 8u) * 8u);
+   const float y0 = float((c / 8u) * 8u);
+   const vec3 col = vec3(float(40u + 50u * c), 40.0, 70.0) / 255.0;
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(x0, y0) + corner[i]);
+   v_col[i] = col;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

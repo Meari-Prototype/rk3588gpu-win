@@ -1,0 +1,6 @@
+Writing test log into C:\cts\run-fraction3\logs\b0097.qpa
+Warning: WGL not supported: Failed to load WGL extension functions
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.api.device_init.create_device_features2.basic'..

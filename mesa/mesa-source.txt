@@ -1,0 +1,16 @@
+# rk3588gpu-mesa 源码的来源：mesa\fetch-mesa.ps1 读取本文件，把 commit 检出到 mesa\src\<dir>。
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Meari
+# 文档：INS-PKG-BUILD
+#
+# 每行 键=值，# 开头为注释。
+#   url     派生仓库地址
+#   branch  commit 所在的分支；只在服务器不允许按提交号浅取时作退路
+#   commit  要检出的提交号（40 位）
+#   tree    该提交的根树对象号（40 位）。拉取后核对；开发仓库里 mesa 源码树的 HEAD^{tree} 与它相同即为同一份源码
+#   dir     放在 mesa\src\ 下的目录名
+url=https://github.com/Meari-Prototype/rk3588gpu-mesa.git
+branch=public/gpu-win
+commit=fbfca8c4a9934dc22cd7e545ae4235c55059930c
+tree=fd69543ced613d886b5b4fe7df8892edfe72be73
+dir=mesa-26.0.8

@@ -1,0 +1,3 @@
+test_query_timestamp
+test_shader_get_render_target_sample_count_dxbc
+test_renderpass_rendering

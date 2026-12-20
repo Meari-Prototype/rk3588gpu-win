@@ -1,0 +1,4 @@
+ARMED [ 2712.457546] I start device: leftover hard reset 1 (StartLeftoverHardReset; leftover GPU state that a soft reset does not clear gets one CRU hard reset, then a power-domain cycle; 0 = BROKEN, reboot required)
+ARMED [ 2712.457727] W start device: TDR soft reset failure injection 2, CSG suspend ack dropped (Parameters\TdrSoftResetFail; test only: as 1, and a CSG suspend the firmware acked is treated as not arrived so the request escalates to TERMINATE and the suspend-stuck read runs; delete the value and restart the GPU device to recover)
+ARMED [ 2712.563999] I start device: OK (rk3588gpu 30.26.1214.2028: mmio 00000000fb000000/200000, 31 interrupt resources, HwState FW_RUNNING, engine READY)
+exit=0

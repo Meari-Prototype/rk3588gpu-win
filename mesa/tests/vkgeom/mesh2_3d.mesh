@@ -1,0 +1,40 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_3d.mesh：task-3d 的网格段，按三维组号画第 x + 3y + 6z 格。
+//
+// 一个任务派生 (3,2,2) 个网格组：格子号 = x + 3y + 6z，格子按 8×8 排、每行 8 格；
+// 颜色 (40+60x, 40+80y, 40+120z)。gl_NumWorkGroups 不是 (3,2,2) 时整格画红色。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_3d.mesh -o mesh2_3d_mesh.spv
+//   python ../tools/spv2h.py mesh2_3d_mesh.spv mesh2_3d_mesh_spv.h mesh2_3d_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const uvec3 wg = gl_WorkGroupID;
+   const uint cell = wg.x + 3u * wg.y + 6u * wg.z;
+   const float x0 = float((cell % 8u) * 8u);
+   const float y0 = float((cell / 8u) * 8u);
+   vec3 col = vec3(40.0 + 60.0 * float(wg.x), 40.0 + 80.0 * float(wg.y), 40.0 + 120.0 * float(wg.z)) / 255.0;
+   if (gl_NumWorkGroups != uvec3(3u, 2u, 2u))
+      col = vec3(1.0, 0.0, 0.0);
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(x0, y0) + corner[i]);
+   v_col[i] = col;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

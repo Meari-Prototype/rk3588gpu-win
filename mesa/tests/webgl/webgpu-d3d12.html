@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>WebGPU on D3D12: one static triangle and one compute pass</title>
+<style>
+  html, body { margin: 0; background: #14161a; color: #c8ccd2; font: 14px/1.5 sans-serif; }
+  canvas { display: block; margin: 24px auto; border: 1px solid #333a44; }
+  p { margin: 0 24px; }
+</style>
+</head>
+<body>
+<p>WebGPU on D3D12: one static triangle and one compute pass. The picture is drawn once and never updates.</p>
+<canvas id="c" width="640" height="480"></canvas>
+<script>
+// 本页请求一个普通的 WebGPU 适配器（不请求兼容模式），经 Dawn 的 D3D12 后端使用
+// 本项目的适配器。页面做两件事：
+//   1. 画一帧静止的三角形到 64×64 的 rgba8unorm 离屏纹理，读回中心像素；
+//   2. 运行一次计算着色器写 256 个 u32，读回缓冲。
+// 结果写成一行 "WEBGPU-D3D12 RESULT pass|fail adapter=... pixel=... sum=... reason=..."。
+// 画面规则（见 docs/testing/display-safety.md）：只提交一次绘制，没有动画循环，不做闪烁。
+// 画布上的画面是深灰底色上一帧静止的浅蓝三角形，只在第一次提交时画出，之后不再更新。
+'use strict';
+
+const canvas = document.getElementById('c');
+const CLEAR = { r: 0.05, g: 0.05, b: 0.06, a: 1.0 };
+const TRIANGLE = { r: 0.35, g: 0.65, b: 1.0, a: 1.0 };
+const COUNT = 256;
+const WORKGROUP = 64;
+let logged = false;
+// 看门狗超时时也要写出已获得的适配器信息。
+let seenAdapter = 'none';
+
+function oneLine(text) {
+  return String(text).replace(/\s+/g, ' ').trim();
+}
+
+// 只写一次结果行：设备丢失、超时与正常结束可能同时到达。
+function finish(ok, adapterText, pixelText, sumText, reason) {
+  if (logged) { return; }
+  logged = true;
+  console.log('WEBGPU-D3D12 RESULT ' + (ok ? 'pass' : 'fail') +
+    ' adapter=' + oneLine(adapterText || 'none') +
+    ' pixel=' + oneLine(pixelText || 'none') +
+    ' sum=' + oneLine(sumText || 'none') +
+    ' reason=' + oneLine(reason || 'ok'));
+}
+
+// 绘制用的着色器：屏幕坐标三个顶点，像素着色器输出常量浅蓝色。
+const renderSource = `
+struct VSOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> VSOut {
+  var points = array<vec2<f32>, 3>(
+    vec2<f32>(-0.8, -0.8),
+    vec2<f32>( 0.8, -0.8),
+    vec2<f32>( 0.0,  0.8)
+  );
+  var out: VSOut;
+  out.pos = vec4<f32>(points[index], 0.0, 1.0);
+  out.color = vec4<f32>(${TRIANGLE.r}, ${TRIANGLE.g}, ${TRIANGLE.b}, ${TRIANGLE.a});
+  return out;
+}
+
+@fragment
+fn fs(input: VSOut) -> @location(0) vec4<f32> {
+  return input.color;
+}
+`;
+
+// 计算用的着色器：out[i] = 3 * i + 1，i 取全局调用编号。
+const computeSource = `
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+
+@compute @workgroup_size(${WORKGROUP})
+fn cs(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i < ${COUNT}u) {
+    out[i] = 3u * i + 1u;
+  }
+}
+`;
+
+function makePipeline(device, module, format) {
+  return device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: module, entryPoint: 'vs' },
+    fragment: {
+      module: module,
+      entryPoint: 'fs',
+      targets: [{ format: format }]
+    },
+    primitive: { topology: 'triangle-list' }
+  });
+}
+
+async function main() {
+  let adapterText = 'none';
+  let pixelText = 'none';
+  let sumText = 'none';
+  try {
+    if (!navigator.gpu) {
+      finish(false, adapterText, pixelText, sumText, 'navigator.gpu is missing');
+      return;
+    }
+
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) {
+      finish(false, adapterText, pixelText, sumText, 'requestAdapter returned null');
+      return;
+    }
+
+    // adapter.info 是同步属性；早期实现只有 requestAdapterInfo()。
+    let info = adapter.info;
+    if (!info && adapter.requestAdapterInfo) {
+      try { info = await adapter.requestAdapterInfo(); } catch (e) { info = null; }
+    }
+    if (info) {
+      adapterText = [info.vendor, info.architecture, info.description]
+        .filter(function (v) { return v; }).join('/');
+      seenAdapter = adapterText;
+    }
+
+    const device = await adapter.requestDevice();
+    device.lost.then(function (lost) {
+      finish(false, adapterText, pixelText, sumText, 'device lost: ' + lost.reason + ' ' + lost.message);
+    });
+    // 校验错误不会抛到 await 之外，用 uncapturederror 事件把它写成失败原因。
+    device.addEventListener('uncapturederror', function (event) {
+      finish(false, adapterText, pixelText, sumText, 'uncaptured error: ' + event.error.message);
+    });
+
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const context = canvas.getContext('webgpu');
+    context.configure({ device: device, format: format, alphaMode: 'opaque' });
+
+    const renderModule = device.createShaderModule({ code: renderSource });
+    const offPipeline = makePipeline(device, renderModule, 'rgba8unorm');
+    const canvasPipeline = makePipeline(device, renderModule, format);
+
+    const offTex = device.createTexture({
+      size: [64, 64],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+    });
+    // 64 像素宽、每像素 4 字节，行距为 256 字节，满足 copyTextureToBuffer 的对齐要求。
+    const readBuffer = device.createBuffer({
+      size: 64 * 64 * 4,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
+
+    // 离屏纹理与画布各画一次，两次写在同一个命令缓冲里，只提交一次。
+    const encoder = device.createCommandEncoder();
+
+    const offPass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: offTex.createView(),
+        clearValue: CLEAR,
+        loadOp: 'clear',
+        storeOp: 'store'
+      }]
+    });
+    offPass.setPipeline(offPipeline);
+    offPass.draw(3);
+    offPass.end();
+    encoder.copyTextureToBuffer(
+      { texture: offTex },
+      { buffer: readBuffer, bytesPerRow: 64 * 4 },
+      { width: 64, height: 64 }
+    );
+
+    const canvasPass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: CLEAR,
+        loadOp: 'clear',
+        storeOp: 'store'
+      }]
+    });
+    canvasPass.setPipeline(canvasPipeline);
+    canvasPass.draw(3);
+    canvasPass.end();
+
+    device.queue.submit([encoder.finish()]);
+
+    // 计算一项另用一个命令缓冲，与绘制共用同一次队列提交之后的工作。
+    const compModule = device.createShaderModule({ code: computeSource });
+    const compPipeline = device.createComputePipeline({
+      layout: 'auto',
+      compute: { module: compModule, entryPoint: 'cs' }
+    });
+    const compBuffer = device.createBuffer({
+      size: COUNT * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+    });
+    const compRead = device.createBuffer({
+      size: COUNT * 4,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
+    const compEncoder = device.createCommandEncoder();
+    const bindGroup = device.createBindGroup({
+      layout: compPipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: compBuffer } }]
+    });
+    const compPass = compEncoder.beginComputePass();
+    compPass.setPipeline(compPipeline);
+    compPass.setBindGroup(0, bindGroup);
+    compPass.dispatchWorkgroups(COUNT / WORKGROUP);
+    compPass.end();
+    compEncoder.copyBufferToBuffer(compBuffer, 0, compRead, 0, COUNT * 4);
+    device.queue.submit([compEncoder.finish()]);
+
+    await device.queue.onSubmittedWorkDone();
+    await Promise.all([
+      readBuffer.mapAsync(GPUMapMode.READ),
+      compRead.mapAsync(GPUMapMode.READ)
+    ]);
+
+    const bytes = new Uint8Array(readBuffer.getMappedRange());
+    const o = (32 * 64 + 32) * 4;
+    const r = bytes[o], g = bytes[o + 1], b = bytes[o + 2], a = bytes[o + 3];
+    readBuffer.unmap();
+
+    const words = new Uint32Array(compRead.getMappedRange());
+    let sum = 0;
+    for (let i = 0; i < words.length; i++) { sum += words[i]; }
+    const last = words[COUNT - 1];
+    compRead.unmap();
+
+    pixelText = r + ',' + g + ',' + b + ',' + a;
+    sumText = String(sum);
+
+    // 期望值来自常量色在 8 位 unorm 上的换算：0.35、0.65、1.0 对应 89、166、255。
+    const wantR = Math.round(TRIANGLE.r * 255);
+    const wantG = Math.round(TRIANGLE.g * 255);
+    const wantB = Math.round(TRIANGLE.b * 255);
+    if (r !== wantR || g !== wantG || b !== wantB || a !== 255) {
+      finish(false, adapterText, pixelText, sumText,
+        'the center pixel is not the triangle colour (want ' + wantR + ',' + wantG + ',' + wantB + ',255)');
+      return;
+    }
+    if (sum !== 98176 || last !== 766) {
+      finish(false, adapterText, pixelText, sumText,
+        'the compute result differs (want sum=98176 out[255]=766, got sum=' + sum + ' out[255]=' + last + ')');
+      return;
+    }
+    finish(true, adapterText, pixelText, sumText,
+      'one static triangle drawn and read back, the compute result matches');
+  } catch (e) {
+    finish(false, adapterText, pixelText, sumText, 'exception: ' + (e && e.message ? e.message : e));
+  }
+}
+
+// 看门狗：绘制或读回一直不返回时，仍写出一行带原因的结果行，供脚本从日志取。
+setTimeout(function () {
+  finish(false, seenAdapter, 'none', 'none', 'timeout after 20 s');
+}, 20000);
+
+main();
+</script>
+</body>
+</html>

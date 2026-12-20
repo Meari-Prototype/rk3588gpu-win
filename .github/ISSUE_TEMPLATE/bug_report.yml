@@ -1,0 +1,83 @@
+name: Bug Report / 缺陷报告
+description: 报告驱动、显示、图形、视频、计算或安装相关问题 / Report a bug in the driver, display, graphics, video, compute, or installer
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交安全漏洞请勿使用公开 issue，请改走私密漏洞报告（见 `SECURITY.md`）。
+        Please do not report security vulnerabilities publicly; use private vulnerability reporting (see `SECURITY.md`).
+  - type: input
+    id: package_version
+    attributes:
+      label: 驱动包版本 / Driver package version
+      description: 来自驱动包根目录的 `build-info.txt` 或 Release 标签 / From `build-info.txt` in the package root or the Release tag
+      placeholder: "例如 / e.g. v0.1.0 (30.26.1215.1830)"
+    validations:
+      required: true
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows 版本与版本号 / Windows edition and build number
+      description: 运行 `winver` 或 `ver` 查得 / From `winver` or `ver`
+      placeholder: "例如 / e.g. Windows 11 IoT Enterprise LTSC 2024 ARM64 (26100.xxxx)"
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: 开发板 / Development board
+      description: 开发板型号、内存与所用 UEFI 固件来源 / Board model, RAM size, and UEFI firmware build
+      placeholder: "例如 / e.g. Radxa ROCK 5T 16GB, edk2-rk3588 (rock5t branch)"
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: 显示器型号与接口 / Monitor model and interface
+      description: 所接显示器型号、接口（HDMI 0 / HDMI 1 / USB-C DP / 虚拟显示器）与分辨率/刷新率 / Monitor model, port (HDMI 0 / HDMI 1 / USB-C DP / Virtual Monitor), and mode
+      placeholder: "例如 / e.g. 4K@60 on HDMI 1 (SDR, RGB 8-bit)"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 请尽量写明最小复现步骤、涉及的应用程序以及修改过的注册表开关 / Minimal steps to reproduce, application involved, and any modified registry switches
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为 / Expected behavior
+      description: 正常情况下应当发生什么 / What you expected to happen
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为 / Actual behavior
+      description: 实际观察到的现象（错误码、蓝屏停止码、黑屏、日志报错等） / What actually happened (error codes, bugcheck code, black screen, etc.)
+    validations:
+      required: true
+  - type: textarea
+    id: gpudiag_output
+    attributes:
+      label: gpudiag 输出 / gpudiag output
+      description: 可选：在开发板以管理员身份运行 `pwsh -File <驱动包>\gpudiag.ps1 status` 或相关子命令的输出 / Optional output from `gpudiag.ps1` on the board
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: kernel_log
+    attributes:
+      label: 内核日志片段 / Kernel log excerpt
+      description: 可选：`C:\rock5t\gpu\logs\` 下对应时间段的内核日志片段（如较长可附关键段落） / Optional relevant excerpt from the kernel log under `C:\rock5t\gpu\logs\`
+      render: text
+    validations:
+      required: false

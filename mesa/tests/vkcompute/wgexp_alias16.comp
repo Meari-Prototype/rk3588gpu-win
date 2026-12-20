@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkcompute/wgexp_alias16.comp：VK_KHR_workgroup_memory_explicit_layout 的 16 位别名块。
+// 两个 shared 块分别声明 uint[32] 与 uint16_t[64]；调用 i 把 2i | (2i+1) << 16 写进 uint 视图，
+// 屏障后从 uint16_t 视图按半字读出，输出应等于半字序号。
+// 要 workgroupMemoryExplicitLayout16BitAccess 与 shaderInt16。
+// 生成：glslangValidator --target-env vulkan1.3 -V wgexp_alias16.comp -o wgexp_alias16.spv &&
+//       spirv-val --target-env vulkan1.3 wgexp_alias16.spv &&
+//       python ../tools/spv2h.py wgexp_alias16.spv wgexp_alias16_spv.h vkcompute_wgexp_alias16_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_shared_memory_block : enable
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : enable
+layout(local_size_x = 32) in;
+shared A { uint a[32]; } wa;
+shared B { uint16_t h[64]; } wb;
+layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+void main() {
+   uint i = gl_LocalInvocationIndex;
+   wa.a[i] = (2u * i) | ((2u * i + 1u) << 16);
+   barrier();
+   for (uint k = 0u; k < 2u; k++)
+      outb.o[2u * i + k] = uint(wb.h[2u * i + k]);
+}

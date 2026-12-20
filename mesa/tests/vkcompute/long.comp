@@ -1,0 +1,22 @@
+// gpu-win/mesa/tests/vkcompute/long.comp：长计算派发。每个调用从自己的全局号出发，按推送常量里的次数迭代
+// 32 位线性同余 x = x * 1664525 + 1013904223，写回结果。vkcompute -long 用仿射变换的快速幂一次算出闭式，逐项核对。
+// 工作组大小取特化常量：vkcompute 用工作组大小 32 的变体在一轮并发上计时，据此定迭代次数，再用 64 的变体正式运行。
+// 两个变体的本地大小不同，编译出的二进制也不同，驱动按二进制记下的实测速率不会互串。
+// 生成：glslc --target-env=vulkan1.1 -O long.comp -o long.spv && python ../tools/spv2h.py long.spv long_spv.h vkcompute_long_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(constant_id = 0) const uint WG_SIZE = 64u;
+layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform PC { uint iters; uint pad0; uint pad1; uint pad2; } pc;
+layout(set = 0, binding = 0) writeonly buffer Out { uint v[]; } dst;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   uint x = gid;
+   for (uint i = 0u; i < pc.iters; i++)
+      x = x * 1664525u + 1013904223u;
+   dst.v[gid] = x;
+}

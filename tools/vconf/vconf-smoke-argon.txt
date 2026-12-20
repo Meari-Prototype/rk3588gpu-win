@@ -1,0 +1,31 @@
+# 开发板短判据（Argon）的名单：十五段，每行 <套件>/<段名>，# 起到行尾是注释。
+# 给 new-vconf-suite.ps1 -Names 用来生成套件包，再在开发板上以 run-vconf.ps1 -Mode decode 运行。
+# 前十一行按全组扫描的结果与特性表选：每条规则在扫描为 ok 的段里取文件最小的一段，同为最小时取段名在前的；
+# 一段同时满足几条规则时只列一次。每条前面的注释写这一组要覆盖的行为。
+# 附录 B 的基本形状：CORE 套件，8 位、一个操作点、无颗粒、一帧一个 tile 组、位深不变。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7573
+# 10 位：CORE 套件，位深在段内不变。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1115
+# 一帧分成几个 tile 组：至少一帧有 4 组以上。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1056
+# 按操作点 0 丢弃 OBU：丢弃 21 个。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2759_3214
+# 一个时间单元有两个以上显示帧：4 个单元如此。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10803
+# 胶片颗粒，8 位。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8625
+# 胶片颗粒，10 位；同时是 show_existing_frame 两次以上的一段（3 次）。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9228
+# 低开销格式（第 5.2 节）：探针要加 -obu section5。
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test33
+# 压力：4096×2176、30 个时间单元、10 位、一帧最多 48 个 tile 组。
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test24115
+# 预期 unsupported：单色的序列（序列头拒绝，不提交作业）。
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12259
+# 预期 unsupported：实际帧宽 22（序列头声明最大帧宽 63），库的尺寸下限拒绝。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1228
+# libaom 的向量四段：三段带可伸缩层，两段 Matroska 码流的 sizeup 与 sizedown；四段都有逐帧清单。
+AV1-TEST-VECTORS/av1-1-b8-22-svc-L2T2
+AV1-TEST-VECTORS/av1-1-b8-22-svc-L1T2
+AV1-TEST-VECTORS/av1-1-b8-03-sizeup
+AV1-TEST-VECTORS/av1-1-b8-03-sizedown

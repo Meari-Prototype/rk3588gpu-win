@@ -1,0 +1,12 @@
+name,group,file
+test_query_timestamp,query,d3d12_query.c
+test_query_occlusion,query,d3d12_query.c
+test_create_device,device,d3d12_device.c
+test_descriptor_tables,descriptors,d3d12_descriptors.c
+test_stress_suballocation,resource,d3d12_resource.c
+test_texture_resource_barriers,command,d3d12_command.c
+test_copy_texture,copy,d3d12_copy.c
+test_vkd3d_dxvk_cmdbuf_interop,dxvk_interop_device,d3d12_dxvk_interop_device.c
+test_vkd3d_out_of_band_interop,dxvk_interop_device,d3d12_dxvk_interop_device.c
+test_fence_wait_multiple,sync,d3d12_sync.c
+test_renderpass_rendering,render_target,d3d12_render_target.c

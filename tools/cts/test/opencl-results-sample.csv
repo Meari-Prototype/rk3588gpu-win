@@ -1,0 +1,14 @@
+case,result,seconds
+Compute Info,NotSupported,1.093
+Compute Info@computeinfo,Pass,
+Basic,Timeout,120.121
+Basic@fpmath,Pass,
+API,Fail,8.874
+API@clone_kernel_with_exec_info,Fail,
+API@clone_kernel_with_svm_ptrs,Fail,
+Images (API Info),Fail,69.446
+Images (API Info)@2D,Fail,
+Basic@get_global_linear_id,Pass,
+Images (clCopyImage 1D)@1D,Fail,
+Images (clCopyImage 1D)@1Darray,Fail,
+Images (clCopyImage 3D)@3Dto2D,Fail,

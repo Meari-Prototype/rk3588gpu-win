@@ -1,0 +1,39 @@
+// gpu-win/mesa/tests/vkgeom/mesh_primid.mesh：mesh-primid 的网格段，16 个图元各写一个图元号。
+//
+// 32 个顶点、16 个三角组成 8 个 12×12 的方块（每块 2 个三角），方块 b 的两个三角是图元 2b 与 2b+1，
+// 它们的 gl_PrimitiveID 写 100 + 图元号。方块排成 4 列 2 行：x[8+12c, 20+12c)、y[8+12r, 20+12r)。
+// 片元段把 gl_PrimitiveID 换成红色分量，两种值分不出来的那一项显式失败。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh_primid.mesh -o mesh_primid.spv
+//   python ../tools/spv2h.py mesh_primid.spv mesh_primid_spv.h mesh_primid_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 32, max_primitives = 16) out;
+
+/* 显式重声明每图元输出块，只列本项写的成员：不重声明时 glslc 把 Layer、视口号与剔除位一起声明，
+ * 校验层按整块判"写了 Layer"，在单层帧缓冲上报警告。 */
+out gl_MeshPerPrimitiveEXT {
+   perprimitiveEXT int gl_PrimitiveID;
+} gl_MeshPrimitivesEXT[];
+
+void
+main()
+{
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(12.0, 0.0), vec2(12.0, 12.0), vec2(0.0, 12.0));
+   const uint i = gl_LocalInvocationIndex;
+   const uint b = i / 4u;
+   const vec2 p = vec2(8.0 + 12.0 * float(b % 4u), 8.0 + 12.0 * float(b / 4u)) + corner[i % 4u];
+   SetMeshOutputsEXT(32, 16);
+   gl_MeshVerticesEXT[i].gl_Position = vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+   if (i == 0u) {
+      for (uint b2 = 0u; b2 < 8u; b2++) {
+         const uint v = 4u * b2;
+         gl_PrimitiveTriangleIndicesEXT[2u * b2] = uvec3(v, v + 1u, v + 2u);
+         gl_PrimitiveTriangleIndicesEXT[2u * b2 + 1u] = uvec3(v, v + 2u, v + 3u);
+         gl_MeshPrimitivesEXT[2u * b2].gl_PrimitiveID = 100 + int(2u * b2);
+         gl_MeshPrimitivesEXT[2u * b2 + 1u].gl_PrimitiveID = 100 + int(2u * b2 + 1u);
+      }
+   }
+}

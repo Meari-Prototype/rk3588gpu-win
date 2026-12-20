@@ -1,0 +1,55 @@
+// gpu-win/mesa/tests/vkray/rtp.rgen：vkray 光追管线组的射线生成着色器
+//
+// 场景与光线查询组相同（probe scene）：16x16 网格，第 j*16+i 条光线的起点是
+// ((i+0.3)*0.25, (j+0.3)*0.25, 0)，方向 (0,0,1)，tmin 0.001；标志、实例掩码与 tmax 取推常量，
+// 九遍各不相同。光线先打一份初值 0xffffffff 后全 0 的载荷（8 个 uint 加一个深度），发射后把载荷
+// 里的 8 个 uint 按第 j*16+i 项写进记录缓冲（记录按 16 列排，宽度小于 16 的变体不写其余记录）。
+//
+// 载荷的第 8 个字段是递归深度：射线生成发出的光线深度为 0，最近命中里再发的第二条光线深度为 1，
+// 最近命中据此判断要不要再发光线。记录 8 个字段的取值见 rtp_hg0.rchit。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O rtp.rgen -o rtp.rgen.spv
+//   python ../tools/spv2h.py rtp.rgen.spv rtp_rgen_spv.h rtp_rgen_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+#define RTP_REC 8
+#define RTP_GRID 16
+
+/* 载荷：8 个 uint 的记录与递归深度，与 rtp_hg0.rchit、rtp_miss0.rmiss 等逐字段对应 */
+struct Payload {
+   uint rec[RTP_REC];
+   uint depth;
+};
+
+layout(location = 0) rayPayloadEXT Payload payload;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_tlas;
+layout(set = 0, binding = 1, std430) buffer Records { uint rec[]; } g_record;
+
+/* 推常量：一遍光线的参数，与 vkray.c 的 VKRAY_RTP_PARAMS 逐项对应 */
+layout(push_constant) uniform RtpParams {
+   float tmax; /* 主光线的 tmax */
+   uint mask;  /* 实例掩码 */
+   uint flags; /* 动态光线标志 */
+} pc;
+
+void main()
+{
+   const uint i = gl_LaunchIDEXT.x;
+   const uint j = gl_LaunchIDEXT.y;
+   const vec3 origin = vec3((float(i) + 0.3) * 0.25, (float(j) + 0.3) * 0.25, 0.0);
+
+   for (uint k = 0u; k < RTP_REC; k++)
+      payload.rec[k] = 0u;
+   payload.rec[0] = 0xffffffffu;
+   payload.depth = 0u;
+
+   /* sbtRecordOffset 0、sbtRecordStride 1、missIndex 0；载荷位置 0 */
+   traceRayEXT(g_tlas, pc.flags, pc.mask, 0u, 1u, 0u, origin, 0.001, vec3(0.0, 0.0, 1.0), pc.tmax, 0);
+
+   const uint base = (j * RTP_GRID + i) * RTP_REC;
+   for (uint k = 0u; k < RTP_REC; k++)
+      g_record.rec[base + k] = payload.rec[k];
+}

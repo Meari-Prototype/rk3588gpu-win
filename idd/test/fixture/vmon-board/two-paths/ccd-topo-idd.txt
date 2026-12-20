@@ -1,0 +1,4 @@
+# 假设值：two-paths 还没有在开发板上运行过。两行照 ccd-topo.ps1 的 Apply-Only 两处 Say 的格式串写出，
+# 行首时刻的写法同开发板实测的 arrive 拓扑输出；自动选路的说明按 -IddMatch 的缺省值 RK3588IDD。脚本此时以 2 退出。
+[2026-12-05 16:54:01.120] IDD path selection (auto adapterPath -match 'RK3588IDD'): expected exactly one active path, got 2
+[2026-12-05 16:54:01.121] hint: several IDD monitors are active (Count > 1); -Mode query prints each one as connector-<n>, pick one with -IddLuid + -IddTargetId

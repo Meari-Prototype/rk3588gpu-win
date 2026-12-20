@@ -1,0 +1,48 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_payload.mesh：task-payload 的网格段，128 个调用逐字核对 payload。
+//
+// 每个调用核对 32 个字（i、i + 128、……）：值不是 7i + 1 就在共享变量上记一处不符。全部对时画绿色
+// (40,200,70)，否则画红色。共享变量的值经 barrier() 同步，0 号调用写完之后别的调用才读。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_payload.mesh -o mesh2_payload_mesh.spv
+//   python ../tools/spv2h.py mesh2_payload_mesh.spv mesh2_payload_mesh_spv.h mesh2_payload_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 128) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+taskPayloadSharedEXT uint pl_data[4096];
+shared uint sh_bad;
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   if (gl_LocalInvocationIndex == 0u)
+      sh_bad = 0u;
+   barrier();
+   for (uint k = 0u; k < 32u; k++) {
+      const uint i = gl_LocalInvocationIndex + 128u * k;
+      if (pl_data[i] != 7u * i + 1u)
+         atomicAdd(sh_bad, 1u);
+   }
+   barrier();
+   const vec3 col = sh_bad == 0u ? vec3(40.0, 200.0, 70.0) / 255.0 : vec3(1.0, 0.0, 0.0);
+   const uint i = gl_LocalInvocationIndex;
+   if (i < 4u) {
+      const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(16.0, 0.0), vec2(16.0, 16.0), vec2(0.0, 16.0));
+      gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(8.0, 8.0) + corner[i]);
+      v_col[i] = col;
+   }
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

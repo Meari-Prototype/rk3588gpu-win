@@ -1,0 +1,41 @@
+// gpu-win/mesa/tests/vkgeom/mesh_ssbo.mesh：mesh-ssbo 的网格段，顶点位置从存储缓冲读、颜色取推送常量。
+//
+// 16 个顶点、8 个三角组成 4 个 8×8 的方块（每块 2 个三角），顶点位置全部从 0 号绑定的存储缓冲读
+// （16 个 vec2），颜色是推送常量里的 vec4（程序给 (60,180,220)）。位置读错或推送常量没送到时，
+// 方块错位或颜色不对，读回逐像素判会显式失败。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh_ssbo.mesh -o mesh_ssbo.spv
+//   python ../tools/spv2h.py mesh_ssbo.spv mesh_ssbo_spv.h mesh_ssbo_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 16) in;
+layout(triangles, max_vertices = 16, max_primitives = 8) out;
+layout(location = 0) out vec3 v_col[];
+
+layout(set = 0, binding = 0) buffer Vtx
+{
+   vec2 pos[];
+} vtx;
+
+layout(push_constant) uniform Push
+{
+   vec4 col;
+} pc;
+
+void
+main()
+{
+   const uint i = gl_LocalInvocationIndex;
+   SetMeshOutputsEXT(16, 8);
+   const vec2 p = vtx.pos[i];
+   gl_MeshVerticesEXT[i].gl_Position = vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+   v_col[i] = pc.col.rgb;
+   if (i == 0u) {
+      for (uint b = 0u; b < 4u; b++) {
+         const uint v = 4u * b;
+         gl_PrimitiveTriangleIndicesEXT[2u * b] = uvec3(v, v + 1u, v + 2u);
+         gl_PrimitiveTriangleIndicesEXT[2u * b + 1u] = uvec3(v, v + 2u, v + 3u);
+      }
+   }
+}

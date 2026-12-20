@@ -1,0 +1,103 @@
+// gpu-win/mesa/tests/vkray/rq.comp：vkray 光线查询组的计算段，一个线程一条光线
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+//
+// 场景与遍历规则与 d3d12probe 的 -rq 组计算段相同（d3d12probe/hlsl/rq_cs.hlsl）：
+// 16×16 网格的 256 条光线，第 j*16+i 条的起点是 ((i+0.3)*0.25, (j+0.3)*0.25, 0)，方向取推
+// 常量（按单位向量使用，不再归一化），tmin 取推常量。遍历时非不透明三角形候选一律确认，
+// 程序化候选按 AABB 沿 +z 的进入距离生成命中，生成的 t 必须落在 [TMin, 已确认的 t] 内。
+// 每条光线写 8 个 uint：状态（0 未命中、1 三角形、2 程序化）、InstanceID、InstanceIndex、
+// PrimitiveIndex、GeometryIndex、t、重心 x、重心 y；浮点字段按位写成 uint，读回后按 float
+// 比较，与同一份场景的参照值逐字段对照。
+//
+// 加速结构从描述符集的 0 号绑定取（vkray 建一个加速结构描述符与一个存储缓冲描述符）。
+// 从推常量里的设备地址取的那一支见 rq_addr.comp。工作组一个线程、一次派发 16×16 个工作组：
+// 与 HLSL 版本相同，一个线程一条光线。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O rq.comp -o rq.spv
+//   python ../tools/spv2h.py rq.spv rq_spv.h rq_spv
+#version 460
+#extension GL_EXT_ray_query : require
+
+#define RQ_REC 8
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_rtas;
+layout(set = 0, binding = 1, std430) buffer Records { uint rec[]; } g_record;
+
+/* 推常量：一遍光线的参数，与 vkray.c 的 VKRAY_RQ_PARAMS 逐项对应 */
+layout(push_constant) uniform RqParams {
+   vec3 dir;        /* 光线方向，按单位向量使用 */
+   float grid_step; /* 网格步长 */
+   float grid_offset;
+   float tmin;
+   float tmax;
+   uint mask;        /* 实例掩码 */
+   uint flags;       /* 动态光线标志（Vulkan 与 D3D12 的这一组取值相同） */
+   uint record_base; /* 本遍光线在记录缓冲里的起始元素 */
+} pc;
+
+/* 场景的实例表：缩放与 z 平移，与 vkray.c 的 vkray_inst_table 相同。程序化候选只来自
+ * 2 号实例，仍按实例号取，越界时不生成命中 */
+const float k_inst_scale[4] = float[4](1.0, 2.0, 1.0, 0.5);
+const float k_inst_tz[4] = float[4](5.0, 6.0, 4.0, 3.0);
+/* 场景里那个 AABB 的物体空间 z0 */
+const float k_box_z0 = -0.25;
+
+/* 一条光线：遍历、按规则确认命中、写 8 个 uint 的记录 */
+void rq_trace(uint idx, vec3 origin)
+{
+   rayQueryEXT q;
+   rayQueryInitializeEXT(q, g_rtas, pc.flags, pc.mask, origin, pc.tmin, pc.dir, pc.tmax);
+
+   while (rayQueryProceedEXT(q)) {
+      if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+         /* 场景没有 alpha 测试，非不透明三角形一律当不透明 */
+         rayQueryConfirmIntersectionEXT(q);
+      } else {
+         const uint inst = rayQueryGetIntersectionInstanceIdEXT(q, false);
+         float t = 0.0;
+         if (inst < 4u)
+            t = k_inst_tz[inst] + k_box_z0 * k_inst_scale[inst];
+         if (t >= rayQueryGetRayTMinEXT(q) && t <= rayQueryGetIntersectionTEXT(q, true))
+            rayQueryGenerateIntersectionEXT(q, t);
+      }
+   }
+
+   uint out_rec[RQ_REC] = uint[RQ_REC](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+   const uint status = rayQueryGetIntersectionTypeEXT(q, true);
+   if (status == gl_RayQueryCommittedIntersectionTriangleEXT) {
+      const vec2 bary = rayQueryGetIntersectionBarycentricsEXT(q, true);
+      out_rec[0] = 1u;
+      out_rec[1] = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true);
+      out_rec[2] = rayQueryGetIntersectionInstanceIdEXT(q, true);
+      out_rec[3] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+      out_rec[4] = uint(rayQueryGetIntersectionGeometryIndexEXT(q, true));
+      out_rec[5] = floatBitsToUint(rayQueryGetIntersectionTEXT(q, true));
+      out_rec[6] = floatBitsToUint(bary.x);
+      out_rec[7] = floatBitsToUint(bary.y);
+   } else if (status == gl_RayQueryCommittedIntersectionGeneratedEXT) {
+      /* 程序化命中没有重心坐标，两个分量写 0 */
+      out_rec[0] = 2u;
+      out_rec[1] = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true);
+      out_rec[2] = rayQueryGetIntersectionInstanceIdEXT(q, true);
+      out_rec[3] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+      out_rec[4] = uint(rayQueryGetIntersectionGeometryIndexEXT(q, true));
+      out_rec[5] = floatBitsToUint(rayQueryGetIntersectionTEXT(q, true));
+   }
+
+   const uint base = pc.record_base + idx * RQ_REC;
+   for (uint k = 0u; k < RQ_REC; k++)
+      g_record.rec[base + k] = out_rec[k];
+}
+
+void main()
+{
+   const uint idx = gl_GlobalInvocationID.y * 16u + gl_GlobalInvocationID.x;
+   const vec3 origin = vec3((float(gl_GlobalInvocationID.x) + pc.grid_offset) * pc.grid_step,
+                            (float(gl_GlobalInvocationID.y) + pc.grid_offset) * pc.grid_step, 0.0);
+
+   rq_trace(idx, origin);
+}

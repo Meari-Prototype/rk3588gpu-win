@@ -1,0 +1,50 @@
+# 参考源码与旧阶段的副本（不是本仓库的产物；几 GB）
+# mesa：源码树（嵌套 git mesa/src/mesa-26.0.8，分支 gpu-win，补丁导出在 mesa/patches/）、构建树、ICD 包、下载件、测试程序产物不入库；
+# 顶层脚本 / cross / pregen / patches / winshim / tests 源码 / tools 入库（28 E109 ③）
+/mesa/src/
+/mesa/build/
+/mesa/build-release/
+/mesa/out/
+/mesa/dl/
+/mesa/tests/out/
+/ref/
+/driver-stage1/
+/stub-wddm/
+
+# 构建产物（tools/build.ps1 可重建；每个包的 SHA256SUMS 与 build-info 留在 logs/build/<时间>/）
+/out/
+/driver/build/
+/hdmirx/build/
+/hdmirxaud/build/
+/usbc/build/
+/regpeek/build/
+/archive/display/build/
+/test/out/
+*.pdb
+*.obj
+*.ilk
+
+# 日志与板上证据（维护者 10-30 定：整个 logs/ 不入库，只留在本地磁盘）
+/logs/*
+# 例外：logs/journal/ 是只追加的流水账（架构裁定与上板记录），入库；见 logs/journal/README.md
+!/logs/journal/
+/acpi/out/build-ssdt.log
+*.dxbc
+
+# IDE / 临时
+# 本地临时文件统一放 tmp/
+/tmp/
+__pycache__/
+.vs/
+/.obsidian/
+*.user
+*.suo
+*.tmp
+Thumbs.db
+
+# 本地生成的进度页（不进版本管理）
+/NOW.html
+/NOW.md
+
+# 外部模型（MiniMax）客户端的本地配置
+/notes.sqlite

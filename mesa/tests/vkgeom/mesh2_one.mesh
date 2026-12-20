@@ -1,0 +1,35 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_one.mesh：task-one 的网格段，按 payload 的颜色画一个 16×16 的方块。
+//
+// 4 个调用各写一个顶点，组成 x[8,24) y[8,24) 的方块（2 个三角）；颜色取自任务段写在
+// taskPayloadSharedEXT 变量里的值，用来核对 payload 从任务段传到网格段。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_one.mesh -o mesh2_one_mesh.spv
+//   python ../tools/spv2h.py mesh2_one_mesh.spv mesh2_one_mesh_spv.h mesh2_one_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+taskPayloadSharedEXT vec3 pl_col;
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(16.0, 0.0), vec2(16.0, 16.0), vec2(0.0, 16.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(8.0, 8.0) + corner[i]);
+   v_col[i] = pl_col;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

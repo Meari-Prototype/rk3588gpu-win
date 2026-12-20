@@ -1,0 +1,41 @@
+# 上下文挂起恢复与引擎复位的排障
+
+本文件写本模块出现过的现象、原因、检查方法与处理。现象一列按原样写日志。
+
+## 整机复位时日志能说明到哪一步
+
+内核日志先写进 2 MB 的环，再由三条路追加进 `C:\rock5t\gpu\logs\rk3588gpu-kernel.log`，每次写完都刷盘（机制见[内核日志](../../diagnostics/kernel-log/design.md)）：
+
+| 路 | 什么时候落盘 |
+|---|---|
+| 落盘线程 | 每 1 s 一次；环里没落盘的内容到 128 KB 时提前 |
+| 调度线程每轮末尾 | 前一轮检查之后进环的内容里有 `W` 或 `E` 行时立即落盘；否则距前一次落盘满 1 s 才落 |
+| 风险点 | 风险操作之前显式落盘，例如挂起完成中断的前两次上报之前 |
+
+- 一次落盘写到环的末尾为止。落盘期间别的线程写进环的行也会被带上，文件末尾可能是另一个线程刚写的行。
+- 整机复位时丢掉的是最后一次落盘之后进环的行：最多约 1 s 的 `I`、`D` 行。`W`、`E` 行要等调度线程执行到一轮的末尾才落盘，调度线程停在一轮中间时同样丢。
+- 文件的最后一行只说明"复位发生在这一行之后、下一次落盘之前"，不说明它是复位前执行的最后一步。判断停在哪一步，要靠风险点之前的显式落盘行。
+
+## 现象、原因与处理
+
+| 现象（原文） | 原因 | 检查方法 | 处理 |
+|---|---|---|---|
+| 打开硬件调度后整机复位，没有转储；日志最后一行是 `hwq: suspend context <p> (group <u>): CSG <u> suspend sent (in-flight 0, fence 1, ack deadline 100 ms) -> STATUS_PENDING (suspend #1)`（这一行没有 `rt` 一项） | 完成中断带了驱动句柄。系统在中断级读驱动对象 `+ 8` 处的设备指针，再读设备对象开头的接口大小与版本，拼成的地址无效，整机复位。ack 通常在 1 ms 内到达，复位发生在下一次落盘之前，`suspended … reported` 那一行没有进文件 | 日志里 `suspend sent` 行有没有 `rt` 一项；有没有 `reporting SUSPEND_CONTEXT_COMPLETED with the runtime handle` 行 | 完成中断已改为带运行时句柄。试硬件调度用 `HwSch` = 2，复位后下一次开机自动回到关闭 |
+| 日志停在 `hwq: suspend context <p> (group <u>): reporting SUSPEND_CONTEXT_COMPLETED with the runtime handle <p>, fence <llu> (report #1, log persisted before the report)` | 报完成这一步出了事：系统解析运行时句柄仍出错，或报的栅栏大于系统请求的栅栏（系统判蓝屏 `0x119`，子码 `0x11`）`[推断]` | 这一行的运行时句柄与同一上下文建立时的 `ddi: create context <p> … rt <p>` 是否相同；`C:\Windows\Minidump`、`C:\Windows\MEMORY.DMP` 的蓝屏码与参数 | 保留日志与转储，开关回 0。按转储里出错的函数核对句柄与栅栏 |
+| `hwq: suspend context <p> (group <u>, rt <p>, fence <llu>): no runtime handle recorded, not reported; SUSPEND_CONTEXT_COMPLETED not reported, …` 或 `… runtime handle equals the driver handle, not reported; …` | 建上下文时没有记下系统给的运行时句柄，或解析时取成了驱动句柄 | 同一上下文的 `ddi: create context … rt <p>` 行 | 系统等不到这次挂起完成，由超时检测收尾。查 `CreateContext` / `CreateHwContext` 记句柄的地方 |
+| `hwq: suspend context <p> (group <u>, rt <p>, fence <llu>): context destroyed, not reported; …` | 上下文销毁时还有一笔挂起在等 ack。销毁之后系统释放了运行时句柄对象，不能再报 | 前后的 `sched: wddm group <u> destroyed` | 保护行为，不用处理。频繁出现时查系统为什么在挂起未完成时销毁上下文 |
+| `sched: CSG <u> suspend request not acked (group <u>, origin <掩码>, field Ack <x> req <x>, <llu> us, limit <llu> us): escalated to terminate this CSG`，随后 `hwq: suspend context <p> (group <u>): terminated while its suspend was pending …; SUSPEND_CONTEXT_COMPLETED reported` | 固件在上限内没有确认 `SUSPEND`（`origin` 含 0x20 是系统挂起），这个 CSG 已按 `panthor_sched_suspend` 改为终止，组的包带错完成 | `us` 与 `limit` 两项；之后有没有 `terminate request timed out` | 只丢这一个组。`limit` 是 4100000 时按[单引擎复位](../../recovery/engine-reset/README.md)查固件为什么不确认 |
+| `hwsch: switch 2 from Parameters\HwSch: one-shot: writing 0 back failed, switch 0 (open 0x<…>, set 0x<…>); …` | 驱动打不开持久状态键写入，或写入失败；这一次驱动加载不打开硬件调度 | 两个状态码 | 在 Windows 里把 `HwSch` 设回需要的值（参数键里的 2 仍有效时删掉持久状态键里的同名值），重启 GPU 设备 |
+| `hwsch: switch 2 from Parameters\HwSch: one-shot: written back to 0, … (set 0x00000000, flush 0x<非 0>; the value reaches the disk with the registry lazy flush, …)` | 写入成功但刷盘失败。值要等系统的延迟写落盘，在那之前整机复位，下次开机仍读到 2 | 复位后查服务键下带 `HwSch` 的子键（驱动写在持久状态键，`Parameters` 里的 2 不改） | 仍是 2 时手工写 0，或在别的系统里改注册表 |
+| 两个带硬件队列的组同时挂起，随后出现 `sched: fw prio reorder ack timeout (sent <掩码> unacked <掩码>), kept in slots until reset` 与 `reset: CSG ack timeout: engine faulted, completions stopped, waiting for the VidSch TDR` | 挂起的组还在槽上等 ack 时，重排给这个槽写了 `ENDPOINT_CONFIG`。正在做 `SUSPEND` 状态转换的槽不确认同一个 `req` 里的端点配置，等满 100 ms 后按 ack 超时排整卡复位（开发板实测这一例；参考实现的启动路径把 `CSG_STATE_START`／`RESUME` 与 `CSG_ENDPOINT_CONFIG` 放在同一个 `upd_ctx` `[参考: linux/panthor/panthor_sched.c:2383-2393]`，只有换出路径不混 `[参考: linux/panthor/panthor_sched.c:2277-2292]`，所以"固件只确认状态、不确认同一 req 里的端点配置"只对正在做 `SUSPEND` 状态转换的槽成立 `[推断]`）。两笔挂起本身在 85 与 52 µs 内已确认 | `unacked` 掩码里的槽号；前面同一槽的 `suspend sent` 行；随后这个槽的 `suspended … acked 1, <微秒> us after the request` | 当前版本不给还在等 ack 的槽写端点配置。判读方法与更多现象见[优先级带与调度属性的排障](../priority-bands/troubleshooting.md) |
+| 停设备时出现 `tdr: stop device while a TDR is still active (stage <u>, …): engine <ld>, TDR state cleared before teardown` | 正常：TDR 做了停止阶段但系统没调重启阶段就停设备，`RkgTdrAbandon` 把引擎收成 LOST、清 `Tdr.Active` | 前后的 `tdr:` 行 | 不用处理 |
+| 蓝屏 `0x139`（`KERNEL_SECURITY_CHECK_FAILURE`），参数 1 = 3（`LIST_ENTRY` 重复摘除），栈 `rk3588gpu!RkgSchedThreadMain` → `rk3588gpu!RkgHwqDrainSubmitLocked` → `rk3588gpu!RkgJobRetire` → 内联 `RemoveEntryList` → `FatalListEntryError` → `RtlFailFast`（`FAILURE_BUCKET_ID: 0x139_VRF_3_CORRUPT_LIST_ENTRY_rk3588gpu!RkgJobRetire`）；整卡复位的两个阶段都已走完 | 排空从硬件队列待发表摘作业时先用 `RemoveHeadList` 摘到本地批，`RkgJobRetire` 又无条件 `RemoveEntryList` 摘第二次；本地批上的链表项已经离开链表，第二次摘除触发链表的校验（VRF） | 小转储 `kd` 的 `kv` 与 `!analyze -v`；转储里作业的 `RKG_JOB.Link` 两个方向都指向排空的本地批（调度线程栈，例如 `ffffe80aa4c3e3f8`），`!pool <Link>` 显示 Special pool、tag `rRKG`；完整转储内存日志环最后一行是 `hwq: submission (progress fence …) on group … cs … dropped: … (cancel #n)` | 当前版本回收只接受已经离开链表的作业（`RkgHwqReclaimPlan` 的 `BATCH` / `NONE`），待发表上的作业由排空在 `SubLock` 下先摘到本地批；同一作业第二次回收写一行 `sched: job … not reclaimed: field RKG_JOB.Owner …`，按这一行查哪条路径重复处理 |
+| 硬件调度下整卡复位之后系统不调 `RestartFromTimeout`：`tdr: ResetFromTimeout done …` 与 `I ddi: ResetFromTimeout -> 0x00000000` 之后内核日志只剩每 60 s 一行 `load: busy 0 us` 与 `disp.irq: … present id …`，`present id` 不再变；随后关机报 `A system shutdown is in progress.(1115)` 并卡住（ssh 照常可用，`Get-CimInstance Win32_VideoController` 返回空），要断电重启 | 系统升级整卡复位（`ResetHwEngine` 回失败之后）进入的清理期走不完：清理期的分页没有作为提交送到驱动——驱动的 `BuildPagingBuffer` 记录建了（退役前成串的 `pg scanseg … -> record`；就绪后光圈映射走 `MAP_APERTURE_SEGMENT`）却没有跟着的 `submit to system context hw queue` 行，`RestartFromTimeout` 等不到清理期结束。停在哪一步的 OS 内部原因 `[推断]`：等待停在系统一侧的分页管线里 | 查内核日志：`ResetFromTimeout done` 之后有没有 `tdr: RestartFromTimeout done`；光圈映射记录（`MAP_APERTURE_SEGMENT`）之后有没有提交行；`ResetHwEngine` 是否回过 `STATUS_UNSUCCESSFUL`（升级的起点）。取一份 dxgkrnl 的 ETW（会话照 `tools/board/dflip-trace.ps1` 的 DxgKrnl 一路，拷回电脑用 `tracerpt` 解）：清理期第一笔分页入队（`VidMmOpInvalidateAllVirtualAddresses` 的 `PagingQueuePacket` Start）之后没有 Stop，就是停在这条管线上；`C:\Windows\LiveKernelReports\WATCHDOG\` 有没有当时的转储 | 判死原因 1 的注入已改走引擎级恢复（`ResetHwEngine` 在本 DDI 内自行复位），不再进入这条路径；再出现时保留日志与 ETW、按[整卡复位的清理期要走完](testing.md)的判据上板复判 |
+
+| 注入引擎超时（`gpudiag engine fault 1`）之后落盘日志停在 `I glb: init core_en_mask …`，之后没有 `ResumeHwEngine` 与 `tdr: RestartFromTimeout done`，同一文件接着是系统运行时间约 29 s 起的新一次开机 | `ResetHwEngine` 已做完并回成功；返回之后到 `ResumeHwEngine` 之前驱动报了节点 0 的 `MONITORED_FENCE_SIGNALED`，系统蓝屏 `0x119` 子类型 `0x10` 并重启。`glb: init` 是复位路径里最后一次同步落盘，之后的行只在内存日志环里 | 完整内核转储里的日志环（末行是 `system context submit fence …`）；小转储的蓝屏时刻与系统运行时间 | 当前版本在复位窗口里压住完成类上报（[硬件队列提交 › 引擎复位窗口里的上报](../hwq-submit/design.md#引擎复位窗口里的上报)）。判读全程见 [TDR 复位与重启的故障排查](../../recovery/tdr/troubleshooting.md) |
+| `I hwq: engine reset round <n> step <s> (<步骤名>): done in <us> us (limit <ms> ms)…` | 前 4 轮引擎复位的逐步进度，正常 | 最后一行的步骤号就是走到的那一步 | 不用处理。步骤表见 [TDR 复位与重启的设计 › 引擎复位 DDI 里的等待与上限](../../recovery/tdr/design.md#引擎复位-ddi-里的等待与上限) |
+| `W hwq: <入口>: reset window of node <n> was still open (no ResumeHwEngine): held <k> completion report(s) (…), dropped <m> engine timeout(s): the reset window was still open and the OS will not call ResumeHwEngine for it: closed, held reports discarded …` | `ResetHwEngine` 成功之后系统没有调 `ResumeHwEngine`，改走整卡复位或停设备；窗口在这里关掉，压住的上报丢弃 | `<入口>` 是 `ResetFromTimeout`、`StopDevice` 或 `StartDevice`；前面的 `ResetHwEngine` 行与这一行之间有没有 `resume hw engine` 行 | 整卡复位时 `RestartFromTimeout` 补报各节点的完成值；`I` 级的同一行（`held 0`）表示窗口开着但没有压住过上报 |
+| `W hwq: node 0 SUSPEND_CONTEXT_COMPLETED value 0 held: the OS checks the node reset state for this interrupt type too …`与随后的 `W hwq: suspend context <c> (group <g>, rt <p>, fence <f>): SUSPEND_CONTEXT_COMPLETED not sent: held by the engine reset window …` | 引擎复位窗口里的挂起完成被压住：窗口里上报会以 `0x119` 子类型 `0x10` 终止系统，组上已置待补报标记 | 两行之前有 `reset hw engine node 0: completion reports of this node are held until ResumeHwEngine`，之后有 `I hwq: resume hw engine node 0: …` 与补报行 | `resume hw engine node 0: reset window closed: <n> held SUSPEND_CONTEXT_COMPLETED report(s) replayed`；不报时同一行写原因（组已销毁、没有运行时句柄、句柄取错） |
+| `W hwq: resume hw engine node 0: reset window closed: HWQUEUE_PAGE_FAULTED va <va> (progress fence <f>, rt hw queue <p>, hw context <p>) held <k> time(s) not replayed: <原因>` | 窗口里压住的硬件队列页错误到补报时肇事对象已不在（队列已拆、上下文已销毁） | 同一窗口的 `W hwq: node 0 HWQUEUE_PAGE_FAULTED value <f> held …` 行与它的时间戳 | 已杀掉的组由系统的超时检测收尾；日志里不应出现 `0x119` |
+
+表中示例日志里的 `…` 是省略的决策号、路径或长度片段；内核日志原文在这些位置带 `(28 E…)` 一类的决策号，按相同的上下文匹配。

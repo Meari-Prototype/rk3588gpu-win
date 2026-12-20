@@ -1,0 +1,368 @@
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+; rk3588gpu.inf: RK3588 GPU, WDDM miniport (render and display) for ACPI\RKCP3005. ASCII only.
+; The comments in this file are intentionally in English: INF files stay ASCII.
+; The D3D12 UMD ships by default: the four rk3588gpu_umd12*.dll files are installed into %13%, and UserModeDriverName / UserModeDriverNameWow carry them as item 4 (the x86 entity serves 32-bit processes directly; the ARM64X shim covers native and x64 emulated processes).
+; tools\build.ps1 rewrites the DriverVer line
+; (yesterday's date) and the build version.
+; The D3D UMD (mesa d3d10umd, rk3588gpu_umd.dll) ships in this
+; package and runs from the DriverStore (%13%); UserModeDriverName points there. No
+; MinDxgKrnlVersion (not an INF directive).
+; The file shipped next to the UMD is the denylist rk_umd_deny.txt. The
+; UMD accepts every process by default and refuses only what this file lists (`*` denies
+; all, the recovery stop switch).
+; The UMD is three files. rk3588gpu_umd.dll (the registered name) is an ARM64X pure forwarder built by
+; umdfwd\build-umdfwd.ps1: in native ARM64 processes (dwm, WUDFHost, ...) every export forwards to
+; rk3588gpu_umd_arm64.dll (the mesa ARM64 UMD), in x64 emulated processes to rk3588gpu_umd_x64.dll (the same mesa
+; source built for x64). The loader finds both next to the forwarder because the D3D runtime loads the UMD with
+; LOAD_WITH_ALTERED_SEARCH_PATH, so all three must sit in the same %13% folder.
+; A fourth file rk3588gpu_umd_x86.dll (the same mesa source built for 32-bit x86) is what UserModeDriverNameWow
+; names: 32-bit (WoW64) processes read that value and load an x86 image directly (no forwarder). It sits in the same
+; %13% folder (DriverStore is not redirected for WoW64; in-box style: Intel DCH INF UMWow files also go to 13) and finds
+; rk_umd_deny.txt next to itself like the other UMDs.
+; The Vulkan/OpenGL ICD set is multi-arch the same way. The two registered names vulkan_panfrost.dll and
+; libgallium_wgl.dll are ARM64X pure forwarders (umdfwd\build-umdfwd.ps1 via mesa\package.ps1 -WithX64): the native
+; view forwards to *_arm64.dll, the ARM64EC view to *_x64.dll, both next to them in %13%. Four more files ship:
+; vulkan_panfrost_x86.dll and libgallium_wgl_x86.dll (32-bit entities; a 32-bit process cannot load an ARM64X image)
+; and panfrost_icd.i686.json (the x86 ICD manifest, library_path .\vulkan_panfrost_x86.dll - tools\build.ps1 rewrites
+; it; the file name differs from the aarch64 manifest so the Vulkan loader does not dedup the two). The four *Wow
+; values below name the x86 json / dll with the same %13% full-path shape as UserModeDriverNameWow; the 64-bit values
+; above them are unchanged (native ARM64 and x64 emulated processes keep loading the forwarders).
+; No CopyToVmOverwrite / CopyToVmWhenNewer: the whole folder is copied to the guest
+; HostDriverStore by tools\virt\new-guest-vm.ps1 -Stage Disk, and the guest translates the %13%
+; full paths above to that copy. Every ICD and UMD is reached through those values, so no file
+; needs to sit in the guest System32 or SysWOW64. The three loaders (vulkan-1.dll, opengl32.dll,
+; OpenCL.dll) ship with Windows and are not in this package, so there is nothing to copy either.
+; Same _HID as the KMDF archive package and the MCDM variant: switching is always explicit (force-update).
+; The hardware MJPEG decoder MFT ships in this package: its four files are in [SourceDisksFiles] and
+; [Gpu_CopyFiles] and its transform key, category key and COM classes are written under the adapter
+; software key below. The four video patent switches (VideoDecodeH264, VideoDecodeHevc, VideoEncodeH264,
+; VideoEncodeHevc) are not written: a user-mode driver counts a missing value (or any value other than 1) as
+; off, so H.264 and HEVC stay off until an administrator sets them. The hardware encoder MFT is added
+; only by tools\build.ps1 -WithHmft;
+; without it [Hmft_Device_DelReg] removes its keys.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Display
+ClassGuid   = {4D36E968-E325-11CE-BFC1-08002BE10318}
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588gpu.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir         = 13                      ; driver store (run from there); the firmware goes here too
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+rk3588gpu.sys  = 1
+mali_csffw.bin = 1                               ; firmware in the package; installed into %13% (build.ps1 copies firmware\mali_csffw.bin)
+rk3588gpu_umd.dll = 1                            ; D3D UMD; ARM64X forwarder (umdfwd\build-umdfwd.ps1)
+rk3588gpu_umd_arm64.dll = 1                      ; ARM64 UMD (mesa\out\*-x4umd\arm64\rk3588gpu_umd.dll, renamed)
+rk3588gpu_umd_x64.dll   = 1                      ; x64 UMD (mesa\out\*-x4umd\x64\rk3588gpu_umd_x64.dll)
+rk3588gpu_umd_x86.dll   = 1                      ; x86 UMD (mesa\out\*-x4umd\x86\rk3588gpu_umd_x86.dll)
+rk_umd_deny.txt  = 1                            ; UMD process denylist (build.ps1 writes the comment header; every process is accepted by default)
+vulkan_panfrost.dll = 1                          ; PanVK ICD dll; ARM64X forwarder (native -> _arm64, EC view -> _x64)
+panfrost_icd.aarch64.json = 1                    ; DriverStore variant - library_path .\vulkan_panfrost.dll (build.ps1 rewrites)
+libgallium_wgl.dll = 1                           ; Mesa OpenGL ICD dll (zink over PanVK); ARM64X forwarder
+vulkan_panfrost_arm64.dll = 1                    ; ARM64 Vulkan entity (forward target of the native view)
+vulkan_panfrost_x64.dll   = 1                    ; x64 Vulkan entity (forward target of the ARM64EC view)
+vulkan_panfrost_x86.dll   = 1                    ; x86 Vulkan entity (the i686 json's library_path names it)
+libgallium_wgl_arm64.dll = 1                     ; ARM64 OpenGL entity (forward target of the native view)
+libgallium_wgl_x64.dll   = 1                     ; x64 OpenGL entity (forward target of the ARM64EC view)
+libgallium_wgl_x86.dll   = 1                     ; x86 OpenGL entity (OpenGLDriverNameWow below)
+panfrost_icd.i686.json   = 1                     ; x86 ICD manifest - library_path .\vulkan_panfrost_x86.dll (build.ps1 rewrites)
+libvulkan_panfrost.so    = 1                     ; Linux guest ICD payload (AArch64 ELF; Windows never loads it)
+panfrost_icd.linux.aarch64.json = 1              ; Linux guest ICD manifest (library_path /usr/lib/libvulkan_panfrost.so)
+libEGL.so.1              = 1                     ; Linux guest GL payload: EGL with the surfaceless platform (AArch64 ELF; Windows never loads it)
+libGLESv2.so.2           = 1                     ; Linux guest GL payload: OpenGL ES 2 entry points
+libgallium-26.0.8.so     = 1                     ; Linux guest GL payload: gallium with zink; the name carries the mesa version, change it with mesa
+glprobe-linux            = 1                     ; Linux guest GL payload: GL probe program (AArch64 ELF)
+RusticlOpenCL.dll = 1                            ; OpenCL ICD name: ARM64X code shim (native view -> _arm64, ARM64EC view -> _x64)
+RusticlOpenCL_arm64.dll = 1                      ; ARM64 OpenCL entity (rusticl on panfrost; the native view's forward target)
+RusticlOpenCL_x64.dll   = 1                      ; x64 OpenCL entity (same source built for x64; the ARM64EC view's forward target)
+RusticlOpenCL_x86.dll   = 1                      ; x86 OpenCL entity, named by OpenCLDriverNameWow (a 32-bit process loads it directly)
+rk3588gpu_mjpgdec.dll       = 1                  ; hardware MJPEG decoder MFT; ARM64X code shim (umdfwd\build-umdfwd.ps1)
+rk3588gpu_mjpgdec_arm64.dll = 1                  ; ARM64 MFT entity; the shim's native view loads it from the same %13% folder
+rk3588gpu_mjpgdec_x64.dll   = 1                  ; x64 MFT entity; the shim's ARM64EC view loads it from the same %13% folder
+rk3588gpu_mjpgdec_x86.dll   = 1                  ; x86 MFT entity; InprocServer32 of the 32-bit COM class names it (no shim)
+rk3588gpu_umd12.dll = 1
+rk3588gpu_umd12_arm64.dll = 1
+rk3588gpu_umd12_x64.dll = 1
+rk3588gpu_umd12_x86.dll = 1
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...16299
+
+[Meari.NTARM64.10.0...16299]
+%Gpu.DeviceDesc% = Gpu_Device, ACPI\RKCP3005
+
+[Gpu_Device.NT]
+FeatureScore = 0xD1                              ; IHV display driver score; HLK "driver run from store and versioning" accepts only D1 / D0 / CF
+CopyFiles    = Gpu_CopyFiles
+AddReg       = Gpu_Software_AddReg
+AddReg       = Mjpgdec_Device_AddReg,Mjpgdec_WowDevice_AddReg
+; HardwareInformation.* (the adapter name and chip name dxdiag and D3DKMTQueryAdapterInfo
+; ADAPTERREGISTRYINFO report) goes on this adapter's software key: an AddReg section that this DDInstall
+; section refers to writes its HKR to the device software key, not to the hardware key. See
+; [Gpu_HardwareInformation_AddReg] below for where the values belong and why.
+AddReg       = Gpu_HardwareInformation_AddReg
+DelReg       = Hmft_Device_DelReg
+
+[Gpu_CopyFiles]
+rk3588gpu.sys
+mali_csffw.bin                                   ; firmware next to the .sys in %13%; the KMD finds it through the service ImagePath
+rk3588gpu_umd.dll                                ; loaded by the D3D runtime from %13% (UserModeDriverName below)
+rk3588gpu_umd_arm64.dll                          ; forward target of the ARM64 view (same folder)
+rk3588gpu_umd_x64.dll                            ; forward target of the x64 / ARM64EC view (same folder)
+rk3588gpu_umd_x86.dll                            ; loaded by 32-bit (WoW64) processes from %13% (UserModeDriverNameWow below)
+rk_umd_deny.txt                                 ; the UMD reads it next to its own DLL (GetModuleFileName of the DLL)
+vulkan_panfrost.dll                              ; loaded by the Vulkan loader from %13% (VulkanDriverName below); ARM64X forwarder
+panfrost_icd.aarch64.json                        ; the loader resolves library_path next to this JSON in %13%
+libgallium_wgl.dll                               ; loaded by system opengl32 from %13% (OpenGLDriverName below); ARM64X forwarder
+vulkan_panfrost_arm64.dll                        ; forward target of the native view (same folder)
+vulkan_panfrost_x64.dll                          ; forward target of the x64 / ARM64EC view (same folder)
+vulkan_panfrost_x86.dll                          ; loaded by 32-bit (WoW64) processes via the i686 json (VulkanDriverNameWow below)
+libgallium_wgl_arm64.dll                         ; forward target of the native view (same folder)
+libgallium_wgl_x64.dll                           ; forward target of the x64 / ARM64EC view (same folder)
+libgallium_wgl_x86.dll                           ; loaded by system opengl32 from %13% (OpenGLDriverNameWow below)
+panfrost_icd.i686.json                           ; the 32-bit loader resolves library_path next to this JSON in %13%
+libvulkan_panfrost.so                            ; payload for the Linux guest only - no AddReg value names it, Windows never loads it
+panfrost_icd.linux.aarch64.json                  ; payload only - the guest loader reads it from /usr/share/vulkan/icd.d
+libEGL.so.1                                      ; Linux guest GL payload - install-panvk-linux.ps1 -WithGl copies it to /usr/lib/rk3588gpu-gl
+libGLESv2.so.2                                   ; Linux guest GL payload - same target folder
+libgallium-26.0.8.so                             ; Linux guest GL payload - same target folder
+glprobe-linux                                    ; Linux guest GL payload - installed as /usr/local/bin/glprobe-linux
+RusticlOpenCL.dll                                ; OpenCL: loaded by the loader from %13% (OpenCLDriverName below); ARM64X code shim
+RusticlOpenCL_arm64.dll                          ; OpenCL: the shim's native view loads it from the same %13% folder
+RusticlOpenCL_x64.dll                            ; OpenCL: the shim's ARM64EC view loads it from the same %13% folder
+RusticlOpenCL_x86.dll                            ; OpenCL: loaded by 32-bit (WoW64) processes from %13% (OpenCLDriverNameWow below)
+rk3588gpu_mjpgdec.dll                            ; MJPEG decoder MFT shim; InprocServer32 names it (installed into %13%)
+rk3588gpu_mjpgdec_arm64.dll                      ; forward target of the shim's native view (same folder)
+rk3588gpu_mjpgdec_x64.dll                        ; forward target of the shim's ARM64EC view (same folder)
+rk3588gpu_mjpgdec_x86.dll                        ; loaded by 32-bit (WoW64) processes from %13% (32-bit COM class)
+rk3588gpu_umd12.dll
+rk3588gpu_umd12_arm64.dll
+rk3588gpu_umd12_x64.dll
+rk3588gpu_umd12_x86.dll
+
+[Gpu_Software_AddReg]
+; Adapter software key (Class\{4d36e968-...}\000N).
+; Without UserModeDriverName dxgkrnl fails AddAdapter with
+; STATUS_OBJECT_NAME_NOT_FOUND (0xC0000034, DxgKrnl event 549) for a Display-class adapter; the MCDM variant does not
+; need it. The values are the real UMD in the DriverStore, full path, REG_MULTI_SZ with 3 equal
+; entries (the 3rd is the D3D11 one; the same shape as in-box vendor drivers on 26100).
+; "%13%\file" expands to the FileRepository path at install time (same mechanism as
+; VulkanDriverName below). No NOCLOBBER on purpose: every install / upgrade rewrites them to the new
+; package's FileRepository folder. The UMD accepts every
+; process by default and refuses only the ones listed in rk_umd_deny.txt next to the DLL.
+; The registered name stays on the forwarder; x64 emulated processes are 64-bit and read UserModeDriverName.
+; The Wow value is only for 32-bit x86 processes, which cannot load an ARM64X image: it names the x86 UMD
+; (full DriverStore path, 3 equal entries like the native value). UserModeDriverName is unchanged. An older package
+; installed over this one writes the forwarder back here (32-bit processes fall back to WARP).
+HKR,,UserModeDriverName,0x00010000,"%13%\rk3588gpu_umd.dll","%13%\rk3588gpu_umd.dll","%13%\rk3588gpu_umd.dll","%13%\rk3588gpu_umd12.dll"
+HKR,,UserModeDriverNameWow,0x00010000,"%13%\rk3588gpu_umd_x86.dll","%13%\rk3588gpu_umd_x86.dll","%13%\rk3588gpu_umd_x86.dll","%13%\rk3588gpu_umd12_x86.dll"
+; The Vulkan/OpenGL ICD values are registered on this adapter's software key. dxgkrnl answers the OpenGL
+; query from a render-only or full-display adapter's own software key and skips a display-only KMDOD's entirely,
+; so the values must sit on THIS adapter for both display paths (system opengl32 reads them
+; once at adapter init; a value change needs a GPU device restart). OpenGLFlags = 1 makes the runtime call
+; glFinish before SwapBuffers; bit 1 is not decided.
+; "%13%\file" expands to the FileRepository path at install time, same mechanism as UserModeDriverName. The ICD
+; trio is copied to %13% by Gpu_CopyFiles above; the JSON name must equal the Khronos-key copy (the loader dedups
+; Khronos entries by JSON file name) and its library_path stays the driver-store form .\vulkan_panfrost.dll
+; (build.ps1 rewrites it). The values are registered once, on this adapter only.
+; VulkanDriverName is REG_SZ (flag 0x00000000) with one manifest path, the type NVIDIA and Intel use. In a Hyper-V
+; guest with GPU paravirtualization the D3DKMT registry query of a REG_MULTI_SZ value looks for the end of the list
+; in the output buffer of the caller, so text an earlier query left there is counted as more strings. The value
+; then grows from one query to the next, and the Vulkan loader, which allocates only the size of its first answer,
+; repeats the query without end and the program never returns. A REG_SZ value does not grow this way. The Vulkan
+; loaders of the host and of the guest (ARM64, x64, x86) query REG_MULTI_SZ first, then REG_SZ, and take the one
+; path of a REG_SZ value.
+HKR,,VulkanDriverName,0x00000000,"%13%\panfrost_icd.aarch64.json"
+HKR,,OpenGLDriverName,0x00000000,"%13%\libgallium_wgl.dll"
+HKR,,OpenGLVersion,0x00010001,2
+HKR,,OpenGLFlags,0x00010001,1
+; The four *Wow values are what 32-bit (WoW64) processes read (dxgkrnl answers OpenGLDriverNameWow /
+; OpenGLVersionWow / OpenGLFlagsWow for them, the 32-bit Vulkan loader reads VulkanDriverNameWow).
+; A 32-bit process cannot load an ARM64X image, so they name the
+; x86 entity / manifest directly, in the same %13% full-path shape as UserModeDriverNameWow above. VulkanDriverNameWow
+; names the x86 ICD json (its library_path stays the driver-store form .\vulkan_panfrost_x86.dll, build.ps1 rewrites
+; it); the json file name differs from the aarch64 one so the Vulkan loader does not dedup them. Types and data
+; mirror the four 64-bit values above; those stay unchanged for native ARM64 and x64 emulated processes.
+; VulkanDriverNameWow is REG_SZ for the same reason as VulkanDriverName above.
+HKR,,VulkanDriverNameWow,0x00000000,"%13%\panfrost_icd.i686.json"
+HKR,,OpenGLDriverNameWow,0x00000000,"%13%\libgallium_wgl_x86.dll"
+HKR,,OpenGLVersionWow,0x00010001,2
+HKR,,OpenGLFlagsWow,0x00010001,1
+; OpenCL registration. The Khronos ICD loader ships with Windows: System32 holds an ARM64X image (native
+; ARM64 and x64 emulated processes both use it) and SysWOW64 holds the x86 one. This package carries no
+; loader and copies nothing into either system directory; the files above stay in %13% and the loader
+; finds them through these two values. Both values are REG_MULTI_SZ with one entry: the device manager
+; and D3DKMT loader paths both read that type and skip a device whose value has any other type.
+; The 64-bit value names the ARM64X shim, whose native view loads RusticlOpenCL_arm64.dll and whose
+; ARM64EC view loads RusticlOpenCL_x64.dll from the same %13% folder. A 32-bit process cannot load an
+; ARM64X image, so the Wow value names the x86 entity directly. "%13%\file" expands like the values above.
+HKR,,OpenCLDriverName,0x00010000,"%13%\RusticlOpenCL.dll"
+HKR,,OpenCLDriverNameWow,0x00010000,"%13%\RusticlOpenCL_x86.dll"
+; Video patent switches, read by the user-mode drivers (D3D11 video, D3D12 video, Vulkan video) from this
+; adapter software key: REG_DWORD VideoDecodeH264, VideoDecodeHevc, VideoEncodeH264, VideoEncodeHevc; only the
+; value 1 counts as enabled, a missing value counts as off. H.264 and HEVC are covered by patent licensing, so
+; this package does not write them and the four capabilities are off after installation; an administrator who
+; holds the rights sets a value to 1 to turn the capability on (no GPU device restart needed).
+
+[Hmft_Device_DelReg]
+; Remove the encoder MFT registration a package built with -WithHmft left under the adapter software key: an
+; overwrite install keeps the old AddReg keys, and the leftover transform keys keep the MFTs listed while activation
+; fails. One line per key, and a COM class key line takes the whole class key with it, InprocServer32 and
+; ThreadingModel included: that is what the 32-bit view measured on the board (one line per
+; class key under Classes\WOW6432Node\CLSID, every class key gone), while the 64-bit view, which listed
+; Classes\CLSID\{...}\InprocServer32 before its class key, kept the class key. Do not put a subkey in front of
+; its parent here. The empty parent keys (MediaFoundation, Transforms, the category key, Classes\CLSID,
+; Classes\WOW6432Node\CLSID) stay: other components may own entries there, and an empty key lists no MFT. Both
+; views carry one COM class key per codec - Classes\CLSID for 64-bit, Classes\WOW6432Node\CLSID for 32-bit.
+; tools\build.ps1 -WithHmft drops the DelReg line of [Gpu_Device.NT], so a package with the MFTs never runs this
+; section.
+HKR,MediaFoundation\Transforms\Categories\f79eac7d-e545-4387-bdee-d647d7bde42a\8994db7c-288a-4c62-a136-a3c3c2a208a8
+HKR,MediaFoundation\Transforms\Categories\f79eac7d-e545-4387-bdee-d647d7bde42a\e7ffb8eb-fa0b-4fb0-acdf-1202f663cde5
+HKR,MediaFoundation\Transforms\8994db7c-288a-4c62-a136-a3c3c2a208a8
+HKR,MediaFoundation\Transforms\e7ffb8eb-fa0b-4fb0-acdf-1202f663cde5
+HKR,Classes\CLSID\{8994DB7C-288A-4C62-A136-A3C3C2A208A8}
+HKR,Classes\CLSID\{E7FFB8EB-FA0B-4FB0-ACDF-1202F663CDE5}
+HKR,Classes\WOW6432Node\CLSID\{8994DB7C-288A-4C62-A136-A3C3C2A208A8}
+HKR,Classes\WOW6432Node\CLSID\{E7FFB8EB-FA0B-4FB0-ACDF-1202F663CDE5}
+
+; HardwareInformation.* on the adapter SOFTWARE key. HKR in an AddReg section referred to from a
+; DDInstall section is the device's software key, HKLM\SYSTEM\CurrentControlSet\Control\Class\
+; {4d36e968-...}\000N - not the hardware key (...\Enum\ACPI\RKCP3005\<instance>). dxgkrnl answers
+; D3DKMTQueryAdapterInfo(ADAPTERREGISTRYINFO) - the strings dxdiag shows as Name, Chip type, DAC type
+; and BIOS - from these value names.
+; Where they belong, read off a Windows 11 host (read only; docs\kmd\diagnostics\registry\reference.md):
+; its two display adapters (NVIDIA GeForce RTX 4070 SUPER, Intel UHD Graphics 770) keep all five values
+; on this same software key AND on its Control\Video\{GUID}\000N mirror - the two keys list 66
+; identical values and subkeys, and that Video key is the one dxgkrnl hands the KMD as
+; DXGK_DEVICE_INFO.DeviceRegistryPath - while under Enum\PCI\<device>\<instance> neither of them has a
+; single HardwareInformation value. Both host KMDs write the five at start (neither iigd_dch.inf nor
+; nv_dispig.inf mentions HardwareInformation), but writing them from this INF puts them on the same
+; key at install time and needs no KMD code.
+; The hardware-key section this INF carried before is gone: with all five values present there the
+; board still answered 0xC0000033 (STATUS_OBJECT_NAME_INVALID), so dxgkrnl does not read them there
+; (readings in docs\virtualization\linux-guest\wsl-probe\reference.md).
+; Types follow the same INFs: the four strings are REG_MULTI_SZ (0x00010000) with one string,
+; qwMemorySize is REG_QWORD (0x000B0001: registry type 11 in the high word, bit 0 set) in bytes.
+; Those two host drivers differ here - NVIDIA writes the four as REG_SZ, Intel as REG_BINARY holding
+; UTF-16 - so dxgkrnl reads the value as a string whatever the type; 0x00010000 is the type this
+; package already uses for UserModeDriverName and infverif /w accepts it.
+; Values: "RK3588 Mali-G610 GPU" is the adapter name this driver has always been described by (the
+; package used to say "RK3588 Mali-G610 GPU (WDDM render-only)"; [Strings] Gpu.DeviceDesc is the
+; short form "RK3588 GPU"); "Mali-G610 MC4" is the GPU name the board reports through its own
+; Vulkan device line (Mali-G610, 4 cores; the KMD expects GPU_EXPECT_ID 0xA8670005 = Mali-G610 r0p0,
+; driver\regs.h). "Internal" is the DAC of a display controller inside the SoC: there is no RAMDAC.
+; BiosString names the firmware blob the KMD loads from %13% (mali_csffw.bin, Gpu_CopyFiles above)
+; because the board has no option ROM. qwMemorySize is the aperture segment the KMD reports,
+; 1 GiB (RKG_DISP_APERTURE_SEG_SIZE_READY = 0x40000000, driver\dispout_calc.h; the only segment,
+; driver\qai.c RkgQaiQuerySegment4); the adapter owns no memory, it all comes from system memory.
+; The five bytes below are that constant little-endian; test\kshim\test_inf_hardwareinfo.c checks them
+; against driver\dispout_calc.h and checks the four strings with their types.
+
+[Gpu_HardwareInformation_AddReg]
+HKR,,HardwareInformation.AdapterString,0x00010000,"RK3588 Mali-G610 GPU"
+HKR,,HardwareInformation.ChipType,0x00010000,"Mali-G610 MC4"
+HKR,,HardwareInformation.DacType,0x00010000,"Internal"
+HKR,,HardwareInformation.BiosString,0x00010000,"mali_csffw.bin"
+HKR,,HardwareInformation.qwMemorySize,0x000B0001,00,00,00,40,00,00,00,00
+
+[Gpu_Device.NT.Services]
+AddService = rk3588gpu, 0x00000002, Gpu_Service  ; SPSVCINST_ASSOCSERVICE
+
+[Gpu_Service]
+DisplayName    = %Gpu.SvcDesc%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START (WDDM display drivers start on demand)
+ErrorControl   = 0               ; SERVICE_ERROR_IGNORE (render-only: failure must not escalate)
+LoadOrderGroup = Video
+ServiceBinary  = %13%\rk3588gpu.sys
+AddReg         = Gpu_Service_AddReg
+DelReg         = Gpu_Service_DelReg
+
+[Gpu_Service_AddReg]
+; Service key Parameters (LiveLog). FirmwarePath is not written: the firmware ships in
+; the driver store next to rk3588gpu.sys and the KMD finds it from this service's ImagePath.
+; LiveLog is the kernel log switch: 0 = the KMD writes no log file (the release default, no file is
+; written under the fixed path on C:), 1 = the ring is written to the log directory. The board install
+; scripts (tools\install-gpu.ps1 and tools\install-resident.ps1) write 1 before the device starts.
+; Parameters\DiagPhysAccess is deliberately not written here: the KMD accepts escape codes 0x811
+; (READ_PHYS) and 0x812 (WRITE_PHYS) only when that value reads back as REG_DWORD 1, so a release install
+; has both refused. The board install scripts write 1 before the device starts.
+HKR,Parameters,LiveLog,0x00010003,0                                                       ; REG_DWORD 0, keep existing value
+; User-facing switches: the defaults of this driver build, so that a fresh install has them in the
+; service Parameters key instead of only in the code. 0x00010003 = REG_DWORD, no clobber: an existing
+; value (an administrator setting or the board install scripts) survives an upgrade. The KMD reads
+; these values at driver load or at device start; the values it writes back itself (one-shot switch 2
+; written back as 0, SavedLog) live in the driver's persistent state key, which is read first.
+HKR,Parameters,GpuDisplay,0x00010003,1                                                    ; display on, 0 = render-only
+HKR,Parameters,PostComp,0x00010003,0                                                      ; post-composition scaling off
+HKR,Parameters,HwSch,0x00010003,1                                                         ; hardware scheduling reported on, 0 = off
+HKR,Parameters,HwFlipQueue,0x00010003,0                                                   ; hardware flip queue off
+HKR,Parameters,Vrr,0x00010003,1                                                           ; variable refresh rate on, 0 = off
+HKR,Parameters,PeriodicFrame,0x00010003,1                                                 ; periodic frame notification on, 0 = off
+HKR,Parameters,GpuPv,0x00010003,1                                                         ; GPU paravirtualization on, 0 = off
+HKR,Parameters,GpuRtpm,0x00010003,0                                                       ; GPU runtime power off
+HKR,Parameters,VideoRtpm,0x00010003,2                                                     ; video runtime power: 2 (default) or 0 = driver managed, 1 = WDDM components
+HKR,Parameters,DisplayRtpm,0x00010003,0                                                   ; display runtime power off
+; Video unit switches: all ten unit switches are on by default (the four VEPU121 cores and the two RGA3 cores
+; share one switch each), so a fresh install decodes H.264/HEVC/AV1,
+; the legacy formats and JPEG, encodes H.264/HEVC and JPEG, and uses RGA3 and IEP2 without touching the
+; registry. No unit is powered on at device start: a unit is powered up the first time its node is used
+; (a video context is opened or the first job arrives) and powered down again when it goes idle, so the
+; 214 ms power-on chain stays off the boot path. Write 0 for one of these to keep that one unit off; the
+; code default is the same value (the unit descriptor's SwDefaultOn), so an absent value and a written 1
+; behave alike. VideoSramRcb and the per-core masks VideoJpegeCores, VideoRgaCores keep their own defaults.
+HKR,Parameters,VideoEnable,0x00010003,1                                                   ; vdec0 (VDPU381) on demand, 0 = off
+HKR,Parameters,VideoAv1,0x00010003,1                                                      ; AV1 (VDPU981) on demand, 0 = off
+HKR,Parameters,VideoEnc,0x00010003,1                                                      ; encoder core 0 (VEPU580) on demand, 0 = off
+HKR,Parameters,VideoDec1,0x00010003,1                                                     ; vdec1 (VDPU381-1) on demand, 0 = off
+HKR,Parameters,VideoEnc1,0x00010003,1                                                     ; encoder core 1 (VEPU580-1) on demand, 0 = off
+HKR,Parameters,VideoLegacy,0x00010003,1                                                   ; VDPU121 legacy decode on demand, 0 = off
+HKR,Parameters,VideoJpeg,0x00010003,1                                                     ; rkjpegd JPEG decode on demand, 0 = off
+HKR,Parameters,VideoJpege,0x00010003,1                                                    ; VEPU121 JPEG encode, 4 cores on demand, 0 = off
+HKR,Parameters,VideoRga,0x00010003,1                                                      ; RGA3, 2 cores on demand, 0 = off
+HKR,Parameters,VideoIep,0x00010003,1                                                      ; IEP2 on demand, 0 = off
+
+[Gpu_Service_DelReg]
+; Drop the old FirmwarePath default (\SystemRoot\System32\drivers\rk3588gpu\mali_csffw.bin), same as the MCDM
+; variant. This section runs on install and upgrade: the setupapi log shows
+; "{Add Service: rk3588gpu}", "Updated service 'rk3588gpu'." and "Service image path changed." - and
+; DelReg removes the value per INF semantics. Whether a board that had an older package really loses the value is not
+; verified yet. It works either way: the KMD treats the old default as "no override" and reads the driver store copy
+; next to rk3588gpu.sys. An administrator who wants a fixed path writes the value back by hand; the KMD then treats it
+; as an override.
+HKR,Parameters,FirmwarePath
+
+; Hardware MJPEG decoder MFT registration, written under the GPU adapter software key (HKR). [Gpu_Device.NT]
+; references both sections. The 64-bit view writes the transform key, the category key and the 64-bit COM
+; class; a 32-bit process reads the same <A>\MediaFoundation\Transforms key and activates the 32-bit COM
+; class under Classes\WOW6432Node\CLSID, which the second section writes. The section bodies are copied
+; verbatim from driver\rk3588gpu-mjpgdec-addreg.inf (mjpgtool inf generates it); keep the two in step.
+[Mjpgdec_Device_AddReg]
+HKR,Classes\CLSID\{830A10CD-3452-5E08-8D94-ECE6B4B9323C}\InprocServer32,,0x00000000,"%13%\rk3588gpu_mjpgdec.dll"
+HKR,Classes\CLSID\{830A10CD-3452-5E08-8D94-ECE6B4B9323C}\InprocServer32,ThreadingModel,0x00000000,"Both"
+HKR,MediaFoundation\Transforms\830a10cd-3452-5e08-8d94-ece6b4b9323c,,0x00000000,"RK3588 Hardware MJPEG Decoder MFT"
+HKR,MediaFoundation\Transforms\830a10cd-3452-5e08-8d94-ece6b4b9323c,InputTypes,0x00000001,76,69,64,73,00,00,10,00,80,00,00,AA,00,38,9B,71,4D,4A,50,47,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,MediaFoundation\Transforms\830a10cd-3452-5e08-8d94-ece6b4b9323c,OutputTypes,0x00000001,76,69,64,73,00,00,10,00,80,00,00,AA,00,38,9B,71,4E,56,31,32,00,00,10,00,80,00,00,AA,00,38,9B,71,76,69,64,73,00,00,10,00,80,00,00,AA,00,38,9B,71,59,55,59,32,00,00,10,00,80,00,00,AA,00,38,9B,71
+HKR,MediaFoundation\Transforms\830a10cd-3452-5e08-8d94-ece6b4b9323c,Attributes,0x00000001,41,46,4D,49,06,00,00,00,C8,4F,6B,20,F9,FC,51,4C,AF,E3,97,64,36,9E,33,A0,13,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,AC,66,B8,2F,78,B0,42,49,AB,6C,00,3D,05,CD,A6,74,1F,00,00,00,00,00,00,00,44,00,00,00,C8,00,00,00,CC,B0,EC,3A,5B,03,CC,4B,81,85,2B,8D,55,1E,F3,AF,1F,00,00,00,00,00,00,00,1A,00,00,00,0C,01,00,00,11,6A,47,53,13,3F,FB,49,AC,42,EE,27,33,C9,67,41,13,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,15,CB,A7,88,07,7B,34,4A,91,28,E6,4C,67,03,C4,D3,13,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,9A,69,1A,F8,9A,64,7D,49,8C,73,29,F8,FE,D6,AD,7A,13,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,52,00,4B,00,33,00,35,00,38,00,38,00,20,00,48,00,61,00,72,00,64,00,77,00,61,00,72,00,65,00,20,00,4D,00,4A,00,50,00,45,00,47,00,20,00,44,00,65,00,63,00,6F,00,64,00,65,00,72,00,20,00,4D,00,46,00,54,00,00,00,56,00,45,00,4E,00,5F,00,35,00,30,00,34,00,33,00,34,00,42,00,35,00,32,00,00,00
+HKR,MediaFoundation\Transforms\830a10cd-3452-5e08-8d94-ece6b4b9323c,MFTFlags,0x00010001,0x00000004
+HKR,MediaFoundation\Transforms\Categories\d6c02d4b-6833-45b4-971a-05a4b04bab91\830a10cd-3452-5e08-8d94-ece6b4b9323c,,0x00000010
+
+[Mjpgdec_WowDevice_AddReg]
+HKR,Classes\WOW6432Node\CLSID\{830A10CD-3452-5E08-8D94-ECE6B4B9323C}\InprocServer32,,0x00000000,"%13%\rk3588gpu_mjpgdec_x86.dll"
+HKR,Classes\WOW6432Node\CLSID\{830A10CD-3452-5E08-8D94-ECE6B4B9323C}\InprocServer32,ThreadingModel,0x00000000,"Both"
+
+[Strings]
+Provider       = "ROCK5T local"
+Mfg            = "Meari"
+DiskName       = "rk3588gpu"
+Gpu.DeviceDesc = "RK3588 GPU"
+Gpu.SvcDesc    = "RK3588 GPU"

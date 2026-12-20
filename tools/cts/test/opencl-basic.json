@@ -1,0 +1,8 @@
+{
+	"cmd": "C:\cts\basic\test_basic.exe",
+	"args": "",
+	"results": {
+		"global_linear_id": "pass",
+		"local_linear_id": "pass"
+	}
+}

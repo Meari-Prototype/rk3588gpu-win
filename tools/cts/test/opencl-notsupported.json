@@ -1,0 +1,7 @@
+{
+	"cmd": "C:\cts\api\test_api.exe",
+	"args": "",
+	"results": {
+		"consistency_missing_compiler": "skip"
+	}
+}

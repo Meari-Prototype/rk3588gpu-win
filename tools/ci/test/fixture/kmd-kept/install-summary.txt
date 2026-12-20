@@ -1,0 +1,16 @@
+== segment install
+PASS install.copy: package 30.0.1205.2245 already on the board (same build-info.txt): not copied again
+PASS install.round1: RESULT: OK
+PASS install.kmd: same (content e23ab039f106924d as installed-state.json, confirmed by package 30.0.1205.2147 on the device; keeps 30.0.1205.2147)
+PASS install.acpi: same (already the package table)
+PASS install.umd: ok
+PASS install.vmon: same (content 0c56eb18431de4d7 as installed-state.json, confirmed by package 30.0.1205.2047 on the device; keeps 30.0.1205.2047), enabled
+PASS install.hdmirx: same (content f450b4bcc925f45d as installed-state.json, confirmed by package 30.0.1205.820 on the device; keeps 30.0.1205.820)
+PASS install.hdmirxaud: same (content f2ad3e90b66d23a3 as installed-state.json, confirmed by package 30.0.1205.820 on the device; keeps 30.0.1205.820)
+CHECK install.pl330dma: not in the package
+CHECK install.rk3xi2c: not in the package
+CHECK install.kept: same content, previous version kept: kmd 30.0.1205.2147, vmon 30.0.1205.2047, hdmirx 30.0.1205.820, hdmirxaud 30.0.1205.820
+PASS install.gpu: GPU device problem code 0, status OK
+PASS install.events: no event 41/1001/6008 since the segment start (2026-12-05 22:54:48)
+== 10 PASS, 0 FAIL, 3 CHECK, 0 SKIP (logs/board/20261205-2254-install-30.0.1205.2245/install/summary.txt)
+== 10 PASS, 0 FAIL, 3 CHECK, 0 SKIP (logs/board/20261205-2254-install-30.0.1205.2245/summary.txt)

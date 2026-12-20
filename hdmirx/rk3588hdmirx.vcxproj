@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- rk3588hdmirx.vcxproj：HDMI 输入采集驱动（AVStream 小端口，WDM，链接 ks.lib 与 ksguid.lib，不用 KMDF）。
+     工程设置照 driver/rk3588gpu.vcxproj：仅 ARM64 Release 一档，/W4 /WX，警告视为错误，源码 UTF-8，
+     测试签名由 tools/build.ps1 用 signtool 完成（/p:SignMode=Off 时本工程不签）。
+     tools/build.ps1 传 /p:Rk3588HdmiRxVersion=a.b.c.d；没传时 0.0.0.0。同一个属性给 .rc 的版本资源（build.ps1 写进
+     INF 的 DriverVer 是同一个数）与 C 代码的版本（下面的 HrxWriteVersionHeader 目标生成的头 hrxversion_build.h）。 -->
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{496B17B2-5214-4682-A1CA-24A3DF7B7DB2}</ProjectGuid>
+    <RootNamespace>rk3588hdmirx</RootNamespace>
+    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
+    <ProjectName>rk3588hdmirx</ProjectName>
+  </PropertyGroup>
+  <!-- Rk3588HdmiRxVersion：build.ps1 传 /p:Rk3588HdmiRxVersion=a.b.c.d；没传时 0.0.0.0（版本进 .rc 的资源） -->
+  <PropertyGroup>
+    <Rk3588HdmiRxVersion Condition="'$(Rk3588HdmiRxVersion)' == ''">0.0.0.0</Rk3588HdmiRxVersion>
+  </PropertyGroup>
+  <!-- NuGet WDK/SDK：driver 靠 driver/Directory.Build.props 导入同一组包；本目录的清单没有该文件，
+       因此在本工程里直接导入（R5tPkg 与导入清单照 driver/Directory.Build.props）。四个包：
+       SDK 共享头（ks.h 在 shared）、x64 与 arm64 的 SDK、WDK（内核头与工具集）。 -->
+  <PropertyGroup>
+    <R5tPkg>$(MSBuildThisFileDirectory)..\..\if_re\packages\</R5tPkg>
+  </PropertyGroup>
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.x64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.arm64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.WDK.ARM64.10.0.26100.6584\build\native\Microsoft.Windows.WDK.arm64.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\obj\</IntDir>
+    <!-- 生成的版本头所在目录：在中间目录里，不在源码目录，不纳入版本管理 -->
+    <HrxVersionGenDir>$(IntDir)gen</HrxVersionGenDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WppEnabled>false</WppEnabled>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- SDK shared：ks.h 在 SDK 包的 shared 目录，WDK 包没有。防御性冗余，写法照 driver/rk3588gpu.vcxproj 的同名行。
+           HrxVersionGenDir：生成的版本头 hrxversion_build.h 所在目录 -->
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\c\Include\10.0.26100.0\shared;$(HrxVersionGenDir)</AdditionalIncludeDirectories>
+      <!-- 版本号不进 C 的预处理定义：编译命令行随版本号变化时，每个 .c 都重编。C 代码要的版本（hrx_diag.c 的
+           STATE 出参与 DriverEntry 日志行的版本串）在生成的头 hrxversion_build.h 里，只有 hrx_diag.c 包含它 -->
+    </ClCompile>
+    <Link>
+      <!-- AVStream：ks.sys 的内核接口在 ks.lib，GUID 在 ksguid.lib -->
+      <AdditionalDependencies>ks.lib;ksguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- .sys 的调试目录只记 PDB 文件名，不嵌本机绝对路径（照 driver/rk3588gpu.vcxproj） -->
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+    </DriverSign>
+    <!-- 版本资源（rk3588hdmirx.rc）的四段 = Rk3588HdmiRxVersion（build.ps1 写进 INF DriverVer 的同一版本） -->
+    <ResourceCompile>
+      <PreprocessorDefinitions>HRX_VER_A=$(Rk3588HdmiRxVersion.Split('.')[0]);HRX_VER_B=$(Rk3588HdmiRxVersion.Split('.')[1]);HRX_VER_C=$(Rk3588HdmiRxVersion.Split('.')[2]);HRX_VER_D=$(Rk3588HdmiRxVersion.Split('.')[3]);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="hrx.h" />
+    <ClInclude Include="hrx_calc.h" />
+    <ClInclude Include="hrx_conv.h" />
+    <ClInclude Include="hrx_neon_host.h" />
+    <ClInclude Include="hrx_regs.h" />
+    <ClInclude Include="hrx_diag.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="hrx_driver.c" />
+    <ClCompile Include="hrx_log.c" />
+    <ClCompile Include="hrx_diag.c" />
+    <ClCompile Include="hrx_hw.c" />
+    <ClCompile Include="hrx_signal.c" />
+    <ClCompile Include="hrx_dma.c" />
+    <ClCompile Include="hrx_conv.c" />
+    <ClCompile Include="hrx_conv_neon.c" />
+    <ClCompile Include="hrx_filter.c" />
+    <ClCompile Include="hrx_pin.c" />
+    <ClCompile Include="hrx_audio.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="rk3588hdmirx.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- SDK 的 targets（照 driver/Directory.Build.targets）：资源编译等目标在其中 -->
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.targets" />
+  <!-- 编译之前按 Rk3588HdmiRxVersion 写生成的版本头，写法与理由照 driver/rk3588gpu.vcxproj 的 RkgWriteVersionHeader：
+       内容不变时不写，版本号变了只重编 hrx_diag.c。不经 MSBuild 的单文件编译找不到这个头，hrx_diag.c 按 0.0.0.0 编。
+       头的各行不能含 ASCII 分号（MSBuild 的列表分隔符）。 -->
+  <Target Name="HrxWriteVersionHeader" BeforeTargets="ClCompile">
+    <ItemGroup>
+      <HrxVersionLine Include="// hrxversion_build.h：由 hdmirx\rk3588hdmirx.vcxproj 的 HrxWriteVersionHeader 目标按 Rk3588HdmiRxVersion 生成，不要手工修改。" />
+      <HrxVersionLine Include="#pragma once" />
+      <HrxVersionLine Include="#define HRX_VER_A $(Rk3588HdmiRxVersion.Split('.')[0])" />
+      <HrxVersionLine Include="#define HRX_VER_B $(Rk3588HdmiRxVersion.Split('.')[1])" />
+      <HrxVersionLine Include="#define HRX_VER_C $(Rk3588HdmiRxVersion.Split('.')[2])" />
+      <HrxVersionLine Include="#define HRX_VER_D $(Rk3588HdmiRxVersion.Split('.')[3])" />
+      <HrxVersionLine Include="#define HRX_VER_STR &quot;$(Rk3588HdmiRxVersion)&quot;" />
+    </ItemGroup>
+    <MakeDir Directories="$(HrxVersionGenDir)" />
+    <WriteLinesToFile File="$(HrxVersionGenDir)\hrxversion_build.h" Lines="@(HrxVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

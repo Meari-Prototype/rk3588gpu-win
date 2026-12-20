@@ -1,0 +1,52 @@
+# gpu-win/mesa/cross/opencl-rust-arm64.txt：OpenCL 档（rusticl）ARM64 交叉构建的叠加 cross file。
+# 文档：CMP-BLD-PROF
+#
+# 用法：mesa\build-opencl.ps1 -Arch arm64 先给 cross\aarch64-clangcl.txt 与 cross\build-x64-clangcl.txt，
+# 再用 --cross-file 叠加本文件（meson 支持多个 --cross-file，后面的文件覆盖它写到的项）。本文件只放
+# rusticl 才需要的项：Rust 编译器与目标、bindgen、静态 CRT 的编译开关、pkg-config 的 .pc 搜索目录。
+# 编译器、链接器、b_vscrt 与链接参数仍由 cross\aarch64-clangcl.txt 决定，本文件不重复。
+
+[constants]
+# 工具链根目录，版本与目录布局见 docs/compute/opencl-build/toolchain/README.md 的"构建环境"一节。
+# 缺省是仓库相邻的 tools-dl/opencl-toolchain：meson 读机器文件时把 DIRNAME 占位符换成本文件所在的目录
+# （mesa/cross），上三级是仓库的父目录。mesa\build-opencl.ps1 在构建目录的 meson-private 里另生成一份只写
+# toolchain 的机器文件，叠加在本文件之后，值取环境变量 RK3588GPU_TOOLS_DL（缺省 <仓库根>\..\tools-dl）下的
+# opencl-toolchain。meson 先合并全部机器文件的 [constants] 再逐项求值，同名项取后面文件的值，下面的 rustlld
+# 与 [properties] 的 pkg_config_libdir 随之改变。换位置时设环境变量，不改这里。
+toolchain = '@DIRNAME@' / '..' / '..' / '..' / 'tools-dl' / 'opencl-toolchain'
+# 链接 DLL 用的 LLD：工具链里 LLVM 20.1.8 x64 包的 lld-link.exe。本机是 x64 主机，arm64 目标也用这一份，
+# 与 cross\aarch64-clangcl.txt 用 VS 的 x64 llvm 目录同一个道理。版本 20.1.8 已含 raw-dylib 成员的修复，
+# 理由见 [binaries] 的 c_ld 注释。
+rustlld = toolchain / 'llvm-20.1.8-x64/clang+llvm-20.1.8-x86_64-pc-windows-msvc/bin/lld-link.exe'
+
+[binaries]
+# rustc 装在 %USERPROFILE%\.cargo\bin，不在 PATH，所以写名字靠 PATH 找（build-opencl.ps1 把那目录前插进 PATH）。
+# --target aarch64-pc-windows-msvc：交叉目标，Rust 1.91 起是一级目标。
+# -C target-feature=+crt-static：Rust 的 msvc 目标缺省用动态 CRT，加这一项改成静态 CRT。实测：不加时链出的
+# DLL 依赖 VCRUNTIME140.dll，加了之后不依赖任何 CRT 的 DLL，与 cross\aarch64-clangcl.txt 的 b_vscrt='mt' 同口径。
+rust = ['rustc', '--target', 'aarch64-pc-windows-msvc', '-C', 'target-feature=+crt-static']
+# rusticl 用 meson 的 rust.bindgen() 生成 OpenCL 绑定，mesa 用 find_program('bindgen') 找它（上游 meson.build 的 find_program(bindgen)）。
+# 写名字靠 PATH 查找（build-opencl.ps1 把 %USERPROFILE%\.cargo\bin 或 %CARGO_HOME%\bin 前插进 PATH，与 rustc 同口径）。
+bindgen = 'bindgen'
+# 本机没有 pkg-config 可执行文件，工具链里只有 .pc 文件（install\arm64\lib\pkgconfig 等）。这里写名字而不是绝对
+# 路径：交叉构建时 meson 只在机器文件里写了名字才去 PATH 找（programs.py:435 的 allow_default_for_cross），
+# build-opencl.ps1 在本进程 PATH 前插一个 pkg-config 替身。
+pkg-config = 'pkg-config'
+# mesa 在 Windows 上经 cmake 找 LLVM（上游 meson.build 找 LLVM 的那段），而交叉构建时 meson 同样只在机器文件里写了名字才找
+# cmake（dependencies/cmake.py 的 CMakeExecutor 用 allow_default_for_cross=False）。本机 CMake 在 VS BuildTools 下，不在 PATH。
+cmake = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+# DLL 目标换用 LLD 20.1.8，因为 VS 自带的 lld 19 解不了 rustc 的 staticlib：rustc 把 Rust std 的
+# raw-dylib 导入库当普通成员打进 librusticl.a（成员名形如 bcryptprimitives.dll），/WHOLEARCHIVE 把它
+# 拉进来后 lld-link 19 报
+# `lld-link: error: librusticl.a(bcryptprimitives.dll): .idata$4 should not refer to special section 0`。
+# LLVM 20 已修（llvm-project #122811、#123916），VS 2022 自带的仍是 19。工具链里的 LLVM 20.1.8 x64 包
+# 自带 lld-link.exe，直接用它，不另装。这一项必须写单个程序路径：写成带 -flavor 的数组时，meson 会把
+# 整个列表写进 CMake 的 CMAKE_LINKER，LLVM 的 cmake 查找因此失败
+# （`Dependency LLVM not found: Unable to obtain CMake system information`）。
+c_ld = rustlld
+cpp_ld = rustlld
+
+[properties]
+# LLVMSPIRVLib（20.1）、SPIRV-Tools（2026.4.1）、libclc（0.2.0）只有 .pc 文件，靠 pkg-config 找。
+# meson 把这一项设成 PKG_CONFIG_LIBDIR（pkgconfig.py:283-285）。机器文件逐行解析，数组要写在一行里。
+pkg_config_libdir = [toolchain / 'install/arm64/lib/pkgconfig', toolchain / 'install/libclc/share/pkgconfig']

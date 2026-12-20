@@ -1,0 +1,5 @@
+# 00_test_list.txt：单测用的三层清单的根层。gen-webgl-list.ps1 从这里开始递归展开。
+# 第一行是本层页面；第二行只在 2.0 及以上取到；第三行递归展开 conformance 层。
+conformance/top.html
+--min-version 2.0.0 conformance2/only-20.html
+conformance/00_test_list.txt

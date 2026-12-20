@@ -1,0 +1,31 @@
+# gpu-win/mesa/cross/i686-clangcl.txt：32 位 x86 交叉构建的 meson cross file。
+# 先运行 vcvarsall x64_x86，再同时使用 build-x64-clangcl.txt 描述构建机。
+# 编译与链接选项沿用 aarch64-clangcl.txt，避免引入 VC 运行库依赖并禁止函数地址合并。
+# 文档：VK
+
+[constants]
+llvm = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/Llvm/x64/bin'
+
+[binaries]
+c       = [llvm / 'clang-cl.exe', '--target=i686-pc-windows-msvc']
+cpp     = [llvm / 'clang-cl.exe', '--target=i686-pc-windows-msvc']
+c_ld    = llvm / 'lld-link.exe'
+cpp_ld  = llvm / 'lld-link.exe'
+ar      = llvm / 'llvm-lib.exe'
+windres = llvm / 'llvm-rc.exe'
+
+[built-in options]
+c_args   = ['/volatile:ms', '-Wno-pointer-arith', '-Wno-gnu-statement-expression', '-Wno-microsoft-anon-tag']
+cpp_args = ['/volatile:ms']
+b_vscrt       = 'mt'
+c_link_args   = ['/NODEFAULTLIB:libucrt.lib', 'ucrt.lib', '/OPT:REF', '/OPT:NOICF']
+cpp_link_args = ['/NODEFAULTLIB:libucrt.lib', 'ucrt.lib', '/OPT:REF', '/OPT:NOICF']
+
+[properties]
+needs_exe_wrapper = false
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'x86'
+cpu        = 'i686'
+endian     = 'little'

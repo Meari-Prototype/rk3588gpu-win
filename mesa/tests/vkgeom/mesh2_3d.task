@@ -1,0 +1,17 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_3d.task：task-3d 的任务段，1 个调用派生 (3,2,2) 个网格组。
+//
+// 一个任务工作组派生 12 个网格组，用三维组号核对 gl_WorkGroupID 与 gl_NumWorkGroups 的取法。
+// 这一项不传 payload：网格段只需要自己的组号。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_3d.task -o mesh2_3d_task.spv
+//   python ../tools/spv2h.py mesh2_3d_task.spv mesh2_3d_task_spv.h mesh2_3d_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 1) in;
+
+void
+main()
+{
+   EmitMeshTasksEXT(3u, 2u, 2u);
+}

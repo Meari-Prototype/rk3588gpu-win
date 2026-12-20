@@ -1,0 +1,33 @@
+// gpu-win/mesa/tests/vkgeom/mesh_perprim.mesh：mesh-perprim 的网格段，两个三角各一种每图元颜色。
+//
+// 4 个顶点组成 x[8,24) y[8,24) 的方块，两个三角共用对角线 0-2：图元 0 是 (0,1,2)，图元 1 是
+// (0,2,3)。颜色是每图元输出：图元 0 (200,40,40)、图元 1 (40,40,200)。编译命令同 mesh_tri.mesh
+// （.mesh 换成 mesh_perprim）。
+//
+// 网格段只写位置，不写每顶点输出颜色：片元段的输入是 perprimitiveEXT，两边只在这个 location 上匹配。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out perprimitiveEXT vec3 p_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4, 2);
+   const vec2 corner[4] = vec2[](vec2(8.0, 8.0), vec2(24.0, 8.0), vec2(24.0, 24.0), vec2(8.0, 24.0));
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = ndc(corner[gl_LocalInvocationIndex]);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+      p_col[0] = vec3(200.0 / 255.0, 40.0 / 255.0, 40.0 / 255.0);
+      p_col[1] = vec3(40.0 / 255.0, 40.0 / 255.0, 200.0 / 255.0);
+   }
+}

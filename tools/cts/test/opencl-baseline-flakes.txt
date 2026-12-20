@@ -1,0 +1,6 @@
+# [自测样本] 本文件除本行与下面一行，逐行取自 mesa 的 src/panfrost/ci/panfrost-g610-flakes.txt 原文。
+# 那一份里没有 OpenCL 的条目，用来核对 OpenCL 口径的 flakes 计数为 0。
+dEQP-VK.memory.pipeline_barrier.host_write_uniform_buffer.1048576
+dEQP-VK.memory.pipeline_barrier.host_write_uniform_texel_buffer.1048576
+dEQP-VK.memory.pipeline_barrier.host_write_vertex_buffer.1048576_vertex_buffer_stride_2
+dEQP-VK.memory.pipeline_barrier.transfer_dst_storage_texel_buffer.1048576

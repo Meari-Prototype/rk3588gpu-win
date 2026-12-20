@@ -1,0 +1,2 @@
+d3d12:511: Adapter: RK3588 Mali-G610 GPU, 50434b52:35303033.
+d3d12: 25 tests executed (0 failures, 0 successful todo, 0 skipped, 0 todo, 0 bugs).

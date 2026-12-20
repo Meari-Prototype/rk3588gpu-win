@@ -1,0 +1,7 @@
+case,result,seconds
+dEQP-VK.api.smoke.create_sampler,Pass,0.010
+dEQP-VK.api.smoke.create_shader,Pass,0.105
+dEQP-VK.api.smoke.triangle,Crash,
+dEQP-VK.api.smoke.asm_triangle,Crash,
+dEQP-VK.api.smoke.asm_triangle_no_opname,Crash,
+dEQP-VK.api.smoke.unused_resolve_attachment,Crash,

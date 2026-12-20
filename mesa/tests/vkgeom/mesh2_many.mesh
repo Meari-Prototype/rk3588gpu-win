@@ -1,0 +1,39 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_many.mesh：task-many 的网格段，4096 个网格组各盖住一个像素。
+//
+// 格子号 g 取 payload：盖住像素 (g % 64, g / 64)，颜色 ((37g) % 200 + 40, (11g) % 200 + 40,
+// 40 + 50 × (g / 1024))。每个网格组 4 个顶点 2 个三角盖住 1 个像素，4096 组铺满整幅画布。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_many.mesh -o mesh2_many_mesh.spv
+//   python ../tools/spv2h.py mesh2_many_mesh.spv mesh2_many_mesh_spv.h mesh2_many_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+taskPayloadSharedEXT uint pl_task;
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const uint g = pl_task;
+   const float x = float(g % 64u), y = float(g / 64u);
+   const vec3 col = vec3(float((37u * g) % 200u + 40u), float((11u * g) % 200u + 40u),
+                         float(40u + 50u * (g / 1024u))) / 255.0;
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(x, y) + corner[i]);
+   v_col[i] = col;
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

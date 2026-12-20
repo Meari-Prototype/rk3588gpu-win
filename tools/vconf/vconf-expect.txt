@@ -1,0 +1,1204 @@
+# H.264 的 SP 片：2 段，片头解析记 slice_type=3，按 unsupported 记
+JVT-AVC_V1/SP1_BT_A	unsupported	# slice_type=3 at decode index 0 (parser code 4)
+JVT-AVC_V1/sp2_bt_b	unsupported	# slice_type=3 at decode index 0 (parser code 4)
+# H.264 的 FMO：3 段，片头解析记 parser code 4，按 unsupported 记。切片组（num_slice_groups_minus1
+# 不为 0）的 PPS 语法能解析，解码侧按能力之外回 VPH_ERR_UNSUPPORTED：写表里没有切片组表，硬件
+# 按单个切片组写满整帧。依据 H.264 7.3.2.2 的切片组语法与参考解码器 MPP 的 h264d_slice.c
+# （pps->num_slice_groups_minus1 > 0 即拒绝）。
+JVT-AVC_V1/FM1_BT_B	unsupported	# slice_header=138 at decode index 0 (parser code 4)
+JVT-AVC_V1/FM1_FT_E	unsupported	# slice_header=93873 at decode index 0 (parser code 4)
+JVT-AVC_V1/FM2_SVA_C	unsupported	# slice_header=26 at decode index 0 (parser code 4)
+# H.264 的色度 4:2:2（非 8 位 4:2:0）：21 段，解码图拒绝 chroma_format_idc=2
+JVT-FR-EXT/FREXT1_TANDBERG_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/FREXT2_TANDBERG_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/FREXT3_TANDBERG_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR10_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR11_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR12_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR13_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR14_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR15_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR1_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR2_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR3_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR4_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR6_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR7_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR8_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FR9_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FREXT16_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FREXT17_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FREXT18_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+JVT-FR-EXT/Hi422FREXT19_SONY_A	unsupported	# frame 0: decode picture refused chroma_format_idc=2 (VPH_ERR_UNSUPPORTED)
+# HEVC 的宽或高 8440 超过库的上限：2 段，布局被拒（SIZE_MAX）
+JCT-VC-HEVC_V1/PICSIZE_A_Bossen_1	unsupported	# layout refused height=8440 (SIZE_MAX)
+JCT-VC-HEVC_V1/PICSIZE_B_Bossen_1	unsupported	# layout refused width=8440 (SIZE_MAX)
+# HEVC 的色度位深不同（亮度 10 位、色度 8 位）：1 段，库拒（BIT_DEPTH）
+JCT-VC-HEVC_V1/TSUNEQBD_A_MAIN10_Technicolor_2	unsupported	# library refused bit_depth_chroma_minus8=1 (BIT_DEPTH)
+# VP9 的宽或高小于 64：60 段，布局被拒（SIZE_MIN）
+VP9-TEST-VECTORS/vp90-2-02-size-08x08.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x10.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x16.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x18.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x32.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x34.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x64.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-08x66.webm	unsupported	# layout refused width=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x08.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x10.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x16.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x18.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x32.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x34.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x64.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-10x66.webm	unsupported	# layout refused width=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x08.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x10.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x16.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x18.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x32.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x34.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x64.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-16x66.webm	unsupported	# layout refused width=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x08.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x10.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x16.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x18.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x32.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x34.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x64.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-18x66.webm	unsupported	# layout refused width=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x08.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x10.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x16.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x18.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x32.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x34.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x64.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-32x66.webm	unsupported	# layout refused width=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x08.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x10.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x16.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x18.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x32.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x34.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x64.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-34x66.webm	unsupported	# layout refused width=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x08.webm	unsupported	# layout refused height=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x10.webm	unsupported	# layout refused height=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x16.webm	unsupported	# layout refused height=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x18.webm	unsupported	# layout refused height=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x32.webm	unsupported	# layout refused height=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-64x34.webm	unsupported	# layout refused height=34 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x08.webm	unsupported	# layout refused height=8 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x10.webm	unsupported	# layout refused height=10 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x16.webm	unsupported	# layout refused height=16 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x18.webm	unsupported	# layout refused height=18 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x32.webm	unsupported	# layout refused height=32 (SIZE_MIN)
+VP9-TEST-VECTORS/vp90-2-02-size-66x34.webm	unsupported	# layout refused height=34 (SIZE_MIN)
+# VP9 的 profile 1 与 3（4:2:2、4:4:4）：6 段，读不到 profile 之后的头（code 3）
+VP9-TEST-VECTORS/vp91-2-04-yuv422.webm	unsupported	# uncompressed header failed at profile=1 (code 3)
+VP9-TEST-VECTORS/vp91-2-04-yuv444.webm	unsupported	# uncompressed header failed at profile=1 (code 3)
+VP9-TEST-VECTORS-HIGH/vp93-2-20-10bit-yuv422.webm	unsupported	# uncompressed header failed at profile=3 (code 3)
+VP9-TEST-VECTORS-HIGH/vp93-2-20-12bit-yuv422.webm	unsupported	# uncompressed header failed at profile=3 (code 3)
+VP9-TEST-VECTORS-HIGH/vp93-2-20-10bit-yuv444.webm	unsupported	# uncompressed header failed at profile=3 (code 3)
+VP9-TEST-VECTORS-HIGH/vp93-2-20-12bit-yuv444.webm	unsupported	# uncompressed header failed at profile=3 (code 3)
+# VP9 的 12 位：1 段，库拒（BIT_DEPTH）
+VP9-TEST-VECTORS-HIGH/vp92-2-20-12bit-yuv420.webm	unsupported	# library refused BitDepthMinus8Luma=4 (BIT_DEPTH)
+# AV1 的宽或高小于 64：32 段，布局被拒（SIZE_MIN）
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x16	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x18	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x32	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x34	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x64	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-16x66	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x16	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x18	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x32	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x34	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x64	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-18x66	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x16	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x18	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x32	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x34	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x64	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-32x66	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x16	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x18	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x32	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x34	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x64	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-34x66	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-64x16	unsupported	# the library refused the buffer layout: height = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-64x18	unsupported	# the library refused the buffer layout: height = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-64x32	unsupported	# the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-64x34	unsupported	# the library refused the buffer layout: height = 34 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-66x16	unsupported	# the library refused the buffer layout: height = 16 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-66x18	unsupported	# the library refused the buffer layout: height = 18 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-66x32	unsupported	# the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-TEST-VECTORS/av1-1-b8-01-size-66x34	unsupported	# the library refused the buffer layout: height = 34 (SIZE_MIN)
+# AV1 的单色：2 段，序列头拒绝 mono_chrome=1
+AV1-TEST-VECTORS/av1-1-b10-24-monochrome	unsupported	# sequence header failed at mono_chrome=1
+AV1-TEST-VECTORS/av1-1-b8-24-monochrome	unsupported	# sequence header failed at mono_chrome=1
+# Argon 的单色序列（mono_chrome=1）：543 段，序列头拒绝 mono_chrome=1，整段不提交
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6097_8804_10466	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test27	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test15	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test14	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test44	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test24	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test38	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test22	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test16	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test51	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test48	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test18	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test25	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test55	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test17	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test13	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test45	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test31	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test47	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test30	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test34	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test21	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test36	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test41	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test49	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test23	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test12	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7328	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6935_9448_10117	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8592_9122	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7857	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10272_989	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7589	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9203	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5852	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7480_1508_9615	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test193_580_363	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7565	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7017	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6388_83	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5457_273_8703	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6553_1156_6021	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1734	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8876_3790_5870	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5787_1353_10447	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10571_10597_10562	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4419_104_3900	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6509	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10587	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6945_4902_8603	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10373_10136	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10262	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10684_10584	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7619_1359_7864	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10651	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10265_10066_9716	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2617	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11142	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8046_1530	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6471	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3071	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9092_2157_9918	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test334	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5644	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4208	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7175	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10202	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6498	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6312	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4918_4715_10166	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1216	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2890	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3105	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10506	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9011_5900_9105	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10355	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7528	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2499	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7820	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test622	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1511_10427	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test695_8460	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8061_10522_1700	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8732	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2309	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8854	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8857_6120_77	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4307_2942_1141	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8176	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9152_10302_6813	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4498	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10317_2362_9079	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1355_8630_8591	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9467_2695_8582	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6793	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7056	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10981_10589	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9379_7299	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test192_8154_5982	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9065_5010_10294	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10640	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20018	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test836_1358_1674	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7143_7865	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5420	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5817	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10570	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20047	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3787_8094_6150	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test68	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10197_10063	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10567_10791	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1157	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10843	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6617	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5421	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test92	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7257	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5944	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10537_4560	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4091	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8940	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10101_6947_3480	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7227_10418_542	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5619	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7233_448_7579	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11115_11036_11121	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test469	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6536	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7870_10283	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10561	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10792_10582_10779	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9170_9201_10495	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5844_7514	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9309	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8411	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7183	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6956	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3469	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10352_9453_8406	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11044_11059	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test414	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test660_3632_3408	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5257	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11176	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20049	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10770	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5843_56	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10235_6646_8041	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test291_8974	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9271	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6245	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test969	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7305_2802_1653	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7185	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10075	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5973	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3744	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test872	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5268_443	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10434_6644	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test926_3529_10074	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2686_10005	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6079	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10001	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9133	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9000_8273	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1441	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2136	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8776_5417_882	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test98	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8699_3575	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8795_4795	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10722_10822_10854	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4042_266_1378	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10542_7758_7677	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11022_11065_11078	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7365_1104_10164	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9821_1488_7138	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1023_2838_5793	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5777_7622	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9649_662_5717	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7190	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1168_6050_9589	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9932	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9486	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7813_4733	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3871	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9232_8726_9825	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5440	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5040_6921	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test157_1186_590	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20011	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5739	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7654	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5062_10236_10250	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test958	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2914	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8612	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5304_806_10022	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3641_10492_9882	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3881	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5390	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10407	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6448_4645_632	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3852_5617_9554	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10218_6914	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test14_257_1309	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5039	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9934_24	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test305_1904_8462	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10162_8919	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9960	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6211	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8880	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7771	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9849_1790_3936	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7218_705	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3359	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4825	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8531	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6896	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4877_9401_10503	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test356	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6753	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9798_8771_9190	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8010	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2332	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5928_2983	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8002_1642_2527	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7250_7665_8566	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5509_6542	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3431	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9606_10246_6502	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5997	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10054_5951	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10982_10568	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test118	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8103_10321_10481	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3648_7866	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9703	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10901_10579_10569	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6454_8122_10417	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5580_8180_5415	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2781	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9355	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test126_5719_1296	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3686	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1260_7100	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3399	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1650_4768	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1462_9158	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11168_11073	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test553_125	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test712_8887	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5384	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6466_277_8107	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test817_869	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9383	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9793	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6491	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9354_2	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test700_9891_10448	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6320	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11117	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5411_5433	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1246_8714_9330	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20040	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11107_11171_11119	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test488	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6273	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test401_978_90	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9248	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10386	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8183_3880_4812	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10179	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test937	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7116	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7230	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9220_3973	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10572	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7043	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3718	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6308	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7225_8111	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7403_6623	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2343_7105_1235	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5403_5504	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4984	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6970_5370	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4207	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10198_2305	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11174	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11144_11035_11111	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20004	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3807	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test97_173	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10204	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5297	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7361	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3127_1829_1297	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10267_88_10509	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4397_7940_6703	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6596	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1302_874_120	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test81	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1493	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5427	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8399_9919	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9281_7434_5389	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test970_2081_8292	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10840	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20027	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test808	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7818	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8751_5280	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6836_698	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8389_9968_1895	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5366	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10121_9817	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4353_8343	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10440	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10455	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7150	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test596_7213	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8640	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7630_5947	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10103	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7963	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10516	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9496_7751_5737	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9403	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10717	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4553	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10241	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3489	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7386	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6983_6205	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7294	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10192	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test249_10512_868	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10411	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10133	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2855_1312	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3366	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7656_9398_10120	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2650	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8872	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10383	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11076_11125_11120	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test456_5521	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10268	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10842_10989_10590	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5104	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3139	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7970	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9890_780_212	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8064	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1710	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10426_50_3475	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9009_2932_10109	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2768	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1523_6742_5518	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20013	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6806	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3403_7457	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5371_10384	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test89	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11169	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10190	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10468_4010_8324	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11159_11088	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3903_1456	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8497	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1416_312	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10289_9893	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7606	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test80	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3606_5380	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test694	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11131_11057_11015	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3066	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7705	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10586	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3339_4158	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10606_10978_10646	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9941	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6934_5391	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3875	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test642_128	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3436	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2338	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4385	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7773_2186_1515	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test253	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6618	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6720_10533	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10487	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1008	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11106_11154_11129	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1209_5887_3232	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20021	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2602	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6789	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7080	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10583	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2616_2089_9701	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5432_1234_5036	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10528_3797_7975	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test648	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1597	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10624	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3435_2321	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10051	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5614_8028	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3510	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6642_7147	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test611	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3398	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11100_11103	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1834_746_9846	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10406_9013_10089	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test107	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7090_94_996	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10578_10581_10610	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2398_10553_1941	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5410_6603_4974	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11138_11173_11037	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6411	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test683	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test423	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1350_10519_8249	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11056_11077_11026	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10824	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6664_10226_10061	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6562_1344_5677	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5085_9535_9261	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10490_1166	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8334_9707_4478	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test532	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10482	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11105_11061	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5784	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test66	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7530_4575	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2859	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11123	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11160_11108_11137	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8780	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test788_5920_4677	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test659_7049	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9538_2335	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5400_3508_9920	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7906	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test123	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9983_5424	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9678_5891	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5382_5673	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2815	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5983	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9404	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6641	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6992	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test111	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10484	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8982_449_2508	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9924	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10575	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8524	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test951	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6953	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5650	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3564_3676	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9371	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10755	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3534_116	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5385	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7894	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5379_8626_3544	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test27	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test7	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test29	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test14	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test44	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test24	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test38	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test22	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test16	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test51	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test20	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test25	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test55	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test17	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test26	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test13	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test4	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test11	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test39	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test45	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test50	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test31	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test9	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test30	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test28	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test21	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test3	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test36	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test19	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test41	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test49	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test5	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test10	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test23	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test2	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test32	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12259	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12297	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12293_12304	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12301	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12144	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12320	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12184	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12258_12326	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12319_12313_12198	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test1502	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test99320	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test52323	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test6821	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test6374	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test49909	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test17596	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test82199	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test76971	unsupported	# sequence header failed at mono_chrome=1
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test13769	unsupported	# sequence header failed at mono_chrome=1
+# Argon 的宽或高小于库的下限 64：134 段，布局被拒（SIZE_MIN），其中一部分在子段到达
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9994	unsupported	# the library refused the buffer layout: height = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8337	unsupported	# the library refused the buffer layout: height = 36 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5713_7089	unsupported	# sub-segment 0: the library refused the buffer layout: width = 50 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10046	unsupported	# the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7980_6204_7930	unsupported	# sub-segment 0: the library refused the buffer layout: height = 60 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4341	unsupported	# the library refused the buffer layout: height = 35 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6450	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8980_9617	unsupported	# the library refused the buffer layout: width = 53 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test375	unsupported	# the library refused the buffer layout: width = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8522	unsupported	# the library refused the buffer layout: height = 34 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6004	unsupported	# the library refused the buffer layout: height = 21 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9634	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4380	unsupported	# the library refused the buffer layout: height = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7316	unsupported	# the library refused the buffer layout: width = 62 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5492_7815_9143	unsupported	# sub-segment 0: the library refused the buffer layout: height = 61 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5435_8737_9727	unsupported	# sub-segment 0: the library refused the buffer layout: width = 22 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5397	unsupported	# the library refused the buffer layout: width = 28 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3612	unsupported	# the library refused the buffer layout: width = 56 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2776_9777	unsupported	# the library refused the buffer layout: height = 35 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4885	unsupported	# the library refused the buffer layout: height = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test127	unsupported	# the library refused the buffer layout: height = 29 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4521_7439	unsupported	# the library refused the buffer layout: height = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test70_5729_9835	unsupported	# sub-segment 1: the library refused the buffer layout: height = 57 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1251	unsupported	# the library refused the buffer layout: width = 25 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test71	unsupported	# the library refused the buffer layout: height = 17 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10469	unsupported	# the library refused the buffer layout: width = 53 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2933	unsupported	# the library refused the buffer layout: width = 30 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8387	unsupported	# the library refused the buffer layout: width = 51 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5530	unsupported	# the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test93	unsupported	# the library refused the buffer layout: height = 46 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test86_6022	unsupported	# sub-segment 0: the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9095	unsupported	# the library refused the buffer layout: height = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7109	unsupported	# the library refused the buffer layout: width = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8911	unsupported	# the library refused the buffer layout: width = 28 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2981	unsupported	# the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7126	unsupported	# the library refused the buffer layout: height = 37 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7461	unsupported	# the library refused the buffer layout: height = 40 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1228	unsupported	# the library refused the buffer layout: width = 22 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8784_7566	unsupported	# sub-segment 0: the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5863	unsupported	# the library refused the buffer layout: width = 41 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10041	unsupported	# the library refused the buffer layout: height = 27 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3221	unsupported	# the library refused the buffer layout: height = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8733	unsupported	# the library refused the buffer layout: height = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test870_250	unsupported	# sub-segment 0: the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6375	unsupported	# the library refused the buffer layout: height = 49 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5984	unsupported	# the library refused the buffer layout: width = 47 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8743_6421	unsupported	# sub-segment 0: the library refused the buffer layout: width = 53 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1283	unsupported	# the library refused the buffer layout: width = 53 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5387	unsupported	# the library refused the buffer layout: width = 58 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test307	unsupported	# the library refused the buffer layout: width = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test133	unsupported	# the library refused the buffer layout: height = 35 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4596	unsupported	# the library refused the buffer layout: width = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6671	unsupported	# the library refused the buffer layout: width = 50 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4108	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1010	unsupported	# the library refused the buffer layout: width = 27 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8243	unsupported	# the library refused the buffer layout: height = 41 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9885	unsupported	# the library refused the buffer layout: width = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7588_6663	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10316_84	unsupported	# sub-segment 1: the library refused the buffer layout: height = 27 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7701	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7856	unsupported	# the library refused the buffer layout: height = 59 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5937	unsupported	# the library refused the buffer layout: width = 22 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2639	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8653	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4876	unsupported	# the library refused the buffer layout: height = 22 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1105	unsupported	# the library refused the buffer layout: width = 34 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5536_7748	unsupported	# sub-segment 0: the library refused the buffer layout: width = 27 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6779_855	unsupported	# the library refused the buffer layout: height = 45 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9520	unsupported	# the library refused the buffer layout: height = 17 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7463	unsupported	# the library refused the buffer layout: height = 21 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5439	unsupported	# the library refused the buffer layout: width = 17 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test91	unsupported	# the library refused the buffer layout: height = 22 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5778	unsupported	# the library refused the buffer layout: height = 49 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8012	unsupported	# the library refused the buffer layout: height = 24 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7518	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9794	unsupported	# the library refused the buffer layout: height = 35 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test707	unsupported	# the library refused the buffer layout: height = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test65	unsupported	# the library refused the buffer layout: width = 59 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test936	unsupported	# the library refused the buffer layout: width = 55 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9744	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6158	unsupported	# the library refused the buffer layout: height = 25 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8279	unsupported	# the library refused the buffer layout: height = 35 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6392	unsupported	# the library refused the buffer layout: height = 47 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6819	unsupported	# the library refused the buffer layout: height = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7010	unsupported	# the library refused the buffer layout: width = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4396_5595	unsupported	# sub-segment 0: the library refused the buffer layout: height = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test243	unsupported	# the library refused the buffer layout: width = 47 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8498	unsupported	# the library refused the buffer layout: width = 61 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5750	unsupported	# the library refused the buffer layout: height = 59 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10467	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test195	unsupported	# the library refused the buffer layout: height = 38 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1057_6368	unsupported	# the library refused the buffer layout: height = 52 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6621	unsupported	# the library refused the buffer layout: width = 52 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1882	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5606	unsupported	# the library refused the buffer layout: width = 18 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test162	unsupported	# the library refused the buffer layout: height = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test933	unsupported	# the library refused the buffer layout: height = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5406	unsupported	# the library refused the buffer layout: width = 62 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4620	unsupported	# the library refused the buffer layout: width = 43 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9747	unsupported	# the library refused the buffer layout: height = 34 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test560	unsupported	# the library refused the buffer layout: height = 60 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test211	unsupported	# the library refused the buffer layout: width = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5466	unsupported	# the library refused the buffer layout: width = 23 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1438	unsupported	# the library refused the buffer layout: width = 38 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test82	unsupported	# the library refused the buffer layout: width = 37 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6282	unsupported	# the library refused the buffer layout: height = 19 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9227	unsupported	# the library refused the buffer layout: height = 45 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test373	unsupported	# the library refused the buffer layout: width = 24 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9482	unsupported	# the library refused the buffer layout: width = 32 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8015	unsupported	# the library refused the buffer layout: width = 59 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3590	unsupported	# the library refused the buffer layout: width = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7179	unsupported	# the library refused the buffer layout: width = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2542	unsupported	# the library refused the buffer layout: width = 44 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9250_3906	unsupported	# sub-segment 0: the library refused the buffer layout: width = 19 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8761_5865	unsupported	# sub-segment 0: the library refused the buffer layout: height = 57 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1357_9975	unsupported	# sub-segment 0: the library refused the buffer layout: width = 56 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9042	unsupported	# the library refused the buffer layout: width = 30 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7465_9413_9256	unsupported	# sub-segment 0: the library refused the buffer layout: height = 31 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6353_571_8708	unsupported	# sub-segment 0: the library refused the buffer layout: width = 29 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6041	unsupported	# the library refused the buffer layout: height = 39 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1587	unsupported	# the library refused the buffer layout: height = 49 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7674_7327	unsupported	# sub-segment 0: the library refused the buffer layout: height = 17 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test647	unsupported	# the library refused the buffer layout: width = 36 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9121	unsupported	# the library refused the buffer layout: height = 26 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5396_7473	unsupported	# the library refused the buffer layout: height = 63 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5416	unsupported	# the library refused the buffer layout: width = 28 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2083	unsupported	# the library refused the buffer layout: width = 21 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5386	unsupported	# the library refused the buffer layout: height = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7655	unsupported	# the library refused the buffer layout: height = 50 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8755	unsupported	# the library refused the buffer layout: height = 17 (SIZE_MIN)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6069	unsupported	# the library refused the buffer layout: width = 33 (SIZE_MIN)
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12217	unsupported	# the library refused the buffer layout: height = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12153	unsupported	# the library refused the buffer layout: width = 16 (SIZE_MIN)
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12207	unsupported	# the library refused the buffer layout: width = 33 (SIZE_MIN)
+# AV1 的宽超过 7680 或高超过 4320：61 段，布局被拒（SIZE_MAX）。上限取 TRM 5.4.6 节表 5-16（VDPU981 支持
+# 64x64～7680x4320、步长 16）与 5.1.1 节，与 src/rockchip/vcodec/vcodec_av1.h 的 VCODEC_AV1_MAX_WIDTH/HEIGHT
+# 一致（这两个常量已由 4096x2304 改为 7680x4320）；下面每行写出超过的是哪一个界。
+# 上一版清单按 4096x2304 的旧上限扫描，按新上限重扫之后有 16 段的宽高都落在界内、原来只因尺寸被拒，
+# 布局不再被拒、按现在的代码应当解出，因此不再登记在这里（解出记 ok，清单只登记不通过的段）：
+#   AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8541_2348_10547、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3014_10526、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test53、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10072_2027、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10053_10523、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10062、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10460_122_8193、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10485、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10186、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10461、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10100_579_8614、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10230、AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10444_10224_831、AV1-ARGON-PROFILE0-NON-ANNEX-B/test15、AV1-ARGON-PROFILE0-NON-ANNEX-B/test53、AV1-ARGON-PROFILE0-NON-ANNEX-B/test12318
+# 这 16 段的结论要上板跑一遍才能定（解不出或整段摘要与上游不符时按读数补一行 fail/unsupported 与原因）。
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12294	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test54	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11082	unsupported	# the library refused the buffer layout: width = 16384 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11089	unsupported	# the library refused the buffer layout: width = 16384 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10580_10588	unsupported	# the library refused the buffer layout: width = 15131 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10220	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11098	unsupported	# the library refused the buffer layout: width = 12514 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11099	unsupported	# the library refused the buffer layout: height = 8960 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3731_10470	unsupported	# the library refused the buffer layout: height = 4352 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10576	unsupported	# the library refused the buffer layout: width = 16384 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10574	unsupported	# the library refused the buffer layout: width = 15229 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10152	unsupported	# the library refused the buffer layout: height = 4352 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11060	unsupported	# the library refused the buffer layout: width = 16640 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10155	unsupported	# the library refused the buffer layout: height = 4352 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10577	unsupported	# the library refused the buffer layout: width = 16273 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10530	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10573_11003	unsupported	# the library refused the buffer layout: width = 16384 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10505	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10147	unsupported	# the library refused the buffer layout: height = 4352 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10161	unsupported	# the library refused the buffer layout: height = 4352 (SIZE_MAX), over the 4320 height limit
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test54	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test18	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test65749	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test65566	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test63365	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test59000	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test57766	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test50688	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test42333	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test40568	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test3427	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test32466	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test85450	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test77845	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test777	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test71301	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test53178	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test27171	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test26231	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test23792	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test12603	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test92769	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test91416	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test79399	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test77342	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test69743	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test31182	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test27989	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test27916	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test17831	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test1135	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test82955	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test80945	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test80007	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test60489	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test50799	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test45934	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test40780	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test33955	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test29600	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test24029	unsupported	# the library refused the buffer layout: width = 8192 (SIZE_MAX), over the 7680 width limit
+# Argon 的编码宽或高小于 64（逐帧核对）：74 段，库按 LAYOUT 拒 coded_width 或 height
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10963	unsupported	# library refused coded_width=60 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8067	unsupported	# library refused height=25 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6738	unsupported	# library refused coded_width=49 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8304	unsupported	# library refused coded_width=35 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7593_7640_5381	unsupported	# library refused coded_width=36 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1173	unsupported	# library refused height=59 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9411	unsupported	# library refused height=40 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1497	unsupported	# library refused height=61 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1019	unsupported	# library refused coded_width=55 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9234	unsupported	# library refused height=22 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7872_588_1091	unsupported	# library refused coded_width=21 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4331_4344	unsupported	# library refused coded_width=31 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9036	unsupported	# library refused height=47 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1835_3361	unsupported	# library refused coded_width=42 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8855_6417	unsupported	# library refused coded_width=45 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10446_512_421	unsupported	# library refused coded_width=25 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8899	unsupported	# library refused coded_width=21 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test148_6712	unsupported	# library refused coded_width=19 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test60	unsupported	# library refused coded_width=60 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test4239_2674	unsupported	# library refused coded_width=38 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test288	unsupported	# library refused height=37 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9592	unsupported	# library refused height=43 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test185_302	unsupported	# library refused coded_width=17 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9603_9343	unsupported	# library refused coded_width=50 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5378_1087	unsupported	# library refused height=30 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9536	unsupported	# library refused coded_width=28 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9008	unsupported	# library refused coded_width=47 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10409	unsupported	# library refused coded_width=54 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test5383_8156_5857	unsupported	# library refused coded_width=54 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test489	unsupported	# library refused coded_width=43 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2324_7828_6096	unsupported	# library refused height=27 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1381_8678_6115	unsupported	# library refused height=51 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8153	unsupported	# library refused coded_width=61 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9549_4003	unsupported	# library refused coded_width=36 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6687	unsupported	# library refused coded_width=21 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9830	unsupported	# library refused coded_width=22 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6055_6305	unsupported	# library refused coded_width=17 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1472	unsupported	# library refused height=50 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1300_9004	unsupported	# library refused height=49 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10249	unsupported	# library refused height=43 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test577	unsupported	# library refused height=41 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6861_9465	unsupported	# library refused height=36 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7713_9306_6887	unsupported	# library refused coded_width=16 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7757_10452	unsupported	# library refused coded_width=53 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9275	unsupported	# library refused height=18 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test3370_4752	unsupported	# library refused height=23 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1276	unsupported	# library refused height=31 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9282	unsupported	# library refused height=58 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7568	unsupported	# library refused coded_width=16 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20022	unsupported	# library refused coded_width=19 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7352	unsupported	# library refused coded_width=60 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7402_6576_5402	unsupported	# library refused height=24 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10354	unsupported	# library refused coded_width=59 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10297	unsupported	# library refused height=17 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9348	unsupported	# library refused height=37 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2956_1840	unsupported	# library refused coded_width=63 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7374	unsupported	# library refused height=26 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7728_7743	unsupported	# library refused height=43 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6344	unsupported	# library refused height=40 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7905_7014	unsupported	# library refused coded_width=34 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test319	unsupported	# library refused height=49 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8181	unsupported	# library refused coded_width=37 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test787	unsupported	# library refused coded_width=39 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20019	unsupported	# library refused coded_width=50 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test834_9479_5959	unsupported	# library refused coded_width=42 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10310	unsupported	# library refused height=58 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9647	unsupported	# library refused coded_width=36 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8022	unsupported	# library refused coded_width=54 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test6403_5486	unsupported	# library refused coded_width=44 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test178	unsupported	# library refused coded_width=27 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8393_6406	unsupported	# library refused coded_width=37 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test20017	unsupported	# library refused coded_width=25 (LAYOUT)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9712	unsupported	# library refused height=61 (LAYOUT)
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test12327	unsupported	# library refused coded_width=16 (LAYOUT)
+# Argon 的一帧 tile 数超过 128：16 段，NumTiles 大于库的 tile 信息块能记的项数
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11030_11013	unsupported	# temporal unit 0: NumTiles=2496 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11166_11017	unsupported	# temporal unit 0: NumTiles=319 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11126_11163	unsupported	# temporal unit 0: NumTiles=432 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11079_11110	unsupported	# temporal unit 0: NumTiles=352 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11147	unsupported	# temporal unit 0: NumTiles=462 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11145	unsupported	# temporal unit 0: NumTiles=2496 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11016_11097	unsupported	# temporal unit 0: NumTiles=2496 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11153	unsupported	# temporal unit 0: NumTiles=132 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11023	unsupported	# temporal unit 0: NumTiles=480 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11175_11064_11019	unsupported	# temporal unit 5: NumTiles=1248 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11069_11024	unsupported	# temporal unit 0: NumTiles=3078 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11180	unsupported	# temporal unit 0: NumTiles=4096 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11062	unsupported	# temporal unit 0: NumTiles=2491 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11132_11109_11047	unsupported	# temporal unit 0: NumTiles=512 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11051	unsupported	# temporal unit 0: NumTiles=2048 (the library takes at most 128)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test11050_11095	unsupported	# temporal unit 0: NumTiles=208 (the library takes at most 128)
+# Argon 的错误套件：63 段，按低开销格式读时 OBU 不带长度字段（obu_has_size_field=0）
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test223	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test175	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test269	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test261	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test184	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test145	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test87	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test44	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test216	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test260	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test52	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test38	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test185	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test22	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test92	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test288	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test272	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test237	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test208	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test78	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test25	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test55	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test172	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test279	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test17	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test218	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test159	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test118	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test91	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test200	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test8	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test114	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test254	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test271	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test96	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test95	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test39	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test248	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test275	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test203	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test176	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test286	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test84	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test290	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test187	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test106	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test150	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test85	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test181	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test3	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test300	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test83	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test149	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test280	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test110	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test193	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test49	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test168	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test88	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test281	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test287	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test295	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test111	error	# obu_has_size_field=0 in a low-overhead stream at byte 0
+# Argon 的错误套件：51 段，按低开销格式读时 OBU 头的 obu_forbidden_bit 为 1
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test270	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test276	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test291	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test29	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test170	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test24	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test242	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test244	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test182	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test190	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test60	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test46	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test74	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test294	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test292	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test289	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test268	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test273	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test283	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test246	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test69	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test13	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test298	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test124	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test167	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test155	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test265	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test243	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test251	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test173	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test195	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test50	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test144	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test278	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test196	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test47	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test239	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test162	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test34	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test21	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test226	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test101	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test19	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test37	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test5	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test285	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test2	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test189	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test12	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test229	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+AV1-ARGON-PROFILE0-ERROR-NON-ANNEX-B/test234	error	# the OBU at byte 0 failed at obu.obu_forbidden_bit (1)
+# Argon 的已知硬件偏差：8 段，按 fail 记（开发板读数补）。VDPU981 解 AV1 时有与规范不同的行为：shear 参数无效的
+# 全局与局部扭曲照样扭曲（规范 7.11.3.6 要求这种块不扭曲），参考帧缩放时仍做全局扭曲（规范不做），色度块的运动
+# 矢量远超参考帧下沿时取样不按边缘复制，另有未逐类定性的偏差。电脑上的参照解码器按前两条改写之后，test2759_3214
+# 与 test7573 的全部解码帧与开发板相同。库按规范写表；扭曲与 GLOBALMV 的运动矢量候选由同一组参数推出，改写参数
+# 会改坏候选，库无法补偿。8 段的输出帧数与整段摘要由 argon-smoke 切片逐段核对（conformance/testing.md 的
+# 「开发板短判据（Argon）」）。逐块检视的参照用 libaom 的 examples/inspect.c：原件对 Argon 各段首帧就报
+# Unspecified internal error（示例没给解码器 AV1D_SET_IS_ANNEXB，续接帧单元时又重复读长度前缀），
+# tools/vconf/inspect-annexb.patch 补上之后每段的解码帧数与扫描的 decode= 相同，逐块的 motion_mode、
+# mode、参考帧、运动矢量按 4x4 单元统计（conformance/testing.md 的「已知偏差」一段）。
+# 整段摘要的口径（已复核）：上游 md5_ref/<段名>.md5 就是 aomdec --annexb --rawvideo --i420 的输出——每个
+# 输出帧按自己的可见尺寸写 I420（8 位每样本 1 字节，10 位 16 位小端），全部帧顺序拼接后取 MD5，与探针 -md5all
+# 的口径逐字节相同。主机复核：七段与 md5_ref 逐位相同；test10803 的 md5_ref 文件（4d9be0ed…）与同一包的上游
+# result（282db929…）不一致，aomdec 给出 282db929…，套件定义与 conformance/testing.md 的表用的也是这一份，
+# 4d9be0ed… 是包里过期的读数，不要当参照。八段里有五段的帧尺寸在段内变化（见下面各行），所以整段摘要不能用一个
+# 固定尺寸的 rawvideo 输出复现：ffmpeg -f obu（libdav1d）只在每帧同一个尺寸时与 aomdec 相同（test9228、
+# test24115、test33 三段），test1056 得 d8c9f08f…、test8625 直接 Invalid color space，都是写文件的尺寸被首帧
+# 钉住，不是解码错。五段的参照带胶片颗粒（md5_no_film_grain/<段名>.md5 的数值不同）：库对 test8625 第 0 帧把
+# 寄存器 0x01C 的 bit7（apply_grain，与 mainline 驱动的 av1_apply_grain 同位）写成 1，所以带颗粒的那份才是判定
+# 用的参照；无颗粒的五份是 test2759_3214 935b3ec1…、test9228 e3624ae7…、test8625 279279e4…、test10803
+# cffec85f…、test24115 efa344e4…。八段的上游 result 依次是 test7573 431064d4…、test2759_3214 2ec09ce9…、
+# test9228 e1076526…、test1056 9926dac4…、test10803 282db929…、test8625 96e80912…、test33 cf8a3504…、
+# test24115 a16668eb…（主机 aomdec 逐段复现）。
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test7573	fail	# hardware deviation of VDPU981: warps with invalid shear parameters and global warps on scaled references (5 output frames, three frame sizes 144x498, 165x123 and 200x546)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test2759_3214	fail	# hardware deviation of VDPU981: warps with invalid shear parameters and global warps on scaled references (13 output frames, two frame sizes 682x216 and 2005x73; the reference applies film grain)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test9228	fail	# hardware deviation of VDPU981: the two warp behaviours and chroma samples far below the reference frame (10 output frames of 64x90; the reference applies film grain)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test1056	fail	# hardware deviation of VDPU981: not classified per block; no WARPED_CAUSAL unit, 1160 GLOBALMV units (7 output frames, 6 decoded, up to 166x22 tiles, up to 4 tile groups in one frame, frame sizes 180x100 and one 787x72)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test10803	fail	# hardware deviation of VDPU981: not classified per block; 1196 WARPED_CAUSAL and 12368 GLOBALMV units, reference scaling and superres (4 output frames of four different sizes, up to 108 tile groups in one frame; the reference applies film grain)
+AV1-ARGON-PROFILE0-CORE-ANNEX-B/test8625	fail	# hardware deviation of VDPU981: not classified per block; no WARPED_CAUSAL unit, 684 GLOBALMV units, reference scaling and superres (7 output frames, three frame sizes 215x163, 212x495 and 208x77; the reference applies film grain)
+AV1-ARGON-PROFILE0-NON-ANNEX-B/test33	fail	# hardware deviation of VDPU981: not classified per block; the section 5 copy cannot be read by the reference inspector yet (8 output frames of 720x480; the whole-stream reference is confirmed with aomdec without --annexb, and profile0_core_special/test33 is a different segment at 78a1656f)
+AV1-ARGON-PROFILE0-STRESS-ANNEX-B/test24115	fail	# hardware deviation of VDPU981: not classified per block; warp dominated (1054640 WARPED_CAUSAL against 616528 SIMPLE_TRANSLATION units in the first 3 frames; 30 output frames of 4096x2176, up to 48 tile groups in one frame; the reference applies film grain)
+# 以下是由电脑上的扫描结果生成的预期清单：旧格式与 JPEG 的六个套件（见 conformance/design.md
+# 的「预期清单的首版与维护」）。只登记 unsupported，fail 留到开发板整组运行之后补。
+# MPEG-1/2 的尺寸越界：2 段，窄或高小于库的下限 48（VDPU121 宽 48～1920、高 48～1088），按 unsupported 记
+MPEG2_VIDEO-MAIN/att	unsupported	# picture 0: vcodec_mpeg2_build refused pic.width = 32 (SIZE)
+MPEG2_VIDEO-MAIN/ccm1	unsupported	# picture 0: vcodec_mpeg2_build refused pic.width = 16 (SIZE)
+# MPEG-1 的 D 图像：1 段，H.262 表 6-12 保留 100 以上的图像类型，写表里没有 DC 帧内模式，按 unsupported 记
+MPEG2_VIDEO-MAIN/tcela-18	unsupported	# picture 0 at byte 20: picture_coding_type=4 (a D picture of ISO/IEC 11172-2, no hardware support)
+# MPEG-4 的数据分割：2 段，库的 MPEG-4 入口不收数据分割的码流，按 unsupported 记
+MPEG4_VIDEO-SimpleProfile/ti_sdtv	unsupported	# the VOL at byte 14: data_partitioned=1 (the hardware has no data-partitioned MPEG-4 entry)
+MPEG4_VIDEO-SimpleProfile/ti_vga	unsupported	# the VOL at byte 14: data_partitioned=1 (the hardware has no data-partitioned MPEG-4 entry)
+# MPEG-4 的 GMC（sprite_enable 为 2，带 S-VOP）：13 段，写表里没有 sprite 模式，按 unsupported 记
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp5L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp6L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp7L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp8L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp11L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp11L1	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp11L2	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp11L3	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp14L0	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp14L1	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp14L4	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp3L4	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+MPEG4_VIDEO-AdvancedSimpleProfile/vcon-asp3L5	unsupported	# the VOL at byte 15: sprite_enable=2 (the hardware has no sprite mode)
+# MPEG-4 隔行 B-VOP 的场 direct：参照改为 14496-5 参考软件（Microsoft v2.5）解出的 YUV，这一段不再列 fail，
+# 口径与切片相同：亮度 16×16 块、色度 8×8 块的样本和之差超过每样本 2 倍（亮度 512、色度 128）。按这个口径，
+# 输出帧 1 上参考软件与 ffmpeg 有 52 个块超差（亮度 50、色度 2），最大一块的块和之差 945（256 个样本）；
+# 开发板对 ffmpeg 是 2899 / 1003680 块、最大每样本差 89（logs/board/20261208-0225-board-run 的
+# legacy.txt:9，帧 1 的 52 块清单在同文件第 7 行），参考软件对 ffmpeg 是 2902 / 1003680 块、最大值同为 89。
+# 三者的块集合对齐之后：这 52 块上开发板与参考软件的块和之差最多 6、24 块相同、47 块不超过 2，
+# 最大单块 945 两边一样。
+# 即偏的是 ffmpeg 的场 direct，不是硬件：场 direct 的矢量由硬件按三个时间比值推导，库写的 D0、Dm1、D1、隔行位
+# 与顶场优先位和 MPP hal_m4vd_vdpu1.c 逐项相同，库改不到，寄存器侧没有可改的输入。
+# 旧读数「每帧 700～1380 个宏块超差」（脚本按块内每样本最大差 > 2 数）是像素口径，
+# 不是本清单的块和口径；同一块和口径下两个套件其余 32 段最多 61 块（反变换敏感那几段），范围只这一段。
+# 勘误：参考软件自带 update-021205.txt 的 VP 4.18、VP 4.19（隔行 direct 的 TRD/TRB 未含 Tframe）与
+# update-040207.txt 的 DCOR1:2004 修正，本机编的 v2.5（040207）已含这些修正；本地镜像里没有比 Amd 5:2004
+# 更新的参考实现，fluster 的 MPEG-4 套件不带期望 MD5（ext-src/fluster/test_suites/mpeg4v 的 result 全空）。
+# 结论：换参照之后开发板判 pass（请求 20261215-160430-1eda，包 30.26.1215.1630：41/41 帧，最大每样本差 2，
+# 超差块 0 / 1003680），期望行已删。
+# JPEG 的分量数不是 1 或 3：T.83 的 4 分量 19 段，连同下面一段 255 分量的共 20 段；rkjpegd 只解 1 或 3 个分量
+JPEG-T83/A1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/C1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/C2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/D1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/D2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/E1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/E2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/F1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/F2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/G1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/H1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/J1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/K1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/L1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/N1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/O1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/O2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/P1	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/P2	unsupported	# num_components = 4 (rkjpegd decodes 1 or 3)
+JPEG-T83/B2	unsupported	# num_components = 255 (rkjpegd decodes 1 or 3)
+# JPEG 的简略格式：1 段只含表的流没有帧头，rkjpegd 要求 SOF0 与一次扫描
+JPEG-T83/B1	unsupported	# no frame header (tables-only abbreviated format)
+# JPEG 的位深不是 8：1 段
+JPEG-LOCAL/12bpp	unsupported	# bit_depth = 12 (rkjpegd decodes 8)
+# JPEG 的尺寸越界：1 段，宽 6000 大于上限 4096（同一张的高也是 6000）
+JPEG-LOCAL/black-6000x6000	unsupported	# width = 6000 (rkjpegd takes 16 to 4096)
+# JPEG 的 SOF 不是基线 C0：1 段，SOF9 是算术编码的帧头
+JPEG-LOCAL/testimgari	unsupported	# sof marker = FF C9 (rkjpegd takes the baseline SOF0)
+# JPEG 的多扫描（渐进与算术编码的流）：6 段，rkjpegd 只解一次扫描
+JPEG-LOCAL/george-insect-rgb-progressive	unsupported	# scan count = 13 (rkjpegd takes one scan)
+JPEG-LOCAL/jpg-8930-2	unsupported	# scan count = 13 (rkjpegd takes one scan)
+JPEG-LOCAL/jpg-8930-4	unsupported	# scan count = 13 (rkjpegd takes one scan)
+JPEG-LOCAL/jpg-8930-1	unsupported	# scan count = 4 (rkjpegd takes one scan)
+JPEG-LOCAL/jpg-8930-3	unsupported	# scan count = 5 (rkjpegd takes one scan)
+JPEG-LOCAL/jpg-8930-5	unsupported	# scan count = 5 (rkjpegd takes one scan)

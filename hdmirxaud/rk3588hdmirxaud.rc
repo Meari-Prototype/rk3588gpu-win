@@ -1,0 +1,43 @@
+// rk3588hdmirxaud.rc: version resource of rk3588hdmirxaud.sys (HDMI input audio, KMDF + ACX). ASCII only.
+// Comments in this file are intentionally kept in English: the file must stay ASCII (project style rule).
+// The four numbers come from the vcxproj ResourceCompile defines AUD_VER_A..D = tools\build.ps1
+// /p:Rk3588HdmiRxAudVersion (the same a.b.c.d that build.ps1 stamps into the INF DriverVer line;
+// 0.0.0.0 when built without it). Same stringizing scheme as rk3588hdmirx.rc; no #include, so the
+// kernel toolset's RC include path does not matter.
+// Constants: 1 = VS_VERSION_INFO, 0x3F = VS_FFI_FILEFLAGSMASK, 0x40004 = VOS_NT_WINDOWS32,
+// 3 = VFT_DRV, 8 = VFT2_DRV_INSTALLABLE (the driver is installed as a MEDIA-class device).
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+
+#define AUD_STR2(x) #x
+#define AUD_STR(x) AUD_STR2(x)
+#define AUD_VER_STR AUD_STR(AUD_VER_A) "." AUD_STR(AUD_VER_B) "." AUD_STR(AUD_VER_C) "." AUD_STR(AUD_VER_D)
+#define AUD_DESC "RK3588 HDMI input audio (ACX)"
+
+1 VERSIONINFO
+ FILEVERSION AUD_VER_A,AUD_VER_B,AUD_VER_C,AUD_VER_D
+ PRODUCTVERSION AUD_VER_A,AUD_VER_B,AUD_VER_C,AUD_VER_D
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x3L
+ FILESUBTYPE 0x8L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ROCK5T local"
+            VALUE "FileDescription", AUD_DESC
+            VALUE "FileVersion", AUD_VER_STR
+            VALUE "InternalName", "rk3588hdmirxaud.sys"
+            VALUE "OriginalFilename", "rk3588hdmirxaud.sys"
+            VALUE "ProductName", "gpu-win RK3588 HDMI input audio"
+            VALUE "ProductVersion", AUD_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

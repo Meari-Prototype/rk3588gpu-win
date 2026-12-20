@@ -1,0 +1,20 @@
+// gpu-win/mesa/tests/vkcompute/wgexp_alias32.comp：VK_KHR_workgroup_memory_explicit_layout 的 32 位别名块。
+// 两个 shared 块分别声明 uint[64] 与 float[64]；GL_EXT_shared_memory_block 给两个块都加 Aliased，
+// 驱动把它们排在同一位置。调用 i 把 3i+1 写进 uint 视图，屏障后从 float 视图按位读回，输出应等于 3i+1。
+// 生成：glslangValidator --target-env vulkan1.3 -V wgexp_alias32.comp -o wgexp_alias32.spv &&
+//       spirv-val --target-env vulkan1.3 wgexp_alias32.spv &&
+//       python ../tools/spv2h.py wgexp_alias32.spv wgexp_alias32_spv.h vkcompute_wgexp_alias32_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_shared_memory_block : enable
+layout(local_size_x = 64) in;
+shared A { uint a[64]; } wa;
+shared B { float b[64]; } wb;
+layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+void main() {
+   uint i = gl_LocalInvocationIndex;
+   wa.a[i] = 3u * i + 1u;
+   barrier();
+   outb.o[i] = floatBitsToUint(wb.b[i]);
+}

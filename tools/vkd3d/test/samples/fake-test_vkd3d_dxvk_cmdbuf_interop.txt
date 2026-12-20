@@ -1,0 +1,4 @@
+# exit 0
+d3d12:517: Adapter: RK3588 Mali-G610 GPU, 50434b52:35303033.
+d3d12:900: Test skipped: this group uses the vkd3d-proton private interface.
+d3d12: 0 tests executed (0 failures, 0 successful todo, 4 skipped, 0 todo, 0 bugs).

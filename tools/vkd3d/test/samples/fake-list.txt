@@ -1,0 +1,11 @@
+test_query_timestamp
+test_query_occlusion
+test_create_device
+test_descriptor_tables
+test_stress_suballocation
+test_texture_resource_barriers
+test_copy_texture
+test_vkd3d_dxvk_cmdbuf_interop
+test_vkd3d_out_of_band_interop
+test_fence_wait_multiple
+test_renderpass_rendering

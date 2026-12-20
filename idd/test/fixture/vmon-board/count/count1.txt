@@ -1,0 +1,8 @@
+# 假设值：按开发板实测（Presence 1 下改 Count 1）的输出改写，改法同 count4.txt。
+=== vmon-config key=\REGISTRY\MACHINE\SYSTEM\ControlSet001\Enum\SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0\Device Parameters device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+set      Count = 1 (REG_DWORD)
+readback presence=0 count=1 mode=-
+RESULT: applied gen=3 presence=0 count=1 mode=1920x1080@60 reported=1
+VMON-APPLY exit=0
+VMON-MONITORS 1
+exit=0

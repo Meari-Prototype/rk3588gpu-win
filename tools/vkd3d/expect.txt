@@ -1,0 +1,23 @@
+# vkd3d-proton 测试集的已知失败清单，由 compare-vkd3d.ps1 读取，把一次运行的失败分成"已知"与"驱动的问题"。
+# 每行四列，以空白分隔：<用例名或带 * 的通配> <Fail|Skip> <中模块号> <原因>。
+#   第二列写这条用例应有的状态：Fail = 预期失败，Skip = 预期跳过。本次通过而这里写 Fail 的，报告记"清单过期"。
+#   第三列是中模块号；与本驱动的模块对不上的条目写 -。
+#   第四列是原因原文，可以含空格。
+# 带 * 的条目按通配符匹配整个用例名（* 匹配任意个字符），其余按名字完全相同匹配，都区分大小写。
+# 以 # 开头的行是注释，空行忽略。格式不对的行让 compare-vkd3d.ps1 以退出码 1 停下并写出行号。
+# 只放已查明原因、不打算修的条目；驱动的问题修好之后删掉对应的行，避免它掩盖下次的失败。
+
+# dxvk_interop_device 组用 vkd3d-proton 自己的 d3d12 接口，系统运行时没有这些接口，不测。
+test_vkd3d_dxvk_cmdbuf_interop Skip - vkd3d-proton private interface
+test_vkd3d_out_of_band_interop Skip - vkd3d-proton private interface
+
+# vkd3d-proton 自己的测试缺陷（D12-ADV-RT:vkd3d-rt 的两条已知项）：第一条在板上实际是 Crash（exit 0xC0000005），
+# 第二条是 Fail；本表第二列只收 Fail|Skip（compare-vkd3d.ps1 的格式），所以两条都按"预期失败"登记。
+test_rayquery_root_table Fail - vkd3d-proton test defect: CreateShaderResourceView of a RAYTRACING_ACCELERATION_STRUCTURE SRV passes a non-NULL pResource (tests/d3d12_raytracing.c:2221-2222, root_table branch of the ray query root test); the DXR spec (Raytracing.md:5335-5339, acceleration structure SRVs) requires NULL, so the runtime removes the device before the driver is called (board: Crash, exit 0xC0000005)
+test_raytracing_acceleration_structure_validation Fail - vkd3d-proton test expectation that does not hold on Windows: the enhanced-barrier CreateCommittedResource3 of an acceleration structure buffer without the UAV flag (tests/d3d12_raytracing.c:4835) expects E_INVALIDARG, but the runtime hands the driver the same flags as for the valid call (0x2090 on the board), so the driver accepts both; an error from the driver would make the runtime remove the device
+
+# 上游 vkd3d-proton 的 query heap CPU resolve 两条（D12-QRY 测试集组 query 的已知项）：ID3D12Device15 不支持时
+# skip() 之后漏 return，WARP 参照上同样崩（tests/d3d12_query.c），板上是 Crash、exit 0xC0000005；原因见
+# d12-regress.ps1 的 Get-SuiteVerdict 调用处，脚本按名放过这两条 crash。
+test_query_heap_cpu_resolve_timestamp Fail - upstream vkd3d-proton test defect (Crash on this driver, exit 0xC0000005): the ID3D12Device15 feature check in tests/d3d12_query.c calls skip() without returning, so the rest of the test runs on a null device and crashes; the WARP reference crashes the same way
+test_query_heap_cpu_resolve_occlusion Fail - upstream vkd3d-proton test defect (Crash on this driver, exit 0xC0000005): the ID3D12Device15 feature check in tests/d3d12_query.c calls skip() without returning, so the rest of the test runs on a null device and crashes; the WARP reference crashes the same way

@@ -1,0 +1,159 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!--
+  WebGL 2 点图元测试页（单文件，不引外部资源）。
+  从本地路径打开（开发板上是 file:///C:/rock5t/tmp/webgl/points-test.html）。
+  页面标题和大标题显示 "POINTS PASS" 或 "POINTS FAIL"。
+  加载时同步跑完（不用定时器）。
+
+  判据：画一个 gl.POINTS，顶点着色器写 gl_PointSize = 16；读回像素，红色像素
+  应有约 16 x 16 个（允许 225～289 个，抵消边界取整）。点大小没生效时只有 1 个
+  左右，点没画出来时是 0 个。
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POINTS RUNNING</title>
+<style>
+  body { font: 14px/1.4 Consolas, monospace; margin: 16px; background: #fff; color: #111; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  .pass { color: #0a7a0a; }
+  .fail { color: #c00000; }
+  canvas { width: 256px; height: 256px; image-rendering: pixelated; border: 1px solid #888; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1 id="summary">POINTS RUNNING</h1>
+<canvas id="c" width="64" height="64"></canvas>
+<pre id="log"></pre>
+<script>
+"use strict";
+/* 画面生成处：64x64 画布放大成 256x256 显示，脚本同步跑完全部判据，浏览器只合成一次，之后画面静止。
+ * 禁止加定时器或 requestAnimationFrame 做按帧换色等频闪画面（光敏性癫痫，P0 安全规则），见 docs/testing/display-safety.md */
+(function () {
+  const W = 64;
+  /* 点中心在窗口坐标 (16, 48)，16 x 16 的点覆盖约 [8, 24) x [40, 56) */
+  const CX = 16, CY = 48, PSIZE = 16;
+  const MIN_PIXELS = 225, MAX_PIXELS = 289;
+  const logEl = document.getElementById("log");
+  const results = [];
+
+  function line(s) { logEl.textContent += s + "\n"; }
+  function record(name, ok, detail) {
+    results.push({ name: name, ok: ok });
+    line((ok ? "PASS " : "FAIL ") + name + (detail ? ": " + detail : ""));
+  }
+  function finish() {
+    const pass = results.filter(function (r) { return r.ok; }).length;
+    const all = pass === results.length && results.length > 0;
+    const s = all ? "POINTS PASS" : "POINTS FAIL";
+    document.title = s;
+    const h = document.getElementById("summary");
+    h.textContent = s;
+    h.className = all ? "pass" : "fail";
+    line(s);
+  }
+
+  const canvas = document.getElementById("c");
+  const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true, alpha: true,
+                                            premultipliedAlpha: false, depth: false, stencil: false });
+  if (!gl) {
+    line("no WebGL 2 context");
+    finish();
+    return;
+  }
+  const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  line("renderer: " + gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  line("vendor:   " + gl.getParameter(dbg ? dbg.UNMASKED_VENDOR_WEBGL : gl.VENDOR));
+  line("version:  " + gl.getParameter(gl.VERSION));
+
+  const VS = "#version 300 es\nin vec2 a_pos;\nvoid main() { gl_Position = vec4(a_pos, 0.0, 1.0); gl_PointSize = " +
+             PSIZE.toFixed(1) + "; }\n";
+  const FS = "#version 300 es\nprecision highp float;\nout vec4 o;\nvoid main() { o = vec4(1.0, 0.0, 0.0, 1.0); }\n";
+
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+      throw new Error("compile: " + gl.getShaderInfoLog(s));
+    return s;
+  }
+
+  /* ---- point_size：点的像素数与位置 ------------------------------------------------------- */
+  function pointSize() {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(prog, 0, "a_pos");
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+      throw new Error("link: " + gl.getProgramInfoLog(prog));
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    /* 一个点，NDC (-0.5, 0.5) -> 窗口 (16, 48) */
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.5, 0.5]), gl.STATIC_DRAW);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+
+    gl.viewport(0, 0, W, W);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.drawArrays(gl.POINTS, 0, 1);
+    gl.bindVertexArray(null);
+
+    const px = new Uint8Array(W * W * 4);
+    gl.readPixels(0, 0, W, W, gl.RGBA, gl.UNSIGNED_BYTE, px);
+
+    let red = 0;
+    for (let i = 0; i < W * W; i++) {
+      if (px[i * 4] > 200 && px[i * 4 + 1] < 50 && px[i * 4 + 2] < 50)
+        red++;
+    }
+
+    function at(x, y) {
+      const o = (y * W + x) * 4;
+      return px[o] > 200 && px[o + 1] < 50 && px[o + 2] < 50;
+    }
+
+    let bad = null;
+    if (red < MIN_PIXELS || red > MAX_PIXELS)
+      bad = "point pixels = " + red + " (want " + MIN_PIXELS + ".." + MAX_PIXELS + " for a " + PSIZE + "x" +
+            PSIZE + " point)";
+    else if (!at(CX, CY))
+      bad = "center px(" + CX + "," + CY + ") is not red";
+    else if (at(CX - PSIZE / 2 - 1, CY) || at(CX + PSIZE / 2, CY) ||
+             at(CX, CY - PSIZE / 2 - 1) || at(CX, CY + PSIZE / 2))
+      bad = "a pixel just outside the " + PSIZE + "x" + PSIZE + " square is red";
+
+    record("point_size", !bad, bad || "one point, " + PSIZE + "x" + PSIZE + " pixels, " + red + " red pixels");
+
+    gl.deleteVertexArray(vao);
+    gl.deleteBuffer(buf);
+    gl.deleteProgram(prog);
+  }
+
+  function guard(name, fn) {
+    try {
+      fn();
+    } catch (e) {
+      record(name, false, "exception: " + e.message);
+    }
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR)
+      record(name + ".gl_error", false, "gl.getError() = 0x" + err.toString(16));
+  }
+
+  guard("point_size", pointSize);
+  finish();
+})();
+</script>
+</body>
+</html>

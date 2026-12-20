@@ -1,0 +1,40 @@
+KLOGR from 31399964 of 31867935
+[ 7252.139206] I qai:   UMDRIVERPRIVATE: no header from dxgkrnl (In 0000000000000000 0 bytes, Out zeroed): answering VERSION
+[ 7252.139298] I qai:   UMDRIVERPRIVATE: no header from dxgkrnl (In 0000000000000000 0 bytes, Out zeroed): answering VERSION
+[ 7252.139798] I pg create_process FFFFCD0E336E7010: dxgk FFFFCD0E34513990 flags 0 pid 00000000000023B8 vm 24; KMD leaf-table reserve status 0x00000000 [200000, 10200000), 128 KMD leaf tables, KMD level-1 table pa 544a0a000
+[ 7252.139804] I ddi: CreateProcess dxgk process FFFFCD0E34513990 flags 0x0 -> 0x00000000 (kmd process FFFFCD0E336E7010)
+[ 7252.139812] I ddi: create device FFFFCD0E349D9A10 (rt FFFFAB0851DE8010, flags 0x0, pid 00000000000023B8, admin 1, kmd process FFFFCD0E336E7010)
+[ 7252.139814] I ddi: CreateDevice rt FFFFAB0851DE8010 flags 0x0 kmd process FFFFCD0E336E7010 -> 0x00000000 (device FFFFCD0E349D9A10)
+[ 7252.213327] I ddi: create device FFFFCD0E349DC990 (rt FFFFAB08569CD6E0, flags 0x0, pid 00000000000023B8, admin 1, kmd process FFFFCD0E336E7010)
+[ 7252.213333] I ddi: CreateDevice rt FFFFAB08569CD6E0 flags 0x0 kmd process FFFFCD0E336E7010 -> 0x00000000 (device FFFFCD0E349DC990)
+[ 7252.213710] D alloc FFFFCD0E34975A00 (#8304): created 0/1: size 1000 (asked 600, in-size 0) align 1000 (in 0) seg 1 sets r/w 1 e 0 flags2 3 (cpuvis 1) priv flags 0 bo 0 excl 0 label 0
+[ 7252.213720] D alloc FFFFCD0E34975A00 (#8304): open 0/1 on device FFFFCD0E349DC990 (pid 00000000000023B8) as FFFFCD0E314348A0: dxg 0x80000ec0, flags 0x1 (create), private 48 bytes, ref 2 (opened 8338)
+[ 7252.213884] D alloc FFFFCD0E34975DC0 (#8305): created 0/1: size 1000 (asked 1000, in-size 0) align 1000 (in 0) seg 1 sets r/w 1 e 0 flags2 3 (cpuvis 1) priv flags 0 bo 0 excl 0 label 0
+[ 7252.213892] D alloc FFFFCD0E34975DC0 (#8305): open 0/1 on device FFFFCD0E349DC990 (pid 00000000000023B8) as FFFFCD0E31434900: dxg 0x80000f80, flags 0x1 (create), private 48 bytes, ref 2 (opened 8339)
+[ 7252.214233] D pg upd#54321 queued: proc FFFFCD0E336E7010 lvl 0 pt FFFFA907EBB43000 (pa 48168c000) idx 0 n 511 rep 1 init 1 evict 0 64k 0 prot 0 va 1ffe00000 mode 0 alloc 0000000000000000 (none flags 0 excl 0) as -1
+[ 7252.214249] D   pte[0] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214262] D pg upd#54322 queued: proc FFFFCD0E336E7010 lvl 0 pt FFFFA907EBB43000 (pa 48168c000) idx 511 n 1 rep 0 init 1 evict 0 64k 0 prot 2 va 1fffff000 mode 0 alloc FFFFCD0E34975A00 (ours flags 0 excl 0) as -1
+[ 7252.214273] D   pte[511] flags 11 valid 1 seg 0 raw 41b693 pa 41b693000
+[ 7252.214286] D pg upd#54323 queued: proc FFFFCD0E336E7010 lvl 1 pt FFFFA907EBB42000 (pa 49ae88000) idx 0 n 512 rep 0 init 1 evict 0 64k 0 prot 2 va 1c0000000 mode 0 alloc 0000000000000000 (none flags 0 excl 0) as -1
+[ 7252.214297] D   pte[0] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214300] D   pte[1] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214304] D   pte[2] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214364] D pg upd#54324 queued: proc FFFFCD0E336E7010 lvl 2 pt FFFFA907EBB41000 (pa 481686000) idx 0 n 512 rep 0 init 1 evict 0 64k 0 prot 2 va 0 mode 0 alloc 0000000000000000 (none flags 0 excl 0) as -1
+[ 7252.214375] D   pte[0] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214379] D   pte[1] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214383] D   pte[2] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214391] D ddi: paging fence 61285: 3/3 record(s) executed, 0 rejected, 0 left the TLB stale
+[ 7252.214397] D pg upd#54325 queued: proc FFFFCD0E336E7010 lvl 3 pt FFFFA907EBB40000 (pa 508384000) idx 0 n 512 rep 0 init 1 evict 0 64k 0 prot 2 va 0 mode 0 alloc 0000000000000000 (none flags 0 excl 0) as -1
+[ 7252.214407] D   pte[0] flags 1 valid 1 seg 0 raw 481686 pa 481686000
+[ 7252.214411] D   pte[1] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214415] D   pte[2] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214419] I pg upd#54325: process FFFFCD0E336E7010 root table observed at pa 508384000 (was 0; vm root 0 from lvl-3 UPDATE; recorded at execution)
+[ 7252.214476] D alloc FFFFCD0E34975E80 (#8306): created 0/1: size 8000 (asked 8000, in-size 0) align 1000 (in 0) seg 1 sets r/w 1 e 0 flags2 3 (cpuvis 1) priv flags 0 bo 0 excl 0 label 0
+[ 7252.214484] D alloc FFFFCD0E34975E80 (#8306): open 0/1 on device FFFFCD0E349DC990 (pid 00000000000023B8) as FFFFCD0E31434B10: dxg 0x80000fc0, flags 0x1 (create), private 48 bytes, ref 2 (opened 8340)
+[ 7252.214488] D pg upd#54326 queued: proc FFFFCD0E336E7010 lvl 0 pt FFFFA907EBB43000 (pa 48168c000) idx 510 n 1 rep 1 init 0 evict 0 64k 0 prot 0 va 1ffffe000 mode 0 alloc 0000000000000000 (none flags 0 excl 0) as -1
+[ 7252.214488] D pg resv relink l2 #119: process FFFFCD0E336E7010 (pid 00000000000023B8) level-2 idx 0 set invalid by VidMm (level-1 table silently freed, no NotifyEviction): entry rewritten to the KMD level-1 table pa 544a0a000, reservation stays linked (128/128)
+[ 7252.214499] D   pte[510] flags 0 valid 0 seg 0 raw 0 pa 0
+[ 7252.214509] I pg root: process FFFFCD0E336E7010 root table executed at pa 508384000 (was 0; vm 24 root 0 from lvl-3 UPDATE)
+[ 7252.214518] I vm: 24 root 508384000 (512 entries) recorded from lvl-3 UPDATE (no AS bound)
+[ 7252.214523] D pg flush_tlb: process FFFFCD0E336E7010 va 1fffff000 +1000 root seg 0 off 508384000: not bound to an AS, nothing to do
+[ 7252.214564] D ddi: paging fence 61286: 4/4 record(s) executed, 0 rejected, 0 left the TLB stale

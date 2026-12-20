@@ -1,0 +1,7 @@
+# 假设值：-Reset 删掉三个值、读回三个都不在，驱动按缺省 Presence 1 生效；HDMI 口接着显示器时第 0 台离开，reported=0。
+=== vmon-config key=\REGISTRY\MACHINE\SYSTEM\ControlSet001\Enum\SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0\Device Parameters device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+deleted  Presence, Count, Mode (the driver falls back to its defaults)
+readback presence=- count=- mode=-
+RESULT: applied gen=4 presence=1 count=1 mode=1920x1080@60 reported=0
+VMON-RESET exit=0
+exit=0

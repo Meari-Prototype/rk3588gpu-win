@@ -1,0 +1,26 @@
+# VID-TEST-CONF:parse-fix 切片的码流表，由 tools/board/vconf-pack.py 读入打包。
+# 每行四列，以空白分隔：<组> <码流（相对 ext-src，正斜杠）> <整段摘要或 -> <期望输出帧数>。
+# 组是包里的子目录，板上 vconf-md5.ps1 每组运行一次，所以一组只放一种格式。
+# 码流旁边有同名加 .md5 的逐帧清单时一并打包（VP9 各段）；HEVC 各段只有整段摘要。
+# 整段摘要取 fluster 套件定义的 result；期望输出帧数的出处写在每组上方。
+
+# HEVC 的 DPB 与 POC 修复覆盖的四段。帧数：NUT_A 是 36 张图减去 BLA_W_LP 之后的 2 张 RASL；
+# SLPPLP_A、VPSID_A 取码流包里的说明；POC_A 取电脑扫描的 output=。
+hevc jctvc-conformance/extracted/NUT_A_ericsson_5/NUT_A_ericsson_5.bit 9dbe33badd0cc6dfcd1b53e546968fbd 34
+hevc jctvc-conformance/extracted/SLPPLP_A_VIDYO_2/SLPPLP_A_VIDYO_2.bit 99e13916ede2bc9b77718787579104a9 33
+hevc jctvc-conformance/extracted/VPSID_A_VIDYO_2/VPSID_A_VIDYO_2.bit 99e13916ede2bc9b77718787579104a9 33
+hevc jctvc-conformance/extracted/POC_A_Bossen_3/POC_A_Bossen_3.bin faf33bec64d3e58c426ed2772903a0bf 5
+
+# VP9 的 WebM 多簇拆包修复覆盖的五段。帧数是逐帧清单的行数（resize-10frames 一段解 32 帧、输出 30 帧）。
+vp9 libvpx-vp9-full/vp90-2-14-resize-fp-tiles-16-1.webm 1755c16d8af16a9cb3fe7338d90abe52 18
+vp9 libvpx-vp9-full/vp90-2-14-resize-fp-tiles-1-2.webm e030450ae85c3277be2a418769df98e2 18
+vp9 libvpx-vp9-full/vp90-2-14-resize-10frames-fp-tiles-2-1.webm ea04fcd003da1df4823d4384928fe50b 30
+vp9 libvpx-vp9-full/vp90-2-07-frame_parallel-1.webm 8c9e048e5b60b379ab5a377c5ecfc97d 40
+vp9 libvpx-vp9-full/vp90-2-22-svc_1280x720_1.webm b6d457471ee2f7407674d874bc4d2a9d 400
+
+# 共用同一条 HEVC 的 DPB 与 WebM 拆包、此前已通过的回归段。WPP_A 是 48 帧；RAP_B 取电脑扫描的 output=
+# （CRA、EOS 与跳过的 RASL）；两段 VP9 是逐帧清单的行数，一段单簇 WebM、一段 IVF。
+regress-hevc jctvc-conformance/extracted/WPP_A_ericsson_MAIN_2/WPP_A_ericsson_MAIN_2.bit cd7e815eb47e8138fec2185d4de84304 48
+regress-hevc jctvc-conformance/extracted/RAP_B_Bossen_2/RAP_B_Bossen_2.bit f38befcc280f2fd0d23f48f807f843c2 80
+regress-vp9 libvpx-vp9-full/vp90-2-02-size-66x66.webm - 10
+regress-vp9 libvpx-vp9-resize/vp90-2-05-resize.ivf - 10

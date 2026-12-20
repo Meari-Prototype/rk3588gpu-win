@@ -1,0 +1,27 @@
+// gpu-win/mesa/tests/vkperf/fma16.comp：FP16 FMA 算力。与 fma32.comp 同形，但每条链是 f16vec2，
+// Valhall 的一条 FMA.v2f16 做两次 FP16 FMA，所以每次迭代 32 次向量 FMA = 128 FLOP。
+// 生成：glslc --target-env=vulkan1.1 -O fma16.comp -o fma16.spv && python ../tools/spv2h.py fma16.spv fma16_spv.h vkperf_fma16_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint iters; float a; float b; uint pad; } pc;
+layout(set = 0, binding = 1) writeonly buffer Out { float v[]; } dst;
+
+#define STEP x0 = fma(x0, a, b); x1 = fma(x1, a, b); x2 = fma(x2, a, b); x3 = fma(x3, a, b); \
+             x4 = fma(x4, a, b); x5 = fma(x5, a, b); x6 = fma(x6, a, b); x7 = fma(x7, a, b);
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   f16vec2 a = f16vec2(float16_t(pc.a)), b = f16vec2(float16_t(pc.b));
+   f16vec2 x0 = f16vec2(float16_t(float(gid & 255u) * 1e-3), float16_t(0.05));
+   f16vec2 x1 = x0 + f16vec2(0.1hf), x2 = x0 + f16vec2(0.2hf), x3 = x0 + f16vec2(0.3hf);
+   f16vec2 x4 = x0 + f16vec2(0.4hf), x5 = x0 + f16vec2(0.5hf), x6 = x0 + f16vec2(0.6hf), x7 = x0 + f16vec2(0.7hf);
+   for (uint i = 0u; i < pc.iters; i++) {
+      STEP STEP STEP STEP
+   }
+   f16vec2 s = ((x0 + x1) + (x2 + x3)) + ((x4 + x5) + (x6 + x7));
+   dst.v[gid] = float(s.x) + float(s.y);
+}

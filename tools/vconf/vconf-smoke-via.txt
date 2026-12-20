@@ -1,0 +1,20 @@
+# 开发板短判据（经 D3D11 后端）的补充名单：八段，每行 <套件>/<段名>，# 起到行尾是注释。
+# 给 new-vconf-suite.ps1 -Names 用来生成套件包，再在开发板上以 run-vconf.ps1 -Mode decode 与 -Mode d3d11 各运行一遍。
+# 与 vconf-smoke.txt 合起来覆盖共用帧循环的各条规则：每段选的是一条直通方式短判据没有覆盖到的行为，
+# 每条前面的注释写这一段要覆盖的规则。
+# HEVC 子段换尺寸：三个子段依次 448×256、416×240、448×256；跳过的 RASL 不提交、不占表面。
+JCT-VC-HEVC_V1/RAP_B_Bossen_2
+# HEVC 一致性窗口：416×240 的编码尺寸裁成 412×236 再算摘要。
+JCT-VC-HEVC_V1/CONFWIN_A_Sony_1
+# H.264 场编码：17 个场对，两场解进同一个表面。
+JVT-AVC_V1/CVFI1_Sony_D
+# H.264 宏块级帧场自适应（MBAFF）：90 帧逐帧提交与读回。
+JVT-AVC_V1/CVMA1_TOSHIBA_B
+# VP9 环路滤波的参考帧与模式增量，跨帧沿用与覆盖。
+VP9-TEST-VECTORS/vp90-2-09-lf_deltas.webm
+# VP9 帧间帧换尺寸：第 10 帧起 320×180 → 160×90，按段内最大尺寸建解码器，参考缩放由驱动做。
+VP9-TEST-VECTORS/vp90-2-21-resize_inter_320x180_5_1-2.webm
+# AV1 10 位：P010 的读回与摘要口径（右移 6 位）。
+AV1-TEST-VECTORS/av1-1-b10-00-quantizer-00
+# AV1 胶片颗粒与 show_existing_frame：三个显示帧没有新的提交，读回参考槽的表面。
+AV1-TEST-VECTORS/av1-1-b8-23-film_grain-50

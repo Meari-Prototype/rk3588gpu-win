@@ -1,0 +1,88 @@
+# 寄存器对照测试台的一致性码流清单：run-conf-oracle.ps1 逐行运行。
+# 行形：<格式> | <相对 -Root 的码流路径> | <选它的理由>。格式为 h264、hevc、vp9、av1 之一；
+# 路径相对 -Root（缺省 ext-src，见 run-conf-oracle.ps1），以反斜杠分隔，不含空格；# 开头的行与空行跳过。
+# 每种格式按寄存器库支持的特性各选一组，另各留一至两份在第 0 帧或中途被我方按能力或解析器限制拒绝的码流，
+# 用来走截断一支。段名取文件名去掉扩展名，全表不重名。
+
+# H.264（JVT，Annex B）
+h264 | jvt-conformance-full\extracted\CVFI1_Sony_D\CVFI1_Sony_D.jsv | 全部为场图像，CAVLC；场的参考表与底场寄存器
+h264 | jvt-conformance-full\extracted\Sharp_MP_Field_1_B\Sharp_MP_Field_1_B.jvt | 场图像，CABAC，Main
+h264 | jvt-conformance-full\extracted\CVPA1_TOSHIBA_B\CVPA1_TOSHIBA_B.264 | 帧场自适应（PAFF），138 帧；场对合并与输出次序
+h264 | jvt-conformance-full\extracted\cabac_mot_picaff0_full\camp_mot_picaff0_full.26l | PAFF，CABAC，带运动的 720x480
+h264 | jvt-conformance-full\extracted\CAMA1_Sony_C\CAMA1_Sony_C.jsv | MBAFF，CABAC
+h264 | jvt-conformance-full\extracted\CVMA1_Sony_D\CVMA1_Sony_D.jsv | MBAFF，CAVLC
+h264 | jvt-conformance-full\extracted\CAPAMA3_Sand_F\CAPAMA3_Sand_F.264 | PAFF 与 MBAFF 混合，多片
+h264 | jvt-conformance-full\extracted\FRExt1_Panasonic_D\FRExt1_Panasonic.avc | High，8x8 变换
+h264 | jvt-conformance-full\extracted\FRExt3_Panasonic_E\FRExt3_Panasonic.avc | High，8x8 变换与 8x8 帧内预测
+h264 | jvt-conformance-full\extracted\FREXT01_JVC_D\FREXT01_JVC_D.264 | High，序列级与图像级缩放表都开（readme：Sequence/Picture Qmatrix On）
+h264 | jvt-conformance-full\extracted\HPCALQ_BRCM_B\HPCALQ_BRCM_B.264 | High，可载入的量化矩阵（readme：Loadable），300 帧，超过比较器原先的 256 作业上限
+h264 | jvt-conformance-full\extracted\HCAFR1_HHI_C\HCAFR1_HHI.264 | High，CABAC 帧编码，层级 B
+h264 | jvt-conformance-full\extracted\SL1_SVA_B\SL1_SVA_B.264 | 一帧多片，Baseline
+h264 | jvt-conformance-full\extracted\CABA3_SVA_B\CABA3_SVA_B.264 | 一帧多片，CABAC
+h264 | jvt-conformance-full\extracted\CAPCM1_Sand_E\CAPCM1_Sand_E.264 | I_PCM 宏块，CABAC
+h264 | jvt-conformance-full\extracted\CANL1_TOSHIBA_G\CANL1_TOSHIBA_G.264 | CAVLC 300 帧，长序列的参考表滑动窗口
+h264 | jvt-conformance-full\extracted\MR1_BT_A\MR1_BT_A.h264 | 整段写表，62 帧；第 11～61 帧的参考槽次序与 MPP 不同，按参考槽配对与 DPB 下标换算后相同
+h264 | jvt-conformance-full\extracted\Hi422FR1_SONY_A\Hi422FR1_SONY_A.jsv | 截断一支：4:2:2 在第 0 帧按能力拒绝（unsupported）
+
+# HEVC（JCT-VC，Annex B）
+hevc | jctvc-conformance\extracted\WPP_A_ericsson_MAIN_2\WPP_A_ericsson_MAIN_2.bit | Main，WPP
+hevc | jctvc-conformance\extracted\WPP_D_ericsson_MAIN10_2\WPP_D_ericsson_MAIN10_2.bit | Main 10，WPP，64 宽
+hevc | jctvc-conformance\extracted\TILES_A_Cisco_2\TILES_A_Cisco_2.bin | tile（均匀划分），1080p；PPS 的 loop filter across tiles 位
+hevc | jctvc-conformance\extracted\TILES_B_Cisco_1\TILES_B_Cisco_1.bin | tile（非均匀划分），1080p
+hevc | jctvc-conformance\extracted\ENTP_A_QUALCOMM_1\ENTP_A_Qualcomm_1.bit | 入口点偏移与片头扩展
+hevc | jctvc-conformance\extracted\DSLICE_A_HHI_5\DSLICE_A_HHI_5.bin | 非独立片与 WPP，1080p
+hevc | jctvc-conformance\extracted\SLIST_A_Sony_5\SLIST_A_Sony_5.bin | 缩放表：SPS 缺省表
+hevc | jctvc-conformance\extracted\SLIST_C_Sony_4\SLIST_C_Sony_4.bin | 缩放表：SPS 与 PPS 各自载入、预测
+hevc | jctvc-conformance\extracted\DBLK_A_MAIN10_VIXS_4\DBLK_A_MAIN10_VIXS_4.bit | Main 10，去块参数
+hevc | jctvc-conformance\extracted\INITQP_B_Main10_Sony_1\INITQP_B_Main10_Sony_1.bit | Main 10，初始 QP 与 90 帧
+hevc | jctvc-conformance\extracted\WP_A_MAIN10_Toshiba_3\WP_A_MAIN10_Toshiba_3.bit | Main 10，加权预测，256 帧
+hevc | jctvc-conformance\extracted\RPS_A_docomo_5\RPS_A_docomo_5.bit | 短期参考集（SPS 中多组、片头选组）
+hevc | jctvc-conformance\extracted\RAP_A_docomo_6\RAP_A_docomo_6.bit | CRA 起始、跳过的 RASL
+hevc | jctvc-conformance\extracted\RAP_B_Bossen_2\RAP_B_Bossen_2.bit | 多个 CRA 与 EOS，建段分成 3 个子段
+hevc | jctvc-conformance\extracted\SAO_A_MediaTek_4\SAO_A_MediaTek_4.bit | SAO
+hevc | jctvc-conformance\extracted\AMP_A_Samsung_7\AMP_A_Samsung_7.bin | 非对称划分，2560x1600
+hevc | jctvc-conformance\extracted\LTRPSPS_A_Qualcomm_1\LTRPSPS_A_Qualcomm_1.bit | 长期参考（SPS 中的候选与片头显式），500 帧
+hevc | jctvc-conformance\extracted\RPS_B_qualcomm_5\RPS_B_qualcomm_5.bit | 片头显式短期参考集、不做帧间预测，打乱的编码次序，300 帧
+hevc | jctvc-conformance\extracted\RPS_D_ericsson_6\RPS_D_ericsson_6.bit | 参考在五个子集之间移动，SPS 与片头参考集混用，MSB 循环开关，68 帧；SPS 下标集合的 Foll 项
+hevc | jctvc-conformance\extracted\RPS_E_qualcomm_5\RPS_E_qualcomm_5.bit | 片头显式长期参考，打乱的编码次序，300 帧；参考集 15 项（DPB 16 项）
+hevc | jctvc-conformance\extracted\PICSIZE_A_Bossen_1\PICSIZE_A_Bossen_1.bin | 截断一支：高 8440 在第 0 帧按能力拒绝（unsupported）
+
+# VP9（libvpx，WebM 或 IVF）
+vp9 | libvpx-vp9-full\vp90-2-00-quantizer-00.webm | profile 0，量化 0（无损边界）
+vp9 | libvpx-vp9-full\vp90-2-01-sharpness-4.webm | 去块锐度
+vp9 | libvpx-vp9-full\vp90-2-02-size-130x132.webm | 宽高不是 8 的倍数
+vp9 | libvpx-vp9-full\vp90-2-03-size-226x226.webm | 宽高不是 64 的倍数
+vp9 | libvpx-vp9-full\vp90-2-03-deltaq.webm | 分量 delta q
+vp9 | libvpx-vp9-full\vp90-2-05-resize.ivf | IVF 容器；关键帧变分辨率
+vp9 | libvpx-vp9-full\vp90-2-07-frame_parallel.webm | 帧并行模式，含隐藏帧
+vp9 | libvpx-vp9-full\vp90-2-08-tile-4x4.webm | 4 行 4 列 tile，1080p
+vp9 | libvpx-vp9-full\vp90-2-09-aq2.webm | 分段（自适应量化），107 帧含隐藏帧
+vp9 | libvpx-vp9-full\vp90-2-10-show-existing-frame.webm | show_existing_frame（不提交的帧）
+vp9 | libvpx-vp9-full\vp90-2-12-droppable_1.ivf | IVF 容器；不刷新参考的帧
+vp9 | libvpx-vp9-full\vp90-2-15-segkey_adpq.webm | 分段与关键帧分段图，169 帧
+vp9 | libvpx-vp9-full\vp90-2-16-intra-only.webm | intra-only 帧
+vp9 | libvpx-vp9-full\vp90-2-18-resize.ivf | IVF 容器；帧间尺寸变化
+vp9 | libvpx-vp9-resize\vp90-2-21-resize_inter_320x180_5_1-2.webm | 帧间缩放参考（1/2）
+vp9 | libvpx-vp9-resize\vp90-2-21-resize_inter_320x180_5_3-4.webm | 帧间缩放参考（3/4，非整数比例）
+vp9 | libvpx-vp9-resize\vp90-2-21-resize_inter_1280x720_7_1-2.webm | 帧间缩放参考（1/2），720p，另一编码配置
+vp9 | libvpx-vp9-resize\vp90-2-21-resize_inter_1920x1080_5_3-4.webm | 帧间缩放参考（3/4），1080p
+vp9 | libvpx-vp9-full\vp90-2-20-big_superframe-01.webm | 大超帧（一块里多帧）
+vp9 | libvpx-vp9-full\vp92-2-20-10bit-yuv420.webm | profile 2，10 位
+vp9 | libvpx-vp9-full\vp92-2-20-12bit-yuv420.webm | 截断一支：12 位在第 0 帧按能力拒绝（unsupported）
+
+# AV1（libaom，IVF）
+av1 | aom-av1-full\av1-1-b8-00-quantizer-00.ivf | 8 位，量化 0
+av1 | aom-av1-full\av1-1-b8-00-quantizer-63.ivf | 8 位，量化 63
+av1 | aom-av1-full\av1-1-b10-00-quantizer-00.ivf | 10 位，量化 0
+av1 | aom-av1-full\av1-1-b10-00-quantizer-63.ivf | 10 位，量化 63
+av1 | aom-av1-full\av1-1-b8-01-size-196x198.ivf | 宽高不是 8 的倍数
+av1 | aom-av1-full\av1-1-b8-01-size-226x226.ivf | 宽高不是 64 的倍数
+av1 | aom-av1-full\av1-1-b8-02-allintra.ivf | 全帧内，39 帧
+av1 | aom-av1-full\av1-1-b8-04-cdfupdate.ivf | 帧级 CDF 更新
+av1 | aom-av1-full\av1-1-b8-05-mv.ivf | 运动矢量边界
+av1 | aom-av1-full\av1-1-b8-06-mfmv.ivf | 运动场投影（mfmv）
+av1 | aom-av1-full\av1-1-b8-16-intra_only-intrabc-extreme-dv.ivf | intrabc，1080p
+av1 | aom-av1-full\av1-1-b8-23-film_grain-50.ivf | 8 位，胶片颗粒，含 show_existing_frame
+av1 | aom-av1-full\av1-1-b10-23-film_grain-50.ivf | 10 位，胶片颗粒
+av1 | aom-av1-full\av1-1-b8-22-svc-L1T2.ivf | 单空域层、两个时域层：按操作点 0 丢弃之后整段写表，8 帧
+av1 | aom-av1-full\av1-1-b8-24-monochrome.ivf | 截断一支：单色在序列头按能力拒绝（unsupported）

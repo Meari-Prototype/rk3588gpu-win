@@ -1,0 +1,101 @@
+// gpu-win/mesa/tests/vkray/rq_addr.comp：vkray 光线查询组从推常量里的设备地址取加速结构
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+//
+// 与 rq.comp 同一份场景、同一条遍历规则、同一种记录；差别只在加速结构的取法：这里用
+// accelerationStructureEXT(uint64_t) 把推常量里的 64 位设备地址转成加速结构句柄，不建加速
+// 结构描述符。D3D12 一侧的根 SRV 走的就是这条路（裸地址交给着色器），Vulkan 应用在
+// bufferDeviceAddress 下也可以这样做。
+//
+// 地址为 0 时按"没有加速结构"处理：着色器不读地址 0 处的内存，遍历直接结束、状态 0
+// （rq_null 的地址一支）。加速结构地址的对齐与有效性由调用方保证。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O rq_addr.comp -o rq_addr.spv
+//   python ../tools/spv2h.py rq_addr.spv rq_addr_spv.h rq_addr_spv
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+#define RQ_REC 8
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+/* 记录缓冲在 1 号绑定：与 rq.comp 用同一个描述符集布局，0 号绑定（加速结构）这一支不读 */
+layout(set = 0, binding = 1, std430) buffer Records { uint rec[]; } g_record;
+
+/* 推常量：在 rq.comp 的同一组参数之后追加设备地址（8 字节对齐，偏移 40）。
+ * 与 vkray.c 的 VKRAY_RQ_PARAMS 逐项对应 */
+layout(push_constant) uniform RqParams {
+   vec3 dir;
+   float grid_step;
+   float grid_offset;
+   float tmin;
+   float tmax;
+   uint mask;
+   uint flags;
+   uint record_base;
+   uint64_t as_addr; /* 顶层加速结构的设备地址 */
+} pc;
+
+const float k_inst_scale[4] = float[4](1.0, 2.0, 1.0, 0.5);
+const float k_inst_tz[4] = float[4](5.0, 6.0, 4.0, 3.0);
+const float k_box_z0 = -0.25;
+
+void rq_trace(uint idx, vec3 origin)
+{
+   uint out_rec[RQ_REC] = uint[RQ_REC](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+
+   /* 地址 0：不建光线查询，直接写全 0 的记录 */
+   if (pc.as_addr != 0ul) {
+      rayQueryEXT q;
+      rayQueryInitializeEXT(q, accelerationStructureEXT(pc.as_addr), pc.flags, pc.mask, origin, pc.tmin, pc.dir,
+                            pc.tmax);
+
+      while (rayQueryProceedEXT(q)) {
+         if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
+            rayQueryConfirmIntersectionEXT(q);
+         } else {
+            const uint inst = rayQueryGetIntersectionInstanceIdEXT(q, false);
+            float t = 0.0;
+            if (inst < 4u)
+               t = k_inst_tz[inst] + k_box_z0 * k_inst_scale[inst];
+            if (t >= rayQueryGetRayTMinEXT(q) && t <= rayQueryGetIntersectionTEXT(q, true))
+               rayQueryGenerateIntersectionEXT(q, t);
+         }
+      }
+
+      const uint status = rayQueryGetIntersectionTypeEXT(q, true);
+      if (status == gl_RayQueryCommittedIntersectionTriangleEXT) {
+         const vec2 bary = rayQueryGetIntersectionBarycentricsEXT(q, true);
+         out_rec[0] = 1u;
+         out_rec[1] = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true);
+         out_rec[2] = rayQueryGetIntersectionInstanceIdEXT(q, true);
+         out_rec[3] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+         out_rec[4] = uint(rayQueryGetIntersectionGeometryIndexEXT(q, true));
+         out_rec[5] = floatBitsToUint(rayQueryGetIntersectionTEXT(q, true));
+         out_rec[6] = floatBitsToUint(bary.x);
+         out_rec[7] = floatBitsToUint(bary.y);
+      } else if (status == gl_RayQueryCommittedIntersectionGeneratedEXT) {
+         out_rec[0] = 2u;
+         out_rec[1] = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true);
+         out_rec[2] = rayQueryGetIntersectionInstanceIdEXT(q, true);
+         out_rec[3] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+         out_rec[4] = uint(rayQueryGetIntersectionGeometryIndexEXT(q, true));
+         out_rec[5] = floatBitsToUint(rayQueryGetIntersectionTEXT(q, true));
+      }
+   }
+
+   const uint base = pc.record_base + idx * RQ_REC;
+   for (uint k = 0u; k < RQ_REC; k++)
+      g_record.rec[base + k] = out_rec[k];
+}
+
+void main()
+{
+   const uint idx = gl_GlobalInvocationID.y * 16u + gl_GlobalInvocationID.x;
+   const vec3 origin = vec3((float(gl_GlobalInvocationID.x) + pc.grid_offset) * pc.grid_step,
+                            (float(gl_GlobalInvocationID.y) + pc.grid_offset) * pc.grid_step, 0.0);
+
+   rq_trace(idx, origin);
+}

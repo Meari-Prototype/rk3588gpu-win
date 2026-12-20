@@ -1,0 +1,26 @@
+// gpu-win/mesa/tests/vkperf/dot8.comp：8 位整数点积算力（llama.cpp 的量化矩阵向量乘用的 dotPacked4x8EXT）。
+// 每条链把上一次的结果当作下一次的打包操作数，编译器不能把点积提到循环外；每次迭代 32 次点积，每次 4 个乘加 = 8 个运算。
+// 生成：glslc --target-env=vulkan1.3 -O dot8.comp -o dot8.spv && python ../tools/spv2h.py dot8.spv dot8_spv.h vkperf_dot8_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_integer_dot_product : require
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint iters; float a; float b; uint pad; } pc;
+layout(set = 0, binding = 1) writeonly buffer Out { int v[]; } dst;
+
+#define STEP x0 = dotPacked4x8EXT(x0, k) + x0; x1 = dotPacked4x8EXT(x1, k) + x1; \
+             x2 = dotPacked4x8EXT(x2, k) + x2; x3 = dotPacked4x8EXT(x3, k) + x3; \
+             x4 = dotPacked4x8EXT(x4, k) + x4; x5 = dotPacked4x8EXT(x5, k) + x5; \
+             x6 = dotPacked4x8EXT(x6, k) + x6; x7 = dotPacked4x8EXT(x7, k) + x7;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   int k = int(pc.pad);
+   int x0 = int(gid), x1 = x0 + 1, x2 = x0 + 2, x3 = x0 + 3, x4 = x0 + 4, x5 = x0 + 5, x6 = x0 + 6, x7 = x0 + 7;
+   for (uint i = 0u; i < pc.iters; i++) {
+      STEP STEP STEP STEP
+   }
+   dst.v[gid] = ((x0 ^ x1) ^ (x2 ^ x3)) ^ ((x4 ^ x5) ^ (x6 ^ x7));
+}

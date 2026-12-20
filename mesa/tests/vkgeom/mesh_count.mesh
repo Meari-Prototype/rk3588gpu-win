@@ -1,0 +1,38 @@
+// gpu-win/mesa/tests/vkgeom/mesh_count.mesh：mesh-count 的网格段，输出数量小于声明上限。
+//
+// 声明上限 12 个顶点、16 个图元，SetMeshOutputsEXT(12, 6) 只输出 8×8 的三个方块（6 个三角）：
+// x[0,8) x[8,16) x[16,24)、y[8,16)。上限 16 让输出槽里剩下 10 个图元的位置留着上一次绘制
+// 写进去的数据；这一项判驱动有没有按 SetMeshOutputsEXT 的数量截断，不读陈旧的数据。
+// 编译命令同 mesh_tri.mesh（.mesh 换成 mesh_count）。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 12) in;
+layout(triangles, max_vertices = 12, max_primitives = 16) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(12, 6);
+   const uint sq = gl_LocalInvocationIndex / 4u;
+   const uint cn = gl_LocalInvocationIndex % 4u;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position =
+      ndc(vec2(8.0 * float(sq), 8.0) + corner[cn]);
+   v_col[gl_LocalInvocationIndex] = vec3(240.0 / 255.0, 60.0 / 255.0, 160.0 / 255.0);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+      gl_PrimitiveTriangleIndicesEXT[2] = uvec3(4, 5, 6);
+      gl_PrimitiveTriangleIndicesEXT[3] = uvec3(4, 6, 7);
+      gl_PrimitiveTriangleIndicesEXT[4] = uvec3(8, 9, 10);
+      gl_PrimitiveTriangleIndicesEXT[5] = uvec3(8, 10, 11);
+   }
+}

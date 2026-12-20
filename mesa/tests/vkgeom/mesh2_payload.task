@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_payload.task：task-payload 的任务段，128 个调用写满 16384 字节的 payload。
+//
+// payload 是 uint[4096]，第 i 个字写 7i + 1：调用 i 写 i、i + 128、……、i + 128 × 31。写满之后派生 1 个
+// 网格组。这一项要 maxTaskPayloadSize 不小于 16384，取到的 payload 大于这个值时按上限判。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_payload.task -o mesh2_payload_task.spv
+//   python ../tools/spv2h.py mesh2_payload_task.spv mesh2_payload_task_spv.h mesh2_payload_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 128) in;
+
+taskPayloadSharedEXT uint pl_data[4096];
+
+void
+main()
+{
+   for (uint k = 0u; k < 32u; k++) {
+      const uint i = gl_LocalInvocationIndex + 128u * k;
+      pl_data[i] = 7u * i + 1u;
+   }
+   EmitMeshTasksEXT(1u, 1u, 1u);
+}

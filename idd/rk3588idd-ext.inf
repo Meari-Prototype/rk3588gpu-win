@@ -1,0 +1,46 @@
+; The comments in this file are intentionally kept in English: INF files stay ASCII.
+; rk3588idd-ext.inf: extension INF that declares the virtual monitor as a software
+; component of the GPU device. The extension matches the GPU device (ACPI\RKCP3005),
+; and the system creates one software-enumerated child device whose hardware ID is
+; SWC\RKCP3005_RK3588IDD (the component ID with the SWC\ prefix). rk3588idd.inf
+; installs the component driver on that child device. build.ps1 rewrites the
+; DriverVer line (yesterday's date, same as tools\build.ps1).
+; SPDX-License-Identifier: MIT
+; Copyright (c) 2026 Meari
+;
+; The extension and the component driver are separate driver packages in the driver
+; store; they are built together and always carry the same version.
+;
+; The component device works only while its parent (the GPU device) is started.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Extension
+ClassGuid   = {e2f84ce7-8efa-411c-aa69-97454ca4cb57}
+ExtensionId = {8CC465C6-AEE6-569B-90B6-1669D88B2957}
+Provider    = %Provider%
+DriverVer   = 10/07/2026,0.0.0.0
+CatalogFile = rk3588idd-ext.cat
+PnpLockDown = 1
+
+[Manufacturer]
+%Mfg% = Meari, NTARM64.10.0...22000
+
+[Meari.NTARM64.10.0...22000]
+%Ext.DeviceDesc% = Ext_Install, ACPI\RKCP3005
+
+; The extension adds nothing to the GPU device itself: the only work is the component.
+[Ext_Install.NT]
+
+[Ext_Install.NT.Components]
+AddComponent = RK3588IDD,,Ext_Component
+
+[Ext_Component]
+ComponentIDs = RKCP3005_RK3588IDD
+Description  = %Idd.DeviceDesc%
+
+[Strings]
+Provider       = "ROCK5T local"
+Mfg            = "Meari"
+Ext.DeviceDesc = "RK3588 GPU virtual monitor extension"
+Idd.DeviceDesc = "RK3588 Virtual Monitor"

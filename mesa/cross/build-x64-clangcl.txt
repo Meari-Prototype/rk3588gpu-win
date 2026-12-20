@@ -1,0 +1,26 @@
+# gpu-win/mesa/cross/build-x64-clangcl.txt：ARM64 交叉构建时给 build 机（x64 主机）用的 meson native file。
+# 文档：VK
+#
+# 为什么要它：交叉构建时 meson 对 project() 的 c/cpp 也探测 build 机编译器。vcvarsall x64_arm64 环境里 PATH 上的 cl.exe
+# 是 Hostx64\arm64 的交叉编译器，LIB 也只有 arm64 库，探测会失败或拿到错的编译器。本配置（libpan 用 pregen/、
+# -Dmesa-clc=system、-Dprecomp-compiler=system）没有任何 native: true 的 C/C++ 目标，生成器全是 Python，
+# 所以 build 机编译器只为过探测；这里明确给 x64 clang-cl，并显式给 x64 的库目录（/LIBPATH 优先于 LIB 环境变量）。
+# 交叉构建中 native file 的 [built-in options] 只作用于 build 机（meson environment._load_machine_file_options）。
+#
+# 路径写死了 MSVC 14.44.35207 与 SDK 10.0.26100.0（与 mesa/README.md 的工具链一致）；换工具链要改这里。
+
+[constants]
+llvm     = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/Llvm/x64/bin'
+msvc_lib = 'C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/lib/x64'
+sdk_lib  = 'C:/Program Files (x86)/Windows Kits/10/lib/10.0.26100.0'
+
+[binaries]
+c      = [llvm / 'clang-cl.exe', '--target=x86_64-pc-windows-msvc']
+cpp    = [llvm / 'clang-cl.exe', '--target=x86_64-pc-windows-msvc']
+c_ld   = llvm / 'lld-link.exe'
+cpp_ld = llvm / 'lld-link.exe'
+ar     = llvm / 'llvm-lib.exe'
+
+[built-in options]
+c_link_args   = ['/LIBPATH:' + msvc_lib, '/LIBPATH:' + sdk_lib / 'ucrt/x64', '/LIBPATH:' + sdk_lib / 'um/x64']
+cpp_link_args = ['/LIBPATH:' + msvc_lib, '/LIBPATH:' + sdk_lib / 'ucrt/x64', '/LIBPATH:' + sdk_lib / 'um/x64']

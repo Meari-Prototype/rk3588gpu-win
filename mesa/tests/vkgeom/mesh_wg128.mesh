@@ -1,0 +1,39 @@
+// gpu-win/mesa/tests/vkgeom/mesh_wg128.mesh：mesh-wg128 的网格段，128 个调用经共享内存交换坐标。
+//
+// 工作组 128 个调用，每个调用写一个顶点。调用 i 属于方格 i / 4、角 i % 4，先把自己这一角的像素坐标
+// 写进共享数组，barrier() 之后再读相邻调用（i ^ 1，即同一方格内相邻的那一角）的坐标作为自己的顶点位置。
+// 方格排成 8 列 4 行、每个 8×8 像素：x[8c, 8c+8)、y[8 + 8r, 16 + 8r)。
+// 交换之后每个方格的四个角仍按另一方向绕行，两个三角照样铺满方格；barrier 之前就读、或读到别的调用的
+// 坐标时，方格错位或格内出现清屏色。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh_wg128.mesh -o mesh_wg128.spv
+//   python ../tools/spv2h.py mesh_wg128.spv mesh_wg128_spv.h mesh_wg128_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 128) in;
+layout(triangles, max_vertices = 128, max_primitives = 64) out;
+layout(location = 0) out vec3 v_col[];
+
+shared vec2 cell_corner[128];
+
+void
+main()
+{
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   const uint i = gl_LocalInvocationIndex;
+   const uint cell = i / 4u;
+   cell_corner[i] = vec2(8.0 * float(cell % 8u), 8.0 + 8.0 * float(cell / 8u)) + corner[i % 4u];
+   barrier();
+   const vec2 p = cell_corner[i ^ 1u];
+   SetMeshOutputsEXT(128, 64);
+   gl_MeshVerticesEXT[i].gl_Position = vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+   v_col[i] = vec3(40.0, 200.0, 70.0) / 255.0;
+   if (i == 0u) {
+      for (uint c = 0u; c < 32u; c++) {
+         const uint v = 4u * c;
+         gl_PrimitiveTriangleIndicesEXT[2u * c] = uvec3(v, v + 1u, v + 2u);
+         gl_PrimitiveTriangleIndicesEXT[2u * c + 1u] = uvec3(v, v + 2u, v + 3u);
+      }
+   }
+}

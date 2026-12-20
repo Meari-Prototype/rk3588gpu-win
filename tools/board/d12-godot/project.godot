@@ -1,0 +1,39 @@
+; 本项目自己的 Godot 静态场景：纯黑背景上三个无光照色块（红、绿、白），画面完全静止。
+; 由 tools/board/d12-apps.ps1 的 godot-fwd、godot-mobile 两项以 --rendering-driver d3d12 运行，
+; 场景脚本按固定取样点比颜色后自己退出（见 main.gd）。工程里不放 D3D12Core.dll，走系统运行时。
+;
+; 三种回退一律关掉：D3D12 不可用时要让 Godot 直接失败，不能悄悄换到 Vulkan 或 OpenGL，
+; 否则判定测的就不是本驱动的 D3D12 后端。回退开关的名字取自
+; platform/windows/display_server_windows.cpp 的 GLOBAL_GET 调用与
+; tutorials/rendering/renderers.rst 的渲染器一节。
+;
+; 去色带与多重采样在工程设置里关（它们不是 Environment 的属性）：颜色要在取样点上正好是
+; 0 或 255，去色带会加抖动，多重采样会在色块边缘混色。
+
+config_version=5
+
+[application]
+
+config/name="RK D3D12 Godot static scene"
+config/features=PackedStringArray("4.7")
+run/main_scene="res://main.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 1)
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/resizable=false
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
+rendering_device/fallback_to_vulkan=false
+rendering_device/fallback_to_d3d12=false
+rendering_device/fallback_to_opengl3=false
+anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/use_debanding=false
+anti_aliasing/quality/screen_space_aa=0
+anti_aliasing/quality/use_taa=false

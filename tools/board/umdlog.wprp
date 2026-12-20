@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自定义 WPR 档：只开 D3D 用户态驱动的分配日志 provider，用于 rundown（事件 2）。
+     为什么不用内置的 GPU 档：它同时开一大批 GPU 与系统 provider，采集重、还会混进无关事件；
+     验证分配日志只需要这一个 provider。为什么 rundown 只能走 WPR：logman 开会话时不发
+     EVENT_CONTROL_CODE_CAPTURE_STATE，provider 的 rundown 回调不会被调。
+     CaptureStateOnStart 让 WPR 在开始采集时发一次 CAPTURE_STATE，现存映射各报一条事件 2。
+     它只收 Keyword 子元素；写成 <CaptureStateOnStart>true</...> 时 WPR 拒载（0xc00ce018）。
+     不写 CaptureStateOnSave：停止时再发一次，事件 2 会有两批，条数翻倍。
+     记录方式各一档：不带 -filemode 的命令（例如 wpr -profiledetails）只找内存档，
+     档里缺内存档报 "The <Profile> element could not be found"（0xc5600611）。
+     写法照系统的 provtrace.wprp：同一档名两档，内存档用 Base 指文件档。
+     采集统一带 -filemode，走文件档。 -->
+<WindowsPerformanceRecorder Version="1.0" Author="rk3588gpu" Company="rk3588gpu">
+  <Profiles>
+    <EventCollector Id="UmdLogCollector" Name="UmdLogCollector">
+      <BufferSize Value="256"/>
+      <Buffers Value="64"/>
+    </EventCollector>
+    <!-- Name 直接写 GUID：这个 provider 是 manifest 型，系统里没有它的 manifest，按名字解析不到 -->
+    <EventProvider Id="D3DUmdLogging" Name="a688ee40-d8d9-4736-b6f9-6b74935ba3b1" Level="5">
+      <Keywords>
+        <Keyword Value="0x1"/>
+      </Keywords>
+      <CaptureStateOnStart>
+        <Keyword Value="0x1"/>
+      </CaptureStateOnStart>
+    </EventProvider>
+    <!-- 档名 UmdLog 给命令行用：wpr -start umdlog.wprp -filemode
+         Id 必须是 名称.详细级别.记录方式，Description 也必填，缺一项 WPR 都报 0xc00ce018 -->
+    <Profile Id="UmdLog.Verbose.File" Name="UmdLog" Description="D3D user-mode driver allocation rundown only" DetailLevel="Verbose" LoggingMode="File">
+      <Collectors>
+        <EventCollectorId Value="UmdLogCollector">
+          <EventProviders>
+            <EventProviderId Value="D3DUmdLogging"/>
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+    <!-- 采集不用这一档：只为让不带 -filemode 的 wpr 命令查得到档 -->
+    <Profile Id="UmdLog.Verbose.Memory" Name="UmdLog" Description="D3D user-mode driver allocation rundown only (memory mode)" Base="UmdLog.Verbose.File" DetailLevel="Verbose" LoggingMode="Memory"/>
+  </Profiles>
+</WindowsPerformanceRecorder>

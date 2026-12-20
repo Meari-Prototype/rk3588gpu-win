@@ -1,0 +1,160 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!--
+  EME 能力页：问浏览器每个 key system 报什么能力，结果写成一行行英文文本。
+  用法：浏览器直接打开本文件（file:// 即可）；加 --enable-logging --v=1 时每行同时进用户数据目录的 chrome_debug.log。
+  页面不联网、不引用外部资源，没有 video、audio 元素与动画；打开后只有一行 running，
+  全部查完（或总时长 60 s 到）后一次写出全部结果。
+  每行的含义见 docs/display/protected/fallback-check/testing.md 的"EME 能力页"一节。
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EME RUNNING</title>
+<style>
+  body { font: 14px/1.5 Consolas, monospace; margin: 16px; background: #303030; color: #cccccc; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<pre id="out">running</pre>
+<script>
+"use strict";
+/* 画面生成处：深灰底（#303030）浅灰等宽字的静止文字页。
+ * 打开时只有一行 running，全部查完（或 60 s 总时限到）后一次性写出全部结果，之后画面不再变化。
+ * 禁止加 video/audio 元素、动画或定时器逐帧改色这类频闪画面：会诱发光敏性癫痫（P0 安全规则），
+ * 见 docs/testing/display-safety.md。 */
+(function () {
+  /* 9 项配置按顺序逐项查：key system 与要求的视频 robustness（rob 为空 = 不要求）。
+   * 第 1 项是对照项：clearkey 纯软件、无硬件要求，这一项必须成功；
+   * 它都失败时说明浏览器环境有问题（不是驱动的问题），其余各项的结论不可信。 */
+  var CONFIGS = [
+    { ks: "org.w3.clearkey", rob: "" },
+    { ks: "com.microsoft.playready.recommendation", rob: "3000" },
+    { ks: "com.microsoft.playready.recommendation", rob: "2000" },
+    { ks: "com.microsoft.playready.recommendation", rob: "150" },
+    { ks: "com.microsoft.playready.hardware", rob: "" },
+    { ks: "com.microsoft.playready", rob: "" },
+    { ks: "com.widevine.alpha", rob: "HW_SECURE_ALL" },
+    { ks: "com.widevine.alpha", rob: "SW_SECURE_DECODE" },
+    { ks: "com.widevine.alpha", rob: "SW_SECURE_CRYPTO" },
+  ];
+  /* getStatusForPolicy 逐个问的 HDCP 版本 */
+  var HDCP_VERSIONS = ["1.0", "1.4", "2.2", "2.3"];
+  var TOTAL_MS = 60000; /* 总时限：到时写出已有结果，不再发起新查询 */
+  var CALL_MS = 10000;  /* 每个异步调用的超时：超时在那一行写 timeout */
+
+  var lines = [];
+  var done = false;
+  var counts = { configs: CONFIGS.length, access_ok: 0, keys_ok: 0, usable: 0, restricted: 0, errors: 0 };
+
+  /* 结果只攒进数组并同步进 console；可见页面只在 finish() 里写一次（画面只变一次） */
+  function emit(s) {
+    lines.push(s);
+    console.log(s);
+  }
+  /* 异步调用套一层超时。超时与失败都 resolve 成对象而不抛异常，调用处统一判三种结果 */
+  function call(p) {
+    return new Promise(function (resolve) {
+      var t = setTimeout(function () { resolve({ timeout: true }); }, CALL_MS);
+      p.then(function (v) { clearTimeout(t); resolve({ value: v }); },
+             function (e) { clearTimeout(t); resolve({ error: e }); });
+    });
+  }
+  /* 错误写"错误名: 消息"；没有 name 的写 String(e) */
+  function errText(e) {
+    if (e && e.name)
+      return e.message ? e.name + ": " + e.message : e.name;
+    return String(e);
+  }
+  /* robustness 为空显示 -，避免一行里出现连续两个空格 */
+  function dispRob(r) { return r === "" ? "-" : r; }
+  /* 浏览器回报的配置里取视频 robustness；取不到（字段缺失、为空、getConfiguration 异常）显示 - */
+  function confRob(access) {
+    try {
+      var c = access.getConfiguration();
+      if (c.videoCapabilities && c.videoCapabilities[0] &&
+          typeof c.videoCapabilities[0].robustness === "string" && c.videoCapabilities[0].robustness !== "")
+        return c.videoCapabilities[0].robustness;
+    } catch (e) { /* 回报的配置读不出来就按取不到处理，不影响后面的步骤 */ }
+    return "-";
+  }
+
+  async function checkItem(item) {
+    var tag = "EME ks=" + item.ks + " rob=" + dispRob(item.rob);
+    /* 第二个参数是候选配置的序列（数组），不是单个配置；传单个对象会回 TypeError */
+    var configs = [{
+      initDataTypes: ["cenc"],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "" }],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: item.rob }],
+    }];
+    /* 总时限到了就不再发起新调用；已经收下的结果在 finish() 之后到达的也丢弃（done 判断） */
+    if (done) return;
+    var r;
+    try {
+      r = await call(navigator.requestMediaKeySystemAccess(item.ks, configs));
+    } catch (e) {
+      emit(tag + " access=" + errText(e) + " conf_rob=-");
+      counts.errors++;
+      return;
+    }
+    if (done) return;
+    if (r.timeout) { emit(tag + " access=timeout conf_rob=-"); counts.errors++; return; }
+    if (r.error) { emit(tag + " access=" + errText(r.error) + " conf_rob=-"); counts.errors++; return; }
+    counts.access_ok++;
+    emit(tag + " access=ok conf_rob=" + confRob(r.value));
+
+    if (done) return;
+    r = await call(r.value.createMediaKeys());
+    if (done) return;
+    if (r.timeout) { emit(tag + " keys=timeout"); counts.errors++; return; }
+    if (r.error) { emit(tag + " keys=" + errText(r.error)); counts.errors++; return; }
+    counts.keys_ok++;
+    emit(tag + " keys=ok");
+
+    var mk = r.value;
+    if (typeof mk.getStatusForPolicy !== "function") {
+      emit(tag + " getStatusForPolicy=missing");
+      return;
+    }
+    for (var i = 0; i < HDCP_VERSIONS.length; i++) {
+      var v = HDCP_VERSIONS[i];
+      if (done) return;
+      r = await call(mk.getStatusForPolicy({ minHdcpVersion: v }));
+      if (done) return;
+      if (r.timeout) { emit(tag + " hdcp=" + v + " status=timeout"); counts.errors++; continue; }
+      if (r.error) { emit(tag + " hdcp=" + v + " status=" + errText(r.error)); counts.errors++; continue; }
+      emit(tag + " hdcp=" + v + " status=" + r.value);
+      if (r.value === "usable") counts.usable++;
+      else if (r.value === "output-restricted" || r.value === "output-downscaled") counts.restricted++;
+    }
+  }
+
+  /* 一次写出全部结果：改一行 running 为全部输出行并改标题，此后画面与计数都不再变 */
+  function finish(partial) {
+    if (done) return;
+    done = true;
+    if (partial)
+      emit("EME NOTE 60 s deadline reached, remaining checks skipped");
+    emit("EME RESULT configs=" + counts.configs + " access_ok=" + counts.access_ok + " keys_ok=" + counts.keys_ok +
+         " usable=" + counts.usable + " restricted=" + counts.restricted + " errors=" + counts.errors +
+         ' ua="' + navigator.userAgent + '"');
+    document.getElementById("out").textContent = lines.join("\n");
+    document.title = "EME DONE";
+  }
+
+  setTimeout(function () { finish(true); }, TOTAL_MS);
+
+  (async function () {
+    for (var i = 0; i < CONFIGS.length; i++) {
+      if (done) return;
+      await checkItem(CONFIGS[i]);
+    }
+    finish(false);
+  })();
+})();
+</script>
+</body>
+</html>

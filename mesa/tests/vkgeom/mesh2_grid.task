@@ -1,0 +1,23 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_grid.task：task-grid 的任务段，32 个调用取任务线性号后派生 2 个网格组。
+//
+// DrawMeshTasks(2,2,1)：工作组 (tx,ty) 的线性号 t = tx + 2ty 写进 taskPayloadSharedEXT 变量，再按 (2,1,1)
+// 派生网格组。32 个调用都要执行 EmitMeshTasksEXT（规范要求每个调用恰好一次、在一致的控制流里），
+// 参数取 0 号调用写的值所在的那一组，所以只有 0 号调用写 payload。
+// 网格段（mesh2_grid.mesh）按 t 与自己的组号画第 2t + x 格；gl_NumWorkGroups 不是 (2,1,1) 时画红色。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=task mesh2_grid.task -o mesh2_grid_task.spv
+//   python ../tools/spv2h.py mesh2_grid_task.spv mesh2_grid_task_spv.h mesh2_grid_task_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 32) in;
+
+taskPayloadSharedEXT uint pl_task;
+
+void
+main()
+{
+   if (gl_LocalInvocationIndex == 0u)
+      pl_task = gl_WorkGroupID.x + 2u * gl_WorkGroupID.y;
+   EmitMeshTasksEXT(2u, 1u, 1u);
+}

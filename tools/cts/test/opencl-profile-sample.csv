@@ -1,0 +1,18 @@
+#
+# OpenCL Conformance Test Suite (quick version)
+# 快速清单的节选。除最后三行，每行都取自 mesa 的 opencl_conformance_tests_mesa.csv 原文：
+# 表头、Compute Info、Basic、Thread Dimensions、注释行、带参数行、CPU 专用行与带 -w 的行。
+Compute Info,computeinfo/test_computeinfo
+
+Basic,basic/test_basic
+Thread Dimensions,thread_dimensions/test_thread_dimensions quick*
+#Allocations (single maximum),allocations/test_allocations single 5 all
+Images (Kernel 1D int),images/kernel_read_write/test_image_streams CL_FILTER_NEAREST int 1D 1Darray
+CL_DEVICE_TYPE_CPU, Images (Kernel CL_FILTER_LINEAR),images/kernel_read_write/test_image_streams CL_FILTER_LINEAR
+Select,select/test_select -w
+
+# 下面两行不在原文里，给自测用：
+# OpenCL-GL Sharing 在原文里是注释掉的，这里取消注释，核对"跳过 GL 互操作组"这条规则；
+# Missing Module 在 CTS 里没有对应的程序，核对"包里缺 exe"的跳过原因。
+OpenCL-GL Sharing,gl/test_gl
+Missing Module,modules/test_missing

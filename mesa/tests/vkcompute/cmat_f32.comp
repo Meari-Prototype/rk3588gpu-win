@@ -1,0 +1,45 @@
+// gpu-win/mesa/tests/vkcompute/cmat_f32.comp：VK_KHR_cooperative_matrix 的 f32×f32→f32 乘加。
+// 按 subgroup 范围读 A（M×K）、B（K×N）、C（M×N）三个存储缓冲，算 C = A×B + C 后写回 C。
+// M、N、K、局部大小（取设备的 subgroupSize）、矩阵布局与三个缓冲的行距都是特化常量：vkcompute -cmat
+// 按 vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR 报的每组属性填这些常量，行主序与列主序各运行一次，
+// 行距比紧排多 4 个元素。默认值只用来让模块本身能通过校验，程序总是给出全部 8 个特化常量。
+// 乘加写成 spirv_instruction(id = 4459)：glslang 的 coopMatMulAdd 在矩阵尺寸是特化常量时无法比对
+// A 的列数与 B 的行数，报 "incompatible sizes"；这条内置指令生成的 OpCooperativeMatrixMulAddKHR
+// 与 coopMatMulAdd 相同，只是省掉它的编译期尺寸检查。
+// 生成：glslangValidator --target-env vulkan1.3 -V cmat_f32.comp -o cmat_f32.spv &&
+//       spirv-opt --eliminate-dead-const cmat_f32.spv -o cmat_f32.spv &&
+//       spirv-val --target-env vulkan1.3 cmat_f32.spv &&
+//       python ../tools/spv2h.py cmat_f32.spv cmat_f32_spv.h vkcompute_cmat_f32_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_spirv_intrinsics : require
+layout(constant_id = 0) const uint LS = 16u;
+layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
+layout(constant_id = 1) const uint M = 16;
+layout(constant_id = 2) const uint N = 16;
+layout(constant_id = 3) const uint K = 16;
+layout(constant_id = 4) const int LAYOUT = 0;
+layout(constant_id = 5) const uint STRA = 20;
+layout(constant_id = 6) const uint STRB = 20;
+layout(constant_id = 7) const uint STRC = 20;
+layout(set = 0, binding = 0) buffer A { float a[]; };
+layout(set = 0, binding = 1) buffer B { float b[]; };
+layout(set = 0, binding = 2) buffer C { float c[]; };
+spirv_instruction(id = 4459) coopmat<float, gl_ScopeSubgroup, M, N, gl_MatrixUseAccumulator> cmatMulAdd(
+    coopmat<float, gl_ScopeSubgroup, M, K, gl_MatrixUseA> A_,
+    coopmat<float, gl_ScopeSubgroup, K, N, gl_MatrixUseB> B_,
+    coopmat<float, gl_ScopeSubgroup, M, N, gl_MatrixUseAccumulator> C_);
+void main() {
+   coopmat<float, gl_ScopeSubgroup, M, K, gl_MatrixUseA> ma;
+   coopmat<float, gl_ScopeSubgroup, K, N, gl_MatrixUseB> mb;
+   coopmat<float, gl_ScopeSubgroup, M, N, gl_MatrixUseAccumulator> mc;
+   coopMatLoad(ma, a, 0, STRA, LAYOUT);
+   coopMatLoad(mb, b, 0, STRB, LAYOUT);
+   coopMatLoad(mc, c, 0, STRC, LAYOUT);
+   mc = cmatMulAdd(ma, mb, mc);
+   coopMatStore(mc, c, 0, STRC, LAYOUT);
+}

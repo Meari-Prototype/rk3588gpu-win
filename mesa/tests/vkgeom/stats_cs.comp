@@ -1,0 +1,15 @@
+// gpu-win/mesa/tests/vkgeom/stats_cs.comp：vkgeom 的计算着色器，供管线统计的“计算调用”计数器使用
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+//
+// 空主体：只让 VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT 有东西可数。
+// 工作组 64 线程，程序按“工作组数 × 64”核对 CS_INVOCATIONS。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.3）：
+//   glslc --target-env=vulkan1.1 -O stats_cs.comp -o stats_cs.spv
+//   python ../tools/spv2h.py stats_cs.spv stats_cs_spv.h stats_cs_spv
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+void main() {
+}

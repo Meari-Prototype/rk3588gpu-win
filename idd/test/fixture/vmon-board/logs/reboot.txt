@@ -1,0 +1,9 @@
+# 整板重启之后的新宿主 1416。末三行是开发板实测原行（identity-reboot 的取日志步骤只写了 MONITOR_CREATE、
+# MONITOR_ARRIVE、FIRST_FRAME 三类行）；前三行 ENTRY、DEVICE_ADD、D0_ENTRY 借用同一驱动包 device-restart 里新宿主 4308
+# 开头的原行（每个宿主都从这三行开始），只改了文件名。
+VMONLOG rk3588idd-1416.log 16:54:40.669 ENTRY rk3588idd (IddCx target 1.10, minimum required 1.4; built from idd\rk3588idd.cpp)
+VMONLOG rk3588idd-1416.log 16:54:40.676 DEVICE_ADD
+VMONLOG rk3588idd-1416.log 16:54:40.679 D0_ENTRY
+VMONLOG rk3588idd-1416.log 16:59:40.815 MONITOR_CREATE 0x00000000 slot=0 mode=1920x1080@60 edid=128B
+VMONLOG rk3588idd-1416.log 16:59:40.844 MONITOR_ARRIVE 0x00000000 slot=0 OsAdapterLuid=00000000:000156ee OsTargetId=256
+VMONLOG rk3588idd-1416.log 16:59:47.142 FIRST_FRAME mode=dxgi tid=7600 slot=0

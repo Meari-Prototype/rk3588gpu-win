@@ -1,0 +1,124 @@
+// gpu-win/mesa/tests/vkray/ser.rgen：vkray -ser 组的光线生成着色器（命中对象）
+//
+// 复用 rtp.rgen 的场景、256 条光线与载荷；推常量的第 4 个字选模式：
+//   mode 0 ser_A    hitObjectTraceRayEXT + reorderThreadEXT(hitObject) + hitObjectExecuteShaderEXT，
+//                   记录应当与 rtp_A 逐位相同
+//   mode 1 ser_get  追踪并执行之后，用命中对象的各读取方法与执行得到的载荷逐项比较，
+//                   不一致的位写进记录第 7 个字（0 表示全部一致）
+//   mode 2 ser_miss hitObjectRecordMissEXT 指定未命中下标 1 再执行，未命中 1 写第 1 个字 0xff
+//   mode 3 ser_nop  hitObjectRecordEmptyEXT 再执行：空对象不运行任何着色器，载荷保持预填的 0xdeadbeef
+//   mode 4 ser_sbt  追踪之后用 hitObjectSetShaderBindingTableRecordIndexEXT 改到命中记录 1（HG1），
+//                   命中记录的标签因此是 0x22
+//   mode 5 ser_rq   光线查询提交之后再 hitObjectRecordFromQueryEXT + 执行，并把执行得到的载荷与
+//                   光线查询的已提交值逐项比较，不一致写进第 7 个字
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslangValidator --target-env vulkan1.3 ser.rgen -o ser.rgen.spv
+//   python ../tools/spv2h.py ser.rgen.spv ser_rgen_spv.h ser_rgen_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_shader_invocation_reorder : require
+
+#define RTP_REC 8
+#define RTP_GRID 16
+
+struct Payload {
+   uint rec[RTP_REC];
+   uint depth;
+};
+
+layout(location = 0) rayPayloadEXT Payload payload;
+layout(location = 0) hitObjectAttributeEXT vec2 ho_attr;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT g_tlas;
+layout(set = 0, binding = 1, std430) buffer Records { uint rec[]; } g_record;
+
+layout(push_constant) uniform SerParams {
+   float tmax;
+   uint mask;
+   uint flags;
+   uint mode;
+} pc;
+
+void main()
+{
+   const uint i = gl_LaunchIDEXT.x;
+   const uint j = gl_LaunchIDEXT.y;
+   const vec3 origin = vec3((float(i) + 0.3) * 0.25, (float(j) + 0.3) * 0.25, 0.0);
+   const vec3 direction = vec3(0.0, 0.0, 1.0);
+   hitObjectEXT ho;
+
+   for (uint k = 0u; k < RTP_REC; k++)
+      payload.rec[k] = 0u;
+   payload.rec[0] = 0xffffffffu;
+   payload.depth = 0u;
+
+   if (pc.mode == 3u) {
+      /* 空对象：执行之后载荷保持预填值 */
+      for (uint k = 0u; k < RTP_REC; k++)
+         payload.rec[k] = 0xdeadbeefu;
+      hitObjectRecordEmptyEXT(ho);
+      hitObjectExecuteShaderEXT(ho, 0);
+   } else if (pc.mode == 2u) {
+      hitObjectRecordMissEXT(ho, pc.flags, 1u, origin, 0.001, direction, pc.tmax);
+      hitObjectExecuteShaderEXT(ho, 0);
+   } else if (pc.mode == 5u) {
+      rayQueryEXT rq;
+      rayQueryInitializeEXT(rq, g_tlas, pc.flags, pc.mask, origin, 0.001, direction, pc.tmax);
+      while (rayQueryProceedEXT(rq)) {
+         /* 与 rtp_hg1.rahit 同一条规则：实例自定义号 11 的候选一律不确认 */
+         if (rayQueryGetIntersectionTypeEXT(rq, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
+             rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false) == 11)
+            continue;
+         rayQueryConfirmIntersectionEXT(rq);
+      }
+      if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+         uint bad = 0u;
+
+         hitObjectRecordFromQueryEXT(ho, rq, 0u, 0);
+         hitObjectExecuteShaderEXT(ho, 0);
+         bad |= payload.rec[0] != 1u ? 1u : 0u;
+         bad |= payload.rec[1] != uint(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true)) ? 2u : 0u;
+         bad |= payload.rec[2] != uint(rayQueryGetIntersectionInstanceIdEXT(rq, true)) ? 4u : 0u;
+         bad |= payload.rec[3] != uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true)) ? 8u : 0u;
+         bad |= payload.rec[4] != uint(rayQueryGetIntersectionGeometryIndexEXT(rq, true)) ? 16u : 0u;
+         bad |= payload.rec[5] != floatBitsToUint(rayQueryGetIntersectionTEXT(rq, true)) ? 32u : 0u;
+         payload.rec[7] = bad;
+      } else {
+         /* 没有三角形提交：只判载荷未被改写 */
+         payload.rec[7] = payload.rec[0] == 0xffffffffu ? 0u : 0x40u;
+      }
+   } else {
+      hitObjectTraceRayEXT(ho, g_tlas, pc.flags, pc.mask, 0u, 1u, 0u, origin, 0.001, direction, pc.tmax, 0);
+      if (pc.mode == 0u || pc.mode == 1u)
+         reorderThreadEXT(ho);
+      if (pc.mode == 4u)
+         hitObjectSetShaderBindingTableRecordIndexEXT(ho, 1u);
+      hitObjectExecuteShaderEXT(ho, 0);
+
+      if (pc.mode == 1u) {
+         uint bad = 0u;
+
+         if (hitObjectIsHitEXT(ho)) {
+            bad |= (payload.rec[0] == 1u || payload.rec[0] == 2u) ? 0u : 1u;
+            bad |= hitObjectGetInstanceCustomIndexEXT(ho) != int(payload.rec[1]) ? 2u : 0u;
+            bad |= hitObjectGetInstanceIdEXT(ho) != int(payload.rec[2]) ? 4u : 0u;
+            bad |= hitObjectGetPrimitiveIndexEXT(ho) != int(payload.rec[3]) ? 8u : 0u;
+            bad |= hitObjectGetGeometryIndexEXT(ho) != int(payload.rec[4]) ? 16u : 0u;
+            bad |= (hitObjectGetHitKindEXT(ho) & 0xffu) != (payload.rec[6] & 0xffu) ? 32u : 0u;
+            bad |= hitObjectGetRayFlagsEXT(ho) != pc.flags ? 64u : 0u;
+            bad |= hitObjectIsMissEXT(ho) || hitObjectIsEmptyEXT(ho) ? 256u : 0u;
+            bad |= hitObjectGetRayTMinEXT(ho) < 0.000999f || hitObjectGetRayTMinEXT(ho) > 0.001001f ? 512u : 0u;
+         } else {
+            bad |= payload.rec[0] == 0u ? 0u : 1u;
+            bad |= hitObjectIsMissEXT(ho) ? 0u : 256u;
+         }
+         payload.rec[7] = bad;
+      }
+   }
+
+   const uint base = (j * RTP_GRID + i) * RTP_REC;
+   for (uint k = 0u; k < RTP_REC; k++)
+      g_record.rec[base + k] = payload.rec[k];
+}

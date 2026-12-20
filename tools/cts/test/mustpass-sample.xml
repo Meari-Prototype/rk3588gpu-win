@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- 单测用：同一份清单的两行配置。第 1 行没有 commandLine 属性（取参数时要报出这一情形），
+     第 2 行有；行次从 1 数，与真实的 mustpass.xml 一样。 -->
+<Mustpass version="main">
+	<Configuration caseListFile="gl99-sample.txt" name="nocmdline" os="any"/>
+	<Configuration caseListFile="gl99-sample.txt" commandLine="--deqp-surface-width=64 --deqp-watchdog=disable" name="main" os="any"/>
+</Mustpass>

@@ -1,0 +1,24 @@
+// gpu-win/mesa/tests/vkcompute/wgexp_scalar.comp：VK_KHR_workgroup_memory_explicit_layout 的标量布局块。
+// 一个块用 layout(scalar) 声明 struct { float x; vec3 v; }[16]，另一个块声明 uint[64]，两块别名。
+// 写 u[k] = k 之后读 s[i].v.y 的位：标量布局里该成员在第 16i+8 字节，即第 4i+2 个字。
+// 要 workgroupMemoryExplicitLayoutScalarBlockLayout。
+// 生成：glslangValidator --target-env vulkan1.3 -V wgexp_scalar.comp -o wgexp_scalar.spv &&
+//       spirv-val --target-env vulkan1.3 wgexp_scalar.spv &&
+//       python ../tools/spv2h.py wgexp_scalar.spv wgexp_scalar_spv.h vkcompute_wgexp_scalar_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+#extension GL_EXT_scalar_block_layout : enable
+#extension GL_EXT_shared_memory_block : enable
+layout(local_size_x = 16) in;
+struct S { float x; vec3 v; };
+layout(scalar) shared A { S s[16]; } wa;
+shared B { uint u[64]; } wb;
+layout(set = 0, binding = 0) buffer Out { uint o[]; } outb;
+void main() {
+   uint i = gl_LocalInvocationIndex;
+   for (uint k = 0u; k < 4u; k++)
+      wb.u[4u * i + k] = 4u * i + k;
+   barrier();
+   outb.o[i] = floatBitsToUint(wa.s[i].v.y);
+}

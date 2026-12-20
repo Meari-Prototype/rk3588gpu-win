@@ -1,0 +1,6483 @@
+{
+  "$schema" : "https://json.schemastore.org/sarif-2.1.0.json",
+  "version" : "2.1.0",
+  "runs" : [ {
+    "tool" : {
+      "driver" : {
+        "name" : "CodeQL",
+        "organization" : "GitHub",
+        "semanticVersion" : "2.15.4",
+        "notifications" : [ {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "name" : "cpp/baseline/expected-extracted-files",
+          "shortDescription" : {
+            "text" : "Expected extracted files"
+          },
+          "fullDescription" : {
+            "text" : "Files appearing in the source archive that are expected to be extracted."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true
+          },
+          "properties" : {
+            "tags" : [ "expected-extracted-files", "telemetry" ]
+          }
+        } ],
+        "rules" : [ {
+          "id" : "cpp/drivers/wdk-deprecated-api",
+          "name" : "cpp/drivers/wdk-deprecated-api",
+          "shortDescription" : {
+            "text" : "Use of deprecated WDK API"
+          },
+          "fullDescription" : {
+            "text" : "Use of deprecated allocation APIs can result in non-zeroed memory being provided to the caller."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "security", "wddst" ],
+            "description" : "Use of deprecated allocation APIs can result in non-zeroed memory being provided to the caller.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/wdk-deprecated-api",
+            "impact" : "Attack Surface Reduction",
+            "kind" : "problem",
+            "name" : "Use of deprecated WDK API",
+            "opaqueid" : "CQLD-D0001",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "1.3",
+            "repro.text" : "The following code locations contain calls to a deprecated WDK allocation API.",
+            "scope" : "domainspecific",
+            "security.severity" : "Medium"
+          }
+        }, {
+          "id" : "cpp/incorrect-string-type-conversion-ignore-puchar-casts",
+          "name" : "cpp/incorrect-string-type-conversion-ignore-puchar-casts",
+          "shortDescription" : {
+            "text" : "Cast from char* to wchar_t* (ignore PUCHAR casts)"
+          },
+          "fullDescription" : {
+            "text" : "Casting a byte string to a wide-character string is likely to yield a string that is incorrectly terminated or aligned. This can lead to undefined behavior, including buffer overruns. This query is a specilized version of `cpp/incorrect-string-type-conversion` that ignores casting to `PUCHAR`"
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "security", "external/cwe/cwe-704" ],
+            "description" : "Casting a byte string to a wide-character string is likely\n              to yield a string that is incorrectly terminated or aligned.\n              This can lead to undefined behavior, including buffer overruns.\n              This query is a specilized version of `cpp/incorrect-string-type-conversion` that ignores casting to `PUCHAR`",
+            "id" : "cpp/incorrect-string-type-conversion-ignore-puchar-casts",
+            "kind" : "problem",
+            "name" : "Cast from char* to wchar_t* (ignore PUCHAR casts)",
+            "precision" : "high",
+            "problem.severity" : "error",
+            "query-version" : "1.0",
+            "security-severity" : "8.8"
+          }
+        }, {
+          "id" : "cpp/drivers/default-pool-tag",
+          "name" : "cpp/drivers/default-pool-tag",
+          "shortDescription" : {
+            "text" : "Use of default pool tag in memory allocation (C28147)"
+          },
+          "fullDescription" : {
+            "text" : "Tagging memory with the default tags of ' mdW' or ' kdD' can make it difficult to debug allocations."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness" ],
+            "description" : "Tagging memory with the default tags of ' mdW' or ' kdD' can make it difficult to debug allocations.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/default-pool-tag",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Use of default pool tag in memory allocation (C28147)",
+            "opaqueid" : "CQLD-C28147",
+            "owner.email:" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code locations call a pool allocation function with one of the default tags (' mdW' or ' kdD').",
+            "scope" : "domainspecific"
+          }
+        }, {
+          "id" : "cpp/drivers/examined-value",
+          "name" : "cpp/drivers/examined-value",
+          "shortDescription" : {
+            "text" : "Return value not examined (C28193)"
+          },
+          "fullDescription" : {
+            "text" : "The returned value is annotated with the _Check_return_ or _Must_inspect_result_ annotation, but the calling function is either not using the value or is overwriting the value without examining it."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "The returned value is annotated with the _Check_return_ or _Must_inspect_result_ annotation, but the calling function is either not using the value or is overwriting the value without examining it.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/examined-value",
+            "impact" : "Attack Surface Reduction",
+            "kind" : "problem",
+            "name" : "Return value not examined (C28193)",
+            "opaqueid" : "CQLD-C28193",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code location calls a function annotated with _Check_return_ or _Must_inspect_result_ but does not check the returned value.",
+            "scope" : "general",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/extended-deprecated-apis",
+          "name" : "cpp/drivers/extended-deprecated-apis",
+          "shortDescription" : {
+            "text" : "Use of deprecated function or macro (C28719, C28726, C28735, C28750)"
+          },
+          "fullDescription" : {
+            "text" : "Use of deprecated APIs causes correctness or safety issues. This is a port of Code Analysis checks C28719, C28726, and C28750."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "security" ],
+            "description" : "Use of deprecated APIs causes correctness or safety issues.  This is a port of Code Analysis checks C28719, C28726, and C28750.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/extended-deprecated-apis",
+            "impact" : "Attack Surface Reduction",
+            "kind" : "problem",
+            "name" : "Use of deprecated function or macro (C28719, C28726, C28735, C28750)",
+            "opaqueid" : "CQLD-C28719",
+            "owner.email:" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code locations contain calls to an unsafe, deprecated function or macro.",
+            "scope" : "generic",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/irql-not-saved",
+          "name" : "cpp/drivers/irql-not-saved",
+          "shortDescription" : {
+            "text" : "IRQL not saved (C28158)"
+          },
+          "fullDescription" : {
+            "text" : "A variable annotated \\_IRQL\\_saves\\_ must have the IRQL saved into it."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "A variable annotated \\_IRQL\\_saves\\_ must have the IRQL saved into it.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/irql-not-saved",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "IRQL not saved (C28158)",
+            "opaqueid" : "CQLD-C28158",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "This function has a parameter annotated \\_IRQL\\_saves\\_, but does not have the system IRQL saved to it.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/irql-not-used",
+          "name" : "cpp/drivers/irql-not-used",
+          "shortDescription" : {
+            "text" : "IRQL not restored (C28157)"
+          },
+          "fullDescription" : {
+            "text" : "Any parameter annotated \\_IRQL\\_restores\\_ must be read and used to restore the IRQL value."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "Any parameter annotated \\_IRQL\\_restores\\_ must be read and used to restore the IRQL value.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/irql-not-used",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "IRQL not restored (C28157)",
+            "opaqueid" : "CQLD-C28157",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "This function has a parameter annotated \\_IRQL\\_restores\\_, but does not have a code path where this parameter is read and used to restore the IRQL.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/irql-set-too-low",
+          "name" : "cpp/drivers/irql-set-too-low",
+          "shortDescription" : {
+            "text" : "IRQL set too low (C28124)"
+          },
+          "fullDescription" : {
+            "text" : "A function annotated with a minimum IRQL for execution lowers the IRQL below that amount."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "A function annotated with a minimum IRQL for execution lowers the IRQL below that amount.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/irql-set-too-low",
+            "impact" : "Exploitable Design",
+            "kind" : "problem",
+            "name" : "IRQL set too low (C28124)",
+            "opaqueid" : "CQLD-C28124",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following statement exits at an IRQL too low for the function it is contained in.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/irql-too-high",
+          "name" : "cpp/drivers/irql-too-high",
+          "shortDescription" : {
+            "text" : "IRQL too high (C28120)"
+          },
+          "fullDescription" : {
+            "text" : "A function annotated with IRQL requirements was called at an IRQL too high for the requirements."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "A function annotated with IRQL requirements was called at an IRQL too high for the requirements.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/irql-too-high",
+            "impact" : "Exploitable Design",
+            "kind" : "problem",
+            "name" : "IRQL too high (C28120)",
+            "opaqueid" : "CQLD-C28120",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v2",
+            "repro.text" : "The following function call is taking place at an IRQL too high for what the call target is annotated as.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/irql-too-low",
+          "name" : "cpp/drivers/irql-too-low",
+          "shortDescription" : {
+            "text" : "IRQL too low (C28121)"
+          },
+          "fullDescription" : {
+            "text" : "A function annotated with IRQL requirements was called at an IRQL too low for the requirements."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "A function annotated with IRQL requirements was called at an IRQL too low for the requirements.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/irql-too-low",
+            "impact" : "Exploitable Design",
+            "kind" : "problem",
+            "name" : "IRQL too low (C28121)",
+            "opaqueid" : "CQLD-C28121",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v2",
+            "repro.text" : "The following function call is taking place at an IRQL too low for what the call target is annotated as.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/ke-set-event-pageable",
+          "name" : "cpp/drivers/ke-set-event-pageable",
+          "shortDescription" : {
+            "text" : "KeSetEvent called in pageable segment with wait"
+          },
+          "fullDescription" : {
+            "text" : "Calls to KeSetEvent in a pageable segment must not call with the Wait parameter set to true. This can cause a system crash if the segment is paged out."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "Calls to KeSetEvent in a pageable segment must not call with the Wait parameter set to true.  This can cause a system crash if the segment is paged out.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/ke-set-event-pageable",
+            "impact" : "Exploitable Design",
+            "kind" : "problem",
+            "name" : "KeSetEvent called in pageable segment with wait",
+            "opaqueid" : "CQLD-D0004",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "error",
+            "query-version" : "v1",
+            "repro.text" : "The following call to KeSetEvent has Wait set to true while in a pageable segment.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/pool-tag-integral",
+          "name" : "cpp/drivers/pool-tag-integral",
+          "shortDescription" : {
+            "text" : "Use of string in pool tag instead of integral (C28134)"
+          },
+          "fullDescription" : {
+            "text" : "Using a string or string pointer for a pool tag rather than a character integral will result in garbage in the tag."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "Using a string or string pointer for a pool tag rather than a character integral will result in garbage in the tag.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/pool-tag-integral",
+            "impact" : "Attack Surface Reduction",
+            "kind" : "problem",
+            "name" : "Use of string in pool tag instead of integral (C28134)",
+            "opaqueid" : "CQLD-C28134",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code locations call a pool allocation function with a tag that is not an integral type.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/role-type-correctly-used",
+          "name" : "cpp/drivers/role-type-correctly-used",
+          "shortDescription" : {
+            "text" : "Incorrect Role Type Use"
+          },
+          "fullDescription" : {
+            "text" : "A function is declared with a role type but used as an argument in a function that expects a different role type for that argument."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness" ],
+            "description" : "A function is declared with a role type but used as an argument in a function that expects a different role type for that argument.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/role-type-correctly-used",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Incorrect Role Type Use",
+            "opaqueid" : "CQLD-C28158",
+            "owner.email:" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "medium",
+            "problem.severity" : "warning",
+            "query-version" : "v2",
+            "repro.text" : "",
+            "scope" : "domainspecific"
+          }
+        }, {
+          "id" : "cpp/drivers/str-safe",
+          "name" : "cpp/drivers/str-safe",
+          "shortDescription" : {
+            "text" : "Unsafe string header (C28146)"
+          },
+          "fullDescription" : {
+            "text" : "Kernel Mode drivers should use ntstrsafe.h, not strsafe.h. The header ntstrsafe.h contains versions of the functions found in strsafe.h that are suitable for use in kernel mode code. For more information please refer C28146 Code Analysis rule."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "security", "wddst" ],
+            "description" : "Kernel Mode drivers should use ntstrsafe.h, not strsafe.h. The header ntstrsafe.h contains versions of the functions found in strsafe.h that are suitable for use in kernel mode code. For more information please refer C28146 Code Analysis rule.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/str-safe",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Unsafe string header (C28146)",
+            "opaqueid" : "CQLD-C28146",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "error",
+            "query-version" : "v1",
+            "repro.text" : "The following include directive is unsafe for Kernel Mode drivers.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/illegal-field-access",
+          "name" : "cpp/drivers/illegal-field-access",
+          "shortDescription" : {
+            "text" : "Incorrect access to protected field (C28128)"
+          },
+          "fullDescription" : {
+            "text" : "The driver assigned a value to a structure member that should be accessed only by using specialized functions."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "The driver assigned a value to a structure member that should be accessed only by using specialized functions.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/illegal-field-access",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Incorrect access to protected field (C28128)",
+            "opaqueid" : "CQLD-C28128",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "error",
+            "query-version" : "v1",
+            "repro.text" : "The driver assigned a value to a structure member that should be accessed only by using specialized functions.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/illegal-field-access-2",
+          "name" : "cpp/drivers/illegal-field-access-2",
+          "shortDescription" : {
+            "text" : "Illegal access to a protected field (C28175)"
+          },
+          "fullDescription" : {
+            "text" : "The driver read a structure field that should not be accessed outside of certain contexts."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "The driver read a structure field that should not be accessed outside of certain contexts.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/illegal-field-access-2",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Illegal access to a protected field (C28175)",
+            "opaqueid" : "CQLD-C28175",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The driver read a structure field that should not be accessed outside of certain contexts.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/illegal-field-write",
+          "name" : "cpp/drivers/illegal-field-write",
+          "shortDescription" : {
+            "text" : "Illegal write to a protected field (C28176)"
+          },
+          "fullDescription" : {
+            "text" : "The driver wrote to a structure field that should not be modified outside of certain contexts."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "The driver wrote to a structure field that should not be modified outside of certain contexts.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/illegal-field-write",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Illegal write to a protected field (C28176)",
+            "opaqueid" : "CQLD-C28176",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The driver wrote to a structure field that should not be modified outside of certain contexts.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/opaque-mdl-use",
+          "name" : "cpp/drivers/opaque-mdl-use",
+          "shortDescription" : {
+            "text" : "Direct access of opaque MDL field"
+          },
+          "fullDescription" : {
+            "text" : "Direct access of opaque MDL fields should be avoided, as opaque struct layouts may change without warning."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "Direct access of opaque MDL fields should be avoided, as opaque struct layouts may change without warning.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/opaque-mdl-use",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Direct access of opaque MDL field",
+            "opaqueid" : "CQLD-D0002",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "high",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code locations directly access an opaque MDL field.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/pending-status-error",
+          "name" : "cpp/drivers/pending-status-error",
+          "shortDescription" : {
+            "text" : "Did not return STATUS_PENDING after IoMarkIrpPending call"
+          },
+          "fullDescription" : {
+            "text" : "A dispatch routine that calls IoMarkIrpPending includes at least one path in which the driver returns a value other than STATUS_PENDING. The IoMarkIrpPending routine marks the specified IRP, indicating that a driver's dispatch routine subsequently returned STATUS_PENDING because further processing is required by other driver routines. For more information please refer C28143 Code Analysis rule."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "A dispatch routine that calls IoMarkIrpPending includes at least one path in which the driver returns a value other than STATUS_PENDING. The IoMarkIrpPending routine marks the specified IRP, indicating that a driver's dispatch routine subsequently returned STATUS_PENDING because further processing is required by other driver routines. For more information please refer C28143 Code Analysis rule.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/pending-status-error",
+            "impact" : "Insecure Coding Practice",
+            "kind" : "problem",
+            "name" : "Did not return STATUS_PENDING after IoMarkIrpPending call",
+            "opaqueid" : "CQLD-C28143",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "Low",
+            "problem.severity" : "warning",
+            "query-version" : "v1",
+            "repro.text" : "The following code locations potentially contain IoMarkIrpPending calls that do not return STATUS_PENDING",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "cpp/drivers/wrong-dispatch-table-assignment",
+          "name" : "cpp/drivers/wrong-dispatch-table-assignment",
+          "shortDescription" : {
+            "text" : "Incorrect dispatch table assignment"
+          },
+          "fullDescription" : {
+            "text" : "The dispatch table assignment satisfies either of these 3 scenarios: 1) The dispatch table assignment has a function whose type is not DRIVER_DISPATCH, or 2) The dispatch table assignment has a DRIVER_DISPATCH function at its right-hand side but the function doesn't have a driver dispatch type annotation, or 3) The dispatch function satisfies both of the above conditions but its dispatch type doesn't match the expected type for the dispatch table entry."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "note"
+          },
+          "properties" : {
+            "tags" : [ "correctness", "wddst" ],
+            "description" : "The dispatch table assignment satisfies either of these 3 scenarios: 1) The dispatch table assignment has a function whose type is not DRIVER_DISPATCH, or 2) The dispatch table assignment has a DRIVER_DISPATCH function at its right-hand side but the function doesn't have a driver dispatch type annotation, or 3) The dispatch function satisfies both of the above conditions but its dispatch type doesn't match the expected type for the dispatch table entry.",
+            "feature.area" : "Multiple",
+            "id" : "cpp/drivers/wrong-dispatch-table-assignment",
+            "impact" : "Exploitable design",
+            "kind" : "problem",
+            "name" : "Incorrect dispatch table assignment",
+            "opaqueid" : "CQLD-D0003",
+            "owner.email" : "sdat@microsoft.com",
+            "platform" : "Desktop",
+            "precision" : "Low",
+            "problem.severity" : "recommendation",
+            "query-version" : "v1",
+            "repro.text" : "The following lines of code may potentially contain incorrect assignment to dispatch table entry.",
+            "scope" : "domainspecific",
+            "security.severity" : "Low"
+          }
+        }, {
+          "id" : "SM02320",
+          "name" : "cpp/paddingbyteinformationdisclosure",
+          "shortDescription" : {
+            "text" : "Possible information leakage from uninitialized padding bytes."
+          },
+          "fullDescription" : {
+            "text" : "A newly allocated struct or class that is initialized member-by-member may leak information if it includes padding bytes."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "security", "external/cwe/cwe-200" ],
+            "description" : "A newly allocated struct or class that is initialized member-by-member may\n              leak information if it includes padding bytes.",
+            "id" : "cpp/paddingbyteinformationdisclosure",
+            "kind" : "problem",
+            "microsoft.severity" : "Important",
+            "name" : "Possible information leakage from uninitialized padding bytes.",
+            "opaque-id" : "SM02320",
+            "problem.severity" : "warning"
+          }
+        }, {
+          "id" : "SM02324",
+          "name" : "cpp/badoverflowguard",
+          "shortDescription" : {
+            "text" : "Bad overflow check"
+          },
+          "fullDescription" : {
+            "text" : "Checking for overflow of an addition by comparing against one of the arguments of the addition fails if the size of all the argument types are smaller than 4 bytes. This is because the result of the addition is promoted to a 4 byte int."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "security", "external/cwe/cwe-190", "external/cwe/cwe-191" ],
+            "description" : "Checking for overflow of an addition by comparing against one\n              of the arguments of the addition fails if the size of all the\n              argument types are smaller than 4 bytes. This is because the\n              result of the addition is promoted to a 4 byte int.",
+            "id" : "cpp/badoverflowguard",
+            "kind" : "problem",
+            "microsoft.severity" : "Important",
+            "name" : "Bad overflow check",
+            "opaque-id" : "SM02324",
+            "problem.severity" : "error"
+          }
+        }, {
+          "id" : "SM02323",
+          "name" : "cpp/infiniteloop",
+          "shortDescription" : {
+            "text" : "Comparison of narrow type with wide type in loop condition"
+          },
+          "fullDescription" : {
+            "text" : "Comparisons between types of different widths in a loop condition can cause the loop to fail to terminate."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "reliability", "security", "external/cwe/cwe-190", "external/cwe/cwe-197" ],
+            "description" : "Comparisons between types of different widths in a loop\n              condition can cause the loop to fail to terminate.",
+            "id" : "cpp/infiniteloop",
+            "kind" : "problem",
+            "microsoft.severity" : "Important",
+            "name" : "Comparison of narrow type with wide type in loop condition",
+            "opaque-id" : "SM02323",
+            "problem.severity" : "error"
+          }
+        }, {
+          "id" : "cpp/use-after-free",
+          "name" : "cpp/use-after-free",
+          "shortDescription" : {
+            "text" : "Potential use after free (high precision, for drivers)"
+          },
+          "fullDescription" : {
+            "text" : "An allocated memory block is used after it has been freed. Behavior in such cases is undefined and can cause memory corruption."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "reliability", "security", "external/cwe/cwe-416" ],
+            "description" : "An allocated memory block is used after it has been freed. Behavior in such cases is undefined and can cause memory corruption.",
+            "id" : "cpp/use-after-free",
+            "kind" : "problem",
+            "name" : "Potential use after free (high precision, for drivers)",
+            "precision" : "high",
+            "problem.severity" : "warning"
+          }
+        }, {
+          "id" : "SM02310",
+          "name" : "cpp/uninitializedptrfield",
+          "shortDescription" : {
+            "text" : "Dereference of potentially uninitialized pointer field"
+          },
+          "fullDescription" : {
+            "text" : "A pointer field which was not initialized during or since class construction will cause a null pointer dereference."
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "warning"
+          },
+          "properties" : {
+            "tags" : [ "security", "external/cwe/cwe-476" ],
+            "description" : "A pointer field which was not initialized during or since class \n              construction will cause a null pointer dereference.",
+            "id" : "cpp/uninitializedptrfield",
+            "kind" : "problem",
+            "microsoft.severity" : "Important",
+            "name" : "Dereference of potentially uninitialized pointer field",
+            "opaque-id" : "SM02310",
+            "problem.severity" : "warning"
+          }
+        }, {
+          "id" : "cpp/weak-crypto/cng/hardcoded-iv",
+          "name" : "cpp/weak-crypto/cng/hardcoded-iv",
+          "shortDescription" : {
+            "text" : "Weak cryptography"
+          },
+          "fullDescription" : {
+            "text" : "Finds usage of a static (hardcoded) IV. (CNG)"
+          },
+          "defaultConfiguration" : {
+            "enabled" : true,
+            "level" : "error"
+          },
+          "properties" : {
+            "tags" : [ "security", "external/cwe/cwe-327" ],
+            "description" : "Finds usage of a static (hardcoded) IV. (CNG)",
+            "id" : "cpp/weak-crypto/cng/hardcoded-iv",
+            "kind" : "problem",
+            "microsoft.severity" : "Important",
+            "name" : "Weak cryptography",
+            "precision" : "high",
+            "problem.severity" : "error"
+          }
+        } ]
+      },
+      "extensions" : [ {
+        "name" : "microsoft/windows-drivers",
+        "semanticVersion" : "1.1.0+bfd6906ba8af9b0972a8b7c1b5160223e4e5a68e",
+        "locations" : [ {
+          "uri" : "file:///C:/build/tools-dl/codeql/packages/microsoft/windows-drivers/1.1.0/",
+          "description" : {
+            "text" : "The QL pack root directory."
+          }
+        }, {
+          "uri" : "file:///C:/build/tools-dl/codeql/packages/microsoft/windows-drivers/1.1.0/qlpack.yml",
+          "description" : {
+            "text" : "The QL pack definition file."
+          }
+        } ]
+      } ]
+    },
+    "invocations" : [ {
+      "toolExecutionNotifications" : [ {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "engreset_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 18
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_mcore_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 19
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_av1_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 20
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 21
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "pwrsave_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 22
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_vdec1_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 23
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 24
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_eld.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 25
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_core.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 26
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ctm.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 27
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_mode.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 28
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "bstor.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 29
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "jobtimeout.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 30
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hpd.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 31
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_pll.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 32
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_dptgt.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 33
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ddc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 34
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "log.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 35
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_rtpm_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 36
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_irq.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 37
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_dp.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 38
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "pfplan.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 39
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "rk3588gpu_wddm.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 40
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_jpgd_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 41
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_pblt.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 42
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "bstor.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 43
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "ddi.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 0
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_dp.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 44
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "jobseq.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 45
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "engine.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 46
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_dpconn.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 47
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_child.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 48
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "jobseq.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 49
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_diag_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 50
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "diagrep.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 51
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "hwq.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 12
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "alloc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 3
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 15
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "diagrep.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 52
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "hwq.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 13
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "surfdesc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 53
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_venc_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 54
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_vdec1_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 55
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_flip.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 56
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_rga3_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 57
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "hwq_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 58
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vamap.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 59
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "etw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 60
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vamap.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 17
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_audio.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 8
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vmmu.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 61
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gpudvfs.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 62
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gem.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 63
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_audio.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 64
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vmgate.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 65
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "hwq_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 66
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_iep2_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 67
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hpd.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 68
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "etw.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 69
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_mpo_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 70
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "qai.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 71
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vidshadhold.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 72
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_iep2_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 73
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_eld.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 74
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_wtab.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 75
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "csffw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 76
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 77
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "diaginfo.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 78
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 79
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_resume.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 80
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_edid.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 81
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_edid.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 82
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "rk3588gpu.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 83
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vopmmu_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 84
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_av1_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 85
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hdptx.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 86
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_jpege_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 87
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "mcupt.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 88
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "mcupt.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 89
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "feature.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 90
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hdptx.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 91
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gputhermal.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 92
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "escape.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 93
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ctm_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 94
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_rga3_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 95
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_post.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 96
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "resvlink.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 97
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "render.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 7
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "mmuwait.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 98
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "csffw.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 99
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 100
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "fwpath.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 101
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "ddilevel.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 102
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "wddmif.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 103
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_venc_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 104
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gpuversion.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 105
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "feature.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 106
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "rk3588gpu_ioctl.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 107
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "ureq.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 108
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "mem.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 109
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ddcci.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 110
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "preemptplan.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 111
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_rtpm.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 2
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_mpo.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 112
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "pwrsave.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 113
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_mpo.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 114
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "histbuf_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 115
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ddcci.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 116
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "cpuev_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 117
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "engreset.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 118
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "fw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 119
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 120
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "feature_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 121
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "iface.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 122
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "mmu.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 123
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_rcb_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 124
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_cursor.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 125
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_pwr.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 126
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_vidpn.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 127
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_diag.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 128
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "submit.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 14
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "cpuev.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 4
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "logring.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 129
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "group.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 9
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_blt.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 130
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_jpgd_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 131
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_v121_hw.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 132
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_jpege_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 133
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vdec.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 1
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "stdalloc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 134
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "qiname.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 135
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "regs.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 136
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hdmiqp.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 137
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "heap.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 11
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "heap.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 10
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gpuload.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 138
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "device.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 139
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_regs.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 140
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vm.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 16
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "cpuev.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 6
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "suspack.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 141
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_v121_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 142
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_vop2.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 143
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "ureq.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 144
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "reset.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 145
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "bstor_calc.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 146
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_color.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 147
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vopmmu.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 148
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_hdmiqp.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 149
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "rk3588gpu_uapi.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 150
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vopmmu.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 151
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispout_ctm.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 152
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "histbuf.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 153
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "reset.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 154
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "gpuclk.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 155
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "vmpolicy.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 156
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "video_vsi_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 157
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "escape_calc.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 158
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "dispdiag.h",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 159
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "acpi.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 160
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      }, {
+        "locations" : [ {
+          "physicalLocation" : {
+            "artifactLocation" : {
+              "uri" : "paging.c",
+              "uriBaseId" : "%SRCROOT%",
+              "index" : 161
+            }
+          }
+        } ],
+        "message" : {
+          "text" : ""
+        },
+        "level" : "none",
+        "descriptor" : {
+          "id" : "cpp/baseline/expected-extracted-files",
+          "index" : 0
+        },
+        "properties" : {
+          "formattedMessage" : {
+            "text" : ""
+          }
+        }
+      } ],
+      "executionSuccessful" : true
+    } ],
+    "artifacts" : [ {
+      "location" : {
+        "uri" : "ddi.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 0
+      }
+    }, {
+      "location" : {
+        "uri" : "vdec.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 1
+      }
+    }, {
+      "location" : {
+        "uri" : "video_rtpm.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 2
+      }
+    }, {
+      "location" : {
+        "uri" : "alloc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 3
+      }
+    }, {
+      "location" : {
+        "uri" : "cpuev.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 4
+      }
+    }, {
+      "location" : {
+        "uri" : "file:/C:/build/if_re/packages/Microsoft.Windows.WDK.ARM64.10.0.26100.6584/c/Include/10.0.26100.0/km/wdm.h",
+        "index" : 5
+      }
+    }, {
+      "location" : {
+        "uri" : "cpuev.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 6
+      }
+    }, {
+      "location" : {
+        "uri" : "render.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 7
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_audio.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 8
+      }
+    }, {
+      "location" : {
+        "uri" : "group.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 9
+      }
+    }, {
+      "location" : {
+        "uri" : "heap.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 10
+      }
+    }, {
+      "location" : {
+        "uri" : "heap.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 11
+      }
+    }, {
+      "location" : {
+        "uri" : "hwq.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 12
+      }
+    }, {
+      "location" : {
+        "uri" : "hwq.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 13
+      }
+    }, {
+      "location" : {
+        "uri" : "submit.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 14
+      }
+    }, {
+      "location" : {
+        "uri" : "video.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 15
+      }
+    }, {
+      "location" : {
+        "uri" : "vm.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 16
+      }
+    }, {
+      "location" : {
+        "uri" : "vamap.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 17
+      }
+    }, {
+      "location" : {
+        "uri" : "engreset_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 18
+      }
+    }, {
+      "location" : {
+        "uri" : "video_mcore_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 19
+      }
+    }, {
+      "location" : {
+        "uri" : "video_av1_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 20
+      }
+    }, {
+      "location" : {
+        "uri" : "video_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 21
+      }
+    }, {
+      "location" : {
+        "uri" : "pwrsave_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 22
+      }
+    }, {
+      "location" : {
+        "uri" : "video_vdec1_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 23
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 24
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_eld.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 25
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_core.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 26
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ctm.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 27
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_mode.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 28
+      }
+    }, {
+      "location" : {
+        "uri" : "bstor.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 29
+      }
+    }, {
+      "location" : {
+        "uri" : "jobtimeout.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 30
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hpd.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 31
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_pll.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 32
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_dptgt.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 33
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ddc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 34
+      }
+    }, {
+      "location" : {
+        "uri" : "log.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 35
+      }
+    }, {
+      "location" : {
+        "uri" : "video_rtpm_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 36
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_irq.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 37
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_dp.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 38
+      }
+    }, {
+      "location" : {
+        "uri" : "pfplan.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 39
+      }
+    }, {
+      "location" : {
+        "uri" : "rk3588gpu_wddm.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 40
+      }
+    }, {
+      "location" : {
+        "uri" : "video_jpgd_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 41
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_pblt.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 42
+      }
+    }, {
+      "location" : {
+        "uri" : "bstor.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 43
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_dp.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 44
+      }
+    }, {
+      "location" : {
+        "uri" : "jobseq.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 45
+      }
+    }, {
+      "location" : {
+        "uri" : "engine.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 46
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_dpconn.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 47
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_child.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 48
+      }
+    }, {
+      "location" : {
+        "uri" : "jobseq.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 49
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_diag_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 50
+      }
+    }, {
+      "location" : {
+        "uri" : "diagrep.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 51
+      }
+    }, {
+      "location" : {
+        "uri" : "diagrep.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 52
+      }
+    }, {
+      "location" : {
+        "uri" : "surfdesc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 53
+      }
+    }, {
+      "location" : {
+        "uri" : "video_venc_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 54
+      }
+    }, {
+      "location" : {
+        "uri" : "video_vdec1_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 55
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_flip.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 56
+      }
+    }, {
+      "location" : {
+        "uri" : "video_rga3_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 57
+      }
+    }, {
+      "location" : {
+        "uri" : "hwq_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 58
+      }
+    }, {
+      "location" : {
+        "uri" : "vamap.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 59
+      }
+    }, {
+      "location" : {
+        "uri" : "etw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 60
+      }
+    }, {
+      "location" : {
+        "uri" : "vmmu.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 61
+      }
+    }, {
+      "location" : {
+        "uri" : "gpudvfs.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 62
+      }
+    }, {
+      "location" : {
+        "uri" : "gem.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 63
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_audio.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 64
+      }
+    }, {
+      "location" : {
+        "uri" : "vmgate.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 65
+      }
+    }, {
+      "location" : {
+        "uri" : "hwq_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 66
+      }
+    }, {
+      "location" : {
+        "uri" : "video_iep2_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 67
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hpd.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 68
+      }
+    }, {
+      "location" : {
+        "uri" : "etw.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 69
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_mpo_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 70
+      }
+    }, {
+      "location" : {
+        "uri" : "qai.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 71
+      }
+    }, {
+      "location" : {
+        "uri" : "vidshadhold.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 72
+      }
+    }, {
+      "location" : {
+        "uri" : "video_iep2_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 73
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_eld.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 74
+      }
+    }, {
+      "location" : {
+        "uri" : "video_wtab.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 75
+      }
+    }, {
+      "location" : {
+        "uri" : "csffw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 76
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 77
+      }
+    }, {
+      "location" : {
+        "uri" : "diaginfo.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 78
+      }
+    }, {
+      "location" : {
+        "uri" : "hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 79
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_resume.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 80
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_edid.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 81
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_edid.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 82
+      }
+    }, {
+      "location" : {
+        "uri" : "rk3588gpu.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 83
+      }
+    }, {
+      "location" : {
+        "uri" : "vopmmu_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 84
+      }
+    }, {
+      "location" : {
+        "uri" : "video_av1_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 85
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hdptx.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 86
+      }
+    }, {
+      "location" : {
+        "uri" : "video_jpege_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 87
+      }
+    }, {
+      "location" : {
+        "uri" : "mcupt.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 88
+      }
+    }, {
+      "location" : {
+        "uri" : "mcupt.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 89
+      }
+    }, {
+      "location" : {
+        "uri" : "feature.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 90
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hdptx.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 91
+      }
+    }, {
+      "location" : {
+        "uri" : "gputhermal.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 92
+      }
+    }, {
+      "location" : {
+        "uri" : "escape.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 93
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ctm_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 94
+      }
+    }, {
+      "location" : {
+        "uri" : "video_rga3_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 95
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_post.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 96
+      }
+    }, {
+      "location" : {
+        "uri" : "resvlink.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 97
+      }
+    }, {
+      "location" : {
+        "uri" : "mmuwait.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 98
+      }
+    }, {
+      "location" : {
+        "uri" : "csffw.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 99
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 100
+      }
+    }, {
+      "location" : {
+        "uri" : "fwpath.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 101
+      }
+    }, {
+      "location" : {
+        "uri" : "ddilevel.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 102
+      }
+    }, {
+      "location" : {
+        "uri" : "wddmif.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 103
+      }
+    }, {
+      "location" : {
+        "uri" : "video_venc_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 104
+      }
+    }, {
+      "location" : {
+        "uri" : "gpuversion.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 105
+      }
+    }, {
+      "location" : {
+        "uri" : "feature.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 106
+      }
+    }, {
+      "location" : {
+        "uri" : "rk3588gpu_ioctl.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 107
+      }
+    }, {
+      "location" : {
+        "uri" : "ureq.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 108
+      }
+    }, {
+      "location" : {
+        "uri" : "mem.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 109
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ddcci.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 110
+      }
+    }, {
+      "location" : {
+        "uri" : "preemptplan.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 111
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_mpo.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 112
+      }
+    }, {
+      "location" : {
+        "uri" : "pwrsave.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 113
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_mpo.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 114
+      }
+    }, {
+      "location" : {
+        "uri" : "histbuf_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 115
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ddcci.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 116
+      }
+    }, {
+      "location" : {
+        "uri" : "cpuev_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 117
+      }
+    }, {
+      "location" : {
+        "uri" : "engreset.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 118
+      }
+    }, {
+      "location" : {
+        "uri" : "fw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 119
+      }
+    }, {
+      "location" : {
+        "uri" : "video_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 120
+      }
+    }, {
+      "location" : {
+        "uri" : "feature_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 121
+      }
+    }, {
+      "location" : {
+        "uri" : "iface.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 122
+      }
+    }, {
+      "location" : {
+        "uri" : "mmu.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 123
+      }
+    }, {
+      "location" : {
+        "uri" : "video_rcb_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 124
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_cursor.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 125
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_pwr.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 126
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_vidpn.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 127
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_diag.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 128
+      }
+    }, {
+      "location" : {
+        "uri" : "logring.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 129
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_blt.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 130
+      }
+    }, {
+      "location" : {
+        "uri" : "video_jpgd_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 131
+      }
+    }, {
+      "location" : {
+        "uri" : "video_v121_hw.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 132
+      }
+    }, {
+      "location" : {
+        "uri" : "video_jpege_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 133
+      }
+    }, {
+      "location" : {
+        "uri" : "stdalloc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 134
+      }
+    }, {
+      "location" : {
+        "uri" : "qiname.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 135
+      }
+    }, {
+      "location" : {
+        "uri" : "regs.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 136
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hdmiqp.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 137
+      }
+    }, {
+      "location" : {
+        "uri" : "gpuload.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 138
+      }
+    }, {
+      "location" : {
+        "uri" : "device.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 139
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_regs.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 140
+      }
+    }, {
+      "location" : {
+        "uri" : "suspack.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 141
+      }
+    }, {
+      "location" : {
+        "uri" : "video_v121_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 142
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_vop2.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 143
+      }
+    }, {
+      "location" : {
+        "uri" : "ureq.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 144
+      }
+    }, {
+      "location" : {
+        "uri" : "reset.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 145
+      }
+    }, {
+      "location" : {
+        "uri" : "bstor_calc.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 146
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_color.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 147
+      }
+    }, {
+      "location" : {
+        "uri" : "vopmmu.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 148
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_hdmiqp.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 149
+      }
+    }, {
+      "location" : {
+        "uri" : "rk3588gpu_uapi.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 150
+      }
+    }, {
+      "location" : {
+        "uri" : "vopmmu.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 151
+      }
+    }, {
+      "location" : {
+        "uri" : "dispout_ctm.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 152
+      }
+    }, {
+      "location" : {
+        "uri" : "histbuf.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 153
+      }
+    }, {
+      "location" : {
+        "uri" : "reset.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 154
+      }
+    }, {
+      "location" : {
+        "uri" : "gpuclk.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 155
+      }
+    }, {
+      "location" : {
+        "uri" : "vmpolicy.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 156
+      }
+    }, {
+      "location" : {
+        "uri" : "video_vsi_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 157
+      }
+    }, {
+      "location" : {
+        "uri" : "escape_calc.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 158
+      }
+    }, {
+      "location" : {
+        "uri" : "dispdiag.h",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 159
+      }
+    }, {
+      "location" : {
+        "uri" : "acpi.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 160
+      }
+    }, {
+      "location" : {
+        "uri" : "paging.c",
+        "uriBaseId" : "%SRCROOT%",
+        "index" : 161
+      }
+    } ],
+    "results" : [ {
+      "ruleId" : "cpp/drivers/irql-too-low",
+      "ruleIndex" : 9,
+      "rule" : {
+        "id" : "cpp/drivers/irql-too-low",
+        "index" : 9
+      },
+      "message" : {
+        "text" : "[RkgLogFormatHistoryBuffer](1): IRQL potentially too low at call to [RkgDxgkFormatHistoryBuffer](2).  Minimum IRQL for this call: 2, IRQL at preceding node: 0"
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4317,
+            "startColumn" : 43,
+            "endColumn" : 69
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "596154e2441913a6:1",
+        "primaryLocationStartColumnFingerprint" : "40"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4315,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "RkgLogFormatHistoryBuffer"
+        }
+      }, {
+        "id" : 2,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4317,
+            "startColumn" : 43,
+            "endColumn" : 69
+          }
+        },
+        "message" : {
+          "text" : "RkgDxgkFormatHistoryBuffer"
+        }
+      } ]
+    }, {
+      "ruleId" : "cpp/drivers/irql-too-low",
+      "ruleIndex" : 9,
+      "rule" : {
+        "id" : "cpp/drivers/irql-too-low",
+        "index" : 9
+      },
+      "message" : {
+        "text" : "[RkgLogPreemptCommand](1): IRQL potentially too low at call to [RkgDxgkPreemptCommand](2).  Minimum IRQL for this call: 2, IRQL at preceding node: 0"
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4049,
+            "startColumn" : 38,
+            "endColumn" : 59
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "4b1becd187bc89d1:1",
+        "primaryLocationStartColumnFingerprint" : "35"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4047,
+            "endColumn" : 21
+          }
+        },
+        "message" : {
+          "text" : "RkgLogPreemptCommand"
+        }
+      }, {
+        "id" : 2,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 4049,
+            "startColumn" : 38,
+            "endColumn" : 59
+          }
+        },
+        "message" : {
+          "text" : "RkgDxgkPreemptCommand"
+        }
+      } ]
+    }, {
+      "ruleId" : "cpp/drivers/role-type-correctly-used",
+      "ruleIndex" : 12,
+      "rule" : {
+        "id" : "cpp/drivers/role-type-correctly-used",
+        "index" : 12
+      },
+      "message" : {
+        "text" : "Function vidRstDpc declared with role type <NO_ROLE_TYPE> but role type KDEFERRED_ROUTINE is expected."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vdec.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 1
+          },
+          "region" : {
+            "startLine" : 5222,
+            "startColumn" : 36,
+            "endColumn" : 45
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "cbbdea19be7b788:1",
+        "primaryLocationStartColumnFingerprint" : "31"
+      }
+    }, {
+      "ruleId" : "cpp/drivers/role-type-correctly-used",
+      "ruleIndex" : 12,
+      "rule" : {
+        "id" : "cpp/drivers/role-type-correctly-used",
+        "index" : 12
+      },
+      "message" : {
+        "text" : "Function vidRtpmIdleDpc declared with role type <NO_ROLE_TYPE> but role type KDEFERRED_ROUTINE is expected."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "video_rtpm.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 2
+          },
+          "region" : {
+            "startLine" : 560,
+            "startColumn" : 32,
+            "endColumn" : 46
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "679e068211c1ff6f:1",
+        "primaryLocationStartColumnFingerprint" : "25"
+      }
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_ALLOC_OPEN](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "alloc.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 3
+          },
+          "region" : {
+            "startLine" : 1414,
+            "startColumn" : 27,
+            "endColumn" : 42
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "96484e9d66a0b700:1",
+        "primaryLocationStartColumnFingerprint" : "22"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "alloc.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 3
+          },
+          "region" : {
+            "startLine" : 196,
+            "startColumn" : 16,
+            "endColumn" : 31
+          }
+        },
+        "message" : {
+          "text" : "_RKG_ALLOC_OPEN"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_ALLOC](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "alloc.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 3
+          },
+          "region" : {
+            "startLine" : 902,
+            "startColumn" : 22,
+            "endColumn" : 37
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "8dde4644346d8a60:1",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "alloc.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 3
+          },
+          "region" : {
+            "startLine" : 155,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_ALLOC"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_IO_WORKITEM](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "cpuev.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 4
+          },
+          "region" : {
+            "startLine" : 517,
+            "startColumn" : 24,
+            "endColumn" : 39
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "9bbd7f6e00166999:1",
+        "primaryLocationStartColumnFingerprint" : "21"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "file:/C:/build/if_re/packages/Microsoft.Windows.WDK.ARM64.10.0.26100.6584/c/Include/10.0.26100.0/km/wdm.h",
+            "index" : 5
+          },
+          "region" : {
+            "startLine" : 35809,
+            "startColumn" : 16,
+            "endColumn" : 28
+          }
+        },
+        "message" : {
+          "text" : "_IO_WORKITEM"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_CPUEV](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "cpuev.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 4
+          },
+          "region" : {
+            "startLine" : 224,
+            "startColumn" : 20,
+            "endColumn" : 35
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "b7904d145c729467:1",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "cpuev.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 6
+          },
+          "region" : {
+            "startLine" : 126,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_CPUEV"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_CONTEXT](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 339,
+            "startColumn" : 34,
+            "endColumn" : 49
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "b69ac2ac36194bdd:1",
+        "primaryLocationStartColumnFingerprint" : "31"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "render.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 7
+          },
+          "region" : {
+            "startLine" : 347,
+            "startColumn" : 16,
+            "endColumn" : 28
+          }
+        },
+        "message" : {
+          "text" : "_RKG_CONTEXT"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_DEVICE](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "ddi.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 0
+          },
+          "region" : {
+            "startLine" : 236,
+            "startColumn" : 22,
+            "endColumn" : 37
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "7da5126782befb7b:1",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "render.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 7
+          },
+          "region" : {
+            "startLine" : 309,
+            "startColumn" : 16,
+            "endColumn" : 27
+          }
+        },
+        "message" : {
+          "text" : "_RKG_DEVICE"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_IO_WORKITEM](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "dispout_audio.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 8
+          },
+          "region" : {
+            "startLine" : 850,
+            "startColumn" : 39,
+            "endColumn" : 54
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "24998204f5e67518:1",
+        "primaryLocationStartColumnFingerprint" : "34"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "file:/C:/build/if_re/packages/Microsoft.Windows.WDK.ARM64.10.0.26100.6584/c/Include/10.0.26100.0/km/wdm.h",
+            "index" : 5
+          },
+          "region" : {
+            "startLine" : 35809,
+            "startColumn" : 16,
+            "endColumn" : 28
+          }
+        },
+        "message" : {
+          "text" : "_IO_WORKITEM"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_GROUP_X](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "group.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 9
+          },
+          "region" : {
+            "startLine" : 2723,
+            "startColumn" : 22,
+            "endColumn" : 37
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "3a4eb1a7a6e5e231:1",
+        "primaryLocationStartColumnFingerprint" : "19"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "group.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 9
+          },
+          "region" : {
+            "startLine" : 67,
+            "startColumn" : 16,
+            "endColumn" : 28
+          }
+        },
+        "message" : {
+          "text" : "_RKG_GROUP_X"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_HEAP_POOL](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "heap.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 10
+          },
+          "region" : {
+            "startLine" : 318,
+            "startColumn" : 27,
+            "endColumn" : 42
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "c24e13f4dda1eae1:1",
+        "primaryLocationStartColumnFingerprint" : "24"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "heap.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 11
+          },
+          "region" : {
+            "startLine" : 33,
+            "startColumn" : 8,
+            "endColumn" : 22
+          }
+        },
+        "message" : {
+          "text" : "_RKG_HEAP_POOL"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_HWQ](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "hwq.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 12
+          },
+          "region" : {
+            "startLine" : 611,
+            "startColumn" : 17,
+            "endColumn" : 32
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "85e0d13a8abcd6fa:1",
+        "primaryLocationStartColumnFingerprint" : "14"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "hwq.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 13
+          },
+          "region" : {
+            "startLine" : 1262,
+            "startColumn" : 16,
+            "endColumn" : 24
+          }
+        },
+        "message" : {
+          "text" : "_RKG_HWQ"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_HWCTX](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "hwq.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 12
+          },
+          "region" : {
+            "startLine" : 376,
+            "startColumn" : 19,
+            "endColumn" : 34
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "f02c9df411bbea09:1",
+        "primaryLocationStartColumnFingerprint" : "16"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "hwq.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 13
+          },
+          "region" : {
+            "startLine" : 1241,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_HWCTX"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_JOB_X](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 2463,
+            "startColumn" : 22,
+            "endColumn" : 37
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "dd6c812b708cf676:2",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 61,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_JOB_X"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_JOB_X](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 2212,
+            "startColumn" : 20,
+            "endColumn" : 35
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "54599cc492f277b7:1",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 61,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_JOB_X"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_JOB_X](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 2056,
+            "startColumn" : 22,
+            "endColumn" : 37
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "dd6c812b708cf676:1",
+        "primaryLocationStartColumnFingerprint" : "17"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 61,
+            "startColumn" : 16,
+            "endColumn" : 26
+          }
+        },
+        "message" : {
+          "text" : "_RKG_JOB_X"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_FENCE_TRACK](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "submit.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 14
+          },
+          "region" : {
+            "startLine" : 146,
+            "startColumn" : 42,
+            "endColumn" : 57
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "eec5b237bcc6d2c0:1",
+        "primaryLocationStartColumnFingerprint" : "39"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "render.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 7
+          },
+          "region" : {
+            "startLine" : 443,
+            "startColumn" : 16,
+            "endColumn" : 32
+          }
+        },
+        "message" : {
+          "text" : "_RKG_FENCE_TRACK"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_VID_ENC_RES_RING](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vdec.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 1
+          },
+          "region" : {
+            "startLine" : 3271,
+            "startColumn" : 31,
+            "endColumn" : 46
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "c5e2b21a633323d7:1",
+        "primaryLocationStartColumnFingerprint" : "28"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "video.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 15
+          },
+          "region" : {
+            "startLine" : 360,
+            "startColumn" : 16,
+            "endColumn" : 37
+          }
+        },
+        "message" : {
+          "text" : "_RKG_VID_ENC_RES_RING"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_VA_ALLOC](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vm.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 16
+          },
+          "region" : {
+            "startLine" : 1088,
+            "startColumn" : 21,
+            "endColumn" : 36
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "e9807c1c072e76fc:1",
+        "primaryLocationStartColumnFingerprint" : "16"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vamap.h",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 17
+          },
+          "region" : {
+            "startLine" : 47,
+            "startColumn" : 16,
+            "endColumn" : 25
+          }
+        },
+        "message" : {
+          "text" : "_VA_ALLOC"
+        }
+      } ]
+    }, {
+      "ruleId" : "SM02320",
+      "ruleIndex" : 20,
+      "rule" : {
+        "id" : "SM02320",
+        "index" : 20
+      },
+      "message" : {
+        "text" : "Memory allocation of [_RKG_VM_X](1) includes uninitialized padding bytes."
+      },
+      "locations" : [ {
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vm.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 16
+          },
+          "region" : {
+            "startLine" : 907,
+            "startColumn" : 19,
+            "endColumn" : 34
+          }
+        }
+      } ],
+      "partialFingerprints" : {
+        "primaryLocationLineHash" : "6127cb101244b745:1",
+        "primaryLocationStartColumnFingerprint" : "16"
+      },
+      "relatedLocations" : [ {
+        "id" : 1,
+        "physicalLocation" : {
+          "artifactLocation" : {
+            "uri" : "vm.c",
+            "uriBaseId" : "%SRCROOT%",
+            "index" : 16
+          },
+          "region" : {
+            "startLine" : 54,
+            "startColumn" : 16,
+            "endColumn" : 25
+          }
+        },
+        "message" : {
+          "text" : "_RKG_VM_X"
+        }
+      } ]
+    } ],
+    "columnKind" : "utf16CodeUnits",
+    "properties" : {
+      "semmle.formatSpecifier" : "sarifv2.1.0"
+    }
+  } ]
+}

@@ -1,0 +1,2 @@
+VMON-MARK files=1158 bytes=12053562 file=C:\rock5t\tmp\vmon-logmark.txt
+exit=0

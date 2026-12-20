@@ -1,0 +1,29 @@
+#sessionInfo releaseName vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e
+#sessionInfo releaseId 0xaa481ab6
+#sessionInfo targetName "Default"
+#sessionInfo logFormatVersion "0.3.4"
+#sessionInfo vendorID 0x13b5
+#sessionInfo deviceID 0xa8670005
+#sessionInfo deviceName Mali-G610 MC4
+#sessionInfo commandLineParameters "--deqp-caselist-file=C:\cts\run-smoke\caselists\b0002.txt --deqp-log-filename=C:\cts\run-smoke\logs\b0002.qpa --deqp-archive-dir=C:\cts\20261026-173047 --deqp-log-shader-sources=disable --deqp-log-images=disable"
+
+#beginSession
+
+#beginTestCaseResult dEQP-VK.api.smoke.asm_triangle
+<?xml version="1.0" encoding="UTF-8"?>
+<TestCaseResult CasePath="dEQP-VK.api.smoke.asm_triangle" Version="0.3.4" CaseType="SelfValidate">
+ <Section Name="frag" Description="Program: frag">
+  <ShaderProgram LinkStatus="OK">
+   <InfoLog></InfoLog>
+   <SpirVAssemblySource></SpirVAssemblySource>
+</ShaderProgram>
+  <Number Name="SpirVAssemblyTime" Description="SpirV assembly time" Tag="Time" Unit="ms">0.380000</Number>
+</Section>
+ <Section Name="vert" Description="Program: vert">
+  <ShaderProgram LinkStatus="OK">
+   <InfoLog></InfoLog>
+   <SpirVAssemblySource></SpirVAssemblySource>
+</ShaderProgram>
+  <Number Name="SpirVAssemblyTime" Description="SpirV assembly time" Tag="Time" Unit="ms">0.278000</Number>
+</Section>
+ <ImageSet Name="ComparisonResult" Description="Image comparison result

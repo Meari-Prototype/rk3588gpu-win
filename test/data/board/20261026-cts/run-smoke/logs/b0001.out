@@ -1,0 +1,11 @@
+Writing test log into C:\cts\run-smoke\logs\b0001.qpa
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.api.smoke.create_sampler'..
+  Pass (Creating sampler succeeded)
+
+Test case 'dEQP-VK.api.smoke.create_shader'..
+  Pass (Creating shader module succeeded)
+
+Test case 'dEQP-VK.api.smoke.triangle'..

@@ -1,0 +1,44 @@
+// gpu-win/mesa/tests/vkcompute/split.comp：核对 vkCmdDispatchBase 的基工作组与派发被拆成多片后每个调用看到的工作组号。
+// 基工作组 (5,3,1)、组数 (37,11,3)、每组 8×4×2 = 64 个线程（与 vkcompute.c 的 -split 一项一致）。
+// 第 i 个调用把 gl_WorkGroupID（含基工作组）、gl_NumWorkGroups（应用的组数）、gl_GlobalInvocationID 各三个分量写进记录数组，
+// 记录下标按"相对工作组号 × 64 + 组内线性号"排；每个工作组对自己的计数器原子加 1。
+// 工作组号不含基工作组时（驱动没有把基工作组加进工作组号）只给数组末尾的坏计数加 1，避免越界写。
+// 生成：glslc --target-env=vulkan1.1 -O split.comp -o split.spv && python ../tools/spv2h.py split.spv split_spv.h vkcompute_split_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(local_size_x = 8, local_size_y = 4, local_size_z = 2) in;
+
+layout(set = 0, binding = 0) writeonly buffer Rec { uint v[]; } rec;
+layout(set = 0, binding = 1) buffer Cnt { uint c[]; } cnt;
+
+const uvec3 BASE = uvec3(5u, 3u, 1u);
+const uvec3 COUNT = uvec3(37u, 11u, 3u);
+const uint LOCAL = 64u;
+const uint NWG = 37u * 11u * 3u;
+
+void main()
+{
+   uvec3 wg = gl_WorkGroupID;   /* 相对硬件是"基工作组 + 片内工作组号" */
+   uvec3 rel = wg - BASE;       /* 工作组号缺基工作组时按无符号回绕成很大的值，下面的范围检查会拦住 */
+   if (any(greaterThanEqual(rel, COUNT))) {
+      atomicAdd(cnt.c[NWG], 1u);
+      return;
+   }
+   uint wg_lin = rel.x + COUNT.x * (rel.y + COUNT.y * rel.z);
+   uint idx = wg_lin * LOCAL + gl_LocalInvocationIndex;
+   uvec3 nwg = gl_NumWorkGroups;
+   uvec3 gid = gl_GlobalInvocationID;
+
+   rec.v[idx * 9u + 0u] = wg.x;
+   rec.v[idx * 9u + 1u] = wg.y;
+   rec.v[idx * 9u + 2u] = wg.z;
+   rec.v[idx * 9u + 3u] = nwg.x;
+   rec.v[idx * 9u + 4u] = nwg.y;
+   rec.v[idx * 9u + 5u] = nwg.z;
+   rec.v[idx * 9u + 6u] = gid.x;
+   rec.v[idx * 9u + 7u] = gid.y;
+   rec.v[idx * 9u + 8u] = gid.z;
+
+   atomicAdd(cnt.c[wg_lin], 1u);
+}

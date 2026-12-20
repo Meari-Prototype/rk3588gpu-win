@@ -1,0 +1,3 @@
+# sleep 200 crash
+d3d12:515: Adapter: RK3588 Mali-G610 GPU, 50434b52:35303033.
+d3d12:308: Test failed: Got unexpected fence value 0.

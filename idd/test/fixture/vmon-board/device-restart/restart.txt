@@ -1,0 +1,8 @@
+Microsoft PnP Utility
+
+Restarting device:         SWD\DRIVERENUM\{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0
+Device restarted successfully.
+
+VMON-RESTART exit=0
+VMON-RESTART status=OK problem=0
+exit=0

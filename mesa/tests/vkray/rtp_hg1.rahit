@@ -1,0 +1,27 @@
+// gpu-win/mesa/tests/vkray/rtp_hg1.rahit：vkray 光追管线组命中组 HG1 的任意命中着色器
+//
+// HG1 是底层结构 0 的几何 1（非不透明三角形的命中组）。实例自定义号为 11 的实例上，这条三角形
+// 的候选命中被忽略（其他几何与实例正常确认），场景因此有一个"非不透明且不被确认"的候选。任意命中不做 alpha 测试，其余候选一律确认。
+//
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -O rtp_hg1.rahit -o rtp_hg1.rahit.spv
+//   python ../tools/spv2h.py rtp_hg1.rahit.spv rtp_hg1_rahit_spv.h rtp_hg1_rahit_spv
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+#define RTP_REC 8
+
+struct Payload {
+   uint rec[RTP_REC];
+   uint depth;
+};
+
+layout(location = 0) rayPayloadInEXT Payload payload;
+
+void main()
+{
+   /* 深度只取 0 或 1，第二个条件不会成立：读一次载荷，让入射载荷留在着色器的接口里。
+    * 规范要求入射载荷即使不引用也要声明，编译器会丢掉未引用的变量 */
+   if (gl_InstanceCustomIndexEXT == 11 || payload.depth == 0xffffffffu)
+      ignoreIntersectionEXT;
+}

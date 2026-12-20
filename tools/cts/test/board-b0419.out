@@ -1,0 +1,5 @@
+Writing test log into C:\cts\run-fraction3-1105\logs\b0419.qpa
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.spirv_assembly.instruction.graphics.16bit_storage.input_output_int_16_to_16.scalar_sint9_vert'..

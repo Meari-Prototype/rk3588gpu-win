@@ -1,0 +1,7 @@
+# 假设值：Type-C 口上没有显示器。盖掉两个 HDMI 口之后掩码本来就是 0，虚拟显示器到达是对的，整片判 SKIP。
+DP-SINK no
+VMON-ACTIVE-PATHS-BEFORE 0
+VMON-PRESENCE 1
+MASK-BEFORE connected         none (mask 0x00000000), seq 3
+MASK-AFTER connected         none (mask 0x00000000), seq 3
+VMON-ACTIVE-PATHS-AFTER 1

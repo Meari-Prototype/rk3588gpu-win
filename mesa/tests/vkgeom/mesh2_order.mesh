@@ -1,0 +1,37 @@
+// gpu-win/mesa/tests/vkgeom/mesh2_order.mesh：task-order 的网格段，三组依次画同一个方块。
+//
+// 任务 0、1、2 派生的三组都画 x[8,56) y[8,56) 的方块，颜色依次 (200,40,40)、(40,200,40)、(40,40,200)。
+// 关闭混合与深度，低号任务派生的组先光栅化：方块最终是第 2 个任务的颜色。
+// 编译（Vulkan SDK 1.4.363.0，SPIR-V 1.5）：
+//   glslc --target-env=vulkan1.2 -fshader-stage=mesh mesh2_order.mesh -o mesh2_order_mesh.spv
+//   python ../tools/spv2h.py mesh2_order_mesh.spv mesh2_order_mesh_spv.h mesh2_order_mesh_spv
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+taskPayloadSharedEXT uint pl_task;
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4u, 2u);
+   const vec3 col[3] = vec3[](vec3(200.0, 40.0, 40.0) / 255.0, vec3(40.0, 200.0, 40.0) / 255.0,
+                              vec3(40.0, 40.0, 200.0) / 255.0);
+   const uint i = gl_LocalInvocationIndex;
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(48.0, 0.0), vec2(48.0, 48.0), vec2(0.0, 48.0));
+   gl_MeshVerticesEXT[i].gl_Position = ndc(vec2(8.0, 8.0) + corner[i]);
+   v_col[i] = col[pl_task];
+   if (i == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

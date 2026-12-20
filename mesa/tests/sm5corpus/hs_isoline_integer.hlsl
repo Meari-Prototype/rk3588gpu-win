@@ -1,0 +1,38 @@
+// fxc: /T hs_5_0 /E main
+// 等值线域、整数划分：两条边因子。
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+struct VS_OUT
+{
+    float4 pos : SV_Position;
+};
+
+struct HS_OUT
+{
+    float4 pos : SV_Position;
+};
+
+struct HS_CONST
+{
+    float edges[2] : SV_TessFactor;
+};
+
+HS_CONST PatchConstant(InputPatch<VS_OUT, 2> patch)
+{
+    HS_CONST o;
+    o.edges[0] = 1.0f;
+    o.edges[1] = 2.0f;
+    return o;
+}
+
+[domain("isoline")]
+[partitioning("integer")]
+[outputtopology("line")]
+[outputcontrolpoints(2)]
+[patchconstantfunc("PatchConstant")]
+HS_OUT main(InputPatch<VS_OUT, 2> patch, uint id : SV_OutputControlPointID)
+{
+    HS_OUT o;
+    o.pos = patch[id].pos;
+    return o;
+}

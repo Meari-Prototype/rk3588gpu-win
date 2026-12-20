@@ -1,0 +1,347 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!--
+  WebGL 2 变换反馈（transform feedback）测试页（单文件，不引外部资源）。
+  从本地路径打开（开发板上是 file:///C:/rock5t/tmp/webgl/tf-test.html）。
+  结果写进页面标题与大标题：全部通过时是 "TF PASS 4/4"。
+  加载时同步跑完全部项（不用定时器）。
+
+  项：
+    tf_readback    变换反馈（交错写、RASTERIZER_DISCARD）→ getBufferSubData：
+                   6 个顶点 ×（vec4 位置、vec4 颜色），其后 2 个顶点槽保持哨兵值。
+    tf_separate    SEPARATE_ATTRIBS 写进两个缓冲 → 分别 getBufferSubData。
+    tf_draw_now    变换反馈写进一个缓冲，同一帧里再把这个缓冲当顶点数据画出来
+                   （中间不读回）；readPixels 检查画布的下半幅。
+    tf_pingpong    3 帧 × 4 步：输入 → A → B → A → B；每一步读上一步刚写的缓冲，
+                   并立即画出来（右移、绿色 + 64）；每帧 readPixels 一次。
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TF RUNNING</title>
+<style>
+  body { font: 14px/1.4 Consolas, monospace; margin: 16px; background: #fff; color: #111; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  .pass { color: #0a7a0a; }
+  .fail { color: #c00000; }
+  canvas { width: 256px; height: 256px; image-rendering: pixelated; border: 1px solid #888; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1 id="summary">TF RUNNING</h1>
+<canvas id="c" width="64" height="64"></canvas>
+<pre id="log"></pre>
+<script>
+"use strict";
+/* 画面生成处：64x64 画布放大成 256x256 显示，脚本同步跑完全部判据，浏览器只合成一次，之后画面静止。
+ * 禁止加定时器或 requestAnimationFrame 做按帧换色等频闪画面（光敏性癫痫，P0 安全规则），见 docs/testing/display-safety.md */
+(function () {
+  const EXPECTED = 4;
+  const W = 64;
+  const TOL = 2;
+  const SENTINEL = -7777.25;
+  const logEl = document.getElementById("log");
+  const results = [];
+
+  function line(s) { logEl.textContent += s + "\n"; }
+  function record(name, ok, detail) {
+    results.push({ name: name, ok: ok });
+    line((ok ? "PASS " : "FAIL ") + name + (detail ? ": " + detail : ""));
+  }
+  function finish() {
+    const pass = results.filter(function (r) { return r.ok; }).length;
+    const all = pass === EXPECTED && results.length === EXPECTED;
+    const s = (all ? "TF PASS " : "TF FAIL ") + pass + "/" + EXPECTED;
+    document.title = s;
+    const h = document.getElementById("summary");
+    h.textContent = s;
+    h.className = all ? "pass" : "fail";
+    line(s);
+  }
+
+  const canvas = document.getElementById("c");
+  const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true, alpha: true,
+                                            premultipliedAlpha: false, depth: false, stencil: false });
+  if (!gl) {
+    line("no WebGL 2 context");
+    finish();
+    return;
+  }
+  const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  line("renderer: " + gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  line("vendor:   " + gl.getParameter(dbg ? dbg.UNMASKED_VENDOR_WEBGL : gl.VENDOR));
+  line("version:  " + gl.getParameter(gl.VERSION));
+
+  /* ---- shaders ------------------------------------------------------------------------------- */
+  const FS = "#version 300 es\nprecision highp float;\nin vec4 v_col;\nout vec4 o;\nvoid main() { o = v_col; }\n";
+  /* capture: 2D position + color in, clip-space position + color out */
+  const VS_CAPTURE = "#version 300 es\nin vec2 a_pos;\nin vec4 a_col;\nout vec4 v_pos;\nout vec4 v_col;\n" +
+    "void main() { v_pos = vec4(a_pos, 0.0, 1.0); v_col = a_col; gl_Position = v_pos; }\n";
+  /* step: reads a captured buffer, x + 0.45, green + 64/255 */
+  const VS_STEP = "#version 300 es\nin vec4 a_pos;\nin vec4 a_col;\nout vec4 v_pos;\nout vec4 v_col;\n" +
+    "void main() { v_pos = vec4(a_pos.x + 0.45, a_pos.yzw); v_col = vec4(a_col.r, a_col.g + 64.0 / 255.0, a_col.b, a_col.a);\n" +
+    "  gl_Position = v_pos; }\n";
+  /* draw: a captured buffer as vertex data, moved down by 1.0 (capture passes draw nothing: RASTERIZER_DISCARD) */
+  const VS_DRAW = "#version 300 es\nin vec4 a_pos;\nin vec4 a_col;\nout vec4 v_col;\n" +
+    "void main() { gl_Position = vec4(a_pos.x, a_pos.y - 1.0, a_pos.zw); v_col = a_col; }\n";
+
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+      throw new Error("compile: " + gl.getShaderInfoLog(s));
+    return s;
+  }
+  function program(vs, varyings, mode) {
+    const p = gl.createProgram();
+    gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(p, 0, "a_pos");
+    gl.bindAttribLocation(p, 1, "a_col");
+    if (varyings)
+      gl.transformFeedbackVaryings(p, varyings, mode);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+      throw new Error("link: " + gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  /* ---- helpers ------------------------------------------------------------------------------- */
+  function u8(c) { return c / 255; }
+  /* vertex = x, y, r, g, b, a (24 B) */
+  function put(arr, x, y, c) { arr.push(x, y, u8(c[0]), u8(c[1]), u8(c[2]), u8(c[3])); }
+  /* the input of tf_readback / tf_separate / tf_draw_now: two right triangles in the top half */
+  const C0 = [0xE0, 0x40, 0x20, 0xFF], C1 = [0x20, 0x60, 0xE0, 0xFF];
+  function twoTris() {
+    const v = [];
+    [[-0.9, C0], [0.1, C1]].forEach(function (t) {
+      put(v, t[0], 0.1, t[1]); put(v, t[0] + 0.8, 0.1, t[1]); put(v, t[0], 0.9, t[1]);
+    });
+    return new Float32Array(v);
+  }
+  function sentinelBuffer(bytes) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bytes / 4).fill(SENTINEL), gl.DYNAMIC_COPY);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return b;
+  }
+  function resetSentinel(b, bytes) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(bytes / 4).fill(SENTINEL));
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+  function readBuffer(b, floats) {
+    const out = new Float32Array(floats);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, b);
+    gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, out);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+    return out;
+  }
+  /* vertex array: attribute 0 / 1 from buffer b; layout "in" = vec2 + vec4 (24 B), "tf" = vec4 + vec4 (32 B) */
+  function vao(b, layout) {
+    const a = gl.createVertexArray();
+    gl.bindVertexArray(a);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    if (layout === "in") {
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+    } else {
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    }
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return a;
+  }
+  /* one capture pass (TRIANGLES): prog reads vertex array va, writes buffers dst[i] from byte 0 */
+  function capture(prog, va, dst, count) {
+    const tf = gl.createTransformFeedback();
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tf);
+    dst.forEach(function (b, i) { gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, i, b); });
+    gl.useProgram(prog);
+    gl.bindVertexArray(va);
+    gl.enable(gl.RASTERIZER_DISCARD);
+    gl.beginTransformFeedback(gl.TRIANGLES);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+    gl.endTransformFeedback();
+    gl.disable(gl.RASTERIZER_DISCARD);
+    gl.bindVertexArray(null);
+    dst.forEach(function (b, i) { gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, i, null); });
+    gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, null);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+    gl.deleteTransformFeedback(tf);
+  }
+  function drawBack(prog, va, count) {
+    gl.useProgram(prog);
+    gl.bindVertexArray(va);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+    gl.bindVertexArray(null);
+  }
+  function clear() {
+    gl.viewport(0, 0, W, W);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  /* rectangles in GL window coordinates (origin bottom-left): [x0, y0, x1, y1, r, g, b, a] */
+  function checkRects(name, rects) {
+    const px = new Uint8Array(W * W * 4);
+    gl.readPixels(0, 0, W, W, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      for (let y = r[1]; y < r[3]; y++) {
+        for (let x = r[0]; x < r[2]; x++) {
+          const o = (y * W + x) * 4;
+          for (let ch = 0; ch < 4; ch++) {
+            if (Math.abs(px[o + ch] - r[4 + ch]) > TOL)
+              return "px(" + x + "," + y + ") got " + Array.from(px.subarray(o, o + 4)).join(",") +
+                     " want " + r.slice(4).join(",") + " (area " + i + ")";
+          }
+        }
+      }
+    }
+    return null;
+  }
+  function near(a, b) { return Math.abs(a - b) <= 1e-5; }
+  /* expected captured vertex for input vertex i of v: x, y, 0, 1, r, g, b, a */
+  function expectVertex(v, i) { return [v[i * 6], v[i * 6 + 1], 0, 1, v[i * 6 + 2], v[i * 6 + 3], v[i * 6 + 4], v[i * 6 + 5]]; }
+
+  const progCapture = program(VS_CAPTURE, ["v_pos", "v_col"], gl.INTERLEAVED_ATTRIBS);
+  const progSeparate = program(VS_CAPTURE, ["v_pos", "v_col"], gl.SEPARATE_ATTRIBS);
+  const progStep = program(VS_STEP, ["v_pos", "v_col"], gl.INTERLEAVED_ATTRIBS);
+  const progDraw = program(VS_DRAW, null, 0);
+  const input = twoTris();
+  const inBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, inBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, input, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  const inVao = vao(inBuf, "in");
+
+  /* ---- tf_readback ----------------------------------------------------------------------------- */
+  function tfReadback() {
+    const b = sentinelBuffer(256);
+    capture(progCapture, inVao, [b], 6);
+    const f = readBuffer(b, 64);
+    for (let i = 0; i < 6; i++) {
+      const w = expectVertex(input, i);
+      for (let j = 0; j < 8; j++) {
+        if (!near(f[i * 8 + j], w[j]))
+          return record("tf_readback", false, "vertex " + i + " float " + j + " got " + f[i * 8 + j] + " want " + w[j]);
+      }
+    }
+    for (let i = 48; i < 64; i++) {
+      if (f[i] !== SENTINEL)
+        return record("tf_readback", false, "float " + i + " past the 6 vertices = " + f[i] + " (want sentinel)");
+    }
+    record("tf_readback", true, "6 vertices x (position, color) match, tail untouched");
+    gl.deleteBuffer(b);
+  }
+
+  /* ---- tf_separate ----------------------------------------------------------------------------- */
+  function tfSeparate() {
+    const bp = sentinelBuffer(128), bc = sentinelBuffer(128);
+    capture(progSeparate, inVao, [bp, bc], 6);
+    const fp = readBuffer(bp, 32), fc = readBuffer(bc, 32);
+    for (let i = 0; i < 6; i++) {
+      const w = expectVertex(input, i);
+      for (let j = 0; j < 4; j++) {
+        if (!near(fp[i * 4 + j], w[j]) || !near(fc[i * 4 + j], w[4 + j]))
+          return record("tf_separate", false, "vertex " + i + " component " + j + " got " + fp[i * 4 + j] + " / " +
+                        fc[i * 4 + j] + " want " + w[j] + " / " + w[4 + j]);
+      }
+    }
+    for (let i = 24; i < 32; i++) {
+      if (fp[i] !== SENTINEL || fc[i] !== SENTINEL)
+        return record("tf_separate", false, "float " + i + " past the 6 vertices was written");
+    }
+    record("tf_separate", true, "2 buffers x 6 vertices match, tails untouched");
+    gl.deleteBuffer(bp);
+    gl.deleteBuffer(bc);
+  }
+
+  /* ---- tf_draw_now ----------------------------------------------------------------------------- */
+  const RECTS_TWO = [
+    [5, 6, 11, 14, 0xE0, 0x40, 0x20, 0xFF], [37, 6, 43, 14, 0x20, 0x60, 0xE0, 0xFF],
+    [29, 0, 35, 31, 0, 0, 0, 0], [22, 20, 28, 28, 0, 0, 0, 0], [54, 20, 60, 28, 0, 0, 0, 0],
+    [0, 33, 64, 64, 0, 0, 0, 0],
+  ];
+  function tfDrawNow() {
+    const b = sentinelBuffer(256);
+    const va = vao(b, "tf");
+    clear();
+    capture(progCapture, inVao, [b], 6);
+    drawBack(progDraw, va, 6);
+    const bad = checkRects("tf_draw_now", RECTS_TWO);
+    record("tf_draw_now", !bad, bad || "6 areas match (captured triangles drawn in the same frame)");
+    gl.deleteVertexArray(va);
+    gl.deleteBuffer(b);
+  }
+
+  /* ---- tf_pingpong ----------------------------------------------------------------------------- */
+  function tfPingpong() {
+    const c = [204, 0, 51, 255];
+    const v = [];
+    put(v, -0.95, 0.15, c); put(v, -0.65, 0.15, c); put(v, -0.95, 0.85, c);
+    const tri = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, tri);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const triVao = vao(tri, "in");
+    const A = sentinelBuffer(128), B = sentinelBuffer(128);
+    const vaA = vao(A, "tf"), vaB = vao(B, "tf");
+    /* triangle s: right angle at window x 1.6 + 14.4 s, y 4.8; colour (204, 64 s, 51) */
+    const xs = [3, 17, 32, 46], gaps = [[12, 16], [26, 30], [41, 44], [55, 64]];
+    const rects = [];
+    for (let s = 0; s < 4; s++) {
+      rects.push([xs[s], 6, xs[s] + 3, 12, 204, 64 * s, 51, 255]);
+      rects.push([gaps[s][0], 0, gaps[s][1], 32, 0, 0, 0, 0]);
+    }
+    rects.push([0, 33, 64, 64, 0, 0, 0, 0]);
+    let bad = null;
+    for (let f = 0; f < 3 && !bad; f++) {
+      resetSentinel(A, 128);
+      resetSentinel(B, 128);
+      clear();
+      capture(progCapture, triVao, [A], 3);
+      drawBack(progDraw, vaA, 3);
+      let src = [A, vaA], dst = [B, vaB];
+      for (let step = 1; step < 4; step++) {
+        capture(progStep, src[1], [dst[0]], 3);
+        drawBack(progDraw, dst[1], 3);
+        const t = src; src = dst; dst = t;
+      }
+      bad = checkRects("tf_pingpong", rects);
+      if (bad)
+        bad = "frame " + f + ": " + bad;
+    }
+    record("tf_pingpong", !bad, bad || "3 frames x 4 steps match");
+    [vaA, vaB, triVao].forEach(function (x) { gl.deleteVertexArray(x); });
+    [A, B, tri].forEach(function (x) { gl.deleteBuffer(x); });
+  }
+
+  function guard(name, fn) {
+    try {
+      fn();
+    } catch (e) {
+      record(name, false, "exception: " + e.message);
+    }
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR)
+      line("    (" + name + ": gl.getError() = 0x" + err.toString(16) + ")");
+  }
+
+  guard("tf_readback", tfReadback);
+  guard("tf_separate", tfSeparate);
+  guard("tf_draw_now", tfDrawNow);
+  guard("tf_pingpong", tfPingpong);
+  finish();
+})();
+</script>
+</body>
+</html>

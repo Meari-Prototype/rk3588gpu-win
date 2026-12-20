@@ -1,0 +1,16 @@
+// gpu-win/mesa/tests/vkperf/write.comp：写带宽。每线程按网格步长写 uvec4，相邻线程写相邻 16 字节。
+// 生成：glslc --target-env=vulkan1.1 -O write.comp -o write.spv && python ../tools/spv2h.py write.spv write_spv.h vkperf_write_spv
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+#version 450
+layout(local_size_x = 256) in;
+layout(push_constant) uniform PC { uint n_vec4; uint stride; uint pad0; uint pad1; } pc;
+layout(set = 0, binding = 1) writeonly buffer Dst { uvec4 v[]; } dst;
+
+void main()
+{
+   uint gid = gl_GlobalInvocationID.x;
+   uvec4 val = uvec4(gid, gid + 1u, gid + 2u, gid + 3u);
+   for (uint i = gid; i < pc.n_vec4; i += pc.stride)
+      dst.v[i] = val;
+}

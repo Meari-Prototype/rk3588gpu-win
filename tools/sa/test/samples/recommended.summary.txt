@@ -1,0 +1,3 @@
+RULE cpp/drivers/irql-too-low level=warning count=2 first=ddi.c:4317
+RULE cpp/drivers/role-type-correctly-used level=warning count=2 first=vdec.c:5222
+RULE SM02320 level=warning count=18 first=alloc.c:1414

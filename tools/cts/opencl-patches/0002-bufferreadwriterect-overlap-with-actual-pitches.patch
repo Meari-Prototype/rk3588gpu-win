@@ -1,0 +1,86 @@
+bufferreadwriterect：同一缓冲的拷贝按实际行距与层距判断重叠
+
+copy_region 随机地把行距与层距取 0（即取区域的宽度与"高度 × 行距"），而调用
+clEnqueueCopyBufferRect 之前的重叠预检 check_overlap_rect 固定按缓冲的宽高计算。
+源与目的是同一个缓冲、两个距都取 0 时，区域是一段连续字节，两段可以真实重叠，
+而预检按缓冲宽高判为不重叠。实现按规范返回 CL_MEM_COPY_OVERLAP，测试把它记成失败。
+
+缓冲的尺寸由 CL_DEVICE_MAX_MEM_ALLOC_SIZE 与随机数决定，因此是否遇到这种组合
+随设备而变。实测的一步：Copy 2 offset (105,10,32) -> 2 offset (421,44,25)
+region (111x20x7)，行距与层距都取 0，实现返回 -8。
+
+本补丁在源与目的相同时，再按实际的行距与层距用规范附录
+"Checking for Memory Copy Overlap" 的算法判一次，重叠就与原有分支一样跳过这一步。
+不改变随机数的消耗顺序，其余步骤不变。
+
+--- a/test_conformance/basic/test_bufferreadwriterect.cpp
++++ b/test_conformance/basic/test_bufferreadwriterect.cpp
+@@ -183,6 +183,53 @@ bool check_overlap_rect(size_t src_offset[3], size_t dst_offset[3],
+     return overlap;
+ }
+ 
++// Returns true if two regions of the same buffer overlap, using the row and
++// slice pitches that are actually passed to clEnqueueCopyBufferRect. This is
++// the algorithm of the OpenCL specification appendix "Checking for Memory
++// Copy Overlap", which implementations follow to return CL_MEM_COPY_OVERLAP.
++// check_overlap_rect always uses the buffer width and height, so it disagrees
++// with the implementation when a pitch of 0 (the region width) is passed.
++bool check_overlap_pitches(const size_t src_offset[3],
++                           const size_t dst_offset[3], const size_t region[3],
++                           size_t row_pitch, size_t slice_pitch)
++{
++    const size_t slice_size = (region[1] - 1) * row_pitch + region[0];
++    const size_t block_size = (region[2] - 1) * slice_pitch + slice_size;
++    const size_t src_start = src_offset[2] * slice_pitch
++        + src_offset[1] * row_pitch + src_offset[0];
++    const size_t src_end = src_start + block_size;
++    const size_t dst_start = dst_offset[2] * slice_pitch
++        + dst_offset[1] * row_pitch + dst_offset[0];
++    const size_t dst_end = dst_start + block_size;
++
++    // The two byte ranges are disjoint.
++    if (dst_end <= src_start || src_end <= dst_start) return false;
++
++    // The rows of one region fit in the gap between region[0] and row_pitch
++    // of the other.
++    const size_t src_dx = src_offset[0] % row_pitch;
++    const size_t dst_dx = dst_offset[0] % row_pitch;
++    if ((dst_dx >= src_dx + region[0]
++         && dst_dx + region[0] <= src_dx + row_pitch)
++        || (src_dx >= dst_dx + region[0]
++            && src_dx + region[0] <= dst_dx + row_pitch))
++        return false;
++
++    // The slices of one region fit in the gap between the slice size and
++    // slice_pitch of the other.
++    const size_t src_dy =
++        (src_offset[1] * row_pitch + src_offset[0]) % slice_pitch;
++    const size_t dst_dy =
++        (dst_offset[1] * row_pitch + dst_offset[0]) % slice_pitch;
++    if ((dst_dy >= src_dy + slice_size
++         && dst_dy + slice_size <= src_dy + slice_pitch)
++        || (src_dy >= dst_dy + slice_size
++            && src_dy + slice_size <= dst_dy + slice_pitch))
++        return false;
++
++    return true;
++}
++
+ // This function invokes the CopyBufferRect CL command and then mirrors the operation on the host side verify buffers.
+ int copy_region(size_t src, size_t soffset[3], size_t sregion[3], size_t dst,
+                 size_t doffset[3], size_t dregion[3])
+@@ -203,7 +250,13 @@ int copy_region(size_t src, size_t soffset[3], size_t sregion[3], size_t dst,
+     }
+ 
+     cl_int err;
+-    if (check_overlap_rect(soffset, doffset, sregion, src))
++    const size_t eff_row_pitch = effective_row_pitch(src_row_pitch, sregion[0]);
++    const size_t eff_slice_pitch =
++        (src_slice_pitch == 0) ? sregion[1] * eff_row_pitch : src_slice_pitch;
++    if (check_overlap_rect(soffset, doffset, sregion, src)
++        || (src == dst
++            && check_overlap_pitches(soffset, doffset, sregion, eff_row_pitch,
++                                     eff_slice_pitch)))
+     {
+         log_info("Copy overlap reported, skipping copy buffer rect\n");
+         return CL_SUCCESS;

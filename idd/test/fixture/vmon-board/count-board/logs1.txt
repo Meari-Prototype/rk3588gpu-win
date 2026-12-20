@@ -1,0 +1,10 @@
+VMON-LOGSEL mode=since files=rk3588idd-12232.log lines=1
+VMON-D0-ENTRY 0
+VMON-CREATE-SLOTS none
+VMON-ARRIVE-SLOTS none
+VMON-FIRST-SLOTS none
+VMON-STOP-ORDER none
+VMON-DEPART-ORDER none
+VMON-TEARDOWN cleanup=0 handoff=0 wdf=0 watch=0
+VMON-WAIT found=no ms=30945
+exit=1

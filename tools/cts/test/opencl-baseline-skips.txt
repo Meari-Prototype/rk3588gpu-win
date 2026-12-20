@@ -1,0 +1,5 @@
+# [自测样本] 本文件除本行与下面两行，逐行取自 mesa 的 src/panfrost/ci/panfrost-g610-skips.txt 原文：
+#   其中一条是与 CL 无关的 asan dEQP-VK 条目，另一条是 OpenCL-GL Sharing（这一份里唯一的 OpenCL 条目）。
+# OpenCL-GL Sharing 在快速清单里是注释掉的，本脚本的 OpenCL 口径因此把它丢掉，skips 计数为 0。
+asan-dEQP-VK.image.swapchain_mutable.direct_drm.*
+OpenCL-GL Sharing

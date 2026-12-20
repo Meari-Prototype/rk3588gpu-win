@@ -1,0 +1,38 @@
+// gpu-win/mesa/tests/vkgeom/mesh_grid.mesh：mesh-grid 的网格段，按工作组号画 8×8 的格子。
+//
+// 组 (x,y,z) 画第 x + 4y + 8z 个格子，格子号决定列（idx % 8）与行（idx / 8），颜色按组号
+// 算：(40+50x, 40+100y, 40+70z)。gl_NumWorkGroups 不是 (4,2,3) 时整格画红色，让派发网格取错
+// 的那一项显式失败。编译命令同 mesh_tri.mesh（.mesh 换成 mesh_grid）。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(4, 2);
+   const uvec3 wg = gl_WorkGroupID;
+   const uint idx = wg.x + 4u * wg.y + 8u * wg.z;
+   const float x0 = float((idx % 8u) * 8u);
+   const float y0 = float((idx / 8u) * 8u);
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   vec3 col = vec3((40.0 + 50.0 * float(wg.x)) / 255.0, (40.0 + 100.0 * float(wg.y)) / 255.0,
+                   (40.0 + 70.0 * float(wg.z)) / 255.0);
+   if (gl_NumWorkGroups != uvec3(4u, 2u, 3u))
+      col = vec3(1.0, 0.0, 0.0);
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = ndc(vec2(x0, y0) + corner[gl_LocalInvocationIndex]);
+   v_col[gl_LocalInvocationIndex] = col;
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

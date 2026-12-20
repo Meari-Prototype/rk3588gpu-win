@@ -1,0 +1,3 @@
+case,result,seconds
+KHR-GL33.packed_pixels.rectangle.initial_values,Fail,0.010
+KHR-GL33.packed_pixels.rectangle.depth_component_format_rgba,Pass,0.010

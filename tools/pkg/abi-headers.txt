@@ -1,0 +1,50 @@
+# abi-headers.txt：mesa 构建读取的 driver/ 文件清单（内核与用户态共用的契约头，以及 mesa 直接编译的内核纯函数）。
+#
+# 格式：以 # 开头的行与空行是注释；其余每行一个文件，写相对仓库根的路径，用正斜杠，行内不加注释。
+#
+# 用途：列出的文件改动时，mesa 产物（用户态各件）需要重新构建；driver/ 下其余文件（内核源文件、只有内核使用的头）
+#   改动不影响 mesa 产物。出包脚本 tools/pkg/build-total.sh 计算用户态输入指纹时，driver/ 部分按本清单取文件。
+#
+# mesa 找到这些文件的方式：
+#   - mesa 根 meson.build 的变量 rk3588gpu_drv_dir 取构建选项 rk3588gpu-driver-dir；选项为空时取源码树根的
+#     ../../../driver，即 mesa 工作树位于 gpu-win/mesa/src/<树名>/ 时主仓库的 driver/。
+#   - mesa/build.ps1、mesa/build-opencl.ps1 与 mesa/x4-panfrost.ps1 的 -DriverDir 参数传这个选项；
+#     build-total.sh 给各构建传本工作树的 driver\。
+#   - kmod 后端（src/panfrost/lib/kmod）、D3D10/11 前端（src/gallium/frontends/d3d10umd）、D3D12
+#     （src/panfrost/d3d12）与 rockchip 各库（src/rockchip/ 下 iep2、rga3、vcodec、vcore、venc）把该目录加进 -I。
+#   - D3D10/11 前端与 D3D12 另用 configure_file 把 dispout_s3d_calc.c 复制进构建目录，当普通 C 源文件编译。
+#   - mesa/winshim/ 的头替身不包含 driver/ 的文件。
+#
+# 清单的范围：mesa 源文件以 #include 直接包含的 driver/ 头，meson.build 以 rk3588gpu_drv_dir / '<文件>' 直接读取的
+#   driver/ 文件，以及这些文件再包含的 driver/ 文件（传递闭包）。mesa 源文件包含的同名头若在包含者所在目录就有
+#   （例如 D3D10/11 前端自己的 Video.h），按 C 预处理器先查本目录的规则不算 driver/ 的文件。
+#
+# 自检：tools/test/test_gc.py 的 AbiHeadersTest 按 mesa 源码树重新计算上述集合，与本清单逐项比较，多列与漏列都报错。
+#   运行：python -I -m unittest discover -s tools/test -p test_gc.py -k AbiHeaders
+#   mesa 源码树与要核对的提交由环境变量 GPUWIN_MESA_SRC、GPUWIN_MESA_REF 指定；缺省值见 test_gc.py 的
+#   DEFAULT_MESA_TREE 与 DEFAULT_MESA_REF（缺省提交与出包脚本的 MESA_BRANCH 缺省值相同）。
+
+# WDDM 共享契约：Escape 信封与码表、分配、上下文与提交的私有数据结构、版本常量。
+# 包含者：kmod 后端、D3D10/11 前端、D3D12 与 rockchip 各库；各 meson.build 另以它判断契约头目录是否有效。
+driver/rk3588gpu_wddm.h
+
+# 渲染类 Escape 的参数结构与常量。包含者：kmod 后端、D3D10/11 前端与 D3D12。
+driver/rk3588gpu_uapi.h
+
+# 标准分配的尺寸、行距、受理判定与私有数据填法。包含者：D3D12（跨适配器堆的规则）。
+driver/stdalloc.h
+
+# 共享与主表面类分配的表面描述校验、格式转换与布局核对。包含者：D3D12。
+driver/surfdesc.h
+
+# 视频寄存器写表的核对，用户态与内核按同一份规则判定。包含者：rockchip 的 iep2、rga3、vcodec、venc。
+driver/video_wtab.h
+
+# HDMI 1.4 帧封装与立体主表面的纯函数接口。由 surfdesc.h、dispout_edid.h 与 dispout_s3d_calc.c 包含。
+driver/dispout_s3d.h
+
+# EDID 与 CTA-861 解析的纯函数接口。由 dispout_s3d_calc.c 包含。
+driver/dispout_edid.h
+
+# 立体主表面布局核对的纯函数实现。D3D10/11 前端（x64 单测）与 D3D12（前端库）复制进构建目录后编译。
+driver/dispout_s3d_calc.c

@@ -1,0 +1,60 @@
+; gpu-win/mesa/tests/vkgfx/frag_layer_count.spvasm：vkgfx 的 noattach-layers-256 项的片元着色器（手写 SPIR-V 汇编）
+;
+; 等价的 GLSL（只作说明，本文件是唯一来源）：
+;   #version 450
+;   layout(location = 0) flat in uint in_layer;
+;   layout(set = 0, binding = 0) buffer B { uint count[]; } b;
+;   void main() {
+;      atomicAdd(b.count[in_layer], 1u);  /* 每个片元对本层的计数加一 */
+;   }
+;
+; 要点：
+;   * 没有颜色输出：通道没有附件，结果只在存储缓冲里。片元段写内存要 fragmentStoresAndAtomics。
+;   * 存储缓冲（set 0 binding 0）由 vkgfx.c 建，256 个 32 位计数，按层号取下标。
+;
+; 汇编与校验（Vulkan SDK 1.4.363.0 的 spirv-as/spirv-val）：
+;   spirv-as --target-env vulkan1.2 frag_layer_count.spvasm -o frag_layer_count.spv
+;   spirv-val --target-env vulkan1.2 frag_layer_count.spv
+;   python ../tools/spv2h.py frag_layer_count.spv frag_layer_count_spv.h frag_layer_count_spv
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %in_layer %counts
+               OpExecutionMode %main OriginUpperLeft
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %in_layer "in_layer"
+               OpName %counts "b"
+
+               ; ---- 装饰 ----
+               OpDecorate %in_layer Location 0
+               OpDecorate %in_layer Flat
+               OpDecorate %rt_uint ArrayStride 4
+               OpMemberDecorate %B 0 Offset 0
+               OpDecorate %B Block
+               OpDecorate %counts DescriptorSet 0
+               OpDecorate %counts Binding 0
+
+               ; ---- 类型、常量、全局变量 ----
+       %void = OpTypeVoid
+    %fn_void = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+    %rt_uint = OpTypeRuntimeArray %uint
+          %B = OpTypeStruct %rt_uint
+%_ptr_StorageBuffer_B = OpTypePointer StorageBuffer %B
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+%_ptr_Input_uint = OpTypePointer Input %uint
+        %u_0 = OpConstant %uint 0
+        %u_1 = OpConstant %uint 1
+   %scope_dev = OpConstant %uint 1
+   %sem_none = OpConstant %uint 0
+   %in_layer = OpVariable %_ptr_Input_uint Input
+     %counts = OpVariable %_ptr_StorageBuffer_B StorageBuffer
+
+               ; ---- main ----
+       %main = OpFunction %void None %fn_void
+      %entry = OpLabel
+          %l = OpLoad %uint %in_layer
+         %pc = OpAccessChain %_ptr_StorageBuffer_uint %counts %u_0 %l
+        %old = OpAtomicIAdd %uint %pc %scope_dev %sem_none %u_1
+               OpReturn
+               OpFunctionEnd

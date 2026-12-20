@@ -1,0 +1,2 @@
+case,result,seconds
+KHR-GL33.shaders.loops.do_while_constant_iterations.nested_fragment,Pass,0.010

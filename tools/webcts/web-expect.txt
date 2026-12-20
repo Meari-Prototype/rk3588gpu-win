@@ -1,0 +1,11 @@
+# web-expect.txt：本项目的网页一致性测试已知失败清单，compare-web-cts.ps1 读。
+# 每行四个字段，用空白分隔：
+#   <页面或查询串，可带 *>  <fail|skip>  <模块号>  <原因>
+# 页面写法：WebGL 写去掉 sdk/tests/ 的路径（例如 conformance/context/premultiplyalpha-test.html），
+# WebGPU 写查询串（例如 webgpu:api,operation,adapter,info:adapter_info:）。
+# 带 * 的条目按通配匹配，末尾是 * 的等价于前缀匹配；不带 * 的按逐字相等。
+# 结果写 fail 或 skip；模块号写压到的中模块号（例如 D3D-RES）。
+# 原因用英文短语写出为什么不修或为什么跳过，写清对象与取值；原因里不要写 #（# 及其后被当作注释）。
+# 本次通过、而这里写了 fail 或 skip 的条目，比对时列进 stale，应当从本文件删掉。
+# 只登记经人工确认的条目：属于浏览器一侧（Chromium 或 Dawn 已有登记）、或本项目有意跳过的页面。
+# 初始为空：所有失败先按驱动的问题处理，确认后再加到这里。

@@ -1,0 +1,6 @@
+{
+  "display.paths": 2,
+  "session.console": "yes",
+  "probe.arches": ["arm64"],
+  "package.version": "30.0.1129.2247"
+}

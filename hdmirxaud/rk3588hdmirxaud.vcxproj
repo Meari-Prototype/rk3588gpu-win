@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- rk3588hdmirxaud.vcxproj：HDMI 输入音频驱动（KMDF + ACX，链接 acxstub.lib）。
+     NuGet WDK 的导入照 hdmirx/rk3588hdmirx.vcxproj（本目录没有 Directory.Build.props，在本工程直接导入）；
+     ACX 与 KMDF 的版本定义照 ACX 样例 AudioCodec.vcxproj 的 Globals 与预处理定义（KMDF 1.31、ACX 1.1）。
+     工程设置照 hdmirx/rk3588hdmirx.vcxproj：仅 ARM64 Release 一档，/W4 /WX，警告视为错误，源码 UTF-8，
+     测试签名由 tools/build.ps1 用 signtool 完成（/p:SignMode=Off 时本工程不签）。
+     tools/build.ps1 传 /p:Rk3588HdmiRxAudVersion=a.b.c.d；没传时 0.0.0.0（版本进 .rc 的资源，build.ps1 写进
+     INF 的 DriverVer 是同一个数）。 -->
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{16F3F871-9C18-47CD-80BD-45D354F87218}</ProjectGuid>
+    <RootNamespace>rk3588hdmirxaud</RootNamespace>
+    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
+    <ProjectName>rk3588hdmirxaud</ProjectName>
+    <!-- ACX 与 KMDF 的版本（照 AudioCodec.vcxproj）：进预处理定义，也决定 acx 头与 acxstub.lib 的路径 -->
+    <ACX_VERSION_MAJOR>1</ACX_VERSION_MAJOR>
+    <ACX_VERSION_MINOR>1</ACX_VERSION_MINOR>
+    <KMDF_VERSION_MAJOR>1</KMDF_VERSION_MAJOR>
+    <KMDF_VERSION_MINOR>31</KMDF_VERSION_MINOR>
+  </PropertyGroup>
+  <!-- Rk3588HdmiRxAudVersion：build.ps1 传 /p:Rk3588HdmiRxAudVersion=a.b.c.d；没传时 0.0.0.0（版本进 .rc 的资源） -->
+  <PropertyGroup>
+    <Rk3588HdmiRxAudVersion Condition="'$(Rk3588HdmiRxAudVersion)' == ''">0.0.0.0</Rk3588HdmiRxAudVersion>
+  </PropertyGroup>
+  <!-- NuGet WDK/SDK：四个包（SDK 共享头 acpiioct.h 在 shared、x64 与 arm64 的 SDK、WDK），
+       导入清单照 hdmirx/rk3588hdmirx.vcxproj -->
+  <PropertyGroup>
+    <R5tPkg>$(MSBuildThisFileDirectory)..\..\if_re\packages\</R5tPkg>
+  </PropertyGroup>
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.x64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.arm64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.WDK.ARM64.10.0.26100.6584\build\native\Microsoft.Windows.WDK.arm64.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>KMDF</DriverType>
+    <DriverTargetPlatform>Windows Driver</DriverTargetPlatform>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\obj\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WppEnabled>false</WppEnabled>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- SDK shared（acpiioct.h 在 shared；WDK 包没有）+ ACX 的头（$(DDK_INC_PATH) = WDK 的 km 头目录，
+           acx\km\1.1 在 WDK 包的 Include\...\km 下） -->
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\c\Include\10.0.26100.0\shared;$(DDK_INC_PATH)\acx\km\$(ACX_VERSION_MAJOR).$(ACX_VERSION_MINOR)</AdditionalIncludeDirectories>
+      <!-- 预处理定义：ACX 与 KMDF 的版本给 ACX/KMDF 头（照 AudioCodec.vcxproj）。驱动版本号的四段同时给 C 与
+           .rc：aud_driver.c 的 driver entry 行带版本，版本变化时每个 .c 会重编，这是有意的（日志要能核对现装版本） -->
+      <PreprocessorDefinitions>ACX_VERSION_MAJOR=1;ACX_VERSION_MINOR=1;KMDF_VERSION_MAJOR=1;KMDF_VERSION_MINOR=31;AUD_VER_A=$(Rk3588HdmiRxAudVersion.Split('.')[0]);AUD_VER_B=$(Rk3588HdmiRxAudVersion.Split('.')[1]);AUD_VER_C=$(Rk3588HdmiRxAudVersion.Split('.')[2]);AUD_VER_D=$(Rk3588HdmiRxAudVersion.Split('.')[3]);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <!-- ACX：AcxDriverInitialize 等 DDI 的存根在 acxstub.lib（WDK 包的 Lib\...\km\ARM64\acx\km\1.1）；
+           KMDF 的库由 WDK 目标按 DriverType=KMDF 自动加入 -->
+      <AdditionalDependencies>$(DDK_LIB_PATH)\acx\km\$(ACX_VERSION_MAJOR).$(ACX_VERSION_MINOR)\acxstub.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- .sys 的调试目录只记 PDB 文件名，不嵌本机绝对路径（照 driver/rk3588gpu.vcxproj） -->
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+    </DriverSign>
+    <!-- 版本资源（rk3588hdmirxaud.rc）的四段 = Rk3588HdmiRxAudVersion（build.ps1 写进 INF DriverVer 的同一版本） -->
+    <ResourceCompile>
+      <PreprocessorDefinitions>AUD_VER_A=$(Rk3588HdmiRxAudVersion.Split('.')[0]);AUD_VER_B=$(Rk3588HdmiRxAudVersion.Split('.')[1]);AUD_VER_C=$(Rk3588HdmiRxAudVersion.Split('.')[2]);AUD_VER_D=$(Rk3588HdmiRxAudVersion.Split('.')[3]);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="aud.h" />
+    <ClInclude Include="aud_calc.h" />
+    <ClInclude Include="..\hdmirx\hrx_audio_if.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="aud_circuit.c" />
+    <ClCompile Include="aud_driver.c" />
+    <ClCompile Include="aud_i2s.c" />
+    <ClCompile Include="aud_log.c" />
+    <ClCompile Include="aud_stream.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="rk3588hdmirxaud.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- SDK 的 targets（照 hdmirx/rk3588hdmirx.vcxproj）：资源编译等目标在其中 -->
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.targets" />
+</Project>

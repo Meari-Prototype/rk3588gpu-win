@@ -1,0 +1,46 @@
+name: Device Support Request / 设备支持请求
+description: 请求支持其它 RK3588 开发板、显示器、面板或外设 / Request support for another RK3588 board, monitor, panel, or peripheral
+title: "[Device]: "
+labels: ["device-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        对于维护者手上没有的硬件设备，相关 PR 会保持打开，待维护者取得设备并完成端到端验证后再考虑合入主线。
+        如愿意出借或捐赠设备，请通过 GitHub 私信联系维护者（`@Meari-Prototype`），维护者不公开个人住址。
+
+        For hardware devices the maintainer does not own, related PRs remain open until the maintainer obtains the device and completes end-to-end verification.
+        If you are willing to lend or donate hardware, please contact the maintainer (`@Meari-Prototype`) privately via GitHub; no personal address is published.
+  - type: input
+    id: device
+    attributes:
+      label: 设备 / Device
+      description: 设备型号、芯片或硬件版本、连接接口 / Exact device model, hardware revision, and interface
+      placeholder: "例如 / e.g. Orange Pi 5 Plus / DP 1.4 Adaptive-Sync monitor / eDP panel"
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 用途 / Use case
+      description: 希望在该设备上使用或验证哪些功能，以及当前遇到的现象 / What functionality you want to use or verify on this device, and what currently happens
+    validations:
+      required: true
+  - type: dropdown
+    id: testing_support
+    attributes:
+      label: 借用或协助测试意愿 / Willingness to lend hardware or assist with testing
+      description: 您是否愿意出借/捐赠该设备，或按指引在本地协助采集信息与测试 / Would you be willing to lend or donate the device, or help collect diagnostics and test locally?
+      options:
+        - 愿意出借或捐赠设备 / Willing to lend or donate the device
+        - 愿意按指引在本地协助测试与采集日志 / Willing to help test and collect logs locally
+        - 暂不方便提供设备或协助测试 / Unable to provide hardware or testing at this time
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充信息 / Additional information
+      description: 可选：设备规格、EDID、固件或 ACPI 链接等 / Optional hardware specs, EDID dump, firmware or ACPI links
+    validations:
+      required: false

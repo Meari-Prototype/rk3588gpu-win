@@ -1,0 +1,34 @@
+// gpu-win/mesa/tests/vkgeom/mesh_lines.mesh：mesh-lines 的网格段，输出线拓扑。
+//
+// 1 组输出 4 条水平线，端点取在像素中心：y = 10.5、20.5、30.5、40.5，x 从 8 到 56。线宽由
+// 光栅化规则决定，线宽 1。8 个顶点、4 个线段图元。编译命令同 mesh_tri.mesh（.mesh 换成 mesh_lines）。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 8) in;
+layout(lines, max_vertices = 8, max_primitives = 4) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   SetMeshOutputsEXT(8, 4);
+   const uint line = gl_LocalInvocationIndex / 2u;
+   const uint end = gl_LocalInvocationIndex % 2u;
+   const float x = end == 0u ? 8.0 : 56.0;
+   const float y = 10.5 + 10.0 * float(line);
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = ndc(vec2(x, y));
+   v_col[gl_LocalInvocationIndex] = vec3(200.0 / 255.0, 200.0 / 255.0, 40.0 / 255.0);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveLineIndicesEXT[0] = uvec2(0, 1);
+      gl_PrimitiveLineIndicesEXT[1] = uvec2(2, 3);
+      gl_PrimitiveLineIndicesEXT[2] = uvec2(4, 5);
+      gl_PrimitiveLineIndicesEXT[3] = uvec2(6, 7);
+   }
+}

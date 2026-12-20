@@ -1,0 +1,28 @@
+display-topo: mapping the call into session 1 (this shell is in session 0)
+  console user BOARD\user: task rock5t-displaytopo-041950 runs the script once in session 1
+  command: c:\program files\powershell\7\pwsh.exe -NoProfile -File "C:\rock5t\drivers\rk3588gpu\30.0.1130.324\display-topo.ps1" -Session1 -Mode query
+-- session 1 output --
+  display-topo mode=query dryrun=no size=1920x1080 keepTargetModes=no scaling=aspect match=RKCP3005 on BOARD, process session 1, console session 1
+  adapter 00000000:0000994C rk=yes paths=4 adapterPath=\\?\ACPI#RKCP3005#0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+  adapter 00000000:00014C08 rk=no paths=16 adapterPath=\\?\SWD#DRIVERENUM#{8cc465c6-aee6-569b-90b6-1669d88b2957}#RK3588IDD&3&2d6b397f&0#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}
+  QDC_ALL_PATHS: paths=20 modes=2
+  path[0] rk=yes adapter=00000000:0000994C source=0 target=1 active=True available=True output=HDMI position=(0,0) mode=1920x1080 targetMode=1920x1080 refresh=60.000 gdi=\\.\DISPLAY1
+  path[0]   monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+  path[1] rk=yes adapter=00000000:0000994C source=0 target=0 active=False available=False output=HDMI position=(0,0) mode=1920x1080 targetMode=n/a refresh=n/a gdi=\\.\DISPLAY1
+  path[1]   monitor="" monitorPath=
+  path[2] rk=yes adapter=00000000:0000994C source=1 target=0 active=False available=False output=HDMI position=n/a mode=n/a targetMode=n/a refresh=n/a gdi=\\.\DISPLAY2
+  path[2]   monitor="" monitorPath=
+  path[3] rk=yes adapter=00000000:0000994C source=1 target=1 active=False available=True output=HDMI position=n/a mode=n/a targetMode=1920x1080 refresh=n/a gdi=\\.\DISPLAY2
+  path[3]   monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+  adapter 00000000:00014C08: 16 inactive path(s) with targetAvailable=False not listed
+  dbTopology=INTERNAL paths=1
+  db path[0] rk=yes adapter=00000000:0000994C source=0 target=1 position=(0,0) mode=1920x1080
+  rk adapter 00000000:0000994C: 2 target(s) in QDC_ALL_PATHS: 0, 1
+  rk target 0: available=False active=False source=none sources=0,1 output=HDMI monitor="" monitorPath=
+  rk target 1: available=True active=True source=0 position=(0,0) mode=1920x1080 sources=0,1 output=HDMI monitor="Linkr 1080P60" monitorPath=\\?\DISPLAY#RDX0404#3&2d6b397f&0&UID1#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
+  rk target 2: not present in QDC_ALL_PATHS (DP not reported, not connected, or the OS has no path to it)
+  RESULT mode=query validate=none apply=none verify=skipped
+  DISPLAYTOPO_EXIT_0
+  session 1 exit 0
+  output kept: C:\rock5t\tmp\display-topo-041950.txt
+RESULT mode=query validate=none apply=none verify=skipped

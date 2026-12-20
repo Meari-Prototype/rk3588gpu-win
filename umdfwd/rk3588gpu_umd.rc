@@ -1,0 +1,44 @@
+// The comments in this file are intentionally kept in English: .rc files stay ASCII.
+// rk3588gpu_umd.rc: version resource of the ARM64X shim rk3588gpu_umd.dll.
+// build-umdfwd.ps1 passes /d VER_MAJOR=.. VER_MINOR=.. VER_PATCH=.. VER_BUILD=.. taken from -FileVersion, which
+// tools\build.ps1 sets to the driver package version (the same a.b.c.d as the INF DriverVer line). The HLK test
+// "Verify run from driver store support and file versioning" compares the file version of every file registered
+// by UserModeDriverName with the INF DriverVer, so the shim cannot keep the UMD entity's own version (the mesa
+// value, e.g. 26.0.8.0). DXGI's CheckInterfaceSupport(IDXGIDevice) and the adapter cache value UMDVersion read
+// this resource and report the package version.
+// No #include, so rc.exe needs no include path. 1 = VS_VERSION_INFO, 0x3F = VS_FFI_FILEFLAGSMASK,
+// 0x40004 = VOS_NT_WINDOWS32, 2 = VFT_DLL.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Meari
+
+#define STR2(x) #x
+#define STR(x) STR2(x)
+#define VER_STR STR(VER_MAJOR) "." STR(VER_MINOR) "." STR(VER_PATCH) "." STR(VER_BUILD)
+
+1 VERSIONINFO
+ FILEVERSION VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
+ PRODUCTVERSION VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x2L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ROCK5T local"
+            VALUE "FileDescription", "RK3588 GPU D3D10 UMD code shim (ARM64X: arm64 -> rk3588gpu_umd_arm64.dll, x64 -> rk3588gpu_umd_x64.dll)"
+            VALUE "FileVersion", VER_STR
+            VALUE "InternalName", "rk3588gpu_umd"
+            VALUE "OriginalFilename", "rk3588gpu_umd.dll"
+            VALUE "ProductName", "gpu-win RK3588 GPU driver"
+            VALUE "ProductVersion", VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

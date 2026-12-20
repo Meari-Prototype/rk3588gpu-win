@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- rk3588idd.vcxproj：内置虚拟显示器驱动（IddCx UMDF，ARM64 Release，/W4 /WX，源码 UTF-8）。
+     照 ref/Windows-driver-samples/.../IddSampleDriver.vcxproj 的已验证样板，差异：
+       * 只编 Release|ARM64（开发板 26100 ARM64，IddCx 1.10）；
+       * IDDCX_VERSION 1.10（WDK 工具链据此取 um\iddcx\1.10 头 + IddCxStub.lib，
+         WindowsDriver.UserMode.CX.targets 与 .props），IDDCX_MINIMUM_VERSION_REQUIRED=4
+         （1.5+ 的系统内存帧 API 走 IDD_IS_FUNCTION_AVAILABLE 运行时检查）；
+       * 不用 WPP（无 Trace.h/.tmh），日志走文本文件（rk3588idd.cpp 头部注释）；
+       * NuGet 四个导入照 display/rk3588disp.vcxproj（MSBuild 不向上找 Directory.Build.props）。
+     产物 rk3588idd.dll → idd\build\ARM64\Release\，idd\build.ps1 从这里取。 -->
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <R5tPkg>$(MSBuildThisFileDirectory)..\..\if_re\packages\</R5tPkg>
+  </PropertyGroup>
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.x64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.arm64.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.arm64.props" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.WDK.ARM64.10.0.26100.6584\build\native\Microsoft.Windows.WDK.arm64.props" />
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7A31C4E9-52D8-4F16-9C7B-8E0B1D9A5F27}</ProjectGuid>
+    <RootNamespace>rk3588idd</RootNamespace>
+    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
+    <ProjectName>rk3588idd</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsUserModeDriver10.0</PlatformToolset>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UMDF_VERSION_MAJOR>2</UMDF_VERSION_MAJOR>
+    <UMDF_VERSION_MINOR>25</UMDF_VERSION_MINOR>
+    <IndirectDisplayDriver>true</IndirectDisplayDriver>
+    <IDDCX_VERSION_MAJOR>1</IDDCX_VERSION_MAJOR>
+    <IDDCX_VERSION_MINOR>10</IDDCX_VERSION_MINOR>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\obj\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WppEnabled>false</WppEnabled>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <AdditionalOptions>/utf-8 /DUMDF_DRIVER /DIDDCX_VERSION_MAJOR=1 /DIDDCX_VERSION_MINOR=10 /DIDDCX_MINIMUM_VERSION_REQUIRED=4 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <!-- 照样例：OneCoreUAP.lib（dxgi/d3d11/ole32 打包）+ avrt.lib（帧线程 MMCSS）；本工具链不会自动加 OneCoreUAP。
+           gdi32.lib 放最前，D3DKMT* 直接从 gdi32.dll 导入（同 tools/kmtprobe 已在开发板使用），不走 api-ms-win-dx-d3dkmt API set -->
+      <AdditionalDependencies>gdi32.lib;OneCoreUAP.lib;avrt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- DLL 的调试目录只记 PDB 文件名，不嵌本机绝对路径（照 driver/rk3588gpu.vcxproj） -->
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+    </DriverSign>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="rk3588idd.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\build\native\Microsoft.Windows.SDK.cpp.targets" />
+</Project>

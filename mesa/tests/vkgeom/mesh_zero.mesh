@@ -1,0 +1,39 @@
+// gpu-win/mesa/tests/vkgeom/mesh_zero.mesh：mesh-zero 的网格段，奇数号组输出 0 个顶点与 0 个图元。
+//
+// 派发 8 组：偶数号组画自己的 8×8 格子（x[g*8,g*8+8)、y[8,16)），奇数号组只调用
+// SetMeshOutputsEXT(0, 0) 且不写任何输出。按规范，未输出图元的组一个像素都不许画；输出槽里
+// 留着别的组的数据时，这一项会显式失败。编译命令同 mesh_tri.mesh（.mesh 换成 mesh_zero）。
+//
+// 分支条件只取 gl_WorkGroupID.x，整个工作组取同一个方向，符合"SetMeshOutputsEXT 在一致的控制
+// 流下调用"的要求。
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 4, max_primitives = 2) out;
+layout(location = 0) out vec3 v_col[];
+
+vec4
+ndc(vec2 p)
+{
+   return vec4(p.x / 32.0 - 1.0, p.y / 32.0 - 1.0, 0.0, 1.0);
+}
+
+void
+main()
+{
+   const uint g = gl_WorkGroupID.x;
+   if ((g % 2u) != 0u) {
+      SetMeshOutputsEXT(0, 0);
+      return;
+   }
+   SetMeshOutputsEXT(4, 2);
+   const vec2 corner[4] = vec2[](vec2(0.0, 0.0), vec2(8.0, 0.0), vec2(8.0, 8.0), vec2(0.0, 8.0));
+   gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position =
+      ndc(vec2(8.0 * float(g), 8.0) + corner[gl_LocalInvocationIndex]);
+   v_col[gl_LocalInvocationIndex] = vec3(40.0 / 255.0, 200.0 / 255.0, 70.0 / 255.0);
+   if (gl_LocalInvocationIndex == 0u) {
+      gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0, 1, 2);
+      gl_PrimitiveTriangleIndicesEXT[1] = uvec3(0, 2, 3);
+   }
+}

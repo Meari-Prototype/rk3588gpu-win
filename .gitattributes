@@ -1,0 +1,11 @@
+# 提交钩子由 Git 自带的 sh 执行，CRLF 换行会让它失效。
+tools/hooks/* text eol=lf
+# WSL 里的 bash 执行这个脚本，CRLF 换行会让它报 $'\r': command not found。
+tools/wsl/build-dxgprobe.sh text eol=lf
+tools/wsl/build-panvk-linux.sh text eol=lf
+# 全部 shell 脚本：开发板 Armbian 的 sh 执行 recover.sh 等脚本，CRLF 换行会让它报 set: Illegal option。
+*.sh text eol=lf
+# 开发板判据回放自测的夹具是开发板实测文件的原样，自测核对其中一份的字节数，不做换行转换。
+tools/ci/test/fixture/** -text
+# 判据执行器 -n 的期望输出按字节与运行结果比较，不做换行转换。
+tools/test/samples/crit/plan-before/** -text

@@ -1,0 +1,2 @@
+INVALID run.setup: the board runs package 30.0.1205.2147, expected 30.0.1205.2245
+BOARD-RUN: INVALID (pass=0 fail=0 skip=0 invalid=1)

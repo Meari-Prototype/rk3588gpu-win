@@ -1,0 +1,3807 @@
+Writing test log into C:\cts\run-fraction3\logs\b0098.qpa
+Warning: WGL not supported: Failed to load WGL extension functions
+dEQP Core vulkan-cts-1.4.4.2-0-gaa481ab6eb66a1c74768fabec453ea6e60f0ee0e (0xaa481ab6) starting..
+  target implementation = 'Default'
+
+Test case 'dEQP-VK.api.smoke.create_sampler'..
+  Pass (Creating sampler succeeded)
+
+Test case 'dEQP-VK.api.smoke.unused_resolve_attachment'..
+  Pass (Rendering succeeded)
+
+Test case 'dEQP-VK.api.info.format_properties.undefined'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r4g4_unorm_pack8'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r5g6b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8b8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8b8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8b8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8b8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r8g8b8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16b16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16b16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16b16a16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r16g16b16a16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r32g32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r32g32b32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r32g32b32a32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r64g64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r64g64b64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r64g64b64a64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.etc2_r8g8b8a1_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.etc2_r8g8b8a8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.eac_r11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.eac_r11g11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g8_b8_r8_3plane_444_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r10x6g10x6_unorm_2pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.b10x6g10x6r10x6g10x6_422_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g10x6_b10x6_r10x6_3plane_444_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.r12x4g12x4_unorm_2pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g12x4_b12x4_r12x4_3plane_422_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g12x4_b12x4r12x4_2plane_422_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g16b16g16r16_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g16_b16_r16_3plane_420_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g16_b16r16_2plane_420_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g8_b8r8_2plane_444_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.format_properties.g10x6_b10x6r10x6_2plane_444_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.undefined'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r4g4_unorm_pack8'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r5g6b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b5g6r5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a1r5g5b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8b8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8b8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8b8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b8g8r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b8g8r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8b8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r8g8b8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b8g8r8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b8g8r8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a8b8g8r8_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a8b8g8r8_srgb_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a2r10g10b10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a2r10g10b10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a2b10g10r10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.a2b10g10r10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16b16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16b16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16b16a16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r16g16b16a16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r32g32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r32g32b32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r32g32b32a32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r64g64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r64g64b64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.r64g64b64a64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.b10g11r11_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.e5b9g9r9_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.d24_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.etc2_r8g8b8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.etc2_r8g8b8a8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.eac_r11g11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_4x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_5x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_6x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_8x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_8x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_10x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_10x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_10x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.optimal.astc_12x12_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.1d.linear.astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r4g4b4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b5g6r5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a1r5g5b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8b8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8b8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b8g8r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b8g8r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8b8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8b8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r8g8b8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b8g8r8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b8g8r8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a8b8g8r8_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a8b8g8r8_srgb_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a2r10g10b10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a2r10g10b10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a2b10g10r10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.a2b10g10r10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16b16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16b16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16b16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16b16a16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r16g16b16a16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r32g32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r32g32b32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r32g32b32a32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r64g64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r64g64b64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r64g64b64a64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b10g11r11_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.x8_d24_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_4x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_5x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_6x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_8x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_8x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_10x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_10x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_10x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.astc_12x12_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g8b8g8r8_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b8g8r8g8_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g8_b8_r8_3plane_420_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g8_b8r8_2plane_420_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r10x6g10x6b10x6a10x6_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g10x6b10x6g10x6r10x6_422_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g10x6_b10x6_r10x6_3plane_420_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g10x6_b10x6r10x6_2plane_420_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.r12x4g12x4b12x4a12x4_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g12x4_b12x4_r12x4_3plane_444_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.b16g16r16g16_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g16_b16_r16_3plane_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g16_b16r16_2plane_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.optimal.g12x4_b12x4r12x4_2plane_444_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.e5b9g9r9_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.d24_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.etc2_r8g8b8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.etc2_r8g8b8a8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.eac_r11g11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g8_b8_r8_3plane_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g8_b8r8_2plane_422_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r10x6_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.b10x6g10x6r10x6g10x6_422_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g10x6_b10x6_r10x6_3plane_422_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g10x6_b10x6r10x6_2plane_422_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.r12x4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g12x4b12x4g12x4r12x4_422_unorm_4pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g12x4_b12x4_r12x4_3plane_420_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g12x4_b12x4r12x4_2plane_420_unorm_3pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g16_b16_r16_3plane_444_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.2d.linear.g16_b16r16_2plane_444_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.undefined'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r4g4_unorm_pack8'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r5g6b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b5g6r5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a1r5g5b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8b8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8b8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8b8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b8g8r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b8g8r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8b8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r8g8b8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b8g8r8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b8g8r8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a8b8g8r8_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a8b8g8r8_srgb_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a2r10g10b10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a2r10g10b10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a2b10g10r10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.a2b10g10r10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16b16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16b16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16b16a16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r16g16b16a16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r32g32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r32g32b32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r32g32b32a32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r64g64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r64g64b64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.r64g64b64a64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.b10g11r11_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.e5b9g9r9_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.d24_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.etc2_r8g8b8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.etc2_r8g8b8a8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.eac_r11g11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_4x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_5x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_6x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_8x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_8x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_10x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_10x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_10x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.optimal.astc_12x12_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.image_format_properties.3d.linear.astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.sampled_astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_undefined'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r4g4_unorm_pack8'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r5g6b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b5g6r5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a1r5g5b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8b8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8b8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8b8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b8g8r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b8g8r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8b8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r8g8b8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b8g8r8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b8g8r8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a8b8g8r8_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a8b8g8r8_srgb_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a2r10g10b10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a2r10g10b10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a2b10g10r10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_a2b10g10r10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16b16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16b16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16b16a16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r16g16b16a16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r32g32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r32g32b32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r32g32b32a32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r64g64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r64g64b64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_r64g64b64a64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_b10g11r11_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_e5b9g9r9_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_d24_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_etc2_r8g8b8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_etc2_r8g8b8a8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_eac_r11g11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_4x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_5x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_6x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_8x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_8x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_10x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_10x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_10x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.storage_astc_12x12_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r4g4b4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8b8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8b8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8b8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8b8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r8g8b8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16b16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16b16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16b16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16b16a16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r16g16b16a16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r32g32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r32g32b32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r32g32b32a32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r64g64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r64g64b64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_r64g64b64a64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_d16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_x8_d24_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_d32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_bc1_rgb_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_bc2_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_bc3_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_bc5_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_bc6h_ufloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_etc2_r8g8b8a1_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_etc2_r8g8b8a8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_eac_r11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_eac_r11g11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.color_attachment_astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.depth_stencil_attachment_astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r4g4b4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8b8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8b8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8b8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8b8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r8g8b8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16b16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16b16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16b16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16b16a16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r16g16b16a16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r32g32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r32g32b32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r32g32b32a32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r64g64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r64g64b64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_r64g64b64a64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_d16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_x8_d24_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_d32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_bc1_rgb_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_bc2_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_bc3_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_bc5_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_bc6h_ufloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_etc2_r8g8b8a1_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_etc2_r8g8b8a8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_eac_r11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_eac_r11g11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.input_attachment_astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_undefined'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r4g4_unorm_pack8'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r5g6b5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b5g6r5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a1r5g5b5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8b8_uscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8b8_sscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8b8_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b8g8r8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b8g8r8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8b8a8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r8g8b8a8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b8g8r8a8_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b8g8r8a8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a8b8g8r8_unorm_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a8b8g8r8_srgb_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a2r10g10b10_uscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a2r10g10b10_sscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a2b10g10r10_uscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_a2b10g10r10_sscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16_uscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16_sscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16b16_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16b16_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16b16a16_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r16g16b16a16_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r32g32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r32g32b32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r32g32b32a32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r64g64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r64g64b64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_r64g64b64a64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_b10g11r11_ufloat_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_e5b9g9r9_ufloat_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_d24_unorm_s8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc1_rgb_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc1_rgba_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc3_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc4_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc6h_sfloat_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_bc7_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_etc2_r8g8b8_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_etc2_r8g8b8a8_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_eac_r11g11_snorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_4x4_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_5x5_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_6x5_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_8x5_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_8x6_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_10x6_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_10x8_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_10x10_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.optimal.fragment_shading_rate_attachment_astc_12x12_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.sampled_astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_undefined'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r4g4_unorm_pack8'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r5g6b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b5g6r5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a1r5g5b5_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8b8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8b8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8b8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b8g8r8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b8g8r8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8b8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r8g8b8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b8g8r8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b8g8r8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a8b8g8r8_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a8b8g8r8_srgb_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a2r10g10b10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a2r10g10b10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a2b10g10r10_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_a2b10g10r10_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16b16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16b16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16b16a16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r16g16b16a16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r32g32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r32g32b32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r32g32b32a32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r64g64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r64g64b64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_r64g64b64a64_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_b10g11r11_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_e5b9g9r9_ufloat_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_d24_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc1_rgb_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc1_rgba_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc3_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc6h_sfloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_bc7_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_etc2_r8g8b8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_etc2_r8g8b8a8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_eac_r11g11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_4x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_5x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_6x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_8x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_8x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_10x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_10x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_10x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.storage_astc_12x12_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r4g4b4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8b8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8b8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8b8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8b8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r8g8b8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16b16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16b16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16b16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16b16a16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r16g16b16a16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r32g32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r32g32b32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r32g32b32a32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r64g64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r64g64b64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_r64g64b64a64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_d16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_x8_d24_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_d32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_bc1_rgb_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_bc2_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_bc3_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_bc5_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_bc6h_ufloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_etc2_r8g8b8a1_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_etc2_r8g8b8a8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_eac_r11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_eac_r11g11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.color_attachment_astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r5g5b5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b5g5r5a1_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8b8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8b8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b8g8r8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b8g8r8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8b8a8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r8g8b8a8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b8g8r8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b8g8r8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_b8g8r8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a8b8g8r8_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a8b8g8r8_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a2r10g10b10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a2r10g10b10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a2b10g10r10_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_a2b10g10r10_snorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16b16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16b16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16b16a16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16b16a16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r16g16b16a16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r32g32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r32g32b32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r32g32b32a32_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r64g64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r64g64b64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_r64g64b64a64_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_d16_unorm_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_d32_sfloat_s8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_bc1_rgba_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_bc2_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_bc4_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_bc5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_bc7_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_etc2_r8g8b8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_etc2_r8g8b8a1_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_eac_r11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_4x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_5x4_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_6x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_6x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_8x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_8x8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_10x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_10x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_10x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.depth_stencil_attachment_astc_12x10_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r4g4b4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b4g4r4a4_unorm_pack16'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8b8_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8b8_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b8g8r8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b8g8r8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b8g8r8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8b8a8_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8b8a8_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r8g8b8a8_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b8g8r8a8_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_b8g8r8a8_srgb'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a8b8g8r8_uscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a8b8g8r8_sscaled_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a8b8g8r8_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a2r10g10b10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a2r10g10b10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a2b10g10r10_uint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_a2b10g10r10_sint_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16_uint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16b16_uscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16b16_sscaled'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16b16_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16b16a16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r16g16b16a16_snorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r32g32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r32g32b32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r32g32b32a32_sint'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r64g64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r64g64b64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_r64g64b64a64_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_d16_unorm'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_x8_d24_unorm_pack32'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_d32_sfloat'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_bc1_rgb_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_bc2_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_bc3_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_bc5_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_bc6h_ufloat_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_etc2_r8g8b8a1_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_etc2_r8g8b8a8_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_eac_r11_snorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_eac_r11g11_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_5x4_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_5x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_6x6_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_8x5_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_8x8_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_10x5_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_10x6_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_12x10_srgb_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.input_attachment_astc_12x12_unorm_block'..
+  Pass (Pass)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_undefined'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r4g4_unorm_pack8'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r5g6b5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b5g6r5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a1r5g5b5_unorm_pack16'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8b8_uscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8b8_sscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8b8_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b8g8r8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b8g8r8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8b8a8_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r8g8b8a8_srgb'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b8g8r8a8_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b8g8r8a8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a8b8g8r8_unorm_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a8b8g8r8_srgb_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a2r10g10b10_uscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a2r10g10b10_sscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a2b10g10r10_uscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_a2b10g10r10_sscaled_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16_uscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16_sscaled'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16b16_unorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16b16_snorm'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16b16a16_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r16g16b16a16_sint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r32g32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r32g32b32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r32g32b32a32_sfloat'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r64g64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r64g64b64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_r64g64b64a64_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_b10g11r11_ufloat_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_e5b9g9r9_ufloat_pack32'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_d24_unorm_s8_uint'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc1_rgb_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc1_rgba_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc3_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc4_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc6h_sfloat_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_bc7_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_etc2_r8g8b8_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_etc2_r8g8b8a8_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_eac_r11g11_snorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_4x4_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_5x5_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_6x5_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_8x5_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_8x6_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_10x6_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_10x8_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_10x10_unorm_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.unsupported_image_usage.linear.fragment_shading_rate_attachment_astc_12x12_srgb_block'..
+  NotSupported (VK_KHR_fragment_shading_rate is not supported at vktTestCase.cpp:1351)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.4444_formats_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.address_binding_report_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.attachment_feedback_loop_dynamic_state_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.border_color_swizzle_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.color_write_enable_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.cooperative_matrix_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.custom_border_color_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.depth_clamp_zero_one_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.descriptor_buffer_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.device_memory_report_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.dynamic_rendering_unused_attachments_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.extended_dynamic_state_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.fragment_density_map_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.fragment_shader_interlock_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.global_priority_query_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.host_query_reset_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.image_compression_control_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.image_sliced_view_of_3d_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.index_type_uint8_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.legacy_vertex_attributes_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.maintenance5_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.maintenance8_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.memory_priority_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.multisampled_render_to_single_sampled_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.nested_command_buffer_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.pageable_device_local_memory_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.pipeline_cache_incremental_mode_features_sec'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.pipeline_library_group_handles_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.pipeline_robustness_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.present_id_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.present_wait_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.private_data_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.rgba10_x6_formats_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.rasterization_order_attachment_access_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.ray_tracing_pipeline_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.scalar_block_layout_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_atomic_float_features_ext'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_clock_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_expect_assume_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_float_controls2_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_maximal_reconvergence_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_quad_control_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_subgroup_extended_types_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_subgroup_uniform_control_flow_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.shader_untyped_pointers_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.swapchain_maintenance1_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.texture_compression_astchdr_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.unified_image_layouts_features_khr'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.vertex_attribute_divisor_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.video_decode_vp9_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.video_encode_quantization_map_features_khr'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.vulkan11_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.vulkan14_features'..
+  Pass (Querying not supported)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.ycbcr2_plane444_formats_features_ext'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.zero_initialize_workgroup_memory_features'..
+  Pass (Querying succeeded)
+
+Test case 'dEQP-VK.api.info.get_physical_device_properties2.features.create_device_with_promoted12_structures'..

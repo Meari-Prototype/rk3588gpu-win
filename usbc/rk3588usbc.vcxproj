@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{B0BC1F0A-6B5B-4D57-9A2E-1E7C0F3D9A44}</ProjectGuid>
+    <RootNamespace>rk3588usbc</RootNamespace>
+    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
+    <ProjectName>rk3588usbc</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>KMDF</DriverType>
+    <KMDF_VERSION_MAJOR>1</KMDF_VERSION_MAJOR>
+    <KMDF_VERSION_MINOR>15</KMDF_VERSION_MINOR>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)\obj\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WppEnabled>false</WppEnabled>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- 源文件是无 BOM 的 UTF-8（中文注释）。不写 /utf-8 时编译器按系统代码页读，注释里的多字节字符会吃掉换行。 -->
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- UcmTcpciCx 的头文件在 WDK 的 km\UcmTcpci\1.0 下，不在缺省的包含路径里。 -->
+      <AdditionalIncludeDirectories>$(DDK_INC_PATH)\UcmTcpci\1.0;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <!-- 类扩展的存根库：驱动加载时由它绑定系统的 UcmTcpciCx.sys。 -->
+      <AdditionalDependencies>$(DDK_LIB_PATH)\UcmTcpci\1.0\UcmTcpciCxStub.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+    </DriverSign>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="alert.c" />
+    <ClCompile Include="altmode.c" />
+    <ClCompile Include="device.c" />
+    <ClCompile Include="diag.c" />
+    <ClCompile Include="dpif.c" />
+    <ClCompile Include="fusb302.c" />
+    <ClCompile Include="phy_usbdp.c" />
+    <ClCompile Include="tcpci.c" />
+    <ClCompile Include="vbus.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="usbc.h" />
+    <ClInclude Include="usbc_calc.h" />
+    <ClInclude Include="usbc_ioctl.h" />
+    <ClInclude Include="phy_calc.h" />
+    <ClInclude Include="tcpci_calc.h" />
+    <ClInclude Include="usbc_dpif.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="rk3588usbc.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Meari -->
+<!-- rk3588gpu.vcxproj：RK3588 GPU 的 WDDM 显示微端口工程（ARM64 Release，/W4 /WX，源码 UTF-8；GpuDisplay 缺省 1，写 0 时按 render-only 运行）。
+     构建链：DriverType WDM、链 displib.lib、DXGKDDI_INTERFACE_VERSION 取接口级别对应的宏并定义 RKG_WDDM=1、
+     追加 SDK shared 包含路径；/p:RkgMcdm=1 时追加 RKG_MCDM=1 且 OutDir 改 Release-Mcdm。
+     /p:RkgDdiLevel=27|29|30|31|32 选接口级别（缺省 30）：同一个属性定 DXGKDDI_INTERFACE_VERSION 的宏名与
+     RKG_DDI_LEVEL，driver\ddilevel.h 用后者。 -->
+<!-- 文档：KMD-LC-VAR -->
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|ARM64">
+      <Configuration>Release</Configuration>
+      <Platform>ARM64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{D4DBB126-8543-4A2E-B5C0-5E908D71894E}</ProjectGuid>
+    <RootNamespace>rk3588gpu</RootNamespace>
+    <WindowsTargetPlatformVersion>$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
+    <ProjectName>rk3588gpu</ProjectName>
+  </PropertyGroup>
+  <!-- 驱动版本号 Rk3588GpuVersion：tools\build.ps1 传 /p:Rk3588GpuVersion=a.b.c.d，没传时 0.0.0.0。
+       同一个属性给两处：.rc 的版本资源（下面 ResourceCompile 的预处理定义），与驱动在 GET_STATE 和第一行日志里
+       报告的版本串（下面的 RkgWriteVersionHeader 目标在编译之前按它写生成的头 gpuversion_build.h）。
+       直接运行 MSBuild 与经 tools\build.ps1 时两处都取这一个属性，所以 .sys 的 FileVersion 与内嵌的版本串总是相同。 -->
+  <PropertyGroup>
+    <Rk3588GpuVersion Condition="'$(Rk3588GpuVersion)' == ''">0.0.0.0</Rk3588GpuVersion>
+    <!-- 构建标识（不含点分四段数字，免与 Test-DriverVersion 的版本串校验混淆）：ddi.c loaded 行带出，供上板快速通道核对 -->
+    <Rk3588GpuBuildId Condition="'$(Rk3588GpuBuildId)' == ''">local</Rk3588GpuBuildId>
+  </PropertyGroup>
+  <!-- 接口级别：五档 27、29、30、31、32，缺省 30（与开发板出包用的级别一致；上板二分用 -DdiLevel）。
+       2.8 不提供。RkgDdiLevelMacro 为空时由下面的 RkgCheckDdiLevel 目标报错，不编出一个版本不明的驱动。 -->
+  <PropertyGroup>
+    <!-- 缺省 30：开发板出包一律用 3.0；缺省 2.9 时漏写参数的包以 WDDM 2.9 载入、回归失败 -->
+    <RkgDdiLevel Condition="'$(RkgDdiLevel)' == ''">30</RkgDdiLevel>
+    <RkgDdiLevelMacro Condition="'$(RkgDdiLevel)' == '27'">DXGKDDI_INTERFACE_VERSION_WDDM2_7</RkgDdiLevelMacro>
+    <RkgDdiLevelMacro Condition="'$(RkgDdiLevel)' == '29'">DXGKDDI_INTERFACE_VERSION_WDDM2_9</RkgDdiLevelMacro>
+    <RkgDdiLevelMacro Condition="'$(RkgDdiLevel)' == '30'">DXGKDDI_INTERFACE_VERSION_WDDM3_0</RkgDdiLevelMacro>
+    <RkgDdiLevelMacro Condition="'$(RkgDdiLevel)' == '31'">DXGKDDI_INTERFACE_VERSION_WDDM3_1</RkgDdiLevelMacro>
+    <RkgDdiLevelMacro Condition="'$(RkgDdiLevel)' == '32'">DXGKDDI_INTERFACE_VERSION_WDDM3_2</RkgDdiLevelMacro>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <!-- 按 RkgDdiLevel 隔离输出与中间目录（Release-ddi30、Release-ddi32 等）：base(30) 与 wddm32(32) 交替出包时互不覆盖产物与 obj -->
+    <OutDir Condition="'$(RkgMcdm)' != '1'">$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)-ddi$(RkgDdiLevel)\</OutDir>
+    <IntDir Condition="'$(RkgMcdm)' != '1'">$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)-ddi$(RkgDdiLevel)\obj\</IntDir>
+    <OutDir Condition="'$(RkgMcdm)' == '1'">$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)-ddi$(RkgDdiLevel)-Mcdm\</OutDir>
+    <IntDir Condition="'$(RkgMcdm)' == '1'">$(MSBuildThisFileDirectory)build\$(Platform)\$(Configuration)-ddi$(RkgDdiLevel)-Mcdm\obj\</IntDir>
+    <!-- 生成的版本头所在目录：在各变体自己的中间目录里，不在源码目录，不纳入版本管理 -->
+    <RkgVersionGenDir>$(IntDir)gen</RkgVersionGenDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WppEnabled>false</WppEnabled>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <WholeProgramOptimization Condition="'$(RkgFastLink)' == '1'">false</WholeProgramOptimization>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- 版本号不在 C 的预处理定义里：编译命令行随版本号变化时，每个源文件都重编。编译期版本号在生成的头
+           gpuversion_build.h（经 gpuversion.h 包含），只有报告版本的源文件包含它 -->
+      <PreprocessorDefinitions>DXGKDDI_INTERFACE_VERSION=$(RkgDdiLevelMacro);RKG_DDI_LEVEL=$(RkgDdiLevel);RKG_WDDM=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(RkgMcdm)' == '1'">RKG_MCDM=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- SDK shared：d3dkmdt.h/d3dukmdt.h 只在 SDK 包，WDK 包没有。实测：SDK NuGet 的 UAP.props 已把
+           本目录放进内核 IncludePath，本行是防御性冗余（/I 先于 INCLUDE 搜索），保留、放最后。
+           RkgVersionGenDir：生成的版本头 gpuversion_build.h 所在目录 -->
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(R5tPkg)Microsoft.Windows.SDK.CPP.10.0.26100.1\c\Include\10.0.26100.0\shared;$(RkgVersionGenDir)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <LinkTimeCodeGeneration Condition="'$(RkgFastLink)' == '1'">Default</LinkTimeCodeGeneration>
+      <AdditionalDependencies>displib.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- .sys 的调试目录只记 PDB 文件名，不嵌本机绝对路径（驱动随包发布）；WinDbg 按符号路径与 PDB 的 GUID 找符号 -->
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>SHA256</FileDigestAlgorithm>
+    </DriverSign>
+    <!-- 版本资源（rk3588gpu.rc）的四段 = Rk3588GpuVersion（build.ps1 写进 INF DriverVer 的同一版本）。
+         sys 的版本资源节由此产生；DXGI 适配器缓存里 DriverVersion = 0 的候选根因之一。 -->
+    <ResourceCompile>
+      <PreprocessorDefinitions>RKG_VER_A=$(Rk3588GpuVersion.Split('.')[0]);RKG_VER_B=$(Rk3588GpuVersion.Split('.')[1]);RKG_VER_C=$(Rk3588GpuVersion.Split('.')[2]);RKG_VER_D=$(Rk3588GpuVersion.Split('.')[3]);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(RkgMcdm)' == '1'">RKG_MCDM=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="rk3588gpu_ioctl.h" />
+    <ClInclude Include="rk3588gpu.h" />
+    <!-- 版本串 GPU_DRIVER_VERSION（包含下面 RkgWriteVersionHeader 生成的头）；只有报告版本的源文件包含它 -->
+    <ClInclude Include="gpuversion.h" />
+    <ClInclude Include="regs.h" />
+    <ClInclude Include="csffw.h" />
+    <ClInclude Include="mcupt.h" />
+    <!-- 接口契约、内核对象/原型、信封解析 -->
+    <ClInclude Include="rk3588gpu_uapi.h" />
+    <ClInclude Include="render.h" />
+    <ClInclude Include="ureq.h" />
+    <!-- 纯逻辑库：用户页表、区间树/分配器/句柄表、作业指令与环 -->
+    <ClInclude Include="vamap.h" />
+    <ClInclude Include="jobseq.h" />
+    <ClInclude Include="surfdesc.h" />
+    <!-- 第 2 段：共享契约头 + 三路交界头 -->
+    <ClInclude Include="rk3588gpu_wddm.h" />
+    <ClInclude Include="wddmif.h" />
+    <!-- 显示输出公共头（RKG_DISP 与端口描述表） -->
+    <ClInclude Include="dispout.h" />
+    <ClInclude Include="dispout_regs.h" />
+    <ClInclude Include="dispout_calc.h" />
+    <!-- 多平面叠加图层池规划（纯函数的类型与原型，不含内核头） -->
+    <ClInclude Include="dispout_mpo.h" />
+    <!-- DDC/CI 传输的纯函数与常量（不含内核头；执行入口原型在 _NTDDK_ 段） -->
+    <ClInclude Include="dispout_ddcci.h" />
+    <ClInclude Include="dispout_dp.h" />
+    <!-- 3D 查找表的执行层状态与纯函数原型（纯头，执行层在 dispout_ctm.c） -->
+    <ClInclude Include="dispout_ctm.h" />
+    <!-- 画面回读的纯函数原型、计划与原因码（纯头，执行层在 dispout_wb.c） -->
+    <ClInclude Include="dispout_wb.h" />
+    <!-- 硬件翻转队列的纯函数头（不含内核头；实体与三个 DDI 的声明在 dispout_hwfq_k.h） -->
+    <ClInclude Include="dispout_hwfq.h" />
+    <ClInclude Include="dispout_hwfq_k.h" />
+    <!-- 可变刷新率、呈现时长与周期帧通知的纯函数头（引擎、寄存器与通知表在后续文件里） -->
+    <ClInclude Include="dispout_vrr.h" />
+    <!-- HDMI 音频：音频包取值的纯函数与只读记录的寄存器表（不含内核头） -->
+    <ClInclude Include="dispout_audio.h" />
+    <!-- HDMI 音频：由 EDID 造 ELD 的纯函数与基本音频判定（不含内核头；ELD 的构造移植 Linux 的 MIT 代码） -->
+    <ClInclude Include="dispout_eld.h" />
+    <!-- vop_mmu（VOP2 的 IOMMU）：寄存器窗口的识别纯函数、IOVA 规划与页表对象的纯函数、寄存器偏移与 vopmmu.c
+         的入口（不含内核头） -->
+    <ClInclude Include="vopmmu.h" />
+    <!-- 自己的 ETW provider（TraceLogging）——只有 etw.c 包含 TraceLoggingProvider.h -->
+    <ClInclude Include="etw.h" />
+    <!-- 硬件调度第一阶段的公共定义（开关 HwSch 的取值、特性握手的判定、节点元数据的三个位），另有硬件上下文与硬件队列
+         的对象与四个 DDI 的声明 -->
+    <ClInclude Include="hwq.h" />
+    <!-- 接口级别（RKG_DDI_LEVEL → 接口版本、WDDMVersion、名字的纯函数） -->
+    <ClInclude Include="ddilevel.h" />
+    <!-- 3.2 特性接口（特性表与两种查询的纯判定、GUID_WDDM_INTERFACE_FEATURE 的填法） -->
+    <ClInclude Include="feature.h" />
+    <!-- 历史缓冲的头镜像、精度宽度与格式化拷贝的纯判定（ddi.c 与主机单测同一份） -->
+    <ClInclude Include="histbuf.h" />
+    <!-- 页错误与 CS 致命错误现场诊断的纯函数（映射变更表、MOVE48 目标；vm.c、submit.c 与主机单测同一份） -->
+    <ClInclude Include="pfscene.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 第 2 段 WDDM 入口：ddi.c = DriverEntry + 最小 VidSch 环路 + TDR/其余 A 类与 B 类；qai.c = QAI；
+         escape.c = Escape 分发；paging.c = 分页五个 + RkgPagingExecute -->
+    <ClCompile Include="ddi.c" />
+    <ClCompile Include="engreset_calc.c" />
+    <ClCompile Include="pwrsave_calc.c" />
+    <ClCompile Include="hwq_calc.c" />
+    <!-- 硬件调度一族的四个建毁 DDI（只在 HwSch = 1 时由 ddi.c 挂表；hwq_calc.c 是它的纯判定） -->
+    <ClCompile Include="hwq.c" />
+    <!-- 3.2 特性接口。feature_calc.c = 特性表与两种查询的纯判定（主机单测 KMD-LC-UPG 组也编它）；
+         feature.c = 读 FeatureProbe、回答 QueryInterface，只在 32 档编入实体 -->
+    <ClCompile Include="feature.c" />
+    <ClCompile Include="feature_calc.c" />
+    <!-- 历史缓冲的精度出参规划与格式化拷贝（纯函数，主机单测也编它） -->
+    <ClCompile Include="histbuf_calc.c" />
+    <!-- 页错误与 CS 致命错误现场诊断的纯函数（主机单测 hosttest_sched 也编它） -->
+    <ClCompile Include="pfscene_calc.c" />
+    <ClCompile Include="qai.c" />
+    <ClCompile Include="escape.c" />
+    <ClCompile Include="paging.c" />
+    <!-- 诊断报告的两个 DDI（WDDM 2.4 段）：支持表与受理判定在 diagrep.h，两个 DDI 本体与日志在本文件 -->
+    <ClCompile Include="diagrep.c" />
+    <!-- alloc.c = 分配 DDI（Create/Destroy/Open/Close、Describe、GetStandardAllocationDriverData）+ RKG_ALLOC 簿记 +
+         给分页引擎的分配查询 / NOTIFY_RESIDENCY 簿记（wddmif.h 的分配查询与驻留簿记）；挂表仍在 ddi.c -->
+    <ClCompile Include="alloc.c" />
+    <!-- 共享后备存储（WDDM 3.0 的 SHARE_BACKING_STORE_WITH_KMD）：bstor.c = SetAllocationBackingStore 实体、适配器上的链、
+         取用函数与销毁摘链；bstor_calc.c = 建分配判定与地址检查的纯函数（主机单测 KMD-MEM-BSTOR 也编它） -->
+    <ClCompile Include="bstor.c" />
+    <ClCompile Include="bstor_calc.c" />
+    <!-- 内核态 CPU 事件（WDDM 3.0 的 KMD_SIGNAL_CPU_EVENT）：cpuev.c = CreateCpuEvent 与 DestroyCpuEvent 的实体、
+         适配器上的链与互斥量；cpuev_calc.c = 建对象的参数判定（纯函数，主机单测 KMD-UAPI-CPUEV 也编它） -->
+    <ClCompile Include="cpuev.c" />
+    <ClCompile Include="cpuev_calc.c" />
+    <ClCompile Include="dispout_core.c" />
+    <ClCompile Include="dispout_color.c" />
+    <ClCompile Include="dispout_irq.c" />
+    <ClCompile Include="dispout_child.c" />
+    <ClCompile Include="dispout_vidpn.c" />
+    <ClCompile Include="dispout_flip.c" />
+    <ClCompile Include="dispout_vop2.c" />
+    <ClCompile Include="dispout_post.c" />
+    <ClCompile Include="dispout_cursor.c" />
+    <ClCompile Include="dispout_mode.c" />
+    <!-- 显示控制器电源组件的执行层：活跃引用的取与放、STARTED/STOPPED 的配对、F 状态入口（DSP-TOP-PWR） -->
+    <ClCompile Include="dispout_pwr.c" />
+    <ClCompile Include="dispout_calc.c" />
+    <!-- 显示诊断：快照的纯映射（系统的两个读法与 0xE04 第 2 版块共用；纯函数，进主机单测 hosttest_disp） -->
+    <ClCompile Include="dispout_diag_calc.c" />
+    <!-- 显示诊断：取一个目标的快照（锁里拷软件状态，放锁后读寄存器与 DPCD） -->
+    <ClCompile Include="dispout_diag.c" />
+    <!-- 多平面叠加的图层池规划（纯函数，进主机单测 hosttest_mpo） -->
+    <ClCompile Include="dispout_mpo_calc.c" />
+    <!-- 立体 3D 的纯函数（进主机单测 hosttest_s3d）：VSDB、帧封装时序、信息帧与表面布局核对 -->
+    <ClCompile Include="dispout_s3d_calc.c" />
+    <!-- 色彩变换矩阵的纯函数（进主机单测 hosttest_ctm）；装表与寄存器访问随后加 -->
+    <ClCompile Include="dispout_ctm_calc.c" />
+    <!-- 3D 查找表的执行层（缓冲分配、装表、关表、重装与第一个口的快照写回） -->
+    <ClCompile Include="dispout_ctm.c" />
+    <!-- 画面回读的执行层（取帧缓冲、校准、取帧、读出、释放与 Escape 0xE10） -->
+    <ClCompile Include="dispout_wb.c" />
+    <!-- 多平面叠加的能力查询与第 3 版核对两个 DDI，以及开关 Mpo 的启动日志 -->
+    <ClCompile Include="dispout_mpo.c" />
+    <!-- 硬件翻转队列的纯函数（进主机单测 hosttest_hwfq）；队列、日志环与五个 DDI（四个设备中断级、
+         另有一个 PASSIVE 的设日志缓冲）在 dispout_hwfq.c -->
+    <ClCompile Include="dispout_hwfq_calc.c" />
+    <!-- 可变刷新率、呈现时长与周期帧通知的纯函数（进主机单测 hosttest_vrr） -->
+    <ClCompile Include="dispout_vrr_calc.c" />
+    <!-- 可变刷新率的帧长引擎：每口的模式与名义时序、读当前行、扫描期间唯一写 VTOTAL_VS_END 的一笔、清空点 -->
+    <ClCompile Include="dispout_vrr.c" />
+    <!-- 周期帧通知：两个 DDI 的建与毁、LINE_FLAG 的行标志 1、行标志 1 中断的认领与类型 14 的上报 -->
+    <ClCompile Include="dispout_pfn.c" />
+    <ClCompile Include="dispout_hwfq.c" />
+    <ClCompile Include="dispout_blt.c" />
+    <ClCompile Include="dispout_pblt.c" />
+    <ClCompile Include="dispout_ddc.c" />
+    <!-- DDC/CI 传输：引脚切换、位操作收发、切回与 I2CM 软复位 -->
+    <ClCompile Include="dispout_ddcci.c" />
+    <ClCompile Include="dispout_dp.c" />
+    <!-- DP AUX 系统接口：GUID_DXGK_DP_INTERFACE 的五个 DDI（DPCD 读、I2C-over-AUX 读写、根端口与相对地址） -->
+    <ClCompile Include="dispout_dpaux.c" />
+    <ClCompile Include="dispout_dpconn.c" />
+    <!-- DP 目标：目标 2 的热插拔处置（接上、断开、重连与 IRQ_HPD 的记录） -->
+    <ClCompile Include="dispout_dptgt.c" />
+    <ClCompile Include="dispout_hdptx.c" />
+    <ClCompile Include="dispout_pll.c" />
+    <ClCompile Include="dispout_hdmiqp.c" />
+    <ClCompile Include="dispout_hpd.c" />
+    <ClCompile Include="dispout_resume.c" />
+    <ClCompile Include="dispout_edid.c" />
+    <!-- HDMI 音频：第二个口第一次点亮时只读记录音频寄存器；配置与重配随后加 -->
+    <ClCompile Include="dispout_audio.c" />
+    <!-- HDMI 音频：按 Tgt[Port] 缓存的 EDID 造 ELD；回调对象随后加 -->
+    <ClCompile Include="dispout_eld.c" />
+    <!-- vop_mmu（VOP2 的 IOMMU）：寄存器窗口的映射与只读探测、页表对象的建与拆（打开分页在后面的工作流小单接入） -->
+    <ClCompile Include="vopmmu.c" />
+    <!-- vop_mmu（VOP2 的 IOMMU）：光圈的 IOVA 规划、范围与页下标、首末页核对、恢复分类与强制复位判定（纯函数） -->
+    <ClCompile Include="vopmmu_calc.c" />
+    <!-- 纯逻辑库：include 链到不了 rk3588gpu.h，保留在编 -->
+    <ClCompile Include="csffw.c" />
+    <ClCompile Include="mcupt.c" />
+    <ClCompile Include="vamap.c" />
+    <ClCompile Include="jobseq.c" />
+    <ClCompile Include="ureq.c" />
+    <!-- 第 0/1 段适配器与硬件层：device/hw/engine/log/acpi 去 WDF 重写或换传输层；
+         fw 加自读固件；mem/mmu/iface 未改（只因链接依赖摘出） -->
+    <ClCompile Include="device.c" />
+    <ClCompile Include="video_hw.c" />
+    <!-- 视频平台的 AV1 单元（VDPU981）与它的 Verisilicon IOMMU：AV1 序列的 MMIO 回调与探测单元 2 的探测体 -->
+    <ClCompile Include="video_av1_hw.c" />
+    <!-- 视频平台的编码单元（VEPU580）：两核上电与下电序列的 MMIO 回调与探测单元 3、4 的探测体 -->
+    <ClCompile Include="video_venc_hw.c" />
+    <!-- 视频平台的第二个解码核（vdec1，VDPU381）：单元描述与探测单元 1 的探测体（经公共段的取放上电） -->
+    <ClCompile Include="video_vdec1_hw.c" />
+    <!-- 视频平台的旧格式解码单元（VDPU121）：单元描述与探测单元 5 的探测体（经公共段与低速段的取放上电） -->
+    <ClCompile Include="video_v121_hw.c" />
+    <!-- 视频平台的 JPEG 解码单元（rkjpegd）：单元描述、通路核对与探测单元 6 的探测体（经公共段的取放上电） -->
+    <ClCompile Include="video_jpgd_hw.c" />
+    <!-- 视频平台的 JPEG 编码单元（VEPU121 四核）：四个单元描述、核掩码的读取与探测单元 7 的探测体（经公共段与低速段） -->
+    <ClCompile Include="video_jpege_hw.c" />
+    <!-- 视频平台的二维加速单元（RGA3 两核）：两个单元描述、核掩码的读取与探测单元 8 的探测体（核 0 经公共段） -->
+    <ClCompile Include="video_rga3_hw.c" />
+    <!-- 视频平台的去隔行单元（IEP2）：单元描述与探测单元 9 的探测体（经公共段与低速段的取放上电） -->
+    <ClCompile Include="video_iep2_hw.c" />
+    <!-- 视频单元的运行时电源：节点切换的工作项、按单元链的下电与上电、停止与 D0 的重同步 -->
+    <ClCompile Include="video_rtpm.c" />
+    <ClCompile Include="gpu_rtpm.c" />
+    <!-- 节点 1 的作业执行与完成——提交分流、队列、启动作业、完成判定与抢占应答 -->
+    <ClCompile Include="vdec.c" />
+    <ClCompile Include="vmmu.c" />
+    <ClCompile Include="hw.c" />
+    <ClCompile Include="engine.c" />
+    <ClCompile Include="log.c" />
+    <!-- 自己的 ETW provider：注册注销、ControlEtwLogging 的状态、复位与 MMU 故障事件 -->
+    <ClCompile Include="etw.c" />
+    <ClCompile Include="acpi.c" />
+    <ClCompile Include="fw.c" />
+    <ClCompile Include="mem.c" />
+    <ClCompile Include="mmu.c" />
+    <ClCompile Include="iface.c" />
+    <!-- B 路模块 -->
+    <ClCompile Include="gem.c" />
+    <ClCompile Include="vm.c" />
+    <ClCompile Include="group.c" />
+    <ClCompile Include="submit.c" />
+    <ClCompile Include="heap.c" />
+    <ClCompile Include="reset.c" />
+    <!-- 系统 TDR 到达时的逐队列进展快照（一次性探针，定因后删） -->
+    <ClCompile Include="jtdiag.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- sys 的 VS_VERSION_INFO（版本号来自上面的 ResourceCompile 定义） -->
+    <ResourceCompile Include="rk3588gpu.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- 接口级别不在五档里时停在这里：RkgDdiLevelMacro 为空说明 /p:RkgDdiLevel= 给了一个不认识的数，
+       继续编会让 DXGKDDI_INTERFACE_VERSION 变成空宏，报错位置远离真正的原因。 -->
+  <Target Name="RkgCheckDdiLevel" BeforeTargets="ClCompile">
+    <Error Condition="'$(RkgDdiLevelMacro)' == ''"
+           Text="RkgDdiLevel '$(RkgDdiLevel)' is not one of 27, 29, 30, 31, 32 (2.8 is not provided); tools\build.ps1 -DdiLevel selects it" />
+  </Target>
+  <!-- 编译之前按 Rk3588GpuVersion 写生成的版本头。内容不变时不写（WriteOnlyWhenDifferent）：时间戳不变，包含它的
+       源文件不重编；版本号变了才写，MSBuild 按编译时记下的头文件依赖只重编包含它的几个源文件。
+       每个变体写在自己的中间目录里。没有经过 MSBuild 的单文件编译（test\compile-kernel-one.ps1）不带这个目录，
+       gpuversion.h 按 0.0.0.0 编。头的各行不能含 ASCII 分号（MSBuild 的列表分隔符）。 -->
+  <Target Name="RkgWriteVersionHeader" BeforeTargets="ClCompile">
+    <ItemGroup>
+      <RkgVersionLine Include="// gpuversion_build.h：由 driver\rk3588gpu.vcxproj 的 RkgWriteVersionHeader 目标按 Rk3588GpuVersion 生成，不要手工修改。" />
+      <RkgVersionLine Include="#pragma once" />
+      <RkgVersionLine Include="#define GPU_DRIVER_VERSION &quot;$(Rk3588GpuVersion)&quot;" />
+      <RkgVersionLine Include="#define GPU_DRIVER_BUILD_ID &quot;$(Rk3588GpuBuildId)&quot;" />
+    </ItemGroup>
+    <MakeDir Directories="$(RkgVersionGenDir)" />
+    <WriteLinesToFile File="$(RkgVersionGenDir)\gpuversion_build.h" Lines="@(RkgVersionLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

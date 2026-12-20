@@ -1,0 +1,13 @@
+# 假设值：按开发板实测（Presence 1 下改 Count 4）的输出改写：首行换成硬件键的内核路径，多一行 readback，
+# applied 的 presence 换成本片设的 0；显示器名与台数照开发板实测。
+=== vmon-config key=\REGISTRY\MACHINE\SYSTEM\ControlSet001\Enum\SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0\Device Parameters device=SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0 (enabled) logs=C:\rock5t\idd\logs
+set      Count = 4 (REG_DWORD)
+readback presence=0 count=4 mode=-
+RESULT: applied gen=2 presence=0 count=4 mode=1920x1080@60 reported=4
+VMON-APPLY exit=0
+VMON-MONITORS 4
+VMON-MONITOR OK Generic Monitor (RK3588 VMon)
+VMON-MONITOR OK Generic Monitor (RK3588 VMon 2)
+VMON-MONITOR OK Generic Monitor (RK3588 VMon 3)
+VMON-MONITOR OK Generic Monitor (RK3588 VMon 4)
+exit=0
