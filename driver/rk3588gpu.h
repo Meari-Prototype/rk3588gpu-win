@@ -65,7 +65,7 @@ RkgLockRelease (_Inout_ PRKG_LOCK L)
   KeReleaseMutex(L, FALSE);
 }
 
-// 带超时获取：返返回 BOOLEAN——只有 STATUS_SUCCESS 视为取得（STATUS_TIMEOUT 的 NT_SUCCESS() 为真，
+// 带超时获取：返回 BOOLEAN——只有 STATUS_SUCCESS 视为取得（STATUS_TIMEOUT 的 NT_SUCCESS() 为真，
 // 按 NT_SUCCESS 判会把超时视为取得、随后 KeReleaseMutex 未持有的 mutex → bugcheck）
 FORCEINLINE BOOLEAN
 RkgLockAcquireTimeout (_Inout_ PRKG_LOCK L, _In_opt_ PLARGE_INTEGER Timeout)
@@ -577,7 +577,7 @@ _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS GpuRegQueryString(_In_ HANDLE Key, _In_z
                                                           _Out_writes_bytes_(BufBytes) PWCHAR Buf, _In_ ULONG BufBytes,
                                                           _Out_ PUNICODE_STRING Out);
 // 服务键自己的字符串值（不是 Parameters 子键），驱动库里 rk3588gpu.sys 的全路径在 ImagePath 里。
-// 取值规则同 GpuRegQueryString；键路径没存成或不在 PASSIVE 时返返回 STATUS_OBJECT_NAME_NOT_FOUND。PASSIVE。
+// 取值规则同 GpuRegQueryString；键路径没存成或不在 PASSIVE 时返回 STATUS_OBJECT_NAME_NOT_FOUND。PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS GpuRegQueryServiceString(_In_z_ PCWSTR Name,
                                                                 _Out_writes_bytes_(BufBytes) PWCHAR Buf, _In_ ULONG BufBytes,
                                                                 _Out_ PUNICODE_STRING Out);
@@ -648,7 +648,7 @@ NTSTATUS GpuCruHardReset(_In_ PGPU_DEVICE Dev);                            // CR
 // CRU SRST_GPU 复位线脉冲本身：HwState 不动，日志行写 "HwState <当前> -> <Next>"（TDR 与启动时的残留状态恢复共用）
 NTSTATUS GpuCruPulse(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Next);
 // 硬复位的电源域一段：GPU 核停下之后，GPU 总线空闲握手为闸门，电源域断一次再上电、软复位、L2 上电（hw.c）。
-// 非驱动侧电源路径返返回 STATUS_NOT_SUPPORTED（调用者照旧继续）；其它失败由调用者进 BROKEN，固件不启动。
+// 非驱动侧电源路径返回 STATUS_NOT_SUPPORTED（调用者照旧继续）；其它失败由调用者进 BROKEN，固件不启动。
 NTSTATUS GpuHardResetPowerCycle(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);
 // 清缓存（L2/LSC clean+inv、其他 inv，100 ms）：vm.c 的同一份实现，持 FlushLock；成功写一行 'I'，超时写 'E'。
 // 超时不请求复位，由调用者决定失败后的处理。PASSIVE。
@@ -811,13 +811,13 @@ _IRQL_requires_max_(DISPATCH_LEVEL) VOID RkgGpuRtpmKick(_In_opt_ PGPU_DEVICE Dev
 // 系统对组件 0 的 F 状态请求（模式 1，入参已核对）：记请求、排工作项，不取 CtlLock、不访问硬件、不等待
 _IRQL_requires_max_(DISPATCH_LEVEL) VOID RkgGpuRtpmSysRequest(_In_ PGPU_DEVICE Dev, _In_ ULONG FState);
 // 活跃引用：只在 PASSIVE、不持任何驱动锁时调用；取引用在取锁之前，放引用在放锁之后。模式 0 什么都不做；模式 1 调
-//   DxgkCbSetPowerComponentActive / Idle；模式 2 计数并在组件在 F1 时唤醒、最多等 126 ms。返返回 STATUS_SUCCESS 时调用方
+//   DxgkCbSetPowerComponentActive / Idle；模式 2 计数并在组件在 F1 时唤醒、最多等 126 ms。返回 STATUS_SUCCESS 时调用方
 //   可以访问硬件，此后必须配一次 RkgGpuRtpmHwUnref；返回失败时不访问硬件、不配 Unref。Why 是常量串，只进日志
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgGpuRtpmHwRef(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgGpuRtpmHwUnref(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);
 // 乙类入口（PASSIVE、允许等待、不持任何驱动锁）的取放：取活跃引用，再在 CtlLock 下复核 Eng->RtpmOff 为 0 且 HwState
 //   不是 OFF_KEPT；任一步不成立时放掉引用、写一行 W（同一原因只写第一次）并返回失败，调用方不访问硬件、不配 Leave。
-//   模式 0 什么都不做，返返回 STATUS_SUCCESS。B 是 RKG_GPU_RTPM_B_*：两种拒绝原因按入口分开去重，每个入口各写第一次
+//   模式 0 什么都不做，返回 STATUS_SUCCESS。B 是 RKG_GPU_RTPM_B_*：两种拒绝原因按入口分开去重，每个入口各写第一次
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgGpuRtpmHwEnter(_In_ PGPU_DEVICE Dev, _In_ ULONG B, _In_z_ PCSTR Why);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgGpuRtpmHwLeave(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);
 // 驱动自管的空闲边沿（退役推进之后，不高于 DISPATCH，调用者不持 RetireLock 与 DevListLock）：模式 2、在 F0、不忙、

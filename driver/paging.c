@@ -304,7 +304,7 @@ RkgPgEvictHook (_In_ PRKG_PROCESS P, _In_ BOOLEAN Unlinked)
 // RkgVopMmuAperturePte 查光圈页表换成这一页的物理地址。只看页表在不在、不看就绪位：显示引擎复位期间就绪为 0 而表还在，
 // MAP/UNMAP 仍然写表。该页没有映射（表项无效或指向哑页）、不在光圈里、表未建时拒绝，一律不按物理页号左移：
 // 那样得到的是光圈内的偏移，当成物理地址写进渲染页表会让 GPU 读写低端的任意物理内存。
-// 返返回 FALSE = 不能换算，*Why 是原因（日志用）；可以换算时 *Why = NULL。调用者写无效项并限频记日志。
+// 返回 FALSE = 不能换算，*Why 是原因（日志用）；可以换算时 *Why = NULL。调用者写无效项并限频记日志。
 static BOOLEAN
 RkgPgPtePa (_In_ const PGPU_DEVICE Dev, _In_ const DXGK_PTE *In, _Out_ ULONG64 *Pa, _Out_opt_ PCSTR *Why)
 {
@@ -1145,7 +1145,7 @@ RkgPgPtDuplicate (_In_z_ PCSTR What, _In_ ULONG64 Token, _In_opt_ HANDLE hProces
 }
 
 // 执行时让该进程 VM 的 TLB 失效（vm.c RkgVmFlushRange），计 as_flush / as_flush_fail。
-// 返返回 TLB 是否需要失效（VM 占着硬件上活的 AS）；*MustWait = 需要而没做成（mmuwait.h 的 RkgMmuPagingMustWait）：这个分页包
+// 返回 TLB 是否需要失效（VM 占着硬件上活的 AS）；*MustWait = 需要而没做成（mmuwait.h 的 RkgMmuPagingMustWait）：这个分页包
 // 要压到复位之后再报完成。失败的日志：AS 命令这一次超时或清缓存超时记 'E'（vm.c 已写原因、请求复位）；MMU 已标记为
 // 无响应而跳过（RKG_ST_MMU_SKIPPED）与 GPU 可能仍在运行而不能写硬件（RKG_ST_VM_TLB_STALE）的原因 vm.c 只写第一次，
 // 这里记 'D'，只靠 as_flush_fail 计数。
@@ -1233,7 +1233,7 @@ RkgPgExecUpdate (_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr, _In_reads
   ULONG             ActIdx = 0;                      // 盖住预留区的那一项的下标（日志；接回时也是改写的那一项）
   ULONG64           KmdL1Desc = 0;                   // 指向本进程自管 level-1 表的表描述符（KmdL1Pa == 0 时不用）
   BOOLEAN           StillLinked = FALSE;             // 整条预留区改写时 128 个链接位仍全置（口径见函数注释）
-  BOOLEAN           MustWait = FALSE;                // TLB 失效没做成：返返回 RKG_PG_ST_WAIT_RESET（见 wddmif.h）
+  BOOLEAN           MustWait = FALSE;                // TLB 失效没做成：返回 RKG_PG_ST_WAIT_RESET（见 wddmif.h）
   BOOLEAN           Leaves;
   BOOLEAN           Bad;
   RKG_PG_PT_ST      PtSt;
@@ -1665,8 +1665,8 @@ RkgPgExecFlush (_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr)
 
 /* wddmif.h 的 RKG_PG_ST_*：记录的执行接口。ddi.c 的 SubmitCommandVirtual(Flags.Paging = 1) 与 submit.c 的 RkgHwqRunPagingTable
  * （系统上下文硬件队列）逐条调用（记录遍历规则见文件头）。按 Op 分派到与立即路径共用的执行函数。PASSIVE，调用方持 PagingLock。
- * 返返回非 SUCCESS 只表示"这条被拒并已记日志"；分页包不能失败（文档把失败当致命），调用方应继续执行后续记录并仍然上报完成。
- * 返返回 RKG_PG_ST_WAIT_RESET（成功码）表示页表已写、TLB 失效没做成：继续执行后续记录，但这个分页包压到复位之后再报完成。
+ * 返回非 SUCCESS 只表示"这条被拒并已记日志"；分页包不能失败（文档把失败当致命），调用方应继续执行后续记录并仍然上报完成。
+ * 返回 RKG_PG_ST_WAIT_RESET（成功码）表示页表已写、TLB 失效没做成：继续执行后续记录，但这个分页包压到复位之后再报完成。
  * 页表已被 VidMm 撤掉、或进程已销毁、或令牌已结束（重复执行的副本）而作废的记录返回成功（已计数并记日志），见第 2 节节首。
  * UPDATE 与 COPY 记录必须带记录尾（RKG_PG_RF_PT_PA，页表物理地址 + 锁令牌）：没有尾就既核不了保存的 CPU 地址、
  * 也结束不了页表锁，拒绝、一项不写。 */
@@ -2099,7 +2099,7 @@ RkgPgBuildUpdate (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A)
 
   // RkgPgLogUpdate（upd# 详细日志 + 生成时识别与计数）按操作数记，每个 UPDATE_PAGE_TABLE 只记一次：
   //   * 一次调用就做完的三条路径（参数非法按空操作、立即执行、无私有数据区当场执行）不会 multipass 重调：入口记；
-  //   * 记录路径：首块就放不下时返返回 INSUFFICIENT 而 MultipassOffset 仍是 0，dxgkrnl 换缓冲重调时还会以 0 进来——所以推迟到
+  //   * 记录路径：首块就放不下时返回 INSUFFICIENT 而 MultipassOffset 仍是 0，dxgkrnl 换缓冲重调时还会以 0 进来——所以推迟到
   //     "Done == 0 且本次至少写出一条记录"之后才记（下面循环里）；NumPageTableEntries == 0 没有记录可写、本次就做完，循环后记。
   //   upd# 序号规则：全局 RkgPgUpdateSeq，每记一次 +1，前 RKG_PG_LOG_FIRST 次 'I'，不再被重调重复占用。
   Valid = (BOOLEAN)(U->UpdateMode == DXGK_PAGETABLEUPDATE_CPU_VIRTUAL && U->PageTableLevel < RKG_PG_LEVELS &&
@@ -2362,7 +2362,7 @@ RkgPgBuildFlushTlb (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A)
   Hdr.FirstPteVirtualAddress = F->StartVirtualAddress;
   Hdr.DriverProtection = F->RootPageTableAddress.SegmentId;
   if (A->pDmaBuffer == NULL || A->pDmaBufferPrivateData == NULL) {
-    // 立即路径没有分页包可压：RKG_PG_ST_WAIT_RESET 不交给 dxgkrnl（入口仅返返回 SUCCESS 或缓冲不足），失败已记日志
+    // 立即路径没有分页包可压：RKG_PG_ST_WAIT_RESET 不交给 dxgkrnl（入口仅返回 SUCCESS 或缓冲不足），失败已记日志
     RkgDiagCountPg(Dev, RKG_PGC_IMMEDIATE);
     (VOID)RkgPgExecFlush(Dev, &Hdr);
     return STATUS_SUCCESS;
@@ -2517,7 +2517,7 @@ RkgPagingFenceUnmap (_In_opt_ PVOID Va, _In_opt_ PMDL Mdl)
 // MmCopyMemory 的要求）。
 // 调用者保证 P 在 Open 到 Close 之间有效（持该进程 VM 的引用：VM 的最后一个引用才释放进程对象）。
 
-// 建走查上下文。失败返返回 NULL，*Why 是原因（英文，进日志）。
+// 建走查上下文。失败返回 NULL，*Why 是原因（英文，进日志）。
 _IRQL_requires_(PASSIVE_LEVEL) PVOID
 RkgPagingGpuReadOpen (_In_ PRKG_PROCESS P, _Out_ PCSTR *Why)
 {
@@ -2555,7 +2555,7 @@ RkgPagingGpuReadOpen (_In_ PRKG_PROCESS P, _Out_ PCSTR *Why)
 }
 
 // 从 Va 起读 Bytes 字节到 Buf，逐页换算物理地址。返回读到的字节数：遇到第一页没有映射（或不在物理内存表里）就停，
-// 返返回值即"从这一页起读不到"的偏移。Va 与 Bytes 要 8 字节对齐，否则返回 0。
+// 返回值即"从这一页起读不到"的偏移。Va 与 Bytes 要 8 字节对齐，否则返回 0。
 _IRQL_requires_(PASSIVE_LEVEL) ULONG
 RkgPagingGpuRead (_In_ PVOID Walk, _In_ ULONG64 Va, _Out_writes_bytes_(Bytes) PVOID Buf, _In_ ULONG Bytes)
 {
@@ -2793,7 +2793,7 @@ VOID RkgProcessRelease(_In_ PRKG_PROCESS Process)
 
 // ---- 虚拟机退出清理（fault-cleanup） ---------------------------------------------------------------------------------
 // 来宾与工作者进程对象的生存期按"引用归持有者"：规则是 vmpolicy.h 的 RkgPvVmLifeAction（四种事件各做哪些动作），
-// 下面四个函数（登记、来宾销毁、工作者销毁、来宾最终释放在 RkgProcessRelease 末尾）只按它的返返回值动作。
+// 下面四个函数（登记、来宾销毁、工作者销毁、来宾最终释放在 RkgProcessRelease 末尾）只按它的返回值动作。
 // 锁：工作者对象的 ProcessLock（L4）只护 VmGuestList 的挂摘与快照；持它时不取 HwGate 与 SchedLock，组终止
 // （RkgGroupsOfVmTerminate：HwGate 共享 → SchedLock）都在放锁之后做。计数字段只用 Interlocked 操作，不需要锁。
 
@@ -3125,7 +3125,7 @@ NTSTATUS RkgProcessQueryPt(_In_opt_ HANDLE hKmdProcess, _In_ ULONG64 Va, _Out_ R
  * 非系统进程调 DxgkCbReserveGpuVirtualAddressRange 预留 RKG_RESV_SIZE（256 MiB；2 MiB 对齐、AllowUserModeMapping = 0、
  * BaseAddress = 0 由 VidMm 选；开发板实测起点 0x200000），预留成功后一次分好 RKG_RESV_LEAVES 张（128）自管叶表并清零。
  * 预留或叶表失败都不致命：记日志 + 计数、进程照建（无叶表 = 不可建内核对象）。只在内存不足（进程对象或 VM 建不出）时
- * 返返回 STATUS_NO_MEMORY。
+ * 返回 STATUS_NO_MEMORY。
  * 另把 pArgs 的 VirtualMachineProcess / VirtualMachineWorkerProcess / hKmdVmWorkerProcess 与进程名（最多 64 个字符）
  * 记进进程对象（后续 CreateDevice 的权限判定与 Escape 限制要用）；标志非 0 时按标志组合记第一次一行，之后只计数。 */
 NTSTATUS APIENTRY RkgDxgkCreateProcess(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_CREATEPROCESS pArgs)
@@ -3360,7 +3360,7 @@ VOID APIENTRY RkgDxgkSetRootPageTable(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKAR
 }
 
 /* d3dkmddi.h（SIZE_T 返回）
- * 4 级根表恰好 4 KiB/512 项，VidMm 一般不调用；NumberOfPte 不变（In/Out 原样），返返回 NumberOfPte × 8
+ * 4 级根表恰好 4 KiB/512 项，VidMm 一般不调用；NumberOfPte 不变（In/Out 原样），返回 NumberOfPte × 8
  * （每项 8 字节 LPAE 描述符）。 */
 SIZE_T APIENTRY RkgDxgkGetRootPageTableSize(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_GETROOTPAGETABLESIZE pArgs)
 {
@@ -3444,7 +3444,7 @@ RkgPgOpName (ULONG Op)
  * 页表建好时驱动把页写成 VOP2 的页表项，换下时改指 VidMm 给的哑页；不看就绪位（显示引擎复位期间就绪为 0 而表还在，
  * 这段时间的 MAP/UNMAP 也要进表）。写表与清 TLB 在 vopmmu.c，本函数只按 DDI 字段填请求并写日志。
  * 分页 DDI 只接受 STATUS_SUCCESS 与 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER（本路径不写 DMA 缓冲），别的失败码系统按
- * 致命错误处理，所以拒绝也返返回 SUCCESS；VidMm 随后认为这一段已经映射（或已经撤下），而表项没有变。这是驱动与 VidMm
+ * 致命错误处理，所以拒绝也返回 SUCCESS；VidMm 随后认为这一段已经映射（或已经撤下），而表项没有变。这是驱动与 VidMm
  * 记录不一致的错误，第一次写 'E'：对象、字段与取值，之后只计数（n=）。成功前 8 次 'I'，之后 'D'。 */
 static PCSTR
 RkgPgApReasonName (_In_ uint32_t St)
@@ -3526,9 +3526,9 @@ RkgPgBuildAperture (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A, 
 /* d3dkmddi.h（PASSIVE）
  * UPDATE_PAGE_TABLE / COPY_PAGE_TABLE_ENTRIES / FLUSH_TLB 生成记录或当场执行；NOTIFY_RESIDENCY 记驻留簿记（生成时做，
  * 无硬件动作、不进记录）；其余操作（INIT_CONTEXT_RESOURCE、UPDATE_CONTEXT_ALLOCATION、VIRTUAL_FILL、VIRTUAL_TRANSFER……）
- * 记日志 + 计数、按空操作返返回 SUCCESS：不返返回 NOT_SUPPORTED（其它失败码会被当致命错误），也不静默。
+ * 记日志 + 计数、按空操作返回 SUCCESS：不返回 NOT_SUPPORTED（其它失败码会被当致命错误），也不静默。
  * MAP/UNMAP_APERTURE_SEGMENT（段 1 光圈段）逐页写 VOP2 的页表并清 TLB、换下改指 VidMm 给的哑页（vopmmu.c 的
- * RkgVopMmuApertureMap / Unmap）。只返返回 SUCCESS 或 INSUFFICIENT_DMA_BUFFER。 */
+ * RkgVopMmuApertureMap / Unmap）。只返回 SUCCESS 或 INSUFFICIENT_DMA_BUFFER。 */
 NTSTATUS APIENTRY RkgDxgkBuildPagingBuffer(IN_CONST_HANDLE hAdapter, IN_PDXGKARG_BUILDPAGINGBUFFER pBuildPagingBuffer)
 {
   PGPU_DEVICE                 Dev = (PGPU_DEVICE)hAdapter;
@@ -3569,7 +3569,7 @@ NTSTATUS APIENTRY RkgDxgkBuildPagingBuffer(IN_CONST_HANDLE hAdapter, IN_PDXGKARG
     break;
   case DXGK_OPERATION_MAP_APERTURE_SEGMENT:
   case DXGK_OPERATION_UNMAP_APERTURE_SEGMENT:
-    // 段 1 是光圈段，写 VOP2 的页表或改指哑页；拒绝时也返返回 SUCCESS（分页 DDI 只接受两个返回码）
+    // 段 1 是光圈段，写 VOP2 的页表或改指哑页；拒绝时也返回 SUCCESS（分页 DDI 只接受两个返回码）
     RkgPgBuildAperture(Dev, A, N, (A->Operation == DXGK_OPERATION_MAP_APERTURE_SEGMENT) ? TRUE : FALSE);
     break;
   default:

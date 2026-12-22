@@ -119,7 +119,7 @@ paths:
 | `VMON reconcile still running after <毫秒> ms (…)` | 一次对账超过两个周期未做完，每次对账最多一行。 |
 | `VMON reconcile finished after <毫秒> ms` | 上面那次对账做完了。 |
 | `VMON 0xE03 sample still running after <毫秒> ms (…)` | 一次 0xE03 往返超过两个周期未返回。配置仍然生效，掩码保持上一次判断。 |
-| `VMON 0xE03 sample finished after <毫秒> ms` | 上面那次往返返回了。 |
+| `VMON 0xE03 sample finished after <毫秒> ms` | 上面那次往返回了。 |
 | `VMON display change notification: CPU event registered on adapter <LUID> (kind 0x10); 0xE03 samples follow it, the <n> ms timer stays as fallback` | 连接变化通知已注册：GPU 在显示口接上或拔掉时置位这个 CPU 事件。 |
 | `VMON display change: the GPU signaled the CPU event, sampling 0xE03 now` | 收到一次连接变化，立即采一次 0xE03 与对账。 |
 | `VMON display change notification unavailable: <步> failed 0x<状态> on adapter <LUID>; 0xE03 samples stay on the <n> ms timer, the registration is retried after <n> ms` | 通知建不起来（系统没开特性、驱动旧、D3DKMT 调用失败）。同一个结果只写第一次；恢复时再写一行注册成功。 |

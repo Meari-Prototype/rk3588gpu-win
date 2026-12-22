@@ -39,7 +39,8 @@
  * profile 报没报按节点元数据推（KMTQAITYPE_NODEMETADATA 的 FriendlyName）：有名为
  * "VDPU121" 的节点时期望报出旧格式六行（五个 MPEG 与 VP8），有 "RKJPEGD" 时期望报出 JPEG
  * 六行；没有节点时各项 SKIP，有节点而不报判 FAIL，读不到元数据时不判。D3D12 没有单独的
- * MPEG-1 profile，计划里那一行的 GUID 是 DXVA 的 MPEG1_VLD，照报。
+ * MPEG-1 profile，计划里那一行的 GUID 是 DXVA 的 MPEG1_VLD，本驱动在 D3D12 一侧不报告；MPEG-1 的
+ * 码流经 MPEG1_AND_MPEG2 解码。
  *
  * 作业计数读一次 Escape 0xE08 VIDEO_STATE（公开级、只读，驱动头 rk3588gpu_wddm.h 的信封
  * 与 rkgpu_video_state）：-vdeclegacy 判 VDPU121 一段的 LegDone 增量不少于提交的作业数、
@@ -106,6 +107,13 @@ static const D12V_JPG_PROFILE d12v_jpg_profiles[6] = {
    { &D3D12_VIDEO_DECODE_PROFILE_JPEG_VLD_422, "JPEG 4:2:2", 1u },
    { &D3D12_VIDEO_DECODE_PROFILE_JPEG_VLD_444, "JPEG 4:4:4", 2u },
 };
+
+/* 本驱动是否应报告这个 profile：所在单元有节点时报告，MPEG-1 除外（D3D12 未定义它，始终不报告）。 */
+static int
+d12v_leg_want(const GUID *profile, UINT node)
+{
+   return node != 0u && !d12v_pure_guid_eq(profile, &d12v_profile_mpeg1_vld);
+}
 
 /* profile 的名字：本文件的表在前（含 D3D12 没有的 MPEG1_VLD），其余取探针的名字表。 */
 static const char *
@@ -222,9 +230,9 @@ d12v_leg_start(D12V_CTX *c, D12V_LEG_KMT *k, const GUID *profile, int node)
    reported = d12v_vdec_profile_reported(c, profile);
    if (reported < 0)
       return 0; /* 查询失败，已按被拒记下 */
-   if (c->own && k->node_readable && (reported != (mine != 0u ? 1 : 0))) {
+   if (c->own && k->node_readable && reported != d12v_leg_want(profile, mine)) {
       d12v_line(c, "profile=%s reported=%d node=%u", pname, reported, mine);
-      d12v_own(c, 0, "profile=%s reported=%d want=%d (the %s node is %u)", pname, reported, mine != 0u ? 1 : 0,
+      d12v_own(c, 0, "profile=%s reported=%d want=%d (the %s node is %u)", pname, reported, d12v_leg_want(profile, mine),
                node == 1 ? "VDPU121" : "RKJPEGD", mine);
       return 0;
    }
@@ -415,14 +423,15 @@ typedef struct D12V_LEG_RUN {
    const GUID *profile;
 } D12V_LEG_RUN;
 
-/* 九次运行，与 vdecprobe 的 -mpeg2、-mpeg1、-mpeg4 三组同一张表。 */
+/* 九次运行，段与 vdecprobe 的 -mpeg2、-mpeg1、-mpeg4 三组相同。mpeg1-japad 在这里经
+ * MPEG1_AND_MPEG2 解码；mpeg1-zelda 使用 MPEG-1 的 profile，本驱动不报告它，按未报告记为 SKIP。 */
 static const D12V_LEG_RUN d12v_leg_runs[9] = {
    { "mpeg2-matrixbench", "mpeg2-matrixbench", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG2 },
    { "mpeg2-sony-ct3", "mpeg2-sony-ct3", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG2 },
    { "mpeg2-field", "mpeg2-field", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG2 },
    { "mpeg2-matrixbench-both", "mpeg2-matrixbench", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG1_AND_MPEG2 },
    { "mpeg1-zelda", "mpeg1-zelda", 0, &d12v_profile_mpeg1_vld },
-   { "mpeg1-japad", "mpeg1-japad", 0, &d12v_profile_mpeg1_vld },
+   { "mpeg1-japad", "mpeg1-japad", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG1_AND_MPEG2 },
    { "mpeg1-zelda-both", "mpeg1-zelda", 0, &D3D12_VIDEO_DECODE_PROFILE_MPEG1_AND_MPEG2 },
    { "mpeg4-demo", "mpeg4-demo", 1, &D3D12_VIDEO_DECODE_PROFILE_MPEG4PT2_SIMPLE },
    { "mpeg4-packed", "mpeg4-packed", 1, &D3D12_VIDEO_DECODE_PROFILE_MPEG4PT2_ADVSIMPLE_NOGMC },
@@ -1069,7 +1078,7 @@ d12v_vleg_item(D12V_CTX *c)
    d12v_fail(c, "the probe has no run or segment named %s", c->test);
 }
 
-/* 六行 profile 报没报：有 VDPU121 节点时期望都报出，没有时不报；读不到元数据时不判。
+/* 六行 profile 是否报告：有 VDPU121 节点时，期望报告除 MPEG-1 外的各行，没有时不报告；无法读取元数据时不判定。
  * 别家显卡上没有这些 profile 时打 SKIP。 */
 static void
 d12v_vleg_profiles(D12V_CTX *c)
@@ -1092,14 +1101,15 @@ d12v_vleg_profiles(D12V_CTX *c)
       d12v_line(c, "VIDEO_STATE unreadable: %s", k->state_why);
    for (unsigned i = 0; i < 6u; i++) {
       const int r = d12v_vdec_profile_reported(c, d12v_leg_profiles[i].profile);
-      const int expect = (c->own && k->node_readable) ? (k->leg_node != 0u ? 1 : 0) : -1;
+      const int expect =
+         (c->own && k->node_readable) ? d12v_leg_want(d12v_leg_profiles[i].profile, k->leg_node) : -1;
 
       if (r < 0)
          return;
       reported += (unsigned)r;
       d12v_line(c, "profile=%s reported=%d expect=%s", d12v_leg_profiles[i].name, r,
                 expect < 0 ? "none" : (expect ? "1" : "0"));
-      if (c->own && k->node_readable && (r != (k->leg_node != 0u ? 1 : 0)))
+      if (expect >= 0 && r != expect)
          bad = 1;
    }
    if (!c->own) {
@@ -1113,7 +1123,7 @@ d12v_vleg_profiles(D12V_CTX *c)
    }
    if (bad)
       d12v_own(c, 0, "legacy_profiles reported=%u want=%u (VIDEO_STATE names VDPU121 node %u)", reported,
-               k->leg_node != 0u ? 6u : 0u, (unsigned)k->leg_node);
+               k->leg_node != 0u ? 5u : 0u, (unsigned)k->leg_node);
 }
 
 static void
@@ -1228,24 +1238,24 @@ static const D12V_SUBTEST d12v_vleg_tests[] = {
    { "vleg_mpeg1-zelda-both", d12v_vleg_item },
    { "vleg_mpeg4-demo", d12v_vleg_item },
    { "vleg_mpeg4-packed", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-001", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-002", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-003", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-004", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-005", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-006", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-007", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-008", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-009", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-010", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-011", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-012", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-013", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-014", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-015", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-016", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-017", d12v_vleg_item },
-   { "vleg_vp8-comprehensive-018", d12v_vleg_item },
+   { "vleg_vp8-own-001", d12v_vleg_item },
+   { "vleg_vp8-own-002", d12v_vleg_item },
+   { "vleg_vp8-own-003", d12v_vleg_item },
+   { "vleg_vp8-own-004", d12v_vleg_item },
+   { "vleg_vp8-own-005", d12v_vleg_item },
+   { "vleg_vp8-own-006", d12v_vleg_item },
+   { "vleg_vp8-own-007", d12v_vleg_item },
+   { "vleg_vp8-own-008", d12v_vleg_item },
+   { "vleg_vp8-own-009", d12v_vleg_item },
+   { "vleg_vp8-own-010", d12v_vleg_item },
+   { "vleg_vp8-own-011", d12v_vleg_item },
+   { "vleg_vp8-own-012", d12v_vleg_item },
+   { "vleg_vp8-own-013", d12v_vleg_item },
+   { "vleg_vp8-own-014", d12v_vleg_item },
+   { "vleg_vp8-own-015", d12v_vleg_item },
+   { "vleg_vp8-own-016", d12v_vleg_item },
+   { "vleg_vp8-own-017", d12v_vleg_item },
+   { "vleg_vp8-own-018", d12v_vleg_item },
    { "vleg_counters", d12v_vleg_counters },
 };
 

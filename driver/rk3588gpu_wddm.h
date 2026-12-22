@@ -131,10 +131,10 @@ extern "C" {
 //     出参容量 = total_size − 32，必须 >= 该码的最小出参大小（码表 out_min；变长出参另按内容核对）。
 // 校验与结果：
 //   * 信封坏（长度 < 32 / > 1 MiB / 非 8 倍数 / total_size != PrivateDriverDataSize / magic 错 / 入 status != 0 /
-//     args_size 或出参容量与码表不符）→ DDI 返返回 STATUS_INVALID_PARAMETER；abi 不是 5 也不是 4（上一版）→
+//     args_size 或出参容量与码表不符）→ DDI 返回 STATUS_INVALID_PARAMETER；abi 不是 5 也不是 4（上一版）→
 //     STATUS_REVISION_MISMATCH（ABI 4 的请求全部受理，只有 0xE01 按 1048 字节旧版面回答，见信封 ABI 受理规则）；码表里没有的码
 //     → STATUS_INVALID_DEVICE_REQUEST。这三种情况缓冲不保证回写。
-//   * 信封合法 → DDI 返返回 STATUS_SUCCESS，结果在 status（NTSTATUS 数值，RKGPU_ST_*，与第 1 段信封同义）：
+//   * 信封合法 → DDI 返回 STATUS_SUCCESS，结果在 status（NTSTATUS 数值，RKGPU_ST_*，与第 1 段信封同义）：
 //       码表标 EOPNOTSUPP 的码 → RKGPU_ST_EOPNOTSUPP（不看参数、不查权限）；
 //       需要 hDevice 而没给 / 管理级码而创建该设备的进程不是 elevated 管理员 → RKGPU_ST_EACCES；
 //       Level 2 码而 Flags.HardwareAccess 未置 → RKGPU_ST_EINVAL；
@@ -193,7 +193,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_hdr, code) == 20, "rkgpu_esc_hd
 
 // 主表：P(X, 名字, 码, 属性, 入参字节数, 最小出参字节数)。sizeof 里的结构在 §3～§6 定义（宏在使用处展开）。
 #define RKGPU_ESC_TABLE(P, X)                                                                                              \
-  /* ---- 诊断段 0x800～0x817（第 0 段风格 24 个；其中 8 个只保留号段，恒返返回 EOPNOTSUPP）---- */                                    \
+  /* ---- 诊断段 0x800～0x817（第 0 段风格 24 个；其中 8 个只保留号段，恒返回 EOPNOTSUPP）---- */                                    \
   P(X, GET_STATE,                  0x800, RKGPU_ESCF_DIAG0, 0,                                  sizeof(rkgpu_esc_state))         \
   P(X, GET_LOG,                    0x801, RKGPU_ESCF_DIAG0, sizeof(rkgpu_esc_log_in),           sizeof(rkgpu_esc_log_out) + 1)   \
   P(X, READ_REG,                   0x802, RKGPU_ESCF_DIAG2, sizeof(rkgpu_esc_reg_read_in),      4)                               \
@@ -379,8 +379,8 @@ typedef struct rkgpu_esc_irq_info {             // = RK3588GPU_IRQ_INFO
   uint32_t          LastStat;                   // 20 最后一次认领中断的 ISR 读到的 INT_STAT
   uint64_t          IsrCount;                   // 24 ISR 认领次数（IRQ_TEST 以本路的增量判定中断是否送达）
   uint64_t          LastIsrTime;                // 32 最后一次认领中断的时刻：KeQueryInterruptTimePrecise（100 ns）
-  uint32_t          NotOurs;                    // 40 INT_STAT == 0 的 ISR 调用次数（返返回 FALSE）
-  uint32_t          WhileOff;                   // 44 寄存器不可访问期间的 ISR 调用次数（返返回 FALSE，什么都没读）
+  uint32_t          NotOurs;                    // 40 INT_STAT == 0 的 ISR 调用次数（返回 FALSE）
+  uint32_t          WhileOff;                   // 44 寄存器不可访问期间的 ISR 调用次数（返回 FALSE，什么都没读）
 } rkgpu_esc_irq_info;                           // 48
 
 typedef struct rkgpu_esc_state {                // = RK3588GPU_STATE
@@ -563,7 +563,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_disp_reset_out, StepUs) == 88u,
 // 入参：Label = 用户态放在分配私有数据 RKG_ALLOC_PRIV.Label 里的值（一律不解引用）；Offset = 后备存储里的字节偏移；
 // Flags 只认 bit0（1 = 先把 Write[16] 写进 Offset 处，再读返回 Read[16]）。
 // 出参：Found = 0 表示没有找到（信封 status 仍为成功）、1 = 找到；Size = 分配尺寸（4 KiB 取整后的字节数）；
-// Read[16] = Offset 处的 16 字节原值。Offset + 16 大于分配尺寸时返返回 STATUS_INVALID_PARAMETER。
+// Read[16] = Offset 处的 16 字节原值。Offset + 16 大于分配尺寸时返回 STATUS_INVALID_PARAMETER。
 // 取用与释放走 bstor.c 的 RkgBstorAcquire / RkgBstorRelease，只在 PASSIVE 访问（见 docs/kmd/memory/shared-backing-store）。
 #define RKGPU_ESC_BSTOR_F_WRITE      0x00000001u   // Flags：先写 Write[16] 再读
 
@@ -571,7 +571,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_disp_reset_out, StepUs) == 88u,
 typedef struct rkgpu_esc_bstor_in {
   uint64_t          Label;                      //  0 RKG_ALLOC_PRIV.Label（按值比较，不解引用）
   uint32_t          Offset;                     //  8 后备存储里的字节偏移；Offset + 16 不得超过分配尺寸
-  uint32_t          Flags;                      // 12 RKGPU_ESC_BSTOR_F_*；其它位非 0 返返回 STATUS_INVALID_PARAMETER
+  uint32_t          Flags;                      // 12 RKGPU_ESC_BSTOR_F_*；其它位非 0 返回 STATUS_INVALID_PARAMETER
   uint8_t           Write[16];                  // 16 Flags 的 bit0 置位时先写这 16 字节
 } rkgpu_esc_bstor_in;                           // 32
 
@@ -584,7 +584,7 @@ typedef struct rkgpu_esc_bstor_out {
 
 // ---- 0x817 CPUEV_FIRE（KMD-UAPI-CPUEV 的测试入口：管理级 + Level 2；对调用者的设备置位一次调试用的 CPU 事件） ----
 // 入参 Kind 只接受 RKG_CPUEV_KIND_DEBUG（0x8），Reserved 必须为 0；出参 Matched 写 0（只是预留的回执，置位由工作项在
-// 之后做，调用方以自己等的事件是否被置位为准）。没有 hDevice 时返返回 STATUS_INVALID_PARAMETER（管理级码的分发层已经要求
+// 之后做，调用方以自己等的事件是否被置位为准）。没有 hDevice 时返回 STATUS_INVALID_PARAMETER（管理级码的分发层已经要求
 // hDevice，这一路只作防御）。种类位与用途码见 §22，判定与置位路径见 docs/kmd/uapi/cpu-event/reference.md。
 typedef struct rkgpu_esc_cpuev_fire_in {
   uint32_t          Kind;                       //  0 RKG_CPUEV_KIND_DEBUG（0x8）；其余种类（含 0）都拒绝
@@ -727,7 +727,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_bstor_out, Read) == 8, "bstor_o
 //    0xC04 VM_GET_STATE / 0xC0A GROUP_GET_STATE：0xC04 的 VM 同上按 hDevice 定位
 //      （vm_id 保留字段，调用方填 0，非 0 拒）；0xC0A 的组按 D3DKMT_ESCAPE.hContext 定位（dxgkrnl 换算成 CreateContext
 //      返回给它的驱动句柄 RKG_CONTEXT*，与 hDevice 同套 magic 核法；group_handle 保留字段填 0，非 0 拒；不带 hContext
-//      = 驱动收到 NULL、系统上下文无组，都返返回 EINVAL）。
+//      = 驱动收到 NULL、系统上下文无组，都返回 EINVAL）。
 //    （渲染段的码全部已实现。）
 // =====================================================================================================================
 
@@ -790,7 +790,7 @@ typedef struct rkgpu_diag_paging {              // 分页引擎计数（可据�
   uint32_t          immediate;                  // 128 pDmaBuffer == NULL 当场执行的次数
   uint32_t          records;                    // 132 写进 pDmaBufferPrivateData 的记录条数
   uint32_t          executed;                   // 136 RkgPagingExecute 执行的记录条数（Paging 提交路径）
-  uint32_t          insufficient;               // 140 返返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER 的次数
+  uint32_t          insufficient;               // 140 返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER 的次数
   uint32_t          pte_written;                // 144 写出的页表项数（UPDATE + COPY）
   uint32_t          bad;                        // 148 参数不合法、记日志按空操作处理的次数
   uint32_t          reserved_hits;              // 152 Level 1 更新落在本进程预留区（VidMm 把预留项写成无效）
@@ -911,11 +911,11 @@ RKGPU_W_STATIC_ASSERT(sizeof(rkgpu_diag_counters) == 1064, "rkgpu_diag_counters 
 //   入出参大小相同。因此调用方发 abi 4 时仍然受理，结果与 ABI 4 的驱动逐字节相同：
 //     * D3D 用户态驱动（mesa pan_wddm）建 D3D 设备后发的第一个私有调用是 0xC00 PANTHOR_DEV_QUERY，头部 abi = 4；
 //     * 旧版 gpudiag / kmtprobe 同样发 4。用户态驱动不随驱动包重新编译，入口受理 4 才能让新旧版本的组件共存。
-//   仅受理当前版与上一版（4）；更老的（≤3）与未知版本返返回 STATUS_REVISION_MISMATCH。
+//   仅受理当前版与上一版（4）；更老的（≤3）与未知版本返回 STATUS_REVISION_MISMATCH。
 //   版本号只影响 0xE01 的出参长度：ABI 4 回旧短块 1048 B，ABI 5 返回 1064 B。入口 RkgDxgkEscape 的 abi 判定与出参
 //   下限、RkgEscDiagCounters 的填充都用下面三个函数，主机测试（test\hosttest_core.c 的 KMD-DIAG-DESC 组）走同一份规则。
 // =====================================================================================================================
-#define RKGPU_ESC_ABI_UNKNOWN   0u                  // 入口返返回 STATUS_REVISION_MISMATCH
+#define RKGPU_ESC_ABI_UNKNOWN   0u                  // 入口返回 STATUS_REVISION_MISMATCH
 #define RKGPU_ESC_ABI_LEGACY    1u                  // 4：上一版的调用方
 #define RKGPU_ESC_ABI_CURRENT   2u                  // 5：当前版
 
@@ -1263,7 +1263,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(RKG_PRESENT_BLT_PARAMS, GroupSize) == 44,
 #pragma pack(push, 8)
 typedef struct rkgpu_pt_walk_in {
   uint64_t          va;                         //  0 GPU VA（hDevice 所属进程的地址空间）
-  uint32_t          flags;                      //  8 0（保留，非 0 返返回 EINVAL）
+  uint32_t          flags;                      //  8 0（保留，非 0 返回 EINVAL）
   uint32_t          reserved;                   // 12 0
 } rkgpu_pt_walk_in;                             // 16
 
@@ -1584,8 +1584,8 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_disp_link2, Tgt) + 2u * sizeof(rkgp
 //      权限管理级 + Level 2（与 0x814/0xE04 同一套属性）。读的实现在 dispout_ddc.c 的 RkgDispDdcHdcpRead（
 //      从机 0x3A 只读 0x40 Bcaps、0x00～0x04 Bksv、0x50 HDCP2Version，无任何 I2CM 写），查询体 RkgDispHdcpQuery 也在
 //      那个文件；结果码取 driver/dispout_calc.c 的 RKG_DISP_HDCP_*（固定英文名见 RkgDispCalcHdcpResultName）。
-//      端口号不是 0 或 1 时驱动返返回 STATUS_INVALID_PARAMETER 并写一行原因（只写 E 行、不写结果 I 行——端口号非法时
-//      没有探测可言，这是入口拒绝里唯一不写结果 I 行的例外）；其余情况 Escape 一律返返回 STATUS_SUCCESS，读不成也在
+//      端口号不是 0 或 1 时驱动返回 STATUS_INVALID_PARAMETER 并写一行原因（只写 E 行、不写结果 I 行——端口号非法时
+//      没有探测可言，这是入口拒绝里唯一不写结果 I 行的例外）；其余情况 Escape 一律返回 STATUS_SUCCESS，读不成也在
 //      result 里（没有显示上下文时为 not-ready）。Bksv 原值不进日志、不进出参、不保存（每台显示器唯一的标识）。
 // =====================================================================================================================
 
@@ -1690,7 +1690,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_disp_hdcp, reserved) == 48, "disp_h
 //      之前的 STATUS 与 DTE_ADDR，执行软复位表（记下轮询次数与结果），读软复位之后的 STATUS、DTE_ADDR 与 IOMMU STATUS，
 //      执行 CRU 复位表，读 CRU 复位之后的 DTE_ADDR、IOMMU STATUS 与 0x054，关闭分页再下电。版本 9 在末尾追加 IEP2 段的
 //      46 个字的一部分（段内 45 个有效字 + 1 个补齐字，版本号在 RGA3 的 8 之上加 1），已有字段的偏移逐个不变。
-//      探测的流程、失败阶段、返返回值与日志行见 docs/video/platform/diagnostics/reference.md；步骤表与快照的
+//      探测的流程、失败阶段、返回值与日志行见 docs/video/platform/diagnostics/reference.md；步骤表与快照的
 //      寄存器顺序见 docs/video/platform/power-clock/design.md 与 docs/video/platform/platform.md 的 AV1 一节、
 //      docs/video/encode/kernel/platform.md 的编码核一节。
 //      出参在任何结果下都按已执行到的步骤填写；入口拒绝（单元或模式不合法）不写出参。
@@ -2393,7 +2393,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_video_probe_out, Iep2) == 2000 
 
 // 各版本的出参长度。读者按自己认识的版本取前缀：gpudiag 的 state 按版本解 64、104、144、168、264、392、1048、
 //   1240、1352 或 1400 字节，旧驱动回的短包照旧读得出来。分发层按码表的最小出参（版本 3 的长度）核一次，因此只按版本 1、2 的
-//   长度发请求的调用方会被拒绝（信封返返回 STATUS_INVALID_PARAMETER，不作部分填写；只有 0xE0A 的出参太小回
+//   长度发请求的调用方会被拒绝（信封返回 STATUS_INVALID_PARAMETER，不作部分填写；只有 0xE0A 的出参太小回
 //   STATUS_BUFFER_TOO_SMALL）。按版本 3、4、5、6、7、8、9 的长度发请求的调用方照收：驱动只写该版本的前缀，Size 与
 //   Version 报 144 与 3、168 与 4、264 与 5、392 与 6、1048 与 7、1240 与 8、1352 与 9（§16e.2）。
 #define RKGPU_VIDEO_STATE_SIZE_V1  64u    // 版本 1：只有 vdec0 段
@@ -3226,7 +3226,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_disp_wb_out, Step) == 88u, "Ste
 //     稳定复现：设置后，调度线程读到的下一个 CS 致命错误先不处理（事件位保持未确认），最多推迟这么多毫秒；
 //     推迟期间这个 CSG 进入挂起等待时，等待结束后由挂起检查（RkgErSuspendPlan）按致命错误处理。一次性，只推迟
 //     这一个组的这一次事件；到时还没遇挂起就按原路径处理，不让肇事组一直占槽。设备停止、整卡复位时清掉。
-//     入参（struct rkgpu_engine_ctl，入出同一块）：timeout_ms = 推迟毫秒数（1..500，超范围返返回 STATUS_INVALID_PARAMETER，
+//     入参（struct rkgpu_engine_ctl，入出同一块）：timeout_ms = 推迟毫秒数（1..500，超范围返回 STATUS_INVALID_PARAMETER，
 //     不走 §5 的 RKGPU_ESC_ENGINE_CTL_MAX_MS 夹取）、flags = 0；出参 engine_state / hw_state / elapsed_us 同其它子操作。
 //     闸门与 op 4 相同：管理级 + Level 2 由码表（0xCC0）在分发层核过，引擎须 READY；实现在 escape.c → group.c。
 // =====================================================================================================================
@@ -3283,7 +3283,7 @@ RKGPU_W_STATIC_ASSERT(RKG_HWQ_PRIV_MAGIC == 0x484B4752, "'HKGR' multi-char value
 #define RKGPU_HWC_RING_MAX       32u     // 环形缓冲样本数的上限（2 的幂）
 #define RKGPU_ESC_HWC_MAX_MS     100u    // 等采样应答的上限（毫秒）
 
-// 块的类型（RkgpuHwcBlockOf 的返返回值）
+// 块的类型（RkgpuHwcBlockOf 的返回值）
 #define RKGPU_HWC_BLK_FE         0u      // 前端（命令流前端与迭代器）
 #define RKGPU_HWC_BLK_TILER      1u
 #define RKGPU_HWC_BLK_MEMSYS     2u      // L2 切片与 MMU
@@ -3300,7 +3300,7 @@ RKGPU_W_STATIC_ASSERT(RKG_HWQ_PRIV_MAGIC == 0x484B4752, "'HKGR' multi-char value
 #define RKGPU_HWC_R_TIMEOUT      6u      // 采样请求在时限内没有应答
 #define RKGPU_HWC_R_COUNT        7u
 
-// 样本布局的检查结果（RkgpuHwcLayout 的返返回值）
+// 样本布局的检查结果（RkgpuHwcLayout 的返回值）
 #define RKGPU_HWC_L_OK           0u
 #define RKGPU_HWC_L_INPUT        1u      // shader_present 或 L2 切片数为 0
 #define RKGPU_HWC_L_FW_BLOCKS    2u      // 样本里有固件块（perfcnt_size 的高 16 位不为 0），本布局不覆盖
@@ -3316,7 +3316,7 @@ typedef struct rkgpu_hwc_layout {
 } rkgpu_hwc_layout;
 
 // 一个样本的块布局。HwBytes、FwBytes 是 perfcnt_size 解出的硬件与固件部分的字节数，L2Slices = MEM_FEATURES[11:8] + 1。
-// 返返回 RKGPU_HWC_L_*；不是 OK 时 *L 仍填已算出的值，供日志写出。
+// 返回 RKGPU_HWC_L_*；不是 OK 时 *L 仍填已算出的值，供日志写出。
 static __inline uint32_t
 RkgpuHwcLayout (uint32_t HwBytes, uint32_t FwBytes, uint64_t ShaderPresent, uint32_t L2Slices, rkgpu_hwc_layout *L)
 {
@@ -3479,7 +3479,7 @@ RKGPU_W_STATIC_ASSERT(RKGPU_W_OFFSETOF(rkgpu_esc_hwc_out, shader_present) == 72,
 
 #pragma pack(push, 8)
 typedef struct rkgpu_esc_gpu_clock_in {
-  uint32_t          Mhz;                        //  0 198、297、396、594、750 之一；其它值返返回 STATUS_INVALID_PARAMETER
+  uint32_t          Mhz;                        //  0 198、297、396、594、750 之一；其它值返回 STATUS_INVALID_PARAMETER
   uint32_t          Reserved;                   //  4 必须为 0
 } rkgpu_esc_gpu_clock_in;                       //  8
 
@@ -3935,7 +3935,7 @@ RKGPU_W_STATIC_ASSERT(RKG_VID_CTX_PRIV_MAGIC != RKG_VID_SUB_PRIV_MAGIC, "vid ctx
 #pragma pack(push, 8)
 // 入参：用户序号（提交时写在 RKG_VID_SUB_ENC_PRIV.UserSeq 的那个数）。reserved 调用方填 0，驱动不核。
 typedef struct rkgpu_esc_video_enc_result_in {
-  uint64_t seq;                  // 0 要取的作业的用户序号；0 返返回 STATUS_INVALID_PARAMETER（0 表示提交时不取结果）
+  uint64_t seq;                  // 0 要取的作业的用户序号；0 返回 STATUS_INVALID_PARAMETER（0 表示提交时不取结果）
   uint64_t reserved;             // 8 填 0
 } rkgpu_esc_video_enc_result_in; // 16
 
@@ -4093,7 +4093,7 @@ RkgpuVencResultEscOut (void *Dst, uint32_t Cap, const rkgpu_video_enc_result *It
 #define RKGPU_VENC_ESC_SEQ     4u   // 用户序号为 0（提交时不读取结果）
 #define RKGPU_VENC_ESC_COUNT   5u
 
-// 判定结果读返返回 Escape 的上下文与序号是否合法；任意 IRQL 无锁纯函数；返返回 RKGPU_VENC_ESC_* 原因码。
+// 判定结果读返回 Escape 的上下文与序号是否合法；任意 IRQL 无锁纯函数；返回 RKGPU_VENC_ESC_* 原因码。
 static __inline uint32_t
 RkgpuVidResultEscWhy (uint32_t CtxOk, uint32_t Video, uint32_t UnitOk, uint64_t Seq)
 {
@@ -4112,7 +4112,7 @@ RkgpuVidResultEscWhy (uint32_t CtxOk, uint32_t Video, uint32_t UnitOk, uint64_t 
   return RKGPU_VENC_ESC_OK;
 }
 
-// 判定 Escape 0xE0A 的上下文（单元 3/6）与序号是否合法；任意 IRQL 无锁纯函数；返返回 RKGPU_VENC_ESC_* 原因码。
+// 判定 Escape 0xE0A 的上下文（单元 3/6）与序号是否合法；任意 IRQL 无锁纯函数；返回 RKGPU_VENC_ESC_* 原因码。
 static __inline uint32_t
 RkgpuVencResultEscWhy (uint32_t CtxOk, uint32_t Video, uint32_t Unit, uint64_t Seq)
 {
@@ -4240,7 +4240,7 @@ RkgpuVencResultRingFind (const rkgpu_video_enc_result *Ent, uint32_t Head, uint3
 #pragma pack(push, 8)
 // Escape 0xE0B 入参：与 0xE0A 同形（16 字节用户序号加保留字）
 typedef struct rkgpu_esc_video_dec_result_in {
-  uint64_t seq;                  //  0 要查询的解码作业用户序号；0 返返回 STATUS_INVALID_PARAMETER
+  uint64_t seq;                  //  0 要查询的解码作业用户序号；0 返回 STATUS_INVALID_PARAMETER
   uint64_t reserved;             //  8 保留，填 0
 } rkgpu_esc_video_dec_result_in; // 16 B
 
@@ -4314,7 +4314,7 @@ RkgpuVdecResultFill (rkgpu_video_dec_result *Out, uint32_t Fence, uint32_t Verdi
   Out->Reserved  = 0u;
 }
 
-// 判定 Escape 0xE0B 的上下文（单元 1/2/4/5）与序号是否合法；任意 IRQL 无锁纯函数；返返回 RKGPU_VDEC_ESC_* 原因码。
+// 判定 Escape 0xE0B 的上下文（单元 1/2/4/5）与序号是否合法；任意 IRQL 无锁纯函数；返回 RKGPU_VDEC_ESC_* 原因码。
 static __inline uint32_t
 RkgpuVdecResultEscWhy (uint32_t CtxOk, uint32_t Video, uint32_t Unit, uint64_t Seq)
 {
@@ -4507,7 +4507,7 @@ RkgpuViepResultFill (rkgpu_video_iep_result *Out, uint32_t Fence, uint32_t Verdi
   Out->UserSeq = 0u;
 }
 
-// 判定 Escape 0xE0C 的上下文（单元 8）与序号是否合法；任意 IRQL 无锁纯函数；返返回 RKGPU_VIEP_ESC_* 原因码。
+// 判定 Escape 0xE0C 的上下文（单元 8）与序号是否合法；任意 IRQL 无锁纯函数；返回 RKGPU_VIEP_ESC_* 原因码。
 static __inline uint32_t
 RkgpuViepResultEscWhy (uint32_t CtxOk, uint32_t Video, uint32_t Unit, uint64_t Seq)
 {

@@ -10,7 +10,7 @@
 //     panthor_get_uobj_array()（:94）、panthor_set_uobj()（:61），以及它们调用的 copy_struct_from_user() 的语义：
 //       - 数组 stride < 最小尺寸 → EINVAL；stride > 内核结构 → 多出的字节必须全 0，否则 E2BIG；stride < 内核结构 → 补 0；
 //       - 输出：用户尺寸 < 最小尺寸 → EINVAL；写 min(用户, 内核) 字节，用户尺寸更大时其余清 0。
-//     这里不复制代码（Linux 拷的是用户指针，这里是 dxgkrnl 复制好的内核缓冲里的偏移），只是同一组判断与同一组返返回值。
+//     这里不复制代码（Linux 拷的是用户指针，这里是 dxgkrnl 复制好的内核缓冲里的偏移），只是同一组判断与同一组返回值。
 //
 // 结果：全部返回 int32_t 的 NTSTATUS 数值（RKGPU_ST_*），写进信封 status。
 #pragma once

@@ -1053,7 +1053,7 @@ d12v_units(const D12V_CTX *c)
    return &units;
 }
 
-/* 解码计划一行的期望（D12V_EXP_* 下标或 D12V_EXP_UNIT_*）在当前适配器上的取值：
+/* 解码计划一行的期望（D12V_EXP_* 下标、D12V_EXP_UNIT_* 或 D12V_EXP_NEVER）在当前适配器上的取值：
  * 1（应报）、0（不应报）或 D12V_EXPECT_NONE（不判）。 */
 static int
 d12v_plan_expect(const D12V_CTX *c, int expect)
@@ -1062,6 +1062,8 @@ d12v_plan_expect(const D12V_CTX *c, int expect)
 
    if (expect >= 0)
       return g_vexpect[expect];
+   if (expect == D12V_EXP_NEVER)
+      return c->own ? 0 : D12V_EXPECT_NONE;
    u = d12v_units(c);
    if (!u->readable)
       return D12V_EXPECT_NONE;
@@ -1081,7 +1083,7 @@ d12v_plan_expect(const D12V_CTX *c, int expect)
    }
 }
 
-/* 期望的文字：开关给的写 on/off/none，按单元推的写 "<单元>:on/off/none"。 */
+/* 期望的文字：由开关指定的写 on/off/none，按单元推导的写 "<单元>:on/off/none"，始终不报告的写 "never:off/none"。 */
 static const char *
 d12v_plan_expect_text(int expect, int value)
 {
@@ -1093,6 +1095,10 @@ d12v_plan_expect_text(int expect, int value)
    if (expect >= 0)
       return d12v_expect_text(value);
    b = buf[slot++ % 3u];
+   if (expect == D12V_EXP_NEVER) {
+      snprintf(b, sizeof(buf[0]), "never:%s", d12v_expect_text(value));
+      return b;
+   }
    snprintf(b, sizeof(buf[0]), "%s:%s",
             (expect <= D12V_EXP_UNIT_VDPU381 && expect >= D12V_EXP_UNIT_RKJPEGD)
                ? unit_names[D12V_EXP_UNIT_VDPU381 - expect]

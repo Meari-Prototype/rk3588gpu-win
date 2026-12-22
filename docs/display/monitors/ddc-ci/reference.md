@@ -14,18 +14,18 @@
 
 - 两个 GUID 与两个结构在 `dispmprt.h` 里无条件定义 [SDK: km/dispmprt.h:362-368、:460-535]。
 - 结构前五项相同：`USHORT Size`、`USHORT Version`、`PVOID Context`、`PINTERFACE_REFERENCE InterfaceReference`、`PINTERFACE_DEREFERENCE InterfaceDereference`；之后是函数指针。
-- 第 2 版的合并收发 DDI 把一次写与一次读合成一笔事务。本模块设计的结论是它不是必需项：系统仍可经第 1 版的两个 DDI 完成能力串查询与 VCP 读写。本驱动因此只填两个 DDI，合并收发指针留空。
+- 第 2 版的合并收发 DDI 把一次写与一次读合并为一笔事务。系统要求第 2 版的三个 DDI 都不为空，本驱动未实现合并收发，因此仅提供第 1 版；第 2 版查询返回 `STATUS_NOT_SUPPORTED`，系统改为查询第 1 版。
 
 ## `RkgDxgkQueryInterface` 的核对与填写
 
-`driver/ddi.c` 的 `RkgDxgkQueryInterface` 在 3.2 特性接口一段之后处理两个 I2C GUID；其它 GUID 与特性接口一段不变。
+`driver/ddi.c` 的 `RkgDxgkQueryInterface` 在 3.2 特性接口一段之后处理第 1 版 I2C GUID。第 2 版 GUID 没有分支，按未提供的接口返回 `STATUS_NOT_SUPPORTED`。
 
-1. 按 GUID 选版本：第 1 版 GUID 要 `Version` = 1、`Size` 不小于 48；第 2 版 GUID 要 `Version` = 2、`Size` 不小于 56。
+1. 核对第 1 版 GUID 的请求：`Version` = 1、`Size` 不小于 48。
 2. `Version` 不符回 `STATUS_NOT_SUPPORTED`；`Interface` 为空或 `Size` 不够回 `STATUS_BUFFER_TOO_SMALL`。这两种情况一个字节都不写。
 3. 合格时把结构清零，填 `Size`（结构自身大小）、`Version`、`Context`（`MiniportDeviceContext`，即适配器）、`InterfaceReference` 与 `InterfaceDereference`（都是空操作，接口是驱动里的静态函数表），以及两个收发 DDI。
-4. 回 `STATUS_SUCCESS`。`RkgLogQueryInterface` 的 I 行写 GUID、名字、`version`、`size`、`uid` 与返回码；名字表 `driver/qiname.h` 把两个 GUID 都标为 `provided`。
+4. 返回 `STATUS_SUCCESS`。`RkgLogQueryInterface` 的 I 行写 GUID、名字、`version`、`size`、`uid` 与返回码；名字表 `driver/qiname.h` 把第 1 版标为 `provided`，第 2 版写不提供的原因。
 
-只计算变体（`RKG_MCDM=1`）没有显示输出，不提供这个接口：两个 GUID 都回 `STATUS_NOT_SUPPORTED`，一个字节都不写，两个收发 DDI 不编入。第一次写一行 `W ddi: QueryInterface I2C {<GUID>}: version <v> size <s> requested, the compute-only variant has no display output and does not provide this interface -> 0xc00000bb; further queries are only counted`，之后只计数。
+只计算变体（`RKG_MCDM=1`）没有显示输出，不提供这个接口：两个 GUID 都返回 `STATUS_NOT_SUPPORTED`，不写入任何字节，两个收发 DDI 不参与编译。第 1 版 GUID 第一次被查询时写一行 `W ddi: QueryInterface I2C {<GUID>}: version <v> size <s> requested, the compute-only variant has no display output and does not provide this interface -> 0xc00000bb; further queries are only counted`，之后仅计数。
 
 两个 DDI 在 `driver/ddi.c` 里是薄包装：从 `MiniportDeviceContext` 取 `Dev->Disp`，为空时回 `STATUS_GRAPHICS_I2C_NOT_SUPPORTED`，否则把 `VidPnTargetId` 当端口号交给 `driver/dispout_ddcci.c` 的 `RkgDispDdcciTransmit` / `RkgDispDdcciReceive`。
 
@@ -58,7 +58,7 @@
 
 ## 日志
 
-- 接口查询：`ddi: QueryInterface {2564aa4f-dddb-4495-b497-6ad4a84163d7} (I2C) version 1 size 48 uid 0x0 -> 0x00000000`；第 2 版的名字是 `I2C v2`。
+- 接口查询：`ddi: QueryInterface {2564aa4f-dddb-4495-b497-6ad4a84163d7} (I2C) version 1 size 48 uid 0xffffffff -> 0x00000000`。系统先取第 2 版时，前面另有一行 `ddi: QueryInterface {15cca904-0671-4876-9413-e302d87d887a} (I2C v2) version 2 size 56 uid 0xffffffff -> 0xc00000bb: no combined transmit and receive DDI, the OS falls back to I2C version 1`。
 - 传输：成功写 `disp.ddcci:` I 行（端口、地址参数原值与总线地址、方向、长度、耗时、复用原值/切回值）；失败写 E 行（另加第几个字节、状态码与结果名），同一（端口，结果）只写第一次，之后只计数。
 - 拒绝与失败的完整口径见 [design.md](design.md) 的"错误码与日志"。
 
@@ -66,7 +66,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 的两个 GUID 分支、两个 DDI 薄包装、引用与解除引用 |
+| `driver/ddi.c` | `RkgDxgkQueryInterface` 的第 1 版 GUID 分支、两个 DDI 薄包装、引用与解除引用 |
 | `driver/qiname.h` | 接口名表的 `I2C` 与 `I2C v2` 两项 |
 | `driver/dispout_ddcci.h` | 地址与长度核对、位序列、应答判读的纯函数 |
 | `driver/dispout_ddcci.c` | `RkgDispDdcciTransmit`、`RkgDispDdcciReceive`：引脚切换、位操作、切回与日志 |

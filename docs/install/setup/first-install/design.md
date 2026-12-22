@@ -48,7 +48,8 @@
 5. 第 4 步退出码是 3010 时重启，命令同第 3 步，再运行一次同一个包。
 6. 需要长期 GPU 显示时，再运行常驻安装，装 GPU 内核驱动与 D3D 用户态驱动、写两个开关并停用旧显示设备。
 
-- 限制：全新系统的完整安装顺序没有在开发板上走过；开发板是从旧配置迁移过来的（`[推断]`）。
+- 开发板实测的耗时：第 2 步约 130 s，第 3 步重启到桌面约 130 s，第 4 步约 70 s，第 6 步约 130 s。
+- 限制：完整顺序已在 Windows 11 26300.10251 上验证，未在 26100 的全新系统上验证。
 
 ### 装后判据
 
@@ -62,10 +63,12 @@
 | `DriverInfPath` 与 `DriverVersion` 等于包里的值 |
 | 服务键 `Type` 1、`Start` 3、`Group` `Video`；`Parameters\FirmwarePath` 写了却读回空串才判失败，缺席是正常 |
 | 固件在服务键 `ImagePath` 所在目录的 `mali_csffw.bin`，且与包里的同哈希；旧包的 INF 仍写 `Gpu_Firmware_CopyFiles` 时按 `System32\drivers\rk3588gpu\` 判 |
-| 普通变体：包内 `kmtprobe-arm64.exe enum` 见到一个渲染适配器，其 D3D 用户态驱动来自本包 |
+| 普通变体：包内 `kmtprobe-arm64.exe enum` 枚举到一个渲染适配器，其 D3D 用户态驱动来自本包；`Parameters\GpuDisplay` 为 1 时还要求 `display=1` |
 
 - Vulkan 不在装后核对里。判据函数只核驱动安装结果与运行映像，不核 Vulkan。装 Vulkan ICD 时用安装模式运行 `install-vulkan.ps1`；退出码非 0 只记 `WARN`，不改本脚本的退出码，也不回退。运行 `-VerifyOnly` 时（第 1 步）才同时运行 `install-vulkan.ps1 -VerifyOnly`，正常装包不做这一步；它失败时 `throw`，不退回到留档包。
 - 包内没有 `kmtprobe-arm64.exe` 时，运行映像这一项只警告。
+- 适配器的源数（`sources=`）仅输出，不作为判据：系统对所有适配器都报告 0，正在输出画面的适配器也是如此。
+- 全新系统上没有留档 KMDF 包，判定失败时不回退，日志写 `ROLLBACK IMPOSSIBLE`，刚安装的驱动保留在原位。
 - `FeatureScore` 与 D3D 用户态驱动的注册值只警告，不判失败。`UserModeDriverName` 按包核对（`Get-UmdRegVerdict`）：包带 `rk3588gpu_umd12.dll`（现行包总是带）时 4 项，不带它的旧包 3 项；项数或取值不对写一行 `WARNING`，写出期望值。
 
 ### 并发与加锁

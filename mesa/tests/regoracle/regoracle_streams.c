@@ -1287,41 +1287,41 @@ const RoSegment k_ro_segments[] = {
       ro_mpeg4_open, ro_raw_next, ro_raw_close },
     /* VP8 的 18 段：每帧一包、不分帧（隐藏帧也一包）。格式号 0x20A 取
      * RKG_VID_SUB_FMT_VP8；008 只有 2 帧，其余各 10 帧。 */
-    { "vp8-comprehensive-001", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-001", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-002", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-002", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-003", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-003", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-004", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-004", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-005", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-005", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-006", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-006", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-007", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-007", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-008", RO_CODING_VP8, 4, 0x20A, 0, 2,
+    { "vp8-own-008", RO_CODING_VP8, 4, 0x20A, 0, 2,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-009", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-009", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-010", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-010", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-011", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-011", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-012", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-012", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-013", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-013", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-014", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-014", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-015", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-015", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-016", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-016", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-017", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-017", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
-    { "vp8-comprehensive-018", RO_CODING_VP8, 4, 0x20A, 0, 10,
+    { "vp8-own-018", RO_CODING_VP8, 4, 0x20A, 0, 10,
       ro_vp8_open, ro_vp8_next, ro_vp8_close },
     /* JPEG 的 11 张：每张一包、不分帧，单元 5 的格式号 0x300 取 RKG_VID_SUB_FMT_JPEG。
      * 次序同 -dump（向量头的十张，拼图在最后）；包挂 MPP 缓冲由驱动循环按编码判定。 */
@@ -2585,7 +2585,7 @@ int ro_streams_selftest(RoTestReport *report)
                 int index;
                 int rc;
 
-                snprintf(name, sizeof(name), "vp8-comprehensive-%03d", j + 1);
+                snprintf(name, sizeof(name), "vp8-own-%03d", j + 1);
                 index = ro_segment_find(name);
                 if (index != base + 2 + j) {
                     vp8_packets = 0;
@@ -2675,7 +2675,7 @@ int ro_streams_selftest(RoTestReport *report)
      * 4096x4096 的拼图在最后。拼图的长度与 CRC32 在 ro_jpeg_open 里核对，这里再
      * 取一次这一段核对交给驱动循环的字节与 CRC32；另用一张真实的图核对包的缓冲。 */
     {
-        int base = ro_segment_find("vp8-comprehensive-018");
+        int base = ro_segment_find("vp8-own-018");
 
         if (base < 0) {
             jpeg_big = 0;

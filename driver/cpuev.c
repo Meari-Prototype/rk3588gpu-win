@@ -76,10 +76,10 @@ RkgCpuevCount (PGPU_DEVICE Dev)
 // 1b. 已知 Escape D3DDDI_DRIVERESCAPETYPE_CPUEVENTUSAGE（类型 2）的用途
 //     用户态把 Usage[0]（种类位集）与 Usage[1]（组过滤）交给驱动；驱动按 hDevice 与 hKmdCpuEvent 找到对象，把两个值
 //     存进 Kinds 与 GroupFilter。判定次序（design.md 的 KMD-UAPI-CPUEV-USAGE 一节「分流与判定次序」表）：长度不等于结构大小 → hDevice 认不出 → 对象不在链上或
-//     对象的设备与 hDevice 不同 → 用途判定拒绝 → 收下。每个拒绝返返回 STATUS_INVALID_PARAMETER 并写一行原因（同一原因
+//     对象的设备与 hDevice 不同 → 用途判定拒绝 → 收下。每个拒绝返回 STATUS_INVALID_PARAMETER 并写一行原因（同一原因
 //     只写第一次，之后只计数）。
 //     安全虚拟机发来的类型 2 也走这里：RkgDxgkEscape 在调用安全虚拟机的分类之前就把它分出来（其余类型仍由
-//     RkgEscSecureKnownEscape 返返回 STATUS_NOT_SUPPORTED）。
+//     RkgEscSecureKnownEscape 返回 STATUS_NOT_SUPPORTED）。
 // =====================================================================================================================
 
 // 3.0 起的档上把本头的版面与 SDK 的结构逐个偏移核对（2.7、2.9 档的头文件没有这个结构）。
@@ -186,7 +186,7 @@ RkgCpuEvUsageEscape (PGPU_DEVICE Dev, PRKG_DEVICE Device, const DXGKARG_ESCAPE *
 /* d3dkmddi.h 的 DXGKDDI_CREATECPUEVENT（PASSIVE）
  * 入参：hKmdDevice = CreateDevice 写回的设备句柄，hDxgCpuEvent = 系统新分配的对象，Flags = 0（只有保留位）。
  * 次序：系统有没有打开特性 → 判定（入参、Flags、设备、hDxgCpuEvent）→ 分配对象 → 挂链 → 写回 hKmdCpuEvent。
- * 返返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（参数不合格）/ NO_MEMORY（对象分不到）。 */
+ * 返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（参数不合格）/ NO_MEMORY（对象分不到）。 */
 NTSTATUS APIENTRY
 RkgDxgkCreateCpuEvent (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_CREATECPUEVENT pArgs)
 {
@@ -258,7 +258,7 @@ RkgDxgkCreateCpuEvent (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_CREATECPUEVENT p
 /* d3dkmddi.h 的 DXGKDDI_DESTROYCPUEVENT（PASSIVE）
  * 入参：hKmdCpuEvent = CreateCpuEvent 写回的对象指针。系统只在它为非 0 时调本 DDI。
  * 次序：系统有没有打开特性 → 对象在不在本适配器的链上 → 摘链、清 Magic、放锁后释放。
- * 返返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（句柄为空、已销毁或不是本适配器的对象）。 */
+ * 返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（句柄为空、已销毁或不是本适配器的对象）。 */
 NTSTATUS APIENTRY
 RkgDxgkDestroyCpuEvent (IN_CONST_HANDLE hAdapter, IN_CONST_HANDLE hKmdCpuEvent)
 {

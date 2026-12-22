@@ -74,7 +74,7 @@ static LONG RkgHwqRejSubQueue;     // 提交：硬件队列句柄无效
 static LONG RkgHwqRejSubNoQueue;   // 提交：硬件队列没有 CS 队列
 static LONG RkgHwqRejSubNoCtx;     // 提交：硬件队列没有所属上下文
 static LONG RkgHwqRejSubWrongDev;  // 提交：硬件队列属于另一适配器
-static LONG RkgHwqRejSubStatus;    // 提交内部失败被映射成 dxgkrnl 接受的返返回值
+static LONG RkgHwqRejSubStatus;    // 提交内部失败被映射成 dxgkrnl 接受的返回值
 static LONG RkgHwqSubRefused;      // 提交回失败的总次数（无论原因；系统据此把设备标成出错）
 
 // 返回 TRUE = 第一次，调用方接着写全原因（对象、字段、取值）；FALSE = 之后只计数，本函数每 64 次重报一行。
@@ -877,7 +877,7 @@ RkgHwqDestroyOne (_Inout_ PRKG_HWQ W, _In_z_ PCSTR Why)
          (Path == RKG_HWQ_QPATH_GDI) ? " (gdi context)" : (Path == RKG_HWQ_QPATH_SYSTEM) ? " (system context)" : "", Why);
 }
 
-// DXGKDDI_DESTROYHWQUEUE（PASSIVE，单参）。一律返返回 STATUS_SUCCESS：返回之前这条队列的作业已全部了结（RkgHwqDestroyOne），
+// DXGKDDI_DESTROYHWQUEUE（PASSIVE，单参）。一律返回 STATUS_SUCCESS：返回之前这条队列的作业已全部了结（RkgHwqDestroyOne），
 // 系统随后回收进度栅栏，驱动不再写它。句柄不认识时没有可拆的对象，写原因后同样返回成功。
 NTSTATUS APIENTRY RkgDxgkDestroyHwQueue(IN_CONST_HANDLE hHwQueue)
 {
@@ -987,8 +987,8 @@ RkgHwqNoteRefused (PRKG_HWQ W, const DXGKARG_SUBMITCOMMANDTOHWQUEUE *A)
 
 // DXGKDDI_SUBMITCOMMANDTOHWQUEUE（IRQL 不高于 DISPATCH）。硬件队列的提交只做三件事：核句柄、计数、交 submit.c 建作业并挂进
 // 该队列的待发表。全程只用自旋锁与原子操作，不等待、不拿 KMUTEX / ERESOURCE、不分配分页内存（作业用 NonPaged 池）。
-// 失败一律返返回 STATUS_INVALID_PARAMETER（RkgHwqSubmitReturn）：系统把提交所在的设备标成出错并替这笔提交写进度栅栏；
-// 返返回 STATUS_NOT_IMPLEMENTED 时系统把这笔提交当成已交给 GPU，进度栅栏永远不到。
+// 失败一律返回 STATUS_INVALID_PARAMETER（RkgHwqSubmitReturn）：系统把提交所在的设备标成出错并替这笔提交写进度栅栏；
+// 返回 STATUS_NOT_IMPLEMENTED 时系统把这笔提交当成已交给 GPU，进度栅栏永远不到。
 NTSTATUS APIENTRY RkgDxgkSubmitCommandToHwQueue(IN_CONST_HANDLE hAdapter,
                                                 IN_CONST_PDXGKARG_SUBMITCOMMANDTOHWQUEUE pSubmitCommandToHwQueue)
 {
@@ -2276,7 +2276,7 @@ RkgHwGroupFromContext (HANDLE h, PGPU_DEVICE Dev, PCSTR *What, PBOOLEAN Known, P
 }
 
 // DXGKDDI_SUSPENDCONTEXT（PASSIVE）。判定与发 CSG SUSPEND 在 group.c（RkgGroupSuspendContext）：离槽 / 已挂起返回成功，
-// 在槽返返回 STATUS_PENDING；ack、解绑与完成中断由调度线程做。交给 group.c 的句柄是建上下文时系统给的运行时句柄：
+// 在槽返回 STATUS_PENDING；ack、解绑与完成中断由调度线程做。交给 group.c 的句柄是建上下文时系统给的运行时句柄：
 // 完成中断要带的是它，不是本 DDI 入参里的驱动句柄（见 hwq.h 的 RkgHwqSuspendReportPlan）。驱动句柄在组上另有一份
 // （SchedLogContext），日志用它。
 NTSTATUS APIENTRY RkgDxgkSuspendContext(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SUSPENDCONTEXT pSuspendContext)
@@ -2468,7 +2468,7 @@ RkgHwqHwEngineNodeOk (PGPU_DEVICE Dev, ULONG Node, ULONG Engine, volatile LONG *
   return FALSE;
 }
 
-// ResumeHwEngine 的失败出口：一行 'W' 写清对象、字段与取值，返返回 STATUS_NOT_IMPLEMENTED 让系统整卡复位（5154 包装接受该值）。
+// ResumeHwEngine 的失败出口：一行 'W' 写清对象、字段与取值，返回 STATUS_NOT_IMPLEMENTED 让系统整卡复位（5154 包装接受该值）。
 static NTSTATUS
 RkgHwqResumeHwFailed (PRKG_ENGINE Eng, PGPU_DEVICE Dev, ULONG Reason)
 {
@@ -2581,8 +2581,8 @@ RkgHwqGateDetail (PRKG_ENGINE Eng, PCHAR Buf, size_t Cb)
 //         对 CSG 应答超时只跳过记了账的那几个槽）；
 //   ⑧ 屏蔽恢复、计数、READY、看门狗；判死标志由复位取代（与 reset.c 同款）；RkgRetireEngineReset 清退役表、
 //      撤抢占（单引擎复位核心第 9 步同一份，LastAborted 取驱动的最后提交值——系统也把节点的最后完成置到它）。
-// 组的硬件上下文作废在调用者的共用段做（HwGate 已放，与现有路径同序）。返返回 STATUS_SUCCESS 并经 *VicCount 带回快照数；
-// 复位失败（引擎进 LOST）时返返回 STATUS_UNSUCCESSFUL 交系统整卡复位。PASSIVE；本 DDI 与提交类 DDI 一级同步，系统保证
+// 组的硬件上下文作废在调用者的共用段做（HwGate 已放，与现有路径同序）。返回 STATUS_SUCCESS 并经 *VicCount 带回快照数；
+// 复位失败（引擎进 LOST）时返回 STATUS_UNSUCCESSFUL 交系统整卡复位。PASSIVE；本 DDI 与提交类 DDI 一级同步，系统保证
 // 不与 SubmitCommand / BuildPagingBuffer 并发 [SDK: shared/d3dkmddi.h 的 DXGKDDI_RESETHWENGINE]。
 static NTSTATUS
 RkgHwqResetHwSelf (PGPU_DEVICE Dev, PRKG_ENGINE Eng, RKG_ER_VICTIM_OUT *Vic, ULONG VicCap, PULONG VicCount)
@@ -2927,7 +2927,7 @@ NTSTATUS APIENTRY RkgDxgkResetHwEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG
   TStep = GpuNowUs();
   for (i = 0; i < VicN; i++) {
     RtlZeroMemory(&Plan, sizeof(Plan));
-    Inv[i] = (UCHAR)RKG_HWQ_HOLD_INV_SKIPPED;        // 没有调回调时的结果；调了回调时下面按返返回值记
+    Inv[i] = (UCHAR)RKG_HWQ_HOLD_INV_SKIPPED;        // 没有调回调时的结果；调了回调时下面按返回值记
     (VOID)RkgHwqResetInvalidatePlan(Src[i], 1u, (Vic[i].hHwContext != NULL) ? 1u : 0u, Vic[i].Innocent, &Plan);
     if (Plan.Action != RKG_HWQ_RESET_CTX_INVALIDATE) {
       GpuLog('W', "hwq: reset hw engine node 0: group %u (%s) not invalidated: %s", Vic[i].Group,
@@ -2999,7 +2999,7 @@ NTSTATUS APIENTRY RkgDxgkResetHwEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG
 
 // DXGKDDI_RESUMEHWENGINE（PASSIVE）。恢复其余上下文的调度：判定与单引擎复位的第 2、4 步同一组条件（READY、硬件可用、
 // 没判死、没有整卡 TDR），再 PING 固件一次；判过就唤醒调度线程，在槽的组与有作业的离槽组各自照槽位调度继续跑。
-// 判不过返返回 STATUS_NOT_IMPLEMENTED，由系统收尾成整卡复位。
+// 判不过返回 STATUS_NOT_IMPLEMENTED，由系统收尾成整卡复位。
 NTSTATUS APIENTRY RkgDxgkResumeHwEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_RESUMEHWENGINE pResumeHwEngine)
 {
   PGPU_DEVICE                   Dev = (PGPU_DEVICE)hAdapter;
@@ -3320,7 +3320,7 @@ RkgHwqFenceGpuAppend (PRKG_CONTEXT C, PGPU_DEVICE Dev, INOUT_PDXGKARG_SIGNALMONI
 }
 
 // DXGKDDI_SIGNALMONITOREDFENCE（PASSIVE）。入参的缓冲位置与余量都是 [in/out]：追加完把 pDmaBuffer / pDmaBufferPrivateData 前移、
-// 两个余量减掉，系统用前移后的值当这次提交的长度。返返回 INSUFFICIENT_DMA_BUFFER 时一个字节都没写，系统换更大的缓冲重调。
+// 两个余量减掉，系统用前移后的值当这次提交的长度。返回 INSUFFICIENT_DMA_BUFFER 时一个字节都没写，系统换更大的缓冲重调。
 NTSTATUS APIENTRY RkgDxgkSignalMonitoredFence (IN_CONST_HANDLE hContext,
                                                INOUT_PDXGKARG_SIGNALMONITOREDFENCE pSignalMonitoredFence)
 {
@@ -3476,7 +3476,7 @@ static LONG RkgHwqSchedLogTsFails;                       // GPU 计数器不可�
 
 // 解除系统缓冲的记录：系统解除缓冲的调用与停设备时的防御清除共用。SchedLock 下清引擎上的四个字段，
 // 并把各组的日志去重状态复位成 NONE；此后 RkgHwqSchedLogGroupState 看到指针为空就不写，系统释放过的内存不再被写。
-// 返返回 TRUE 表示调用前绑着缓冲；Out 收调用前的记录，供各入口写自己的日志行。
+// 返回 TRUE 表示调用前绑着缓冲；Out 收调用前的记录，供各入口写自己的日志行。
 _Use_decl_annotations_
 BOOLEAN
 RkgHwqSchedLogRelease (PRKG_ENGINE Eng, RKG_HWQ_SCHED_LOG_BOUND *Out)
@@ -3513,7 +3513,7 @@ RkgHwqSchedLogRelease (PRKG_ENGINE Eng, RKG_HWQ_SCHED_LOG_BOUND *Out)
 }
 
 // DXGKDDI_SETSCHEDULINGLOGBUFFER（PASSIVE）。只记录系统给的缓冲，不分配、不映射；替换时复位原子头与每组的去重状态。
-// 条目数 0 且 CPU VA 为空是系统解除缓冲：丢掉记录、返返回 STATUS_SUCCESS，此后不写。
+// 条目数 0 且 CPU VA 为空是系统解除缓冲：丢掉记录、返回 STATUS_SUCCESS，此后不写。
 NTSTATUS APIENTRY RkgDxgkSetSchedulingLogBuffer (IN_CONST_HANDLE hAdapter,
                                                  IN_CONST_PDXGKARG_SETSCHEDULINGLOGBUFFER pSetSchedulingLogBuffer)
 {
@@ -3551,7 +3551,7 @@ NTSTATUS APIENTRY RkgDxgkSetSchedulingLogBuffer (IN_CONST_HANDLE hAdapter,
     return RkgHwqDdiReturn(RKG_HWDDI_SETSCHEDULINGLOGBUFFER, STATUS_INVALID_PARAMETER);
   }
   if (Plan.Action == RKG_HWQ_SCHED_LOG_A_UNBIND) {
-    // 系统在适配器拆除时解除缓冲，不看返返回值，随即释放内存。丢掉记录之后本驱动不再写这块内存。
+    // 系统在适配器拆除时解除缓冲，不看返回值，随即释放内存。丢掉记录之后本驱动不再写这块内存。
     if (RkgHwqSchedLogRelease(Eng, &Old) != FALSE) {
       GpuLog('I', "hwq: scheduling log buffer released on adapter %p: entries %u, CPU %llx GPU %llx, interrupt entry %u",
              Dev, Old.Entries, Old.CpuVa, Old.GpuVa, Old.InterruptEntry);

@@ -4,7 +4,7 @@
 // Copyright (c) 2026 Meari
 //
 // 来源：元素尺寸与输出规则对照 Linux panthor_drv.c（SPDX GPL-2.0 or MIT，
-// Copyright 2019 Collabora ltd. 等）panthor_get_uobj_array()/panthor_set_uobj() 与 copy_struct_from_user() 的判断顺序和返返回值。
+// Copyright 2019 Collabora ltd. 等）panthor_get_uobj_array()/panthor_set_uobj() 与 copy_struct_from_user() 的判断顺序和返回值。
 // 只用 memcpy/memset（内核态是编译器内建函数），不调任何 NT/WDF 接口。
 #include <string.h>
 

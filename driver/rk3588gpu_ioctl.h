@@ -10,7 +10,7 @@
  * 本头自己定义的只有共享头没有的部分：
  *  - 设备接口 GUID、设备名与 IOCTL 码：第 0 段 KMDF 驱动包经 \\.\rk3588gpu 受理 IOCTL，gpudiag.ps1 对它用 IOCTL 传输
  *    （功能号与 Escape 码相同，见 rk3588gpu_wddm.h 的码表）。WDDM 驱动不创建这个设备。
- *  - POWER_ON/OFF、RESET、L2_POWER、FW_LOAD/START/STOP 的结构与常量：Escape 码表对这些码恒返返回 EOPNOTSUPP，共享头不放；
+ *  - POWER_ON/OFF、RESET、L2_POWER、FW_LOAD/START/STOP 的结构与常量：Escape 码表对这些码恒返回 EOPNOTSUPP，共享头不放；
  *    结构仍是驱动内部上电、复位与固件启动函数的出参。
  *  - 只有上电路径用的标志 RK3588GPU_F_FORCE、RK3588GPU_F_SKIP_ACPI、RK3588GPU_F_USE_ACPI 与 VOP2 只读窗口的常量。
  *
@@ -158,13 +158,13 @@ typedef rkgpu_esc_disp_resume_out  RK3588GPU_DISP_RESUME_OUT;  /* 96 0x814 DISP_
 
 /* READ_PHYS 的第三个只读窗口：VOP2 主窗前 RK3588GPU_PHYS_VOP2_BYTES 字节，基址 0xFDD90000（板上 _CRS 的实际映射）。
  * 这个窗口经显示上下文已有的 VOP2 映射读，不另映射；显示没起来（GpuDisplay 与 Vop2Irq 都是 0、Start 失败、或映射长度
- * 不够）时返返回 STATUS_DEVICE_NOT_READY 并写原因。WRITE_PHYS 不接受这个窗口：落在这个窗口的写回 STATUS_ACCESS_DENIED。 */
+ * 不够）时返回 STATUS_DEVICE_NOT_READY 并写原因。WRITE_PHYS 不接受这个窗口：落在这个窗口的写回 STATUS_ACCESS_DENIED。 */
 #define RK3588GPU_PHYS_VOP2_BASE   0xFDD90000ull
 #define RK3588GPU_PHYS_VOP2_BYTES  0x2000u
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* POWER_ON / POWER_OFF                                                                                             */
-/* Escape 码表把 POWER_ON/POWER_OFF 与 RESET、L2、FW_* 一起拦掉，恒返返回 EOPNOTSUPP；上电由 StartDevice/D0 bringup 直接   */
+/* Escape 码表把 POWER_ON/POWER_OFF 与 RESET、L2、FW_* 一起拦掉，恒返回 EOPNOTSUPP；上电由 StartDevice/D0 bringup 直接   */
 /* 走驱动侧序列（GpuOpPowerOn，Flags=0），下面的结构是这些内部函数的入参与出参。                                    */
 /* POWER_ON：HwState OFF -> ON。缺省 = 驱动侧 P0 快照 → P1 CLKSEL_CON158 ×3 → P2 GATE_CON66 开门 →  */
 /*   P3 PMU 上电 → P4 撤总线空闲 → 前置检查 → P5 读 GPU_ID 等 5 个特征寄存器全对；任一步失败按前置检查的次序退回。   */
@@ -200,7 +200,7 @@ typedef struct _RK3588GPU_POWER_OUT {
 } RK3588GPU_POWER_OUT;       /* 96 */
 
 /* ---------------------------------------------------------------------------------------------------------------- */
-/* RESET：Escape 码表恒返返回 EOPNOTSUPP。下面是驱动内部复位函数的行为。                                               */
+/* RESET：Escape 码表恒返回 EOPNOTSUPP。下面是驱动内部复位函数的行为。                                               */
 /* GPU_CMD 软复位（1）或硬复位（2），等 GPU_IRQ_RESET_COMPLETED。要求 HwState 为 ON（MCU 未运行）；              */
 /* 结束后 HwState 保持 ON（复位会丢掉 AS0 和 MCU，所以 FW_LOADED 退回 ON）。                                 */
 /* （也接受 FW_LOADED：先清 GPU 缓存再复位，成功后释放段内存返回 ON；复位超时则保持原状态，不自动硬复位） */

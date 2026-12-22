@@ -2926,7 +2926,7 @@ if ($logPath) { Say "log: $logPath" }
 if (-not $DryRun) { Say "installed state: $StatePath" }
 if ($DryRun) { Say 'RESULT: DRYRUN (nothing was changed)'; exit 0 }
 if ($reboot) {
-  Say 'REBOOT REQUIRED (pnputil asked for it; not rebooting): C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)'
+  Say "REBOOT REQUIRED (pnputil asked for it; not rebooting): $(if (Test-Path -LiteralPath 'C:\rock5t\tools\rock5t-boot.ps1') { 'C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)' } else { 'restart Windows (if the board starts another system by default, choose Windows)' })"
   Say 'after the reboot run this command again with the same package: finished components are skipped, the rest is checked'
   Say 'RESULT: REBOOT PENDING (exit 3010)'
   exit 3010

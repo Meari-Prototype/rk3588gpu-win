@@ -62,7 +62,7 @@ typedef struct _RKG_HWSCH_MAP {
 
 // 注册表原值换算成内部开关值。Present = 注册表里有没有这个值；RegValue 是原值；WriteOk 是"写回 0"的结果
 // （只在 RegValue = 2 时看：1 = 写成功）。调用顺序：先按 WriteOk = 1 换算一次，WriteBack = 1 时写回，再按写回结果
-// 换算一次取最终值。返返回 Out->Reason；Out 为空时仍返回原因。
+// 换算一次取最终值。返回 Out->Reason；Out 为空时仍返回原因。
 uint32_t RkgHwSchRegMap(uint32_t Present, uint32_t RegValue, uint32_t WriteOk, RKG_HWSCH_MAP *Out);
 // 上面那个原因值的英文名，日志用；不认识的值回 "?"。
 const char *RkgHwSchMapName(uint32_t Reason);
@@ -88,7 +88,7 @@ typedef struct _RKG_HWSCH_PLAN {
 // 开关与系统答复定判定。Present 是注册表里有没有 Parameters\HwSch（0 = 没有，Value 不看）；Value 是 RkgHwSchRegMap
 // 换算后的内部开关值；
 // OsAllows 是系统答复（是否允许驱动打开）；CallbackOk 是包装函数报告的回调是否成功
-// （0 = 查询失败，这时 OsAllows 不可信）。返返回 Out->Reason，Out 为空时返返回 RKG_HWSCH_R_OFF。
+// （0 = 查询失败，这时 OsAllows 不可信）。返回 Out->Reason，Out 为空时返回 RKG_HWSCH_R_OFF。
 uint32_t RkgHwSchPlan(uint32_t Present, uint32_t Value, uint32_t OsAllows, uint32_t CallbackOk, RKG_HWSCH_PLAN *Out);
 // 归一化后的内部开关值：没有这个值按缺省报支持（同 1）；写 0 或值不是 0、1、2 之一，都回 RKG_HWSCH_OFF。
 // 原因由 RkgHwSchPlan 给。
@@ -129,7 +129,7 @@ typedef struct _RKG_HWCTX_PLAN {
 } RKG_HWCTX_PLAN;
 
 // 私有数据长度与拷到栈上的 RKG_CTX_PRIV 四个字段定建组的动作。Limit = 每组队列数上限（调用方给
-// min(CsSlotCount, 8)）。长度够时才看字段；返返回 Out->Reason，Out 为空时返回 RKG_HWCTX_R_OK。
+// min(CsSlotCount, 8)）。长度够时才看字段；返回 Out->Reason，Out 为空时返回 RKG_HWCTX_R_OK。
 uint32_t RkgHwCtxPlan(uint32_t PrivLen, uint32_t Magic, uint32_t Version, uint32_t Flags,
                       uint32_t PrivQueueCount, uint32_t Limit, RKG_HWCTX_PLAN *Out);
 
@@ -186,7 +186,7 @@ uint32_t RkgHwQueuePrivPlan(uint32_t PrivLen, uint32_t Magic, uint32_t Version, 
 const char *RkgHwDdiName(uint32_t Slot);
 
 // CreateHwContext 在适配器启动时也会为系统设备被调。此时首参是适配器句柄，不是 CreateDevice 回的
-// RKG_DEVICE；本驱动不实现这种系统硬件上下文，按 dxgkrnl 的契约返返回 STATUS_NOT_IMPLEMENTED。
+// RKG_DEVICE；本驱动不实现这种系统硬件上下文，按 dxgkrnl 的契约返回 STATUS_NOT_IMPLEMENTED。
 #define RKG_HWQ_CTX_HANDLE_NULL   0u
 #define RKG_HWQ_CTX_HANDLE_DEVICE 1u
 #define RKG_HWQ_CTX_HANDLE_OTHER  2u   // 启动期适配器句柄，或其它非 RKG_DEVICE 句柄
@@ -229,15 +229,15 @@ typedef struct _RKG_HWQ_CTX_ENTRY_PLAN {
 
 uint32_t RkgHwqCreateHwContextEntry(const RKG_HWQ_CTX_ENTRY_INPUT *In, RKG_HWQ_CTX_ENTRY_PLAN *Out);
 
-// dxgkrnl 对各 DDI 的返返回值过滤：包装函数对认可集合以外的返返回值记一条 triage 事件（0x40000 类）后原样交回；驱动把
+// dxgkrnl 对各 DDI 的返回值过滤：包装函数对认可集合以外的返回值记一条 triage 事件（0x40000 类）后原样交回；驱动把
 // 集合以外的失败换成 STATUS_NOT_IMPLEMENTED，不触发这条事件。各包装函数的认可集合见
-// docs/external/dxgkrnl/scheduling.md 的"硬件调度 DDI 的返返回值过滤"一行。Slot 取 DDI 的槽号：5117 SetContextSchedulingProperties、
+// docs/external/dxgkrnl/scheduling.md 的"硬件调度 DDI 的返回值过滤"一行。Slot 取 DDI 的槽号：5117 SetContextSchedulingProperties、
 // 5118 SuspendContext、5119 ResumeContext、5132 ResetHwEngine、5135 SignalMonitoredFence。
 // 每个硬件调度 DDI 的出口都经过本函数；没有过滤器的槽（DestroyHwQueue 一律返回成功、ResetHwEngine）原样返回。
 // 状态用 int32_t 表示 NTSTATUS，使主机单测不必包含内核头。SubmitCommandToHwQueue 的驱动入口不用本函数，
 // 改用下面的 RkgHwqSubmitReturn。
 int32_t RkgHwqDdiReturn(uint32_t Slot, int32_t Status);
-// SubmitCommandToHwQueue 返返回给系统的状态：成功返返回 STATUS_SUCCESS，其余一律返返回 STATUS_INVALID_PARAMETER。
+// SubmitCommandToHwQueue 返回给系统的状态：成功返回 STATUS_SUCCESS，其余一律返回 STATUS_INVALID_PARAMETER。
 // 依据（dxgkrnl.sys 与 dxgmms2.sys 10.0.26100.9444 的反汇编）：
 //   * dxgkrnl 的包装函数 ADAPTER_RENDER_DdiSubmitCommandToHwQueue 认可 STATUS_SUCCESS、STATUS_NOT_IMPLEMENTED 与
 //     STATUS_INVALID_PARAMETER 三个值，其余值记一条 triage 事件后原样交回；
@@ -477,9 +477,9 @@ typedef struct _RKG_HWQ_SUB_INPUT {
 // LatestFlush 取 0。两种私有数据都只许一个子队列项、LatestFlush 的保留位为 0；区别在 Flags 与命令流：用户态提交
 // Flags 只许 0，流与 DMA 入参一致；RKG_SUB_F_PRESENT_BLT 只在入参带 Present 一类的位时收，流 64 字节对齐、长度非 0
 // 且是 8 的倍数、从 DMA 缓冲之内起到 DMA 缓冲末尾止，Out->Flags 带出这一位。
-// 返返回 Out->Reason，Out 或 In 为空时返回 RKG_HWQ_SUB_R_OK。
+// 返回 Out->Reason，Out 或 In 为空时返回 RKG_HWQ_SUB_R_OK。
 uint32_t RkgHwqSubmitCheck(const RKG_HWQ_SUB_INPUT *In, RKG_HWQ_SUB_PLAN *Out);
-// 不带入参 Flags 的写法（按 Flags.Value = 0 判，即只收用户态提交的规则）。返返回 Out->Reason，Out 为空时回
+// 不带入参 Flags 的写法（按 Flags.Value = 0 判，即只收用户态提交的规则）。返回 Out->Reason，Out 为空时回
 // RKG_HWQ_SUB_R_OK。
 uint32_t RkgHwqSubmitPlan(uint64_t DmaVa, uint64_t DmaSize, uint32_t PrivLen, uint32_t PrivMagic, uint32_t PrivVersion,
                           uint32_t PrivFlags, uint32_t PrivQueueCount, uint64_t PrivStreamAddr, uint64_t PrivStreamSize,
@@ -520,7 +520,7 @@ uint32_t RkgHwqCancelClass(uint32_t GroupCanAccept, uint32_t QueueAlive, uint32_
 #define RKG_HWQ_RING_BAD_SIZE    4u   // 环长为 0 或不是 2 的幂，或作业长度为 0、不小于环长：不写环
 #define RKG_HWQ_RING_BAD_ALIGN   5u   // 插入点不是作业长度的倍数（不应出现）：作业起点无法换算，不写环
 uint32_t RkgHwqRingPlan(uint64_t RingSize, uint64_t Insert, uint64_t Extract, uint64_t JobBytes);
-// 取出点所在作业的起点：Extract 向下取整到 JobBytes 的倍数（约束同上）。JobBytes 为 0 时原样返返回 Extract。
+// 取出点所在作业的起点：Extract 向下取整到 JobBytes 的倍数（约束同上）。JobBytes 为 0 时原样返回 Extract。
 uint64_t RkgHwqRingJobStart(uint64_t Extract, uint64_t JobBytes);
 // 上面那个判定结果的英文说明，日志用；不认识的值回 "?"。
 const char *RkgHwqRingPlanName(uint32_t Plan);
@@ -699,7 +699,7 @@ typedef struct _RKG_HWQ_FAULT_PLAN {
 // 载荷只带句柄 FFFF A60B 1C3D BB60、没有 FENCE_INVALID，dxgmms2 经空指针读地址 0x28 蓝屏）。
 // HwSchActive：1 = 已声明硬件调度。此时发生在任务组 VM 上的页错误一律报 HWQUEUE_PAGE_FAULTED：系统在硬件调度下
 // 把页错误都交给 VidSchiProcessHwQueuePageFaultedDpc，报 DMA_PAGE_FAULTED 它也没有可归属的对象。
-// 返返回 Out->Kind，Out 为空时返回 DMA。
+// 返回 Out->Kind，Out 为空时返回 DMA。
 uint32_t RkgHwqFaultPlan(uint32_t FoundHwJob, uint64_t Progress, uint64_t RtHandle, uint32_t HwSchActive,
                          uint64_t HwContext, RKG_HWQ_FAULT_PLAN *Out);
 
@@ -721,7 +721,7 @@ uint32_t RkgHwqFaultPlan(uint32_t FoundHwJob, uint64_t Progress, uint64_t RtHand
 //    0x119（VIDEO_SCHEDULER_INTERNAL_ERROR）子类型 0xD（Driver Verifier 开着时即蓝屏）；PROCESS_HANDLE_VALID 不进判定。
 // 软件调度没有硬件上下文可载；为一个没有作业可归属的页错误请求引擎或整卡复位又会连带别的进程。所以找不到肇事作业时
 // 不发通知（Report = 0），出错的组已由驱动自己判 FATAL_FAULT 终止；Flags 仍按"本来要报的"填，供日志写出。
-// FenceValid：1 = 未完成表里找到了肇事作业的提交 fence。Write：1 = 故障状态的访问类型是写。返返回 Out->Report。
+// FenceValid：1 = 未完成表里找到了肇事作业的提交 fence。Write：1 = 故障状态的访问类型是写。返回 Out->Report。
 typedef struct _RKG_DMA_FAULT_PLAN {
   uint32_t Flags;          // RKG_PF_* 的组合（= DmaPageFaulted.PageFaultFlags）
   uint32_t Report;         // 1 = 发 DMA_PAGE_FAULTED；0 = 不发，只记日志
@@ -770,7 +770,7 @@ typedef struct _RKG_HWQ_FAULT_SRC {
 // 按 RKG_HWQ_FAULT_SRC 的优先级挑来源并填载荷（实体在 hwq_calc.c）。挑中的来源写进 *Source（RKG_HWQ_FAULT_SRC_*，
 // 可以为空）。肇事作业的三样（进度值、队列句柄、句柄是本设备启动后为这个进程交来的那一个）齐了才算一条来源，缺一样就降一级：
 // 报一半的载荷系统判 0x119 子类型 0xD，报一个系统认不得的句柄 dxgmms2 在那个 DPC 里解不出队列对象、读空指针蓝屏 0xD1。
-// 返返回 Out->Kind，Out 为空时返回 DMA；Out 为空或没有可用来源时 *Source 为 NONE。
+// 返回 Out->Kind，Out 为空时返回 DMA；Out 为空或没有可用来源时 *Source 为 NONE。
 uint32_t RkgHwqFaultAttribute(const RKG_HWQ_FAULT_SRC *In, RKG_HWQ_FAULT_PLAN *Out, uint32_t *Source);
 
 // 看门狗判超时要报 GPU_ENGINE_TIMEOUT（节点 0、引擎 0）：只在已声明硬件调度、本次由"没判死"变成"已判死"、
@@ -985,7 +985,7 @@ uint32_t RkgHwqBandTier(uint32_t Band, uint32_t *Tier, uint32_t *FrontMost);
 uint32_t RkgHwqBandTargetPct(uint32_t Value, uint32_t *Out);
 // 上下文的调度属性判定。BandQuantum100ns / BandGrace100ns 是 SetupPriorityBands 存下的带缺省值（NULL = 没调过）；
 // 量子的优先级：入参非 0 → 用它，否则用带的缺省量子，再否则用 DefaultSliceMs（引擎的 TimeSliceMs）。
-// 宽限期取两个字段换算后的较大者；入参 0 时用带的缺省宽限期。返返回 Out->Reason，Out 为空时返回 RKG_HWQ_BAND_R_OK。
+// 宽限期取两个字段换算后的较大者；入参 0 时用带的缺省宽限期。返回 Out->Reason，Out 为空时返回 RKG_HWQ_BAND_R_OK。
 uint32_t RkgHwqBandPlan(uint32_t Band, int32_t RtLevel, int32_t InProcPriority, uint64_t Quantum,
                         uint64_t GraceSame, uint64_t GraceLower, const uint64_t *BandQuantum100ns,
                         const uint64_t *BandGrace100ns, uint32_t DefaultSliceMs, RKG_HWQ_BAND_PLAN *Out);
@@ -996,13 +996,13 @@ const char *RkgHwqBandReasonName(uint32_t Reason);
 // ---- 上下文挂起恢复（纯判定，实体在 hwq_calc.c；落到组上在 group.c） -------------------------------------------
 // SuspendContext 的入参只有一个上下文句柄与系统给的挂起栅栏 [SDK: shared/d3dkmddi.h 的 DXGKARG_SUSPENDCONTEXT]，ResumeContext 只有
 // 句柄 [SDK: shared/d3dkmddi.h 的 DXGKARG_RESUMECONTEXT]。系统在 HwSch 下用它们把一个上下文移出运行列表：已挂起返回成功，否则发 CSG
-// SUSPEND、返返回 STATUS_PENDING，完成时报 DXGK_INTERRUPT_SUSPEND_CONTEXT_COMPLETED（带同一个栅栏）
+// SUSPEND、返回 STATUS_PENDING，完成时报 DXGK_INTERRUPT_SUSPEND_CONTEXT_COMPLETED（带同一个栅栏）
 // [SDK: shared/d3dkmddi.h]。
 // 四种现场：组在槽有作业、在槽空闲 → 发 CSG SUSPEND（STATUS_PENDING）；组离槽 → 没有在跑的 CS，直接返回成功并记标记；
-// 已挂起（本驱动记过标记）→ 返回成功。已有一笔在等 ack 时再调：返返回 STATUS_PENDING，不重复发，完成报先前那笔的栅栏。
-#define RKG_HWQ_SUSP_SEND 0u   // 发 CSG SUSPEND，返返回 STATUS_PENDING
-#define RKG_HWQ_SUSP_DONE 1u   // 不发，返返回 STATUS_SUCCESS（离槽 / 已挂起）
-#define RKG_HWQ_SUSP_WAIT 2u   // 已有一笔在等 ack，返返回 STATUS_PENDING
+// 已挂起（本驱动记过标记）→ 返回成功。已有一笔在等 ack 时再调：返回 STATUS_PENDING，不重复发，完成报先前那笔的栅栏。
+#define RKG_HWQ_SUSP_SEND 0u   // 发 CSG SUSPEND，返回 STATUS_PENDING
+#define RKG_HWQ_SUSP_DONE 1u   // 不发，返回 STATUS_SUCCESS（离槽 / 已挂起）
+#define RKG_HWQ_SUSP_WAIT 2u   // 已有一笔在等 ack，返回 STATUS_PENDING
 
 typedef struct _RKG_HWQ_SUSP_PLAN {
   uint32_t Action;          // RKG_HWQ_SUSP_*
@@ -1015,7 +1015,7 @@ typedef struct _RKG_HWQ_SUSP_PLAN {
                             //     而完成中断报的是第三次调用的栅栏
 } RKG_HWQ_SUSP_PLAN;
 
-// 四种现场定动作。Pending = 已有一笔挂起在等 ack（优先于其余输入：不重复发）。返返回 Out->Action；
+// 四种现场定动作。Pending = 已有一笔挂起在等 ack（优先于其余输入：不重复发）。返回 Out->Action；
 // Out 为空时仍返回动作，不写。
 uint32_t RkgHwqSuspendPlan(uint32_t InSlot, uint32_t InFlight, uint32_t AlreadySuspended, uint32_t Pending,
                            RKG_HWQ_SUSP_PLAN *Out);
@@ -1053,7 +1053,7 @@ typedef struct _RKG_HWQ_RESET_CTX_PLAN {
 } RKG_HWQ_RESET_CTX_PLAN;
 
 // 受害组的硬件上下文要不要作废：有硬件上下文就作废，连带位取组的 Innocent（终止时按复位前已置的 Timedout 认主因，
-// 其余受害组标连带；认不出主因时一律按主因）。返返回 Out->Action，Out 为空时仍返回动作，不写。
+// 其余受害组标连带；认不出主因时一律按主因）。返回 Out->Action，Out 为空时仍返回动作，不写。
 // 驱动的复位路径不调本函数：RkgDxgkResetHwEngine 改用 hwq_calc.h 的 RkgHwqResetInvalidatePlan（另看复位来源与组是否
 // 被终止，并给出不作废的原因）。本函数现在只由主机单测 test/hosttest_core.c 调用。
 uint32_t RkgHwqResetCtxPlan(uint32_t HasHwContext, uint32_t Innocent, RKG_HWQ_RESET_CTX_PLAN *Out);
@@ -1085,7 +1085,7 @@ typedef struct _RKG_HWQ_RESUME_PLAN {
 } RKG_HWQ_RESUME_PLAN;
 
 // 判定顺序：开关 → 状态 → 硬件 → 判死 → 整卡 TDR。PING 由调用方在拿到 HwGate 之后另做（要访问固件）。
-// 返返回 Out->Action，Out 为空时仍返回判定，不写。
+// 返回 Out->Action，Out 为空时仍返回判定，不写。
 uint32_t RkgHwqResumePlan(uint32_t HwSchActive, uint32_t Ready, uint32_t HwOk, uint32_t Faulted, uint32_t TdrActive,
                           RKG_HWQ_RESUME_PLAN *Out);
 // 上面那个原因值的英文名，失败日志用；不认识的值回 "?"。
@@ -1097,7 +1097,7 @@ const char *RkgHwqResumeReasonName(uint32_t Reason);
 // 所属上下文：DxgkCbInvalidateHwContext 的 hHwContext 是建上下文时系统交给驱动的那个句柄 [SDK: shared/d3dkmddi.h]，
 // 系统据此把这个上下文所在的设备标成出错，已交出的提交由系统写进度栅栏并完成（dxgmms2.sys 10.0.26100.9444 的
 // VidSchInvalidateHwContext → VidSchMarkDeviceAsError，原因 7，其中 VidSchiRundownHardwareContext 逐笔收尾）。
-// 被拒的提交：提交返返回 STATUS_INVALID_PARAMETER 之后系统把设备标成出错，由 VidSchiSimulateProgressFenceCompletion 替它写
+// 被拒的提交：提交返回 STATUS_INVALID_PARAMETER 之后系统把设备标成出错，由 VidSchiSimulateProgressFenceCompletion 替它写
 // 进度栅栏（反汇编结论，docs/kmd/hw-scheduling/hwq-submit/design.md）。开发板上系统是否确实收尾没有验证过，所以这一档
 // 只进现场表作诊断，不参与作废决策。驱动手里已没有作业、最后完成值仍落后的情形不再单列：硬件队列的作业只经回收路径
 // （RkgJobRetire）释放，没经回收路径就释放由 RkgJobFree 断言并计数。
@@ -1121,7 +1121,7 @@ typedef struct _RKG_HWQ_HANG_PLAN {
 } RKG_HWQ_HANG_PLAN;
 
 // 判定顺序：无组队列 → 被拒的那一笔栅栏没到 → 驱动手里还有作业。
-// 返返回 Out->Kind；In 为空时返回 RKG_HWQ_HANG_NONE，Out 为空时只回判定。
+// 返回 Out->Kind；In 为空时返回 RKG_HWQ_HANG_NONE，Out 为空时只回判定。
 uint32_t RkgHwqHangPlan(const RKG_HWQ_HANG_IN *In, RKG_HWQ_HANG_PLAN *Out);
 // 上面那个判定值的英文名，日志用；不认识的值回 "?"。
 const char *RkgHwqHangKindName(uint32_t Kind);
@@ -1184,7 +1184,7 @@ typedef struct _RKG_HWQ_FENCE_PLAN {
 } RKG_HWQ_FENCE_PLAN;
 
 // 追加前的判定，顺序：CPU VA 两样 → 私有命令表余量（HDR + REC）→ DMA 缓冲余量（一个令牌）。
-// 调用方给不可读的指针时把对应的余量传 0，按放不下拒绝。返返回 Out->Reason；Out 为空时只回判定。
+// 调用方给不可读的指针时把对应的余量传 0，按放不下拒绝。返回 Out->Reason；Out 为空时只回判定。
 uint32_t RkgHwqFencePlan(uint32_t PrivBytes, uint32_t DmaBytes, uint64_t CpuVa, RKG_HWQ_FENCE_PLAN *Out);
 // 编码一条载荷：Index 是记录序号，Flags 写 0。Out 为空时只回判定，不写。
 uint32_t RkgHwqFenceRecEncode(uint32_t Index, uint64_t GpuVa, uint64_t CpuVa, uint64_t Value, RKG_HWQ_FENCE_REC *Out);
@@ -1467,7 +1467,7 @@ VOID RkgHwqDrainQueue(_In_ PRKG_ENGINE Eng, _Inout_ PRKG_HWQ W);
 // DXGK_INTERRUPT_MONITORED_FENCE_SIGNALED（节点 0、引擎 0），走 ddi.c 的同步例程 [SDK: shared/d3dkmddi.h]。
 // submit.c 的 RkgJobRetire 调（持 SchedLock，按队列顺序）。CpuVa 是提交入参里的内核映射，Value 是 HwQueueProgressFenceId。
 // 这里只访问这块系统给的内存，不访问 RKG_HWQ——拆队列时作业已退完，但组终止那条路会晚一步退作业，不能让它访问可能已释放的
-// 队列对象。另要 Dev 用于上报；返返回值表示"这一次完成报出去了没有"：值已经到位时也会报
+// 队列对象。另要 Dev 用于上报；返回值表示"这一次完成报出去了没有"：值已经到位时也会报
 // （只补通知），返回 FALSE 表示没有写地址或通知没送出去。
 BOOLEAN RkgHwqProgressSignal(_In_ PGPU_DEVICE Dev, _In_opt_ PVOID CpuVa, _In_ ULONG64 Value, _In_ NTSTATUS Error);
 
@@ -1496,7 +1496,7 @@ ULONG64 RkgHwqFencePeek(_In_opt_ PVOID CpuVa);
 // hwq.c：执行一条写栅栏记录的载荷（RKG_HWQ_FENCE_REC）。分页命令表（paging.c 的 RkgPagingExecute）与 GDI 执行端
 // （ddi.c）都只经这一处写栅栏。载荷只用来查 SignalMonitoredFence 的登记表（规则见 RkgHwqFenceSlotClaim），写的地址与
 // 值取登记的那一份，与进度栅栏同一条只增不减的写法。查不到或不一致时不写，按原因写日志（来源、来源对象、提交号、
-// 记录的四个字段与登记的内容），返返回 STATUS_INVALID_PARAMETER；重放回 STATUS_SUCCESS、不写。PASSIVE。
+// 记录的四个字段与登记的内容），返回 STATUS_INVALID_PARAMETER；重放回 STATUS_SUCCESS、不写。PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgHwqFenceRecExecute(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR SrcKind, _In_opt_ const VOID *Src,
                                                               _In_ ULONG64 SubmitId, _In_reads_bytes_(Bytes) const VOID *Payload,
                                                               _In_ ULONG Bytes);
@@ -1563,7 +1563,7 @@ DXGKDDI_SETCONTEXTSCHEDULINGPROPERTIES RkgDxgkSetContextSchedulingProperties; //
 // ---- 上下文挂起恢复（hwq.c 的 DDI 入口；判定在 hwq_calc.c，落到组上在 group.c） ------------------------------
 // 两个槽位在 2.4 接口块 [SDK: km/dispmprt.h]，都在 PASSIVE [SDK: shared/d3dkmddi.h 的 DXGKDDI_SUSPENDCONTEXT 与 DXGKDDI_RESUMECONTEXT]。
 // 这两个 DDI 只由系统在 HwSch 下调用，所以与其它硬件调度 DDI 一起只在 HwSch = 1 时挂表。
-DXGKDDI_SUSPENDCONTEXT RkgDxgkSuspendContext;  // DXGKARG_SUSPENDCONTEXT：句柄 + 挂起栅栏；返返回 STATUS_SUCCESS / STATUS_PENDING
+DXGKDDI_SUSPENDCONTEXT RkgDxgkSuspendContext;  // DXGKARG_SUSPENDCONTEXT：句柄 + 挂起栅栏；返回 STATUS_SUCCESS / STATUS_PENDING
 DXGKDDI_RESUMECONTEXT  RkgDxgkResumeContext;   // DXGKARG_RESUMECONTEXT：句柄；清挂起标记并叫醒调度线程
 
 // hwq.c：报 DXGK_INTERRUPT_SUSPEND_CONTEXT_COMPLETED [SDK: shared/d3dkmddi.h]，走 RkgNotifyInterrupt 的同步例程。
@@ -1586,8 +1586,8 @@ DXGKDDI_RESUMEHWENGINE RkgDxgkResumeHwEngine;  // DXGKARG_RESUMEHWENGINE：恢�
 // ---- 内核提交的栅栏（hwq.c 的 DDI 入口；判定与记录格式在 hwq_calc.c，执行在 paging.c） -----------------------
 // SignalMonitoredFence（PASSIVE）[SDK: shared/d3dkmddi.h 的 DXGKDDI_SIGNALMONITOREDFENCE]。签名只有上下文与入参，没有适配器句柄——设备从
 // RKG_CONTEXT 取。判定用 RkgHwqFencePlan；通过后把记录与 8 字节令牌追加到入参的当前位置并前移（与 BuildPagingBuffer
-// 的约定相同），系统照前移后的缓冲长度提交。缓冲不足返返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER，由系统换更大的缓冲重调；
-// 其余拒绝返返回 STATUS_INVALID_PARAMETER 并写原因。槽位在 2.5 接口块，与其它硬件调度 DDI 一起只在 HwSch = 1 时挂表。
+// 的约定相同），系统照前移后的缓冲长度提交。缓冲不足返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER，由系统换更大的缓冲重调；
+// 其余拒绝返回 STATUS_INVALID_PARAMETER 并写原因。槽位在 2.5 接口块，与其它硬件调度 DDI 一起只在 HwSch = 1 时挂表。
 DXGKDDI_SIGNALMONITOREDFENCE RkgDxgkSignalMonitoredFence;
 
 // ---- 调度日志（hwq.c 的 DDI 与条目写入；group.c 在 SchedLock 下报状态变化） ------------------------------
@@ -1595,7 +1595,7 @@ DXGKDDI_SIGNALMONITOREDFENCE RkgDxgkSignalMonitoredFence;
 // 系统解除缓冲时用条目数 0、CPU VA 为空调一次（适配器拆除，早于 StopDevice）；此后驱动不再写这块内存。
 DXGKDDI_SETSCHEDULINGLOGBUFFER RkgDxgkSetSchedulingLogBuffer;
 // hwq.c：清掉引擎上的缓冲记录，并把各组的日志去重状态复位，此后 RkgHwqSchedLogGroupState 不写。
-// 解除 DDI 与停设备的防御清除共用；SchedLock 下做。返返回 TRUE 表示调用前绑着缓冲，Out 收调用前的记录供调用者写日志行。
+// 解除 DDI 与停设备的防御清除共用；SchedLock 下做。返回 TRUE 表示调用前绑着缓冲，Out 收调用前的记录供调用者写日志行。
 BOOLEAN RkgHwqSchedLogRelease(_In_ PRKG_ENGINE Eng, _Out_opt_ RKG_HWQ_SCHED_LOG_BOUND *Out);
 // 写一个去重后的组状态。调用者持 SchedLock；未设缓冲、非 WDDM 组、没有内核上下文句柄或状态未变时不写。
 // 时间取 RkgEngineReadTimestamp；命中 InterruptEntry 时经 RkgNotifyInterrupt 报 SCHEDULING_LOG_INTERRUPT。

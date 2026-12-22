@@ -159,7 +159,7 @@ RkgResetLockCtl (PRKG_ENGINE Eng)
     if (KeReadStateEvent(&Eng->StopEvent) != 0) {
       return FALSE;
     }
-    // RkgLockAcquireTimeout 返返回 BOOLEAN；超时后继续下一轮，唯一退出条件 = StopEvent 置位
+    // RkgLockAcquireTimeout 返回 BOOLEAN；超时后继续下一轮，唯一退出条件 = StopEvent 置位
     if (RkgLockAcquireTimeout(&Eng->Dev->CtlLock, &Timeout)) {
       return TRUE;
     }
@@ -191,7 +191,7 @@ RkgTdrSoftResetFailArmed (PGPU_DEVICE Dev)
 // 调用者持 HwGate 独占，引擎已是 RESETTING，JOB/MMU 中断已屏蔽；Failed 为 TRUE 表示调用者判定硬件不可用（只做 ②③⑤⑦）。
 // *Stage 每做完一步写一次步骤号（2..7）；*FailedOut 在失败一确定时就写 TRUE，之后的步骤与别处的判定（vmgate.h 的
 // RkgVmHwDecide、RkgVmReleaseAllAs 是否放延迟链）读到的就是当时的结果，不必等本函数返回。三个出参都可以给 NULL。
-// 返返回 TRUE = 复位失败（引擎应进 LOST）。
+// 返回 TRUE = 复位失败（引擎应进 LOST）。
 _Use_decl_annotations_
 BOOLEAN
 RkgResetSteps (PRKG_ENGINE Eng, ULONG Reason, BOOLEAN Failed, BOOLEAN HardRetry, PULONG Stage, PULONG HardReset,

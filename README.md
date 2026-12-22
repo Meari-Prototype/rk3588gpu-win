@@ -11,7 +11,7 @@
 | 项目 | 内容 |
 |---|---|
 | 开发板 | Radxa ROCK 5T |
-| 操作系统 | Windows 11 IoT 企业版 LTSC 2024 ARM64（版本 26100） |
+| 操作系统 | Windows 11 IoT 企业版 LTSC 2024 ARM64（版本 26100）；Windows 11 专业版 26H2 ARM64（版本 26300） |
 | UEFI 固件 | 上游 [edk2-porting/edk2-rk3588](https://github.com/edk2-porting/edk2-rk3588)；相关 PR 合并前，ROCK 5T 须使用维护者 fork 的 [`rock5t-gpu-win`](https://github.com/Meari-Prototype/edk2-rk3588/tree/rock5t-gpu-win) 分支自行构建，它是 `rock5t`（[#293](https://github.com/edk2-porting/edk2-rk3588/pull/293)）与 [#292](https://github.com/edk2-porting/edk2-rk3588/pull/292) 内存映射、[#291](https://github.com/edk2-porting/edk2-rk3588/pull/291) I2S0 MCLK、[#295](https://github.com/edk2-porting/edk2-rk3588/pull/295) 温控与 ROCK 5T 温控启用、FUSB302、RK806 关机断电的合并（编号均为 edk2-porting/edk2-rk3588 的 PR）。风扇在 4 ms 周期下低档不转，见 issue [#294](https://github.com/edk2-porting/edk2-rk3588/issues/294) |
 | 社区驱动补丁 | 上游 [worproject/Rockchip-Windows-Drivers](https://github.com/worproject/Rockchip-Windows-Drivers)；补丁合并前使用维护者 fork 的 [`rock5t`](https://github.com/Meari-Prototype/Rockchip-Windows-Drivers/tree/rock5t) 分支，它在上游 master 上合并了 `csaudiork3x` 的 HDMI 插孔（[#64](https://github.com/worproject/Rockchip-Windows-Drivers/pull/64)）、DP0 音频（SPDIF_TX2，[#65](https://github.com/worproject/Rockchip-Windows-Drivers/pull/65)）、`pl330dma` 的外设请求号（[#66](https://github.com/worproject/Rockchip-Windows-Drivers/pull/66)）、`rk3xi2c` 的 DPC 修复（[#67](https://github.com/worproject/Rockchip-Windows-Drivers/pull/67)）与 `rk3588tsadc`（[#63](https://github.com/worproject/Rockchip-Windows-Drivers/pull/63)），括号里是各项单独提交给 worproject/Rockchip-Windows-Drivers 的 PR |
 | 图形与计算接口 | D3D9、D3D10、D3D11、D3D12、Vulkan 1.4、OpenGL 4.6、OpenCL 3.0 |
@@ -249,7 +249,7 @@
 
 - 本项目开发板第一个 HDMI 口 +5V 的二极管开路：这是这一块开发板的硬件损坏，不是驱动的限制。HDMI 采集器 Linkr 接第一个口时热插拔一直为低，第一个口上要用 Linkr 换线、断开接收端 EDID 的几项测试因此没有运行。
 - 手上只有两台显示器：目标 2 进出拓扑的一组（`dp-move`）要三台同时出图，没有运行；多平面完成上报的第 9 条要单独关掉第一个口的显示器，没有运行。
-- 开发板装的是 Windows 11 IoT 企业版 LTSC，缺商店组件与相应许可：Edge 播 HEVC 要的商店扩展、"电影和电视"与 Game Bar 都没有，系统的 MPEG-2 解码 MFT 激活失败（`0xc004f011`）；用到它们的应用测试判跳过。
+- 开发板的 Windows 11 IoT 企业版 LTSC（26100）系统缺少商店组件与相应许可：Edge 播放 HEVC 所需的商店扩展、"电影和电视"与 Game Bar 都没有，系统的 MPEG-2 解码 MFT 激活失败（`0xc004f011`）；使用这些组件的应用测试记为跳过。
 
 ## 开关
 
@@ -467,7 +467,15 @@ mesa 源码不在本仓库中，维护在派生仓库 [rk3588gpu-mesa](https://g
 
 2. 重启开发板。
 3. 取得驱动包：从 [GitHub Releases](https://github.com/Meari-Prototype/rk3588gpu-win/releases) 下载发布版，或按[构建](#构建)一节自行生成；把驱动包复制到开发板。
-4. 运行安装脚本：
+4. 首次安装时，先放入测试 ACPI 表并装入内核驱动；升级与回退时跳过这一步。
+
+   ```
+   pwsh -File <驱动包>\install-gpu.ps1
+   ```
+
+   输出末行是 `RESULT: OK`，并打印 `REBOOT REQUIRED`。重启开发板进入 Windows，设备管理器中出现 `RK3588 GPU`。
+
+5. 运行安装脚本：
 
    ```
    pwsh -File <驱动包>\install-resident.ps1
@@ -475,13 +483,13 @@ mesa 源码不在本仓库中，维护在派生仓库 [rk3588gpu-mesa](https://g
 
    首次安装、升级与回退都使用此命令。
 
-5. 查看输出末行：
+6. 查看输出末行：
    - `RESULT: OK`：安装完成。
-   - `RESULT: REBOOT PENDING (exit 3010)`：重启开发板。
+   - `RESULT: REBOOT PENDING (exit 3010)`：重启开发板，再运行一次第 5 步。
 
 详细说明见 [docs/install/setup/README.md](docs/install/setup/README.md) 与 [tools/README.md](tools/README.md) 第 3.1 节。
 
-> 注意：在全新系统上首次安装时，先运行 `install-gpu.ps1 -Variant wddm` 并重启，以放入测试 ACPI 表。安装完成后，按安装脚本输出的提示，在桌面会话中设置一次显示拓扑。从全新系统开始的完整顺序未核实。
+> 注意：需要改变多台显示器的排列时，按安装脚本输出的提示，在桌面会话中设置一次显示拓扑。
 
 ## 恢复
 

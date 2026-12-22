@@ -26,7 +26,7 @@ paths:
 - 运行 `pwsh -NoProfile -File tools\new-test-cert.ps1` 准备开发包证书：若 `Cert:\CurrentUser\My` 中尚无该主题的代码签名证书，脚本调用 `New-SelfSignedCertificate -Type CodeSigningCert` 建一张并打印指纹；若已存在，脚本只打印现有证书的指纹，不重复创建。
 - 发布包证书用 `-Subject` 建一次：`pwsh -NoProfile -File tools\new-test-cert.ps1 -Subject 'CN=rk3588gpu-win release test'`。只在本机建一次，之后 `-Release` 组包直接用它。
 - `tools\new-test-cert.ps1` 不触碰任何信任存储（不写入 `LocalMachine`、`Root` 或 `TrustedPublisher`）。
-- 证书主题由组包脚本按是否 `-Release` 选择；主题不符时组包停在找证书这一步。
+- 证书主题由组包脚本按是否 `-Release` 选择，并经 `-CertSubject` 传给 `idd\build.ps1`，整包仅使用一张证书；主题不符时，组包在查找证书的步骤停止。
 - 包里的 `.cer` 是公钥部分，文件名两种包相同（`rock5t-driver-test.cer`），安装脚本按包根的 `.cer` 临时信任，不区分主题。
 
 ## 怎样签
@@ -57,7 +57,9 @@ paths:
 ## 板上怎样信任
 
 - 开发板要开测试签名：`bcdedit /set testsigning on`，然后重启。
-- 装驱动时脚本把包里的 `.cer` 临时加进 `LocalMachine\Root` 与 `TrustedPublisher`，装完在 `finally` 里删掉（`tools/install-gpu.ps1`）。
+- 安装驱动时，脚本把包内的 `.cer` 临时加入 `LocalMachine\Root` 与 `TrustedPublisher`，安装完成后在 `finally` 中删除。`tools/install-gpu.ps1`、`tools/uninstall-gpu.ps1`（`-Rollback`）、`tools/install-regpeek.ps1` 与 `idd/install-idd.ps1` 使用同一对函数 `Add-TestCertTrust` 与 `Remove-TestCertTrust`。
+- 仅删除自己加入的证书：安装之前已在存储中的证书保持不变，日志写 `test certificate already in <存储>: left as it is`。别的驱动可能用同一张证书签名，用户也可能已自行信任它。
+- 安装过程中断电时，证书会留在存储中。下一次安装将其视为原有证书，不予删除；由[完整卸载](../../setup/uninstall/README.md)删除。
 - 测试签名模式本身不要求证书留在受信根：证书删掉之后驱动照样加载。
 - 没开测试签名时，安装脚本直接停，并提示 `bcdedit /set testsigning on`。
 
@@ -68,7 +70,7 @@ paths:
 | 正式签名与认证流程 | 本项目不实施；包只做测试签名 |
 | INF 装哪些文件、注册哪些值 | [INF 与用户态驱动注册](../inf/README.md) |
 | 装包、临时信任证书、回退的步骤 | [首次安装](../../setup/first-install/README.md)、[常驻安装与升级](../../setup/resident/README.md) |
-| 虚拟显示器驱动包的签名 | `idd\build.ps1`，同一张证书签它的 `.dll` 与 `.cat` |
+| 虚拟显示器驱动包的签名 | `idd\build.ps1`，使用 `-CertSubject` 指定的证书签名其 `.dll` 与 `.cat`；单独运行时缺省使用开发包证书 |
 
 ## 代码位置
 

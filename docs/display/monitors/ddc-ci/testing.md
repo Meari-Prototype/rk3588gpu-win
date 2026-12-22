@@ -57,7 +57,7 @@ pwsh -NoProfile -File test\run-disp.ps1
    - 每台显示器一行；返回能力串的显示器，能力串以 `(` 开头。
    - 内核日志有对应端口的 `disp.ddcci:` 事务行，形如 `port 1 addr 0x6e (bus address 0x37) write len 6 ok (…)`；不支持 DDC/CI 的显示器，脚本行写 Win32 错误码，内核日志写出端口、地址、方向、长度与在第几个字节未收到应答，例如 `port 0 addr 0x6e write len 6 failed at byte 0: the address byte 0x6e (bus address 0x37, write) was not acknowledged (status 0xc01e0581, …)`。
    - 没有 `the address is not MCCS` 行；系统送来的地址参数若出现该行，按行里的 `addr` 取值核对 [design.md](design.md) 的"地址参数"一节。
-   - 接口查询日志有 `ddi: QueryInterface {2564aa4f-dddb-4495-b497-6ad4a84163d7} (I2C) version 1 size 48 uid 0x0 -> 0x00000000`（系统取第 2 版时 GUID 与名字换成 `15cca904-...`、`I2C v2`、`version 2 size 56`）。
+   - 接口查询日志有 `ddi: QueryInterface {2564aa4f-dddb-4495-b497-6ad4a84163d7} (I2C) version 1 size 48 uid 0xffffffff -> 0x00000000`。系统先取第 2 版时，前面另有一行 `I2C v2` 返回 `0xc00000bb`，属正常。
 5. 之后重启 GPU 设备一次，判两个口的 EDID 读取与校验通过、纯色判读通过（引脚已切回）。
 
 ## 脚本输出的判读

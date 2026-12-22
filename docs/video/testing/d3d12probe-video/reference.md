@@ -114,7 +114,7 @@ level 写 SDK 的 `D3D12_VIDEO_ENCODER_LEVELS_H264`、`_HEVC` 枚举值（表的
 | `vpure_own_adapter` | 类型位"支持渲染"：`"RK3588 GPU"`、`0x50434b52` → 是；`"NVIDIA GeForce RTX 4070 SUPER"`、`0x10de` → 否；`"RK3588 GPU"`、`0x10de` → 否；空说明、`0x50434b52` → 否；`"RK3588 GPU"`、`0x50434b52`、类型位另带"间接显示" → 否；开发板实测的 GPU 适配器 `"RK3588 Mali-G610 GPU (WDDM render-only)"`、`0x50434b52`、类型位 `0x010b` → 是；开发板实测的虚拟显示器（说明与厂商号同 GPU）类型位 `0x0342` → 否；INF 现行的说明 `"RK3588 Mali-G610 GPU"`、`0x50434b52`，GPU 类型位 `0x030b`（驱动包 30.0.1120.4 的开发板实测值）→ 是，虚拟显示器类型位 `0x0342` → 否；电脑实测的 `"NVIDIA GeForce RTX 4070 SUPER"`、`0x10de`、类型位 `0x031b` → 否 |
 | `vpure_expect` | （报出/没报出）×（`on`/`off`/没给）：报出 + `on` → 通过；报出 + `off` → 失败；报出 + 没给 → 仍然核；没报出 + `on` → 失败；没报出 + `off` → 通过；没报出 + 没给 → 不判 |
 | `vpure_luid` | `"0:146f4"`、`"0x00000000:0x000146f4"` → 高 0、低 `0x146f4`；`"146f4"`、`"0:"`、`"0:xyz"` → 参数错误 |
-| `vpure_decode_plan` | 本驱动的解码计划：十八个 profile、二十一个 profile/格式对，逐行与独立写出的表比（H.264、HEVC 两行、VP9 两行、AV1 两种格式、五种 MPEG 与 VP8、MJPEG 与 JPEG 各三行且 4:2:2 另收 YUY2，以及各行的期望来源：`-expect-*` 或视频单元 `VDPU381`、`VDPU121`、`RKJPEGD`） |
+| `vpure_decode_plan` | 本驱动的解码计划：十八个 profile、二十一个 profile/格式对，逐行与独立写出的表比（H.264、HEVC 两行、VP9 两行、AV1 两种格式、五种 MPEG 与 VP8、MJPEG 与 JPEG 各三行且 4:2:2 另收 YUY2，以及各行的期望来源：`-expect-*`、视频单元 `VDPU381`、`VDPU121`、`RKJPEGD`，MPEG-1 一行始终不报告） |
 | `vpure_vcaps_seen` | `-vcaps` 解码一项的记数：按开发板实测的回答（十八个 profile、二十一对，正好是计划的二十一行）逐对记 → 二十一行都记为报出、计划外 0 对、名单为空；再记 HEVC Main 报 `DXGI_FORMAT_UNKNOWN`（格式号 0，枚举里"未指定"的取值）与一个不在 SDK 名表里的 GUID 报 NV12 → 两对都记为计划外、计数 2、计划内的标记不变 |
 | `vpure_level` | level 枚举 → `level_idc`：H.264 0→10、1→11、16→52、19→62；HEVC 0→30、5→120、10→180、12→186。按尺寸取最小 level（30/1）：H.264 1920×1080 → 11（4）、4096×2304 → 16（5.2）；HEVC 1920×1080 → 5（4）、4096×2304 → 10（6）。H.264 按表 A-1 的 MaxFS、MaxMBPS 与 sqrt(8×MaxFS)，不取 1b；HEVC 宽高先按 8 对齐，按表 A.8 的 MaxLumaPs 与表 A.9 Main 档次的 MaxLumaSr |
 | `vpure_subresource` | NV12 数组 17 层、1 级 mip，子资源号 = `MipSlice + ArraySlice × MipLevels + PlaneSlice × MipLevels × ArraySize`：层 0、5、16 的平面 0 → 0、5、16，平面 1 → 17、22、33 |
@@ -213,7 +213,7 @@ DDI 号取自 WDK 的 `d3d12umddi.h`。DDI 一栏写"无"的三项（`DECODER_HE
 | 行（`test=<项名>` 之后） | 说明 |
 |---|---|
 | `profile=<名> reported=<0/1>` | 别家显卡：profile 在 `DECODE_PROFILES` 里有没有 |
-| `profile=<名> reported=<0/1> expect=<on/off/none 或 VDPU381:on/off/none> judge=<pass/fail/check/skip>` | 本驱动的适配器：按 `-expect-*` 判；VP9 两项按视频单元推，写 `VDPU381:<期望>` |
+| `profile=<名> reported=<0/1> expect=<on/off/none 或 VDPU381:on/off/none> judge=<pass/fail/check/skip>` | 本驱动的适配器：按 `-expect-*` 判；VP9 两项按视频单元推，写 `VDPU381:<期望>`；`-vcaps` 计划中的 MPEG-1 始终不应报告，写 `never:off` |
 | `segment=<段名> size=<宽>x<高> format=<NV12/P010> tex_height=<纹理高> frames=<提交解码的帧数> compared=<比过输出的帧数> pass=<与向量相同的帧数> first_mismatch=<第一处不符或 none>[ broken=<原因>]` | 每段一行。`size` 是解码尺寸（编码宽高；AV1 取这一段提交帧的最大宽高），`tex_height` 在 `DECODE_SUPPORT` 要求高度按 32 对齐时是对齐后的高。`first_mismatch` 的写法：CRC32 一类 `frame=<解码序号> layer=<层> crc=0x... want=0x...`（HEVC 另有 `poc=`，VP9 的 `show_existing_frame` 帧另有 `show_existing`）；AV1 `frame=<解码序号> display=<显示序号> layer=<层> md5=<32 位十六进制> want=<...>`。`broken=` 是探针自己的数据不成立（码流解析失败、表面号越界、向量缺这一帧） |
 | `segment=<段名> skip=<decode_support/reference_only_required> size=<宽>x<高> support=0x... config=0x... tier=<n>` | 这一段的尺寸在 `DECODE_SUPPORT` 里没有置 `SUPPORTED`，或要求 `REFERENCE_ONLY_ALLOCATIONS_REQUIRED` |
 | `segment=<段名> size=<宽>x<高> support=0x... config=0x... tier=<n> step=<哪一步> hr=0x...` | 打开解码会话时某一步失败（第 8 节的步名） |
@@ -525,7 +525,7 @@ int     d12v_h264_walk(const uint8_t *data, size_t bytes, UINT layers, D12V_H264
 
 ## 14. `-vdeclegacy`
 
-二十九项（`vleg_profiles`、九次运行的九项、VP8 十八段各一项、`vleg_counters`）。项名是 `vleg_` 加运行名或段名；运行名取解码探针的运行表（`vleg_mpeg2-matrixbench-both` 与 `vleg_mpeg1-zelda-both` 各用 `mpeg2-matrixbench` 与 `mpeg1-zelda` 的码流，profile 是 `MPEG1_AND_MPEG2`）。做法见 [design.md](design.md) 的"`-vdec`"一节（公共解码路径）与 [vdecprobe 的测试](../vdecprobe/testing.md)。
+二十九项（`vleg_profiles`、九次运行的九项、VP8 十八段各一项、`vleg_counters`）。项名是 `vleg_` 加运行名或段名；运行名取解码探针的运行表（`vleg_mpeg2-matrixbench-both` 与 `vleg_mpeg1-zelda-both` 各用 `mpeg2-matrixbench` 与 `mpeg1-zelda` 的码流，profile 是 `MPEG1_AND_MPEG2`；`vleg_mpeg1-japad` 的 profile 也是 `MPEG1_AND_MPEG2`；`vleg_mpeg1-zelda` 使用 MPEG-1 的 profile，在本驱动上记为 `SKIP reason=profile_not_reported`）。做法见 [design.md](design.md) 的"`-vdec`"一节（公共解码路径）与 [vdecprobe 的测试](../vdecprobe/testing.md)。
 
 MPEG-2 与 MPEG-4 Part 2 的图像参数由解码探针的公共宿主按 D3D11 一路的写法填出（MPEG-2 的去块输出号为 0，MPEG-4 为当前表面号）。D3D12 运行时在 `DecodeFrame` 里把去块输出号不是 `0xFFFF`、或去块与后处理位置位的图像参数判为要求后处理，不把这一帧交给驱动，关命令表返回 `E_INVALIDARG`。本组在交出之前按 D3D11On12 改写同一结构的做法改写这几项：去块输出号写 `0xFFFF`，清 `bPicDeblocked` 的 `0x2C` 三位与 `bPicOBMC`、`bPicBinPB`（MPEG-2），清 `unPicPostProc`（MPEG-4）[参考: ext-src/D3D12TranslationLayer/src/VideoDecode.cpp:697-728]。驱动不读这几项，解出的结果不变。运行时的规则见[旧格式与 JPEG 解码的设计](../../d3d12-video/legacy/design.md)的"运行时对图像参数中后处理项的核对"。
 

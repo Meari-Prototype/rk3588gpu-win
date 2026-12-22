@@ -41,7 +41,7 @@
 // ---- 开关 -------------------------------------------------------------------------------------------------------------
 
 // 开关归一。QueryOk = 注册表查询是否成功（0 = 没有这个值、类型不对或键打不开），Value = 原值。
-// 查询不成功按缺省开（RKG_PV_ON）处理；查询成功时 0 为关，非 0 为开。返返回值只有 RKG_PV_OFF 与 RKG_PV_ON。
+// 查询不成功按缺省开（RKG_PV_ON）处理；查询成功时 0 为关，非 0 为开。返回值只有 RKG_PV_OFF 与 RKG_PV_ON。
 static __inline uint32_t
 RkgPvParseSwitch (uint32_t QueryOk, uint32_t Value)
 {
@@ -132,7 +132,7 @@ RkgPvFirstLog (int32_t Seen, uint32_t Slot)
 
 // 建设备时给不给管理员位（RKG_DEVICE.IsAdmin，诊断 Escape 据此放行）。TokenAdmin = RkgCallerIsElevatedAdmin 的结果。
 // 虚拟机进程一律不给：来宾进程的调用在宿主的 vmmem 上下文里执行，主令牌是宿主的，令牌判定会把来宾进程当成管理员。
-// 非虚拟机进程原样返回令牌判定——本限制只收紧，不放宽。返返回值只有 0 与 1。
+// 非虚拟机进程原样返回令牌判定——本限制只收紧，不放宽。返回值只有 0 与 1。
 static __inline int
 RkgPvAdminGranted (uint32_t ProcClass, uint32_t TokenAdmin)
 {
@@ -179,7 +179,7 @@ RkgPvSvmdReject (uint32_t HaveWorker, uint32_t WorkerKnown, uint32_t WorkerClass
 }
 
 // 由进程对象取所属虚拟机记录的判定（Escape 限制、故障归属、退出清理共用的这一个入口）。返回 0 = 记录可用，
-// 1 = 判不出。判不出的四种情形落在同一个返返回值：不是虚拟机进程、来宾对象没有登记到工作者进程对象、登记到的
+// 1 = 判不出。判不出的四种情形落在同一个返回值：不是虚拟机进程、来宾对象没有登记到工作者进程对象、登记到的
 // 对象不是工作者进程、工作者进程没有 SetVirtualMachineData 写下的记录。工作者进程已销毁不在其中：来宾对象持
 // 工作者对象的引用，记录收下之后不变，销毁之后照样可读（生存期规则见 RkgPvVmLifeAction）。
 //   GuestIsVm      = 进程对象的 VmProcess 非 0
@@ -251,7 +251,7 @@ RkgPvEscSecureAction (uint32_t CallerSecure, uint32_t KnownEsc)
 #define RKG_PV_KNOWNESC_BUILDTEST_CMDBUF      3u   // D3DDDI_DRIVERESCAPETYPE_BUILDTESTCOMMANDBUFFER（WDDM 3.2 起）
 #define RKG_PV_KNOWNESC_COUNT                 4u
 
-// DriverKnownEscape 私有数据开头的类型字段在不在四种之内。四种与越界值都返返回 STATUS_NOT_SUPPORTED，
+// DriverKnownEscape 私有数据开头的类型字段在不在四种之内。四种与越界值都返回 STATUS_NOT_SUPPORTED，
 // 这个判定只区分日志写法：越界值在日志里点明，便于核对系统将来新增的类型。
 static __inline int
 RkgPvKnownEscTypeKnown (uint32_t Type)
@@ -259,7 +259,7 @@ RkgPvKnownEscTypeKnown (uint32_t Type)
   return (Type < RKG_PV_KNOWNESC_COUNT) ? 1 : 0;
 }
 
-// DriverKnownEscape 的私有数据够不够读出类型字段（开头一个 32 位值）。不够时同样返返回 STATUS_NOT_SUPPORTED，
+// DriverKnownEscape 的私有数据够不够读出类型字段（开头一个 32 位值）。不够时同样返回 STATUS_NOT_SUPPORTED，
 // 日志写 type short 与长度，不猜类型。
 static __inline int
 RkgPvKnownEscHaveType (uint32_t DataSize)
@@ -469,7 +469,7 @@ RkgPvVmGroupTermKind (uint32_t State0, uint32_t LeftOnSlot)
 // 不改来宾里的指针，也不放来宾的引用；来宾进程销毁时自己在工作者对象的 ProcessLock 内摘链。
 // 无外部参考：dxgkrnl 不规定驱动内部进程对象的生存期（docs/virtualization/kmd-pv/fault-cleanup/design.md），
 // 写法按 Windows 内核对象引用计数的常规做法（谁取的引用由谁放）。
-// 本函数回答四种事件各做哪些动作（RKG_PV_LIFE_A_* 位图）。paging.c 的四处按返返回值动作，主机单测按三种销毁次序
+// 本函数回答四种事件各做哪些动作（RKG_PV_LIFE_A_* 位图）。paging.c 的四处按返回值动作，主机单测按三种销毁次序
 // 模拟引用计数。
 //   GUEST_REGISTER：来宾 CreateProcess。WorkerLive = 工作者对象的 Magic 仍是活值（在它的 ProcessLock 内读）。
 //   WORKER_CLEANUP：工作者 DestroyProcess 扫到一个仍登记的来宾。GuestLive = 来宾的 Magic 仍是活值（来宾还没进入

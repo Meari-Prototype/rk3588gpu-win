@@ -71,7 +71,7 @@ RkgBstorEntryNew (VOID)
  * 入参：hDriverAllocation = CreateAllocation 回的句柄，pBackingStore = 节对象的系统空间视图。
  * 次序：系统有没有打开特性 → 入参 → 地址 → 句柄（本驱动的共享分配、还没销毁）→ 记地址、挂链、写日志。
  * 同一分配可以再调一次（让出并丢弃提交之后 Reclaim 重新提交，系统以新地址再调）；这时覆盖记下的地址、不另建节点。
- * 返返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（参数不合格）/ NO_MEMORY（链节点分不到）。 */
+ * 返回 SUCCESS / NOT_SUPPORTED（特性没打开）/ INVALID_PARAMETER（参数不合格）/ NO_MEMORY（链节点分不到）。 */
 NTSTATUS APIENTRY
 RkgDxgkSetAllocationBackingStore (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETALLOCATIONBACKINGSTORE pArgs)
 {
@@ -331,11 +331,11 @@ RkgBstorViewRead (const RKG_BSTOR_VIEW *View, ULONG64 Offset, PVOID Dst, ULONG B
 
 // 锁住视图的一段并把这些页映射一份到系统空间。参数核对与 RkgBstorViewRead 相同，判定次序：
 //   1. 两项清 NULL（失败时调用方看到的就是没有锁住）；
-//   2. IoAllocateMdl 建一个描述这一段的 MDL，分不到返返回 STATUS_INSUFFICIENT_RESOURCES；
+//   2. IoAllocateMdl 建一个描述这一段的 MDL，分不到返回 STATUS_INSUFFICIENT_RESOURCES；
 //   3. __try 里 MmProbeAndLockPages(KernelMode, IoWriteAccess)：页不支持所请求的操作（含视图已经解除）时抛异常，接住、
 //      释放 MDL、回异常码。视图可分页，须在至多 APC_LEVEL 调用（持 Bstor.Lock 时满足）；
 //   4. MmMapLockedPagesSpecifyCache(MmCached, BugCheckOnFailure = FALSE, NormalPagePriority | MdlMappingNoExecute)：
-//      说明页要求 BugCheckOnFailure 传 FALSE、映射不了返回 NULL；映射不了时解锁、释放 MDL、返返回 STATUS_INSUFFICIENT_RESOURCES；
+//      说明页要求 BugCheckOnFailure 传 FALSE、映射不了返回 NULL；映射不了时解锁、释放 MDL、返回 STATUS_INSUFFICIENT_RESOURCES；
 //   5. 填 Lk 返回。每条失败路径按反序收回已经取到的资源。
 // 说明页写明 MmProbeAndLockPages 建起的 MDL 由 MmUnlockPages 顺带放掉映射（nf-wdm-mmgetsystemaddressformdlsafe.md 的
 //   "remarks"），也写明 MmUnmapLockedPages 可以解除 MmMapLockedPagesSpecifyCache 建的映射（nf-wdm-mmunmaplockedpages.md）；
@@ -397,7 +397,7 @@ RkgBstorViewUnlockRange (RKG_BSTOR_LOCKED *Lk)
   Lk->Mdl = NULL;
 }
 
-// 写：1. Src 为空返返回 STATUS_INVALID_PARAMETER；2. 按同一段做核对读（视图还映射着、这几页可读），读不全返回它的失败码；
+// 写：1. Src 为空返回 STATUS_INVALID_PARAMETER；2. 按同一段做核对读（视图还映射着、这几页可读），读不全返回它的失败码；
 // 3. 锁住这几页，失败时一个字节也不写、*Done 返回 0；4. 只经锁住页的映射写；5. 解除映射、解锁、释放 MDL，*Done 回写入的
 // 字节数。
 _Use_decl_annotations_

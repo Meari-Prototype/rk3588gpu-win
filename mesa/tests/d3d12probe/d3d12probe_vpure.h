@@ -91,8 +91,9 @@ enum {
    /* 解码计划里没有开关的格式：报不报由所在视频单元决定（d3d12probe_video.h 的
     * d12v_plan_expect，规则同公共层 VideoCaps.h 的 CodecNodeAvailable）。 */
    D12V_EXP_UNIT_VDPU381 = -2, /* VP9：VDPU381 有节点，且 VIDEO_STATE 的 VideoEnable 与 Running 为 1 */
-   D12V_EXP_UNIT_VDPU121 = -3, /* 五种 MPEG 与 VP8：VDPU121 有节点 */
-   D12V_EXP_UNIT_RKJPEGD = -4  /* MJPEG 与 JPEG：RKJPEGD 有节点 */
+   D12V_EXP_UNIT_VDPU121 = -3, /* 四种 MPEG 与 VP8：VDPU121 有节点 */
+   D12V_EXP_UNIT_RKJPEGD = -4, /* MJPEG 与 JPEG：RKJPEGD 有节点 */
+   D12V_EXP_NEVER = -5         /* MPEG-1：D3D12 没有定义，本驱动在 D3D12 一侧始终不报告 */
 };
 #define D12V_EXPECT_NONE (-1)
 
@@ -209,8 +210,8 @@ typedef struct D12V_PROFILE_NAME {
    const char *name;
 } D12V_PROFILE_NAME;
 
-/* D3D12 没有单独的 MPEG-1 profile：驱动按 DXVA 的 MPEG1_VLD 报这一行（公共层 VideoCaps.h 的
- * PROFILE_TABLE），值照 SDK um\d3d11.h 的 D3D11_DECODER_PROFILE_MPEG1_VLD 本地固化。 */
+/* D3D12 没有单独的 MPEG-1 profile：本驱动在 D3D12 一侧不报告它（公共层 VideoCaps.h 的
+ * ProfilePlanForD3d12；报告时新的 D3D12 运行时不返回视频设备），D3D11 一侧仍报告。值按 SDK um\d3d11.h 的 D3D11_DECODER_PROFILE_MPEG1_VLD 本地固化。 */
 static const GUID d12v_profile_mpeg1_vld = { 0x6f3ec719u, 0x3735u, 0x42ccu,
                                              { 0x80u, 0x63u, 0x65u, 0xccu, 0x3cu, 0xb3u, 0x66u, 0x16u } };
 
@@ -309,7 +310,7 @@ d12v_pure_format_name(DXGI_FORMAT f)
  * 与 D3D11 视频解码同一份计划（公共层 src\rockchip\vcore\VideoCaps.h 的 PROFILE_TABLE）：
  * 十八个 profile、二十二个 profile/格式对。D3D11 的 DXVA GUID 与 D3D12 的
  * D3D12_VIDEO_DECODE_PROFILE_* 取值相同；D3D12 没有 MPEG-1 的具名 profile，那一行取
- * DXVA_ModeMPEG1_VLD 的 GUID。expect 是决定这一格式报不报的 -expect-* 下标，没有开关的格式
+ * DXVA_ModeMPEG1_VLD 的 GUID，期望为不报告（D12V_EXP_NEVER）。expect 是决定这一格式是否应报告的 -expect-* 下标，没有开关的格式
  * 写所在视频单元（D12V_EXP_UNIT_*）。MJPEG 与 JPEG 的 4:2:2 两行另收 YUY2。 */
 typedef struct D12V_DECODE_PLAN {
    const GUID *profile;
@@ -327,7 +328,7 @@ static const D12V_DECODE_PLAN d12v_decode_plan[] = {
    { &D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0, DXGI_FORMAT_NV12, D12V_EXP_AV1 },
    { &D3D12_VIDEO_DECODE_PROFILE_AV1_PROFILE0, DXGI_FORMAT_P010, D12V_EXP_AV1 },
    { &D3D12_VIDEO_DECODE_PROFILE_MPEG2, DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
-   { &d12v_profile_mpeg1_vld, DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
+   { &d12v_profile_mpeg1_vld, DXGI_FORMAT_NV12, D12V_EXP_NEVER },
    { &D3D12_VIDEO_DECODE_PROFILE_MPEG1_AND_MPEG2, DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
    { &D3D12_VIDEO_DECODE_PROFILE_MPEG4PT2_SIMPLE, DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
    { &D3D12_VIDEO_DECODE_PROFILE_MPEG4PT2_ADVSIMPLE_NOGMC, DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
@@ -1840,7 +1841,7 @@ d12v_vpure_decode_plan(char *out, size_t n)
       { "AV1_PROFILE0", DXGI_FORMAT_NV12, D12V_EXP_AV1 },
       { "AV1_PROFILE0", DXGI_FORMAT_P010, D12V_EXP_AV1 },
       { "MPEG2", DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
-      { "MPEG1_VLD", DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
+      { "MPEG1_VLD", DXGI_FORMAT_NV12, D12V_EXP_NEVER },
       { "MPEG1_AND_MPEG2", DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
       { "MPEG4PT2_SIMPLE", DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },
       { "MPEG4PT2_ADVSIMPLE_NOGMC", DXGI_FORMAT_NV12, D12V_EXP_UNIT_VDPU121 },

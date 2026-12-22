@@ -23,7 +23,7 @@
 // RkgEngineStartLocked 无法获得调度线程对象时，置 StopEvent 后按句柄等线程退出再关句柄：不等的话 StartDevice 随后失败、
 // RemoveDevice 释放 Eng 时线程可能还在用它。
 // 温重启的 RkgEngineResume 与挂起失败的回退都在置回 READY 之前调 ExReInitializeRundownProtection：挂起时
-// ExWaitForRundownProtectionRelease 把 rundown 收掉了，不重开则所有入口一直返返回 STATUS_INVALID_DEVICE_STATE。入口放行
+// ExWaitForRundownProtectionRelease 把 rundown 收掉了，不重开则所有入口一直返回 STATUS_INVALID_DEVICE_STATE。入口放行
 // 判定是纯函数 RkgGpuRtpmEntryGate（gpu_rtpm_calc.h；运行时电源断电期间放行只读缓存的入口，其余输入与 pwrsave_calc.c 的
 // RkgPsEntryGate 逐值相同），ENGINE 属性、0xC00 Escape 与 QAI 查询三处共用。运行时电源的恢复在 rundown 已重开时不再重开。
 #include "gpuversion.h"  // GPU_DRIVER_VERSION：驱动版本串（取自 MSBuild 属性 Rk3588GpuVersion，见 gpuversion.h），本文件报告它
@@ -670,7 +670,7 @@ RkgEngineRundownRefused (PRKG_ENGINE Eng, PCSTR Who)
 // ---- DPC 转发钩子与调度线程事件 -----------------------------------------------------------------------------------------
 
 // 第 0 段 DPC（hw.c GpuEvtDpc）在合并 Seen 之后调：引擎不在 OFF 时把 JOB 的全部位（CSG 位 + GLOBAL）、MMU 的 AS 故障位
-// （bit0..15；bit16..31 是 REQ_COMPLETE，不是故障）记进待处理位并唤醒调度线程。返返回 TRUE = 引擎已接收（第 0 段 DPC 不再把
+// （bit0..15；bit16..31 是 REQ_COMPLETE，不是故障）记进待处理位并唤醒调度线程。返回 TRUE = 引擎已接收（第 0 段 DPC 不再把
 // CSG 位当"stage 0 不该有"报警）。GLB_IDLE 应答仍由第 0 段 DPC 做。DISPATCH_LEVEL。
 _Use_decl_annotations_
 BOOLEAN
@@ -756,7 +756,7 @@ RkgEngCtlRefuse (_In_ ULONG Reason, _In_ NTSTATUS St, _In_ ULONG Op, _In_z_ PCST
 NTSTATUS RkgSchedDeferFatalArm(PRKG_ENGINE Eng, ULONG Ms);
 
 // 0xCC0 ENGINE_CTL 的五个子操作，参数校验、引擎状态判定与出参回写只有这一份（escape.c 只转交）：
-//   1 START、2 STOP：取 CtlLock 最多等 timeout_ms，取不到返返回 EBUSY；STOP 有渲染文件且没带 FORCE 返返回 EBUSY。
+//   1 START、2 STOP：取 CtlLock 最多等 timeout_ms，取不到返回 EBUSY；STOP 有渲染文件且没带 FORCE 返回 EBUSY。
 //   3 RESET：只有 READY 引擎可复位；复位流程在调度线程里自己拿 CtlLock，这里不能持着它等，最多等 timeout_ms。
 //   4 FAULT_INJECT：只调 RkgResetRequest(reason)——引擎置 Faulted、停报完成，等 VidSch 的 TDR；reason 回显。
 //   5 DEFER_FATAL：推迟调度线程读到的下一个 CS 致命错误，最多 timeout_ms（1..500，超范围拒绝、不夹取）。
@@ -867,7 +867,7 @@ RkgIo_ENGINE_CTL (_Inout_ PRKG_REQ Req, _Inout_ struct rkgpu_engine_ctl *Args)
   return St;
 }
 
-// ---- IOCTL：DEV_QUERY（panthor_ioctl_dev_query 的分支与返返回值） --------------------------------------------------------
+// ---- IOCTL：DEV_QUERY（panthor_ioctl_dev_query 的分支与返回值） --------------------------------------------------------
 
 // panthor_query_timestamp_info（flags = 0 的老语义：GPU 时间戳 + 偏移 + 频率）。频率是 GPU 一侧的时基 Dev->GpuCntFrq
 // （系统计数器的频率；panthor 报 arch_timer_get_cntfrq()）。它不是 QPC 的频率：虚拟机监控程序下两者不等。
@@ -898,7 +898,7 @@ typedef union _RKG_DEV_QUERY_BUF {
   struct rkgpu_panthor_group_priorities_info  Prio;
 } RKG_DEV_QUERY_BUF;
 
-// 各类应答的最小尺寸（panthor_drv.c 的 PANTHOR_UOBJ_MIN_SIZE）：调用者给的输出区小于它时 UreqSetObj 返返回 EINVAL
+// 各类应答的最小尺寸（panthor_drv.c 的 PANTHOR_UOBJ_MIN_SIZE）：调用者给的输出区小于它时 UreqSetObj 返回 EINVAL
 static ULONG
 RkgDevQueryMinSize (ULONG QueryType)
 {
@@ -913,7 +913,7 @@ RkgDevQueryMinSize (ULONG QueryType)
 // escape.c 的 RKGPU_ESC_PANTHOR_DEV_QUERY 入口（panthor_ioctl_dev_query 的信封语义）：只做请求内的拷入拷出，应答内容、
 // 类型检查与引擎门槛都由 RkgEngineQueryInfo 给出，与 QAI 的 DEV_QUERY 是同一份数据。
 // pointer = 0 只回尺寸；否则写 min(size, 结构长) 字节，其余清 0。时间戳类先按 copy_struct_from_user 读入用户结构：
-// 用户结构比内核长且多出的字节不为 0 时，panthor 返返回 E2BIG，这里照做。
+// 用户结构比内核长且多出的字节不为 0 时，panthor 返回 E2BIG，这里照做。
 _Use_decl_annotations_
 NTSTATUS
 RkgIo_PANTHOR_DEV_QUERY (PRKG_REQ Req, struct rkgpu_panthor_dev_query *Args)

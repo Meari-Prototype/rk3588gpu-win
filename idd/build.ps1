@@ -21,6 +21,8 @@
   a.b.c.d，各段 ≤ 65535；缺省 0.0.<MMdd>.<HHmm>。只写进 INF 的 DriverVer，不传给 MSBuild。
 .PARAMETER Clean
   MSBuild 用 /t:Rebuild 全量重编。
+.PARAMETER CertSubject
+  签名用的测试证书主题，缺省为日常开发包的证书。tools\build.ps1 传入整包使用的主题，发布包因此整包使用同一张证书。
 
 .EXAMPLE
   pwsh -NoProfile -File .\idd\build.ps1
@@ -28,7 +30,8 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
   [string]$Version,
-  [switch]$Clean
+  [switch]$Clean,
+  [string]$CertSubject = 'CN=ROCK5T local driver test'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
@@ -41,7 +44,6 @@ $msbuild  = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBu
 $signtool = "$pkgs\Microsoft.Windows.SDK.CPP.10.0.26100.1\c\bin\10.0.26100.0\x64\signtool.exe"
 $inf2cat  = "$pkgs\Microsoft.Windows.WDK.ARM64.10.0.26100.6584\c\bin\10.0.26100.0\x86\inf2cat.exe"
 $infverif = "$pkgs\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\tools\10.0.26100.0\x64\infverif.exe"   # x64 主机版（ARM64 包里只有 ARM64 版）
-$certSubject = 'CN=ROCK5T local driver test'                            # 与 tools\build.ps1 同一张测试证书
 $utf8 = [Text.UTF8Encoding]::new($false)
 
 $now = Get-Date

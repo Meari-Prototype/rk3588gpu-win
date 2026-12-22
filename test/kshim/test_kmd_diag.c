@@ -733,6 +733,63 @@ static uint32_t DiagOwnerField(const RKG_DISP_LAYER_WIN *Win, uint32_t Owner)
   return (Owner & 3u) << (16u + 2u * Win->PortOffset);
 }
 
+// 系统在 AddDevice 之后取 I2C 接口的规则（dxgkrnl 10.0.26100.9444 的 DpiFdoInitializeFdo 与 10.0.26100.10248 的反汇编）：
+// Feature_I2CInterface_V2 打开时先取第 2 版，成功则大小、版本与三个 DDI 都须合格，否则整个设备以 0xC000000D 失败；
+// 取第 2 版失败时改为查询第 1 版。返回系统这一步的结果。
+static NTSTATUS SystemTakesI2c(PGPU_DEVICE Dev, BOOLEAN FeatureV2, USHORT *Version, DXGK_I2C_INTERFACE_2 *F)
+{
+  static const GUID V1 = { 0x2564AA4Fu, 0xDDDBu, 0x4495u, { 0xB4, 0x97, 0x6A, 0xD4, 0xA8, 0x41, 0x63, 0xD7 } };
+  static const GUID V2 = { 0x15CCA904u, 0x0671u, 0x4876u, { 0x94, 0x13, 0xE3, 0x02, 0xD8, 0x7D, 0x88, 0x7A } };
+  QUERY_INTERFACE   Q;
+
+  memset(&Q, 0, sizeof(Q));
+  memset(F, 0, sizeof(*F));
+  Q.Interface = (PINTERFACE)F;
+  Q.DeviceUid = 0xFFFFFFFFu;
+  *Version = 0;
+  if (FeatureV2) {
+    Q.InterfaceType = &V2;
+    Q.Size = (USHORT)sizeof(DXGK_I2C_INTERFACE_2);
+    Q.Version = DXGK_I2C_INTERFACE_VERSION_2;
+    if (NT_SUCCESS(RkgDxgkQueryInterface(Dev, &Q))) {
+      *Version = 2;
+      return (F->Size == sizeof(DXGK_I2C_INTERFACE_2) && F->Version == DXGK_I2C_INTERFACE_VERSION_2 &&
+              F->DxgkDdiI2CTransmitDataToDisplay != NULL && F->DxgkDdiI2CReceiveDataFromDisplay != NULL &&
+              F->DxgkDdiI2CTransmitAndReceiveDataFromDisplay != NULL) ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
+    }
+  }
+  Q.InterfaceType = &V1;
+  Q.Size = (USHORT)sizeof(DXGK_I2C_INTERFACE);
+  Q.Version = DXGK_I2C_INTERFACE_VERSION_1;
+  if (NT_SUCCESS(RkgDxgkQueryInterface(Dev, &Q))) {
+    *Version = 1;
+  }
+  return STATUS_SUCCESS;
+}
+
+static VOID TestI2cInterfaceVersions(VOID)
+{
+  PGPU_DEVICE          Dev;
+  DXGK_I2C_INTERFACE_2 F;
+  USHORT               Version;
+  ULONG                On;
+
+  KmdCaseBegin("diag: I2C interface versions");
+  Dev = KmdDevAdd();
+  for (On = 0; On <= 1; On++) {
+    NTSTATUS St = SystemTakesI2c(Dev, (BOOLEAN)On, &Version, &F);
+
+    KCHECK(St == STATUS_SUCCESS, "Feature_I2CInterface_V2 %u: the OS accepts the device: 0x%08x", On, St);
+    KCHECK(Version == 1 && F.Size == sizeof(DXGK_I2C_INTERFACE) && F.Version == DXGK_I2C_INTERFACE_VERSION_1 &&
+           F.Context == Dev && F.InterfaceReference != NULL && F.InterfaceDereference != NULL &&
+           F.DxgkDdiI2CTransmitDataToDisplay != NULL && F.DxgkDdiI2CReceiveDataFromDisplay != NULL,
+           "Feature_I2CInterface_V2 %u: the OS ends up with a complete version 1 interface (got version %u size %u)",
+           On, Version, F.Size);
+  }
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
 static VOID TestDispDiagInterface(VOID)
 {
   PGPU_DEVICE                     Dev;
@@ -3519,6 +3576,7 @@ int main(int argc, char **argv)
   TestThermalSwitches();
   TestHdmiPhysWindow();
   TestDispWb();
+  TestI2cInterfaceVersions();
   TestDispDiagInterface();
   TestDispDiagCollect();
   TestDispDiagDdi();

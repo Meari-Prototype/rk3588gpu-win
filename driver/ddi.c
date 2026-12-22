@@ -32,7 +32,7 @@
 //                                    接口版本由 RkgDdiLevel 选（27、29、30、31、32，缺省 30），C_ASSERT 核每档的表大小与
 //                                    新增槽位起点；MCDM 变体不挂显示 DDI
 //   RkgCallerIsElevatedAdmin        CreateDevice 时查一次调用进程的令牌（elevated 才算管理员）；显示状态查询在 Escape 现场也调
-//   RkgDeviceLookup                 Escape 用：在本适配器的设备表里认 hDevice；认不出返返回 NULL
+//   RkgDeviceLookup                 Escape 用：在本适配器的设备表里认 hDevice；认不出返回 NULL
 //   RkgDxgkCreateDevice/DestroyDevice   设备簿记；虚拟机进程的设备一律不给管理员位（vmpolicy.h 的 RkgPvAdminGranted）；
 //                                    DestroyDevice 代为销毁还挂着的上下文与硬件上下文
 //   RkgDxgkCreateContext/DestroyContext 四种上下文按类型建毁（RkgContextNew / RkgContextDestroy）；普通上下文核 RKG_CTX_PRIV、
@@ -45,13 +45,13 @@
 //                                    组离槽后才报 DMA_PREEMPTED
 //   RkgDxgkResetFromTimeout/RestartFromTimeout  Reset 在本 DDI 内持 HwGate 独占做完 ①～⑦（reset.c 的 RkgResetSteps），
 //                                    Restart 只做 ⑧（屏蔽恢复、READY、看门狗）与补报；失败只置 Tdr.Failed 走 LOST，
-//                                    仍返返回 SUCCESS（返回失败 = 蓝屏）
+//                                    仍返回 SUCCESS（返回失败 = 蓝屏）
 //   RkgTdrAbandon                   TDR 未 Restart 就 Stop/Remove 时把 RESETTING 收回成 LOST、清 Tdr.Active
 //   RkgDxgkResetEngine              开关关时返回失败并记日志；开关开时做单引擎复位
 //   RkgDxgkCollectDbgInfo           环形日志尾 + BucketingKey
 //   RkgDxgkQueryDependentEngineGroup / QueryEngineStatus / GetNodeMetadata  节点元数据按 HwSch 的判定报调度属性
 //   RkgDxgkCalibrateGpuClock        GPU 时钟与 CPU 时钟的对照
-//   RkgDdiNames / RkgDiagLogCounters / RkgDdiRet / RkgLog*  诊断：DDI 名表、StopDevice 开头打计数表、返返回值包装
+//   RkgDdiNames / RkgDiagLogCounters / RkgDdiRet / RkgLog*  诊断：DDI 名表、StopDevice 开头打计数表、返回值包装
 //   RkgDxgkSubmitCommandStub / RkgDxgkPresentStub / RkgDxgkControlInterruptStub  Display 变体的三个桩；Present 按
 //                                    DXGK_PRESENTFLAGS 分四类计数
 //   RkgNewDdi*                      2.9、3.0 与 3.2 新槽位的记录桩（NewDdiStubs = 1 时挂）
@@ -170,7 +170,7 @@ static volatile LONG RkgSvmdRejCount[5];               // [1..4]：各原因的�
 static volatile LONG RkgSvmdDiffTimes;                 // 已有记录的工作者进程再收到不同记录的次数（只写第一次）
 
 // 一个令牌是否为 elevated 管理员：SeTokenIsAdmin（Administrators 组且启用——UAC 过滤 token 里该组是 deny-only，
-// 返返回 FALSE）且 TokenElevation.TokenIsElevated。SeQueryInformationToken 的 TokenElevation 查询分配一块缓冲，由这里释放；
+// 返回 FALSE）且 TokenElevation.TokenIsElevated。SeQueryInformationToken 的 TokenElevation 查询分配一块缓冲，由这里释放；
 // 查询失败按非管理员。调用者持令牌的引用（或持主令牌 / 主体上下文的锁）。PASSIVE。
 static BOOLEAN
 RkgTokenIsElevatedAdmin (_In_ PACCESS_TOKEN Tok)
@@ -233,7 +233,7 @@ RkgCallerThreadIsElevatedAdmin (VOID)
 
 // 设备查找（render.h 的声明写了调用约束）：hDevice 是 CreateDevice 交回 dxgkrnl 的驱动句柄（RKG_DEVICE*），dxgkrnl 在
 // DDI 入参（DXGKARG_ESCAPE.hDevice 等）里原样交回。只在本适配器的 DevList 里按指针比对，不解引用调用方给的值：
-// 不是本适配器的设备、已销毁的设备与随意的值都返返回 NULL。
+// 不是本适配器的设备、已销毁的设备与随意的值都返回 NULL。
 _Use_decl_annotations_
 PRKG_DEVICE
 RkgDeviceLookup (PGPU_DEVICE Dev, HANDLE hDevice)
@@ -289,7 +289,7 @@ NTSTATUS APIENTRY RkgDxgkCreateDevice(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_C
     D->CreateFlags = pCreateDevice->Flags.Value;
     D->hKmdProcess = pCreateDevice->hKmdProcess;
     D->Pid = PsGetCurrentProcessId();
-    P = RkgProcessFromHandle(D->hKmdProcess);        /* 不认识的句柄返返回 NULL，按非虚拟机处理 */
+    P = RkgProcessFromHandle(D->hKmdProcess);        /* 不认识的句柄返回 NULL，按非虚拟机处理 */
     VmClass = (P != NULL) ? (ULONG)RkgPvProcessClass(P->VmProcess, P->VmWorkerProcess) : 0ul;
     TokenAdmin = RkgCallerIsElevatedAdmin();         /* 令牌判定照旧做，虚拟机进程的做法是把它按成假 */
     D->IsAdmin = (BOOLEAN)RkgPvAdminGranted(VmClass, (ULONG)TokenAdmin);
@@ -448,7 +448,7 @@ RkgContextKindName (_In_ ULONG Kind)
 
 // 映像名 → 优先级映射。取当前进程映像全路径（ntifs.h 的 SeLocateProcessImageName，PASSIVE；
 // CreateContext 在创建者进程的上下文里被调 [推断]），比文件名部分（不分大小写）：内建 dwm.exe 或
-// Parameters\PriorityProcesses（REG_MULTI_SZ，StartDevice 读一次，device.c）。命中 → 打一行 + prio_map、返返回 TRUE（GPU 内核驱动
+// Parameters\PriorityProcesses（REG_MULTI_SZ，StartDevice 读一次，device.c）。命中 → 打一行 + prio_map、返回 TRUE（GPU 内核驱动
 // 自己提 HIGH，不过特权门；不用截 15 字符的 PsGetProcessImageFileName，也不用要再开句柄的 ZwQueryInformationProcess）。
 static BOOLEAN
 RkgImagePrioMap (_In_ PRKG_ENGINE Eng)
@@ -538,7 +538,7 @@ RkgCreateUserContext (_In_ PRKG_DEVICE D, _Inout_ DXGKARG_CREATECONTEXT *A)
   }
   if (A->Flags.HwQueueSupported) {
     /* 硬件调度真正生效（开关 1、系统允许、DDI 已挂表）时接受，并记下这个上下文可以挂硬件队列。
-       其余情况返返回 STATUS_NOT_SUPPORTED，拒绝行写出开关与系统的状态。 */
+       其余情况返回 STATUS_NOT_SUPPORTED，拒绝行写出开关与系统的状态。 */
     if (RkgHwqAcceptHwQueueSupported(Eng->HwSchActive, (Eng->HwSch == RKG_HWSCH_ON) ? 1u : 0u) == RKG_HWQ_ACCEPT_YES) {
       HwQueue = TRUE;                                /* 建成后再写 accepted 行（见本函数末尾），免得先"接受"再拒绝 */
     } else {
@@ -961,8 +961,8 @@ RkgCreateVideoContext (_In_ PRKG_DEVICE D, _Inout_ DXGKARG_CREATECONTEXT *A)
     St = (Pick == RKG_VID_SHAD_PICK_VSI) ? RkgVidShadCreateVsi(Dev, P) : RkgVidShadCreate(Dev, P);
     RkgLockRelease(&Dev->CtlLock);
     if (!NT_SUCCESS(St)) {
-        /* 建立失败时 vmmu.c 直接返回失败码、自己不写日志：进程或设备对象为空时返返回 STATUS_INVALID_PARAMETER，分配失败时
-           返返回 STATUS_INSUFFICIENT_RESOURCES（影子表记录、PTA 页或目录页都可能没分配到），原因行在这里写 */
+        /* 建立失败时 vmmu.c 直接返回失败码、自己不写日志：进程或设备对象为空时返回 STATUS_INVALID_PARAMETER，分配失败时
+           返回 STATUS_INSUFFICIENT_RESOURCES（影子表记录、PTA 页或目录页都可能没分配到），原因行在这里写 */
         Nth = InterlockedIncrement(&Dev->Vid.ShadFail);
         if (Nth == 1) {
             if (Pick == RKG_VID_SHAD_PICK_VSI) {     /* 失败行按建的是哪一种影子表写 */
@@ -1155,7 +1155,7 @@ RkgNotifyInterruptSync (_In_ PVOID Ctx)
   return TRUE;
 }
 
-// 经同步例程报一次中断事件；没送出去（同步回调失败）返返回 FALSE 并记 'E'（≤ DISPATCH）。不是 static：wddmif.h 声明，
+// 经同步例程报一次中断事件；没送出去（同步回调失败）返回 FALSE 并记 'E'（≤ DISPATCH）。不是 static：wddmif.h 声明，
 // submit.c 的退役表、抢占与页错误上报也调用
 BOOLEAN
 RkgNotifyInterrupt (_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data)
@@ -1163,7 +1163,7 @@ RkgNotifyInterrupt (_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_
   return RkgNotifyInterruptValue(Dev, Data, 0ull);
 }
 
-// 带值版本（hwq_calc.h）：Value 只交给复位窗口的门控。被门控截下时返返回 FALSE，原因由 hwq.c 的 RkgHwqWinGateLog 写（同一原因
+// 带值版本（hwq_calc.h）：Value 只交给复位窗口的门控。被门控截下时返回 FALSE，原因由 hwq.c 的 RkgHwqWinGateLog 写（同一原因
 // 只写第一次），调用方按"没送出"处理：每节点上报器不写回最后上报值，补报时按压住过的最大值再走一遍单调判定。
 BOOLEAN
 RkgNotifyInterruptValue (_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data, _In_ ULONG64 Value)
@@ -1446,7 +1446,7 @@ RkgSubmitUser (_In_ PGPU_DEVICE Dev, _In_ PRKG_CONTEXT C, _In_ const DXGKARG_SUB
   // 带 Present 类标志、又没有可执行的呈现记录（或没有 DMA）的包只能来自 dxgkrnl 的 Present 路——本 GPU 内核驱动的
   // DxgkDdiPresent 只在 GPU 拷贝路线写 DMA 与私有数据（那时头是 RKG_SUB_PRIV 且带新标志），其余情况一字节都不写
   // （RkgDxgkPresentStub）。dxgkrnl 对 0 字节 Present DMA 只记 triage、仍然提交（反汇编 DXGCONTEXT::SubmitPresentWithDmaBuffer）。
-  // 这类包没进私有数据校验，一律按空包按序完成；落进 RKG_SUB_PRIV 校验会返返回 INVALID_PARAMETER、fence 不退役 → TDR。
+  // 这类包没进私有数据校验，一律按空包按序完成；落进 RKG_SUB_PRIV 校验会返回 INVALID_PARAMETER、fence 不退役 → TDR。
   // D3D 用户态驱动自己的提交不带这些标志。
   if (Class == RKG_DISP_SUB_NULL) {
     if (Pres && Dev->Disp != NULL) {
@@ -1841,8 +1841,8 @@ NTSTATUS APIENTRY RkgDxgkSubmitCommandVirtual(IN_CONST_HANDLE hAdapter, IN_CONST
     }
     if (!pSubmitCommand->Flags.Paging) {
         /* 系统上下文上的空包（ContextSwitch = 1 或 DmaBufferSize = 0：VidSch 切到空上下文等）按空操作：
-           没有要执行的东西，在 PagingLock 下按分页包同一序列登记退役表并按序上报 DMA_COMPLETED、返返回 SUCCESS、计数 + 'I' 日志。
-           返返回 NOT_SUPPORTED 对 VidSch 可能是致命的（TDR/0x119）。 */
+           没有要执行的东西，在 PagingLock 下按分页包同一序列登记退役表并按序上报 DMA_COMPLETED、返回 SUCCESS、计数 + 'I' 日志。
+           返回 NOT_SUPPORTED 对 VidSch 可能是致命的（TDR/0x119）。 */
         PRKG_CONTEXT C = RkgContextFromHandle(pSubmitCommand->hContext);
 
         if (C != NULL && C->Dev == Dev && C->System &&
@@ -1873,8 +1873,8 @@ NTSTATUS APIENTRY RkgDxgkSubmitCommandVirtual(IN_CONST_HANDLE hAdapter, IN_CONST
        停住分页。每个上下文只写一行（上下文对象上的标志）；句柄不是本适配器的上下文时按全局计数只写第一次。 */
     RkgPagingNoteContext(Dev, pSubmitCommand);
     /* 记录条数 = DmaBufferSize / 8；记录在私有数据里首尾相接，步进 = FIELD_OFFSET(Pte) + DataBytes；
-       累计步进不超过 DmaBufferPrivateDataSize；RkgPagingExecute 的返返回值只记日志、继续执行并仍然按序完成。
-       例外：有记录返返回 RKG_PG_ST_WAIT_RESET（页表已写、TLB 失效没做成）时，整个分页包压到 GPU 复位之后再报完成
+       累计步进不超过 DmaBufferPrivateDataSize；RkgPagingExecute 的返回值只记日志、继续执行并仍然按序完成。
+       例外：有记录返回 RKG_PG_ST_WAIT_RESET（页表已写、TLB 失效没做成）时，整个分页包压到 GPU 复位之后再报完成
        （RkgRetireHoldForReset；理由见 wddmif.h 该码的说明） */
     RkgLockAcquire(&Dev->PagingLock);
     /* 中途抢占的切点之后已同步执行过的分页包，VidSch 带 Resubmission 重提交时不再执行（重放会盖掉之后的包已写的结果） */
@@ -1932,7 +1932,7 @@ NTSTATUS APIENTRY RkgDxgkSubmitCommandVirtual(IN_CONST_HANDLE hAdapter, IN_CONST
      所属组上，对仍在执行被切下包的组发 CSG SUSPEND，这些组都离槽后报 DMA_PREEMPTED（submit.c 的 RkgSchedPreemptRequest /
      RkgSchedPreemptTake / RkgRetireAdvanceLocked）。没有调度线程（引擎 OFF）时节点上不可能有未完成包，在 RetireLock 下当场应答。
    - 节点 1～3（视频）：交 vdec.c 的 RkgVidPreempt，按节点表取该节点的视频引擎。
-   - 其余节点序：不是报给系统的节点，返返回 STATUS_INVALID_PARAMETER，第一次写出节点序与节点数，之后计数。 */
+   - 其余节点序：不是报给系统的节点，返回 STATUS_INVALID_PARAMETER，第一次写出节点序与节点数，之后计数。 */
 static volatile LONG RkgPreemptBadNode;
 
 NTSTATUS APIENTRY RkgDxgkPreemptCommand(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_PREEMPTCOMMAND pPreemptCommand)
@@ -2009,7 +2009,7 @@ NTSTATUS APIENTRY RkgDxgkPreemptCommand(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGK
    固件重载与接口重映射、槽最后处理清空。返回时引擎已复位、State 仍是 RESETTING：调度线程不调度 GPU 作业，系统清理期
    送来的分页记录仍然在 CPU 上执行。中断屏蔽、READY 与看门狗留给 RestartFromTimeout。
    SavedState ≠ READY（引擎已 OFF/LOST）时 ②～⑦ 整段跳过，Restart/Abandon 看 SavedState 也不做 ⑧。
-   一律返返回 STATUS_SUCCESS（返回失败 = 蓝屏）；硬件步骤失败只记 Tdr.Failed，Restart 走 LOST。
+   一律返回 STATUS_SUCCESS（返回失败 = 蓝屏）；硬件步骤失败只记 Tdr.Failed，Restart 走 LOST。
    耗时：TERMINATE 一批 ack 上限 100 ms + 软复位约 400 ms + MCU 启动上限 1 s，在 TdrDdiDelay 5 s 之内。 */
 NTSTATUS APIENTRY CALLBACK RkgDxgkResetFromTimeout(IN_CONST_HANDLE hAdapter)
 {
@@ -2431,7 +2431,7 @@ NTSTATUS APIENTRY RkgDxgkQueryDependentEngineGroup(IN_CONST_HANDLE hAdapter, INO
     return STATUS_SUCCESS;
 }
 
-/* d3dkmddi.h 的 DXGKDDI_QUERYENGINESTATUS。引擎不在跑或没有未完成作业时恒返返回 Responsive = 1；
+/* d3dkmddi.h 的 DXGKDDI_QUERYENGINESTATUS。引擎不在跑或没有未完成作业时恒返回 Responsive = 1；
    在槽队列有未完成作业、最老的进展距今超过 JobTimeoutMs 时返回 0（'W'），依据 RKG_QUEUE.LastProgress。
    引擎 Faulted（内部触发已判死）时恒返回 0——VidSch 拿到"无进展"才会把 TDR 走到底。
    视频节点（解码与编码）的回答见 RkgVidEngineStatus（不查 GPU 固件）。单元的"在运行"标志、引擎号与
@@ -2521,7 +2521,7 @@ NTSTATUS APIENTRY RkgDxgkQueryEngineStatus(IN_CONST_HANDLE hAdapter, INOUT_PDXGK
     return STATUS_SUCCESS;
 }
 
-/* 单引擎复位。开关 Parameters\EngineReset 为 0（或没有引擎）时只记一行日志、返返回 STATUS_UNSUCCESSFUL。
+/* 单引擎复位。开关 Parameters\EngineReset 为 0（或没有引擎）时只记一行日志、返回 STATUS_UNSUCCESSFUL。
    开关开时按 docs/kmd/recovery/engine-reset/design.md 第 2 节的 1～11 步做：
    不拿 CtlLock、不置 RESETTING、不跨 DDI 持锁；锁序 HwGate 独占 → SchedLock → RetireLock。
    判定用 RkgErPlan（快照数组有界，超了返回失败），受害组用本文件的助手，清表用 RkgRetireEngineReset。 */
@@ -2654,7 +2654,7 @@ RkgErRunReset (PGPU_DEVICE Dev, ULONG Node, ULONG Engine, PULONG LastAborted, RK
     /* 视频节点（节点表里有单元的节点）的系统复位按节点表取主引擎，走 vdec.c 的
        RkgVidRecoverEngine——单引擎节点只清这个引擎的队列、复位这个单元；两引擎节点（vdec1 在运行）复位节点的全部
        引擎（引擎号小的先，不在运行的那个只清队列），3D 节点与别的视频节点的作业、组、状态与排队不受影响。
-       恒返返回 STATUS_SUCCESS（返回失败会让系统做整卡恢复），复位失败时它把那个单元标为失效。LastAbortedFenceId 取各引擎
+       恒返回 STATUS_SUCCESS（返回失败会让系统做整卡恢复），复位失败时它把那个单元标为失效。LastAbortedFenceId 取各引擎
        最后中止的栅栏号与节点最后上报完成值的最大（不小于最后完成值、不大于最后提交值，避免 0x119）。 */
     if (RkgVidNodeUnit(RkgVidNodeTableGet(Dev), (UINT32)Node) != RKG_VID_NODE_UNIT_NONE) {
         const RKG_VID_NODE_TABLE *T = RkgVidNodeTableGet(Dev);
@@ -3017,7 +3017,7 @@ NTSTATUS APIENTRY RkgDxgkResetEngine(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_RE
 }
 
 /* 查询指定节点的引擎类型、显示名与调度属性（d3dkmddi.h 的 DXGKDDI_GETNODEMETADATA）；PASSIVE_LEVEL、无锁；
-   成功返返回 STATUS_SUCCESS，入参为空、物理适配器序非 0 或节点序不在已报告节点内时返返回 STATUS_INVALID_PARAMETER。
+   成功返回 STATUS_SUCCESS，入参为空、物理适配器序非 0 或节点序不在已报告节点内时返回 STATUS_INVALID_PARAMETER。
    FriendlyName 对节点 0 与所有视频节点统一由 RkgVidNodeFriendlyNameWrite 按节点表填充，与启动日志共用同一份名字表；
    视频节点的三个调度标志位固定报告 0，避免系统为无硬件队列的视频节点创建硬件队列。 */
 NTSTATUS APIENTRY RkgDxgkGetNodeMetadata(IN_CONST_HANDLE hAdapter, UINT NodeOrdinalAndAdapterIndex, OUT_PDXGKARG_GETNODEMETADATA pGetNodeMetadata)
@@ -3102,7 +3102,7 @@ NTSTATUS RkgDxgkQueryChildRelations(IN_CONST_PVOID MiniportDeviceContext,
     if (Dev != NULL) {
         RkgDiagCountDdi(Dev, RKG_DDI_QUERY_CHILD_RELATIONS);
     }
-    return STATUS_SUCCESS;           /* 0 子设备，不写条目（StartDevice 返返回 NumberOfChildren = 0） */
+    return STATUS_SUCCESS;           /* 0 子设备，不写条目（StartDevice 返回 NumberOfChildren = 0） */
 }
 
 /* dispmprt.h 的 DXGKDDI_QUERY_CHILD_STATUS */
@@ -3138,8 +3138,8 @@ NTSTATUS RkgDxgkQueryDeviceDescriptor(IN_CONST_PVOID MiniportDeviceContext, IN_U
 /* 读取 GPU 时钟与 CPU 时钟的标定读数（d3dkmddi.h DXGKDDI_CALIBRATEGPUCLOCK）。
    调用条件：IRQL 不高于 DISPATCH_LEVEL，不等待互斥锁，经 Dev->HwRundown 与 HwOn 保护寄存器读取。
    节点 0 与所有已报告的视频节点在 EngineOrdinal 为 0 时均返回节点 0 的 GPU_TIMESTAMP 计数、GPU 一侧的时基（GpuCntFrq）与 QPC 计数，
-   成功返返回 STATUS_SUCCESS；
-   入参无效返返回 STATUS_INVALID_PARAMETER，GPU 未就绪返返回 STATUS_DEVICE_NOT_READY。 */
+   成功返回 STATUS_SUCCESS；
+   入参无效返回 STATUS_INVALID_PARAMETER，GPU 未就绪返回 STATUS_DEVICE_NOT_READY。 */
 NTSTATUS APIENTRY RkgDxgkCalibrateGpuClock(IN_CONST_HANDLE hAdapter, IN UINT32 NodeOrdinal, IN UINT32 EngineOrdinal,
                                            OUT_PDXGKARG_CALIBRATEGPUCLOCK pClockCalibration)
 {
@@ -3194,7 +3194,7 @@ NTSTATUS APIENTRY RkgDxgkCalibrateGpuClock(IN_CONST_HANDLE hAdapter, IN UINT32 N
     Cpu = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
     if (!NT_SUCCESS(St) && Dev->Eng != NULL && InterlockedCompareExchange(&RkgEng(Dev)->RtpmOff, 0, 0) != 0) {
         /* 运行时电源断电期间：GPU 时间戳计数器不可读（HwOn 为 0，RkgEngineReadTimestamp 已按 HwRundown 拒绝）。本 DDI
-           不高于 DISPATCH、不能等上电：置一次"要打开"，按同一返返回值拒绝并写原因（同一原因只写第一次） */
+           不高于 DISPATCH、不能等上电：置一次"要打开"，按同一返回值拒绝并写原因（同一原因只写第一次） */
         RkgGpuRtpmWantOn(Dev, "CalibrateGpuClock");
         RkgGpuRtpmEntryRefuse(Dev, RKG_GPU_RTPM_ENTRY_CALIBRATE, "CalibrateGpuClock", St);
         return St;
@@ -3326,11 +3326,11 @@ VOID APIENTRY RkgDxgkSetStablePowerState(IN_CONST_HANDLE hAdapter, IN_CONST_PDXG
 /* d3dkmddi.h 的 DXGKDDI_SETVIRTUALMACHINEDATA（PASSIVE）
  * 虚拟机数据（vm-data）：收下虚拟机。按 hKmdVmWorkerProcess 找到工作者进程对象（本驱动建的、带
  * VirtualMachineWorkerProcess 的进程，句柄就是建进程时交回的 hKmdProcess），把虚拟机 GUID 与安全、Linux 两个
- * 标志记进对象，返返回 STATUS_SUCCESS。参数不合格（vmpolicy.h 的 RkgPvSvmdReject，原因 1..4）返回
+ * 标志记进对象，返回 STATUS_SUCCESS。参数不合格（vmpolicy.h 的 RkgPvSvmdReject，原因 1..4）返回
  * STATUS_INVALID_PARAMETER，每个原因记第一次、带对象与取值，之后只计数。
  * 同一工作者进程只收下第一次的记录：头文件与微软文档都没写重设的语义 [SDK: shared/d3dkmddi.h 的 DXGKARG_SETVIRTUALMACHINEDATA]，"只收紧"
  * 的原则下保留首次记录，读方无锁读到的三个字段因此不会被改写一半。再设一次且记录相同时不写日志；记录不同时写一行
- * 原因（对象、旧值与新值的 GUID 与两个标志），保留首次记录，仍返返回 STATUS_SUCCESS（系统据返返回值决定虚拟机能否
+ * 原因（对象、旧值与新值的 GUID 与两个标志），保留首次记录，仍返回 STATUS_SUCCESS（系统据返回值决定虚拟机能否
  * 启动，拒绝的代价大于保留首次记录）。发布：在工作者对象的 ProcessLock 内写三个字段，再以 InterlockedExchange
  * 置 VmRecorded（render.h RKG_PROCESS 段的发布规则）。记录供 Escape 限制、故障归属与退出清理经 paging.c 的
  * RkgProcessVmRecord 读取。 */
@@ -3357,7 +3357,7 @@ NTSTATUS APIENTRY RkgDxgkSetVirtualMachineData(IN_CONST_HANDLE hAdapter, IN_CONS
     return STATUS_INVALID_PARAMETER;
   }
 
-  // 取数与判定：句柄就是建进程时交回的进程对象指针，RkgProcessFromHandle 核 magic（已销毁的返返回 NULL）
+  // 取数与判定：句柄就是建进程时交回的进程对象指针，RkgProcessFromHandle 核 magic（已销毁的返回 NULL）
   HaveWorker = (Args->hKmdVmWorkerProcess != NULL) ? 1u : 0u;
   W = (Args->hKmdVmWorkerProcess != NULL) ? RkgProcessFromHandle(Args->hKmdVmWorkerProcess) : NULL;
   WorkerKnown = (W != NULL) ? 1u : 0u;
@@ -3440,13 +3440,11 @@ VOID RkgDxgkControlEtwLogging(IN_BOOLEAN Enable, IN_ULONG Flags, IN_UCHAR Level)
     RkgEtwControlLogging(Enable, Flags, Level);
 }
 
-/* I2C 接口的两个 GUID。dispmprt.h 的 DEFINE_GUID 只给 extern 声明，定义在别的编译单元；
-   这里按 dispmprt.h 的 GUID_DEVINTERFACE_I2C 与 GUID_DEVINTERFACE_I2C_VERSION_2 的原值各放一份
-   （同 qiname.h 的 OPM 第 1 版写法），不为两个 GUID 打开 INITGUID。 */
+/* I2C 接口第 1 版的 GUID。dispmprt.h 的 DEFINE_GUID 只给 extern 声明，定义在别的编译单元；
+   这里按 dispmprt.h 的 GUID_DEVINTERFACE_I2C 的原值放一份（同 qiname.h 的 OPM 第 1 版写法），
+   不为它打开 INITGUID。不提供第 2 版，仅在 qiname.h 的名表中登记名字与原因。 */
 static const GUID RkgI2cGuidV1 = { 0x2564AA4Fu, 0xDDDBu, 0x4495u,
                                    { 0xB4, 0x97, 0x6A, 0xD4, 0xA8, 0x41, 0x63, 0xD7 } };
-static const GUID RkgI2cGuidV2 = { 0x15CCA904u, 0x0671u, 0x4876u,
-                                   { 0x94, 0x13, 0xE3, 0x02, 0xD8, 0x7D, 0x88, 0x7A } };
 // 本地常量避免依赖 GUID 定义单元，取值与名表相同 [SDK: wdmguid.h 的 GUID_THERMAL_COOLING_INTERFACE]。
 static const GUID RkgThermalCoolingGuid = { 0xECBE47A8u, 0xC498u, 0x4BB9u,
                                           { 0xBD, 0x70, 0xE8, 0x67, 0xE0, 0x94, 0x0D, 0x22 } };
@@ -3552,16 +3550,16 @@ NTSTATUS RkgDxgkQueryInterface(IN_CONST_PVOID MiniportDeviceContext, IN_PQUERY_I
         return RkgFeatureProvideInterface(MiniportDeviceContext, QueryInterface);
     }
 #endif
-    /* 系统经 GUID_DEVINTERFACE_I2C 取第 1 版、经 GUID_DEVINTERFACE_I2C_VERSION_2 取第 2 版
-       [SDK: km/dispmprt.h 的 DXGK_I2C_INTERFACE 与 DXGK_I2C_INTERFACE_2]。核对 Size 与 Version 后交出接口：Context 取适配器，
-       引用与解除引用是空操作，两个收发 DDI 转到 DDC/CI 传输。第 2 版只填第 1 版的两个函数，
-       合并收发 DDI 留空（它不是必需项，系统仍可经两个 DDI 完成查询）。 */
+    /* 仅提供 I2C 接口第 1 版（GUID_DEVINTERFACE_I2C）[SDK: km/dispmprt.h 的 DXGK_I2C_INTERFACE]。核对 Size 与 Version 后
+       提供接口：Context 取适配器，引用与解除引用是空操作，两个收发 DDI 转到 DDC/CI 传输。
+       第 2 版（GUID_DEVINTERFACE_I2C_VERSION_2）不在此处理，按不支持返回：系统收到失败后改为查询第 1 版；而返回成功时
+       三个 DDI 都不能为空，合并收发 DDI 留空会让 DpiAddDevice 以 0xC000000D 结束、设备停在问题码 31
+       （docs/display/monitors/ddc-ci/platform.md 的"系统取哪一版接口"）。 */
     if (QueryInterface != NULL && QueryInterface->InterfaceType != NULL &&
-        (IsEqualGUID(QueryInterface->InterfaceType, &RkgI2cGuidV1) ||
-         IsEqualGUID(QueryInterface->InterfaceType, &RkgI2cGuidV2))) {
+        IsEqualGUID(QueryInterface->InterfaceType, &RkgI2cGuidV1)) {
 #if defined(RKG_MCDM) && RKG_MCDM
         /* 只计算变体没有显示输出（显示开关恒为 0，不建显示上下文），不提供显示器的 I2C 接口。接口名表（qiname.h）
-           把这两项记成已提供，日志包装不替它们写原因，这里写第一次，之后只计数。 */
+           把这一项记成已提供，日志包装不替它们写原因，这里写第一次，之后仅计数。 */
         const GUID *G = QueryInterface->InterfaceType;
 
         if (InterlockedIncrement(&RkgI2cQuerySeen[0]) == 1) {
@@ -3572,10 +3570,10 @@ NTSTATUS RkgDxgkQueryInterface(IN_CONST_PVOID MiniportDeviceContext, IN_PQUERY_I
         }
         return STATUS_NOT_SUPPORTED;
 #else
-        BOOLEAN V2 = IsEqualGUID(QueryInterface->InterfaceType, &RkgI2cGuidV2);
         const GUID *G = QueryInterface->InterfaceType;
-        USHORT  WantVersion = V2 ? (USHORT)DXGK_I2C_INTERFACE_VERSION_2 : (USHORT)DXGK_I2C_INTERFACE_VERSION_1;
-        USHORT  WantSize = V2 ? (USHORT)sizeof(DXGK_I2C_INTERFACE_2) : (USHORT)sizeof(DXGK_I2C_INTERFACE);
+        USHORT  WantVersion = (USHORT)DXGK_I2C_INTERFACE_VERSION_1;
+        USHORT  WantSize = (USHORT)sizeof(DXGK_I2C_INTERFACE);
+        PDXGK_I2C_INTERFACE F;
 
         if (QueryInterface->Version != WantVersion) {
             if (InterlockedIncrement(&RkgI2cQuerySeen[0]) == 1) {
@@ -3597,30 +3595,15 @@ NTSTATUS RkgDxgkQueryInterface(IN_CONST_PVOID MiniportDeviceContext, IN_PQUERY_I
             }
             return STATUS_BUFFER_TOO_SMALL;
         }
-        if (V2) {
-            PDXGK_I2C_INTERFACE_2 F = (PDXGK_I2C_INTERFACE_2)QueryInterface->Interface;
-
-            RtlZeroMemory(F, sizeof(*F));
-            F->Size = (USHORT)sizeof(*F);
-            F->Version = (USHORT)DXGK_I2C_INTERFACE_VERSION_2;
-            F->Context = MiniportDeviceContext;
-            F->InterfaceReference = RkgI2cInterfaceReference;
-            F->InterfaceDereference = RkgI2cInterfaceDereference;
-            F->DxgkDdiI2CTransmitDataToDisplay = RkgI2cTransmitDataToDisplay;
-            F->DxgkDdiI2CReceiveDataFromDisplay = RkgI2cReceiveDataFromDisplay;
-            F->DxgkDdiI2CTransmitAndReceiveDataFromDisplay = NULL;   /* 不是必需项 */
-        } else {
-            PDXGK_I2C_INTERFACE F = (PDXGK_I2C_INTERFACE)QueryInterface->Interface;
-
-            RtlZeroMemory(F, sizeof(*F));
-            F->Size = (USHORT)sizeof(*F);
-            F->Version = (USHORT)DXGK_I2C_INTERFACE_VERSION_1;
-            F->Context = MiniportDeviceContext;
-            F->InterfaceReference = RkgI2cInterfaceReference;
-            F->InterfaceDereference = RkgI2cInterfaceDereference;
-            F->DxgkDdiI2CTransmitDataToDisplay = RkgI2cTransmitDataToDisplay;
-            F->DxgkDdiI2CReceiveDataFromDisplay = RkgI2cReceiveDataFromDisplay;
-        }
+        F = (PDXGK_I2C_INTERFACE)QueryInterface->Interface;
+        RtlZeroMemory(F, sizeof(*F));
+        F->Size = (USHORT)sizeof(*F);
+        F->Version = (USHORT)DXGK_I2C_INTERFACE_VERSION_1;
+        F->Context = MiniportDeviceContext;
+        F->InterfaceReference = RkgI2cInterfaceReference;
+        F->InterfaceDereference = RkgI2cInterfaceDereference;
+        F->DxgkDdiI2CTransmitDataToDisplay = RkgI2cTransmitDataToDisplay;
+        F->DxgkDdiI2CReceiveDataFromDisplay = RkgI2cReceiveDataFromDisplay;
         return STATUS_SUCCESS;
 #endif
     }
@@ -3698,8 +3681,8 @@ NTSTATUS RkgDxgkQueryInterface(IN_CONST_PVOID MiniportDeviceContext, IN_PQUERY_I
         IsEqualGUID(QueryInterface->InterfaceType, &RkgDispDiagGuid)) {
         return RkgDispDiagProvideInterface(Dev, QueryInterface);
     }
-    /* 微软规定：显示微型端口驱动不支持 OPM 接口时，DxgkDdiQueryInterface 必须返返回 STATUS_NOT_SUPPORTED。
-       返返回值不改；依据与"为什么不改"的完整说明在 docs/display/protected/opm/README.md。 */
+    /* 微软规定：显示微型端口驱动不支持 OPM 接口时，DxgkDdiQueryInterface 必须返回 STATUS_NOT_SUPPORTED。
+       返回值不改；依据与"为什么不改"的完整说明在 docs/display/protected/opm/README.md。 */
     return STATUS_NOT_SUPPORTED;     /* OPM 等接口一律不提供（日志包装在 I 行写接口名与原因） */
 }
 
@@ -3735,8 +3718,8 @@ NTSTATUS RkgDxgkNotifyAcpiEvent(IN_CONST_PVOID MiniportDeviceContext, IN_DXGK_EV
 // =====================================================================================================================
 // 8. 诊断：只记日志，不改行为。
 //    * RkgDiagLogCounters：StopDevice 开头把 Diag 的 DDI 计数表、QAI 类型计数表、未知 QAI 表打成 'I' 行。
-//    * RkgLog*：DriverEntry 表里返返回 NTSTATUS 的入口都挂这一层（QueryAdapterInfo 除外，qai.c 自己记）。它原样调本体
-//      （ddi.c/device.c/paging.c/escape.c 的 RkgDxgk*）、原样返回本体的返返回值，只在本体返回之后记日志：
+//    * RkgLog*：DriverEntry 表里返回 NTSTATUS 的入口都挂这一层（QueryAdapterInfo 除外，qai.c 自己记）。它原样调本体
+//      （ddi.c/device.c/paging.c/escape.c 的 RkgDxgk*）、原样返回本体的返回值，只在本体返回之后记日志：
 //        - StartDevice 之后 dxgkrnl 可能调的几个，无论成败记一行 'I'"ddi: <DDI 名> <关键参数> -> 0x<status>"；
 //        - status != STATUS_SUCCESS 再记 'W'"ddi: <DDI 名> -> 0x<status>"（RkgDdiRet）。
 //      VOID/SIZE_T/BOOLEAN 返回的 Unload/ResetDevice/InterruptRoutine/DpcRoutine/SetRootPageTable/GetRootPageTableSize/
@@ -4151,7 +4134,7 @@ RkgDiagLogCounters (PGPU_DEVICE Dev, PCSTR Why)
   }
 
   // 提交路径对呈现记录的分类计数。只计 Present 类包；bad 一格是"有 DMA 却没有可认的记录"（按空包完成），
-  // reject 一格是记录自己的标志或版本自相矛盾（返返回 STATUS_INVALID_PARAMETER）。
+  // reject 一格是记录自己的标志或版本自相矛盾（返回 STATUS_INVALID_PARAMETER）。
   if (Dev->Disp != NULL && (Dev->Disp->PBltSubmits != 0 || Dev->Disp->PBltNullPkts != 0 ||
                             Dev->Disp->PBltBadPkts != 0 || Dev->Disp->PBltPktRejects != 0)) {
     RkgDiagLineBegin(&L, Why, "present blt submit counts");
@@ -4417,7 +4400,7 @@ RkgLogDescribeAllocation (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_DESCRIBEALLOC
   NTSTATUS St = RkgDxgkDescribeAllocation(hAdapter, pDescribeAllocation);
   LONG     Nth;
 
-  /* 标准分配返返回表面描述，共享表面也返回；成功 / 失败各用一个限频槽（失败不挤掉前 16 条成功），行里带描述来源，
+  /* 标准分配返回表面描述，共享表面也返回；成功 / 失败各用一个限频槽（失败不挤掉前 16 条成功），行里带描述来源，
      #N = 本类（成功 / 失败）累计次数 */
   if (pDescribeAllocation != NULL && NT_SUCCESS(St) && RkgObs(RKG_OBS_DESCRIBE, &Nth)) {
     GpuLog('I', "ddi: DescribeAllocation #%ld allocation %p flags 0x%x -> 0x%08x (%s): %ux%u fmt %u refresh %u/%u", Nth,
@@ -4686,7 +4669,7 @@ RkgLogQueryInterface (IN_CONST_PVOID MiniportDeviceContext, IN_PQUERY_INTERFACE 
   const RKG_QI_DESC *Named = (G != NULL) ? RkgQiLookup(G) : NULL;
 
   if (G != NULL) {
-    /* GUID 后写接口名；返返回 STATUS_NOT_SUPPORTED 时在末尾写原因。名表外的只写 GUID。 */
+    /* GUID 后写接口名；返回 STATUS_NOT_SUPPORTED 时在末尾写原因。名表外的只写 GUID。 */
     if (Named != NULL) {
       const char *Why = (St == STATUS_NOT_SUPPORTED) ? Named->Why : NULL;
 
@@ -4738,10 +4721,10 @@ RkgLogNotifyAcpiEvent (IN_CONST_PVOID MiniportDeviceContext, IN_DXGK_EVENT_TYPE 
 // 9. Display 变体专有的桩。只在 !RKG_MCDM 编入、只在 DriverEntry 挂。
 //    dxgkrnl!ADAPTER_RENDER::CreateRenderCore 对非 ComputeOnly 适配器要求 SubmitCommand / ControlInterrupt / Present 非 NULL
 //    （缺则 triage 0x21A "Not all the render relevant DDIs are NULL." → STATUS_REVISION_MISMATCH，设备报 Code 43）。
-//    MCDM 变体由 dxgkrnl CheckMcdmDdiOverall 自填 DefaultDdiSubmitCommand / DefaultDdiPresent（返返回 STATUS_NOT_SUPPORTED）并豁免
-//    ControlInterrupt，所以 MCDM 不挂。行为照 dxgkrnl 的默认桩：记日志、返返回 NOT_SUPPORTED；ControlInterrupt 返返回 NOT_IMPLEMENTED
+//    MCDM 变体由 dxgkrnl CheckMcdmDdiOverall 自填 DefaultDdiSubmitCommand / DefaultDdiPresent（返回 STATUS_NOT_SUPPORTED）并豁免
+//    ControlInterrupt，所以 MCDM 不挂。行为照 dxgkrnl 的默认桩：记日志、返回 NOT_SUPPORTED；ControlInterrupt 返回 NOT_IMPLEMENTED
 //    （桩没有 VSync 的实现；有显示上下文时 CRTC_VSYNC 转给显示一侧）。不计数（RKG_DDI_* 不含这三项）、不加锁、不分配；SubmitCommand 在 DISPATCH 级来，GpuLog 可记。
-//    Present 对 Flip 类呈现返返回 STATUS_SUCCESS、不写 DMA；Blt / ColorFill 见 RkgDxgkPresentStub。MCDM 变体的
+//    Present 对 Flip 类呈现返回 STATUS_SUCCESS、不写 DMA；Blt / ColorFill 见 RkgDxgkPresentStub。MCDM 变体的
 //    DefaultDdiPresent 一律 NOT_SUPPORTED，Flip 类呈现在 MCDM 上到不了这里。
 // =====================================================================================================================
 #if !(defined(RKG_MCDM) && RKG_MCDM)
@@ -4845,7 +4828,7 @@ RkgLogBltOnAppContext (_In_ PRKG_CONTEXT C, _In_ const DXGKARG_PRESENT *P, _In_ 
 }
 
 /* 把上下文里的呈现 GPU 拷贝登记（RKG_PRESENT_BLT_REG，48 B）拷到调用方的栈上。锁只护这次复制，
-   临界区里不输出日志（Escape 与 Present 都在 PASSIVE，冲突只有另一条线程在登记或清除）。返返回 TRUE = 这个上下文
+   临界区里不输出日志（Escape 与 Present 都在 PASSIVE，冲突只有另一条线程在登记或清除）。返回 TRUE = 这个上下文
    登记过（此后每帧走 GPU 拷贝），FALSE = 没登记（照旧按"普通上下文上的 Blt"拒绝）。 */
 static BOOLEAN
 RkgPbltRegCopy (_In_ PRKG_CONTEXT C, _Out_ RKG_PRESENT_BLT_REG *Reg)
@@ -4943,7 +4926,7 @@ RkgDxgkPresentStub (IN_CONST_HANDLE hContext, INOUT_PDXGKARG_PRESENT pPresent)
   uint32_t                     Kind = RkgDispCalcPresentClass(P->Flags.Value);
   LONG                         Nth;
 
-  /* 有显示上下文时按四类计数；返返回 NOT_SUPPORTED 的另计一个总数。开关不设（Disp == NULL）时
+  /* 有显示上下文时按四类计数；返回 NOT_SUPPORTED 的另计一个总数。开关不设（Disp == NULL）时
      不访问任何状态，日志与返回码与没有显示上下文时相同。 */
   if (Disp != NULL) {
     InterlockedIncrement(&Disp->PresentCalls);
@@ -4954,7 +4937,7 @@ RkgDxgkPresentStub (IN_CONST_HANDLE hContext, INOUT_PDXGKARG_PRESENT pPresent)
   /* Present 带 DXGK_PRESENTFLAGS.Rotate（0x80）时，系统要求驱动在拷贝里把内容转到屏幕的方向
      [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmddi/ns-d3dkmddi-_dxgk_presentflags]。
      本驱动的旋转由系统合成时完成（路径支持只报 Offset0，见 dispout_vidpn.c 的 EnumVidPnCofuncModality），
-     不写扫描地址、不做逐帧旋转，所以按"不支持的标志位"返返回 STATUS_NOT_SUPPORTED 并单独计数。
+     不写扫描地址、不做逐帧旋转，所以按"不支持的标志位"返回 STATUS_NOT_SUPPORTED 并单独计数。
      dxgkrnl 对非 0 返回只记一条"非法 NTSTATUS" triage，然后按成功继续，不会让适配器失败
      [参考: docs/external/dxgkrnl/flip-vsync.md]。
      只在 GpuDisplay = 1 的显示路径上判：Vop2Irq 单独打开或两个开关都不设时不判。 */
@@ -4983,7 +4966,7 @@ RkgDxgkPresentStub (IN_CONST_HANDLE hContext, INOUT_PDXGKARG_PRESENT pPresent)
 
   /* 真显示路径（GpuDisplay / Vop2Irq 任一为 1，Disp 非空）上的 Blt / ColorFill 交给 dispout_blt.c：
      校验标志、分配布局、格式、段与矩形，把拷贝/填充记进 pDmaBufferPrivateData，像素由这个 Present 之后的空上下文提交
-     （RkgSubmitNull）按序用 CPU 完成。失败时返返回 NOT_SUPPORTED（能力不支持）或 INVALID_PARAMETER（参数不合格），
+     （RkgSubmitNull）按序用 CPU 完成。失败时返回 NOT_SUPPORTED（能力不支持）或 INVALID_PARAMETER（参数不合格），
      并把实际布局与原因记进日志 [SDK: shared/d3dkmddi.h 的 DXGK_PRESENTFLAGS、DXGK_PRESENTALLOCATIONINFO 与 DXGKARG_PRESENT]。 */
   if (Disp != NULL && (P->Flags.Blt || P->Flags.ColorFill)) {
     RKG_DISP_BLT_PROBE   Probe;
@@ -5076,7 +5059,7 @@ RkgDxgkControlInterruptStub (IN_CONST_HANDLE hAdapter, IN_CONST_DXGK_INTERRUPT_T
   LONG        Nth;
 
   // 有显示上下文时 CRTC_VSYNC 走实做（只动 VOP2 的 FS_FIELD 使能位）；其余类型和 Disp == NULL
-  // 走下面的桩（记日志、返返回 NOT_IMPLEMENTED）。
+  // 走下面的桩（记日志、返回 NOT_IMPLEMENTED）。
   if (InterruptType == DXGK_INTERRUPT_CRTC_VSYNC && Dev != NULL && Dev->Disp != NULL) {
     return RkgDispControlInterrupt(hAdapter, InterruptType, EnableInterrupt);
   }
@@ -5095,7 +5078,7 @@ RkgDxgkControlInterruptStub (IN_CONST_HANDLE hAdapter, IN_CONST_DXGK_INTERRUPT_T
 //    DestroyCpuEvent，实体在 bstor.c 与 cpuev.c）级别够就恒挂；其余七个缺省保持 NULL（= 不支持），开关
 //    Parameters\NewDdiStubs = 1 时挂上下面这些桩。
 //    2.9 的四项与 3.0 的 CancelFlips 属于硬件翻转队列：开关 HwFlipQueue = 1 时挂实体（dispout_hwfq.c，在同一段
-//    之后覆盖这些槽位），否则返返回 STATUS_NOT_SUPPORTED（本驱动没有声明这个特性）。3.2 的两项见各自函数。
+//    之后覆盖这些槽位），否则返回 STATUS_NOT_SUPPORTED（本驱动没有声明这个特性）。3.2 的两项见各自函数。
 //  * PASSIVE 的桩第一次被调时写一行，写出对象与字段取值；之后只计数，同一原因不刷屏。
 //  * 设备中断级的桩只做一次原子加：不写日志、不拿锁、不访问分页内存（d3dkmddi.h 的
 //    DXGKDDI_UPDATEFLIPQUEUELOG、DXGKDDI_CANCELQUEUEDFLIPS、DXGKDDI_CANCELFLIPS 与 DXGKDDI_SETINTERRUPTTARGETPRESENTID
@@ -5234,7 +5217,7 @@ RkgNewDdiResetDisplayEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_RESETDISPL
   return STATUS_NOT_SUPPORTED;
 }
 
-/* 3.2：复位显示引擎的实体。判定、返返回值与步骤表在 dispout_calc.c 的纯函数与 dispout_resume.c 的本体里；这里只判空、
+/* 3.2：复位显示引擎的实体。判定、返回值与步骤表在 dispout_calc.c 的纯函数与 dispout_resume.c 的本体里；这里只判空、
    把 OutputFlags 写 0，并把 InputFlags 交给本体记日志。 */
 static NTSTATUS APIENTRY
 RkgDispResetDisplayEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_RESETDISPLAYENGINE pArgs)
@@ -5738,7 +5721,7 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
     Init.Version = DXGKDDI_INTERFACE_VERSION;   /* 当前级别的接口版本：由 rk3588gpu.vcxproj 的 RkgDdiLevel 经 ddilevel.h
                                                    选宏（27 = 0xC004 … 32 = 0x11007），运行期不协商 */
 
-    /* A 类（34 项）。返返回 NTSTATUS 的挂 RkgLog*（原样调本体 RkgDxgk*、原样返回，只在返回后记日志）；
+    /* A 类（34 项）。返回 NTSTATUS 的挂 RkgLog*（原样调本体 RkgDxgk*、原样返回，只在返回后记日志）；
        VOID/SIZE_T/BOOLEAN 返回的与 QueryAdapterInfo（qai.c 自己记）照旧直挂本体 */
     Init.DxgkDdiAddDevice = RkgLogAddDevice;                          /* device.c */
     Init.DxgkDdiStartDevice = RkgLogStartDevice;                      /* device.c */
@@ -5835,7 +5818,7 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
         Init.DxgkDdiSystemDisplayWrite = RkgDispSystemDisplayWrite;
         Init.DxgkDdiStopDeviceAndReleasePostDisplayOwnership = RkgDispStopDeviceAndReleasePostDisplayOwnership;
         Init.DxgkDdiGetChildContainerId = RkgDispGetChildContainerId;
-        /* 第 17 个。dxgkrnl 的缺省桩返返回 STATUS_NOT_SUPPORTED，_UpdateLinkInfo 不再容忍，
+        /* 第 17 个。dxgkrnl 的缺省桩返回 STATUS_NOT_SUPPORTED，_UpdateLinkInfo 不再容忍，
            没挂时适配器启动失败。不进 DDI 计数。 */
         Init.DxgkDdiUpdateMonitorLinkInfo = RkgDispUpdateMonitorLinkInfo;
         /* 模式行为请求。系统在适配器启动与翻页历史回调各调一次，缺省桩返回 0xC00000BB，两处都容忍
@@ -5908,7 +5891,7 @@ NTSTATUS DriverEntry(_In_ PDRIVER_OBJECT DriverObject, _In_ PUNICODE_STRING Regi
 
     /* C 类一律不挂：RtlZeroMemory 之后保持 NULL。QueryCurrentFence 置 NULL（KMT 版本 >= 2000 时 dxgkrnl
        豁免）。ControlInterrupt / SubmitCommand / Present：MCDM 变体置 NULL（dxgkrnl 对 ComputeOnly 自填默认桩
-       并豁免 ControlInterrupt）；Display 变体必须非 NULL（用下面的桩），否则 CreateRenderCore 返返回 REVISION_MISMATCH */
+       并豁免 ControlInterrupt）；Display 变体必须非 NULL（用下面的桩），否则 CreateRenderCore 返回 REVISION_MISMATCH */
 #if !(defined(RKG_MCDM) && RKG_MCDM)
     Init.DxgkDdiSubmitCommand = RkgDxgkSubmitCommandStub;
     Init.DxgkDdiControlInterrupt = RkgDxgkControlInterruptStub;

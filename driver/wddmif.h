@@ -117,7 +117,7 @@ RkgPreemptRoute (uint32_t NodeOrdinal, uint32_t NodeCount)
 
 // =====================================================================================================================
 // 0.5 运行时电源的 DDI 入参与完成协议（纯判定；video_rtpm.c 与主机单测用同一份）
-//     F 状态切换的入参：组件序不小于报告的组件数、或 F 状态不小于该组件的状态数时返返回 STATUS_INVALID_PARAMETER，
+//     F 状态切换的入参：组件序不小于报告的组件数、或 F 状态不小于该组件的状态数时返回 STATUS_INVALID_PARAMETER，
 //     不调完成回调；组件 0 只有 F0，收到 F0 时收下但不动作、也不调完成回调。
 // =====================================================================================================================
 #define RKG_FSTATE_REQ_SWITCH    0u   // 采纳：要切换（视频组件的 F0 或 F1）
@@ -218,7 +218,7 @@ DXGKDDI_START_DEVICE                     RkgDxgkStartDevice;               // di
 DXGKDDI_STOP_DEVICE                      RkgDxgkStopDevice;                // dispmprt.h
 DXGKDDI_REMOVE_DEVICE                    RkgDxgkRemoveDevice;              // dispmprt.h
 DXGKDDI_UNLOAD                           RkgDxgkUnload;                    // dispmprt.h（VOID）
-DXGKDDI_RESET_DEVICE                     RkgDxgkResetDevice;               // dispmprt.h（VOID，没有返返回值可填 SUCCESS）
+DXGKDDI_RESET_DEVICE                     RkgDxgkResetDevice;               // dispmprt.h（VOID，没有返回值可填 SUCCESS）
 DXGKDDI_SET_POWER_STATE                  RkgDxgkSetPowerState;             // dispmprt.h
 DXGKDDI_INTERRUPT_ROUTINE                RkgDxgkInterruptRoutine;          // dispmprt.h（HIGH_LEVEL 近似）
 DXGKDDI_DPC_ROUTINE                      RkgDxgkDpcRoutine;                // dispmprt.h
@@ -582,7 +582,7 @@ BOOLEAN RkgCallerIsElevatedAdmin(VOID);
 _IRQL_requires_(PASSIVE_LEVEL)
 BOOLEAN RkgCallerThreadIsElevatedAdmin(VOID);
 
-// ---- 8.3 未支持 QAI 类型进未知表（其余返返回 STATUS_NOT_SUPPORTED，并把类型号记进 Diag 未知表） -------------------------
+// ---- 8.3 未支持 QAI 类型进未知表（其余返回 STATUS_NOT_SUPPORTED，并把类型号记进 Diag 未知表） -------------------------
 // RkgDiagCountQai 对类型 >= 64 已进未知表；qai.c 对 < 64 但不应答的类型再调本函数（不重复计 Qai[]）。
 FORCEINLINE VOID
 RkgDiagNoteUnknownQai (_Inout_ PGPU_DEVICE Dev, _In_ ULONG QaiType)
@@ -642,7 +642,7 @@ typedef enum _RKG_PGC {
   RKG_PGC_IMMEDIATE = 0,        // immediate         pDmaBuffer == NULL 当场执行的次数
   RKG_PGC_RECORDS,              // records           写进 pDmaBufferPrivateData 的记录条数
   RKG_PGC_EXECUTED,             // executed          RkgPagingExecute 执行的记录条数
-  RKG_PGC_INSUFFICIENT,         // insufficient      返返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER 的次数
+  RKG_PGC_INSUFFICIENT,         // insufficient      返回 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER 的次数
   RKG_PGC_PTE_WRITTEN,          // pte_written       写出的页表项数（UPDATE + COPY；用 RkgDiagAddPg）
   RKG_PGC_BAD,                  // bad               参数不合法、记日志按空操作处理的次数
   RKG_PGC_RESERVED_HITS,        // reserved_hits     Level 1 更新与本进程预留区重叠（操作数）
@@ -719,7 +719,7 @@ RkgDiagReadPg (_In_ PGPU_DEVICE Dev, _In_ RKG_PGC Idx)
 // OpenAllocation 里由 dxg 句柄（DXGK_OPENALLOCATIONINFO.hAllocation）取回同一个 hAllocation，走的是
 // DxgkCbAcquireHandleData + DxgkCbReleaseHandleData（alloc.c RkgDxgkOpenAllocation：取回 → RkgAllocFromHandle 识别 →
 // 先加设备侧引用 → 当场 Release；Acquire 持有 dxgkrnl 的 rundown，不得跨 DDI）。DxgkCbGetHandleData 对 WDDM ≥ 2.0
-// 适配器恒返返回 NULL（dxgkrnl 26100.9444 的 DxgGetHandleDataCB），不要用。
+// 适配器恒返回 NULL（dxgkrnl 26100.9444 的 DxgGetHandleDataCB），不要用。
 // 识别规则（两个函数相同）：NULL、低于 MmSystemRangeStart、未 8 对齐 → "不是本驱动分配"、不解引用；否则读 magic 并核对所属
 // 适配器。UPDATE_PAGE_TABLE 里能否取得本驱动句柄由 RKG_PGC_HALLOC_* 三个计数回答。
 // 开发板实测：Level 0 的 UPDATE 能取得（ours 136 / foreign 0 / null 25，null 全是 rep 1 的填充与解映射）；
@@ -748,8 +748,8 @@ BOOLEAN RkgAllocQuery(_In_ PGPU_DEVICE Dev, _In_opt_ HANDLE hAllocation, _Out_ R
 // NOTIFY_RESIDENCY 簿记（RKG_ALLOC.Resident = Resident；驻留时 ResSeg = 系统给的 SegmentId、ResAddr = SegmentOffset；无硬件动作）。
 // SegmentId 取自 DXGK_BUILDPAGINGBUFFER_NOTIFYRESIDENCY.PhysicalAddress（D3DGPU_PHYSICAL_ADDRESS）
 // [SDK: shared/d3dkmddi.h 的 DXGK_BUILDPAGINGBUFFER_NOTIFYRESIDENCY]。
-// 本驱动分配 → 记 Resident、计 Diag.AllocResidentOn/Off、前若干次 'I' 日志（之后 'D'），返返回 TRUE；不是本驱动分配 →
-// 计 Diag.AllocResidencyForeign、前若干次 'W' 日志（之后 'D'），返返回 FALSE。只做簿记，调用者仍返返回 SUCCESS。
+// 本驱动分配 → 记 Resident、计 Diag.AllocResidentOn/Off、前若干次 'I' 日志（之后 'D'），返回 TRUE；不是本驱动分配 →
+// 计 Diag.AllocResidencyForeign、前若干次 'W' 日志（之后 'D'），返回 FALSE。只做簿记，调用者仍返回 SUCCESS。
 // PASSIVE：同 RkgAllocQuery，会解引用非本驱动的内核指针（RkgAllocFromHandle
 // 读 Magic），只许在 BuildPagingBuffer 内调用（NOTIFY_RESIDENCY 不生成记录，当场簿记）；执行时不再访问 hAllocation。
 _IRQL_requires_(PASSIVE_LEVEL)
@@ -789,10 +789,10 @@ VOID GpuLogSetNoOpen(_In_ BOOLEAN On);
 // =====================================================================================================================
 
 // ---- 10.1 ddi.c：中断上报原语（唯一合法路径：SynchronizeExecution → NotifyInterrupt → QueueDpc） ----------------------------
-// 经同步例程报一次中断事件；没送出去返返回 FALSE 并记 'E'。≤ DISPATCH。
+// 经同步例程报一次中断事件；没送出去返回 FALSE 并记 'E'。≤ DISPATCH。
 BOOLEAN RkgNotifyInterrupt(_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data);
 // 每节点的上报器：三种节点完成通知只经这三个入口送出（节点 0、1、2；别的节点序写一次原因行、不送）。每个入口在该节点的
-// 上报锁内读最后上报值、判单调、经 RkgNotifyInterrupt 上报、送出后写回，返返回 TRUE = 已送出。≤ DISPATCH。
+// 上报锁内读最后上报值、判单调、经 RkgNotifyInterrupt 上报、送出后写回，返回 TRUE = 已送出。≤ DISPATCH。
 //   RkgReportCompleted：DMA_COMPLETED。不超前于最后上报值（(int32)(FenceId − Last) ≤ 0，Last ≠ 0）的不报、记 'W'
 //     （重复或倒退的编号会被 VidSch 判 0x119）。
 //   RkgReportPreempted：DMA_PREEMPTED。LastCompletedFenceId 取该节点的最后上报值（抢占前最后完成的提交），经
@@ -848,7 +848,7 @@ VOID RkgRetireHoldForReset(_In_ PGPU_DEVICE Dev, _In_ UINT FenceId, _In_ ULONG R
 // （DXGK_INTERRUPT_DMA_PAGE_FAULTED + 厂商码），不报普通 DMA_COMPLETED。G 只用来取进程句柄，不持引用。
 VOID RkgRetireColdLostNow(_In_ PGPU_DEVICE Dev, _In_ UINT FenceId, _In_ RKG_GROUP *G, _In_z_ PCSTR What);
 // 分页包执行前调（调用者持 PagingLock）。带 Resubmission 且有中途抢占保留的分页包 → 按序认领头一项：不再执行、以新 fence
-// 登记"已完成"，返回 TRUE（调用者直接返返回 SUCCESS）。不带 Resubmission 的新分页包来时还有保留的 → 放弃它们（'W'），返回 FALSE。
+// 登记"已完成"，返回 TRUE（调用者直接返回 SUCCESS）。不带 Resubmission 的新分页包来时还有保留的 → 放弃它们（'W'），返回 FALSE。
 BOOLEAN RkgRetirePagingResubmit(_In_ PGPU_DEVICE Dev, _In_ UINT FenceId, _In_ BOOLEAN Resubmission);
 // 从表头起弹出连续已完成的项，报其中最大的 fence；表空且有等待中的抢占时报 DMA_PREEMPTED。提交 DDI、分页 DDI、调度线程都调。≤ DISPATCH
 VOID RkgRetireAdvance(_In_ PGPU_DEVICE Dev);

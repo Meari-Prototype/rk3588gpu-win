@@ -7,11 +7,12 @@
 - 两个 DDI 不在显示 DDI 表里，而是 I2C 接口的成员。系统经 `DxgkDdiQueryInterface` 以 `GUID_DEVINTERFACE_I2C`（{2564AA4F-DDDB-4495-B497-6AD4A84163D7}）取第 1 版 `DXGK_I2C_INTERFACE`，或以 `GUID_DEVINTERFACE_I2C_VERSION_2`（{15CCA904-0671-4876-9413-E302D87D887A}）取第 2 版 [SDK: km/dispmprt.h:362-368、:460-535]。
 - `DXGK_I2C_INTERFACE` 依次含 `Size`、`Version`、`Context`、`InterfaceReference`、`InterfaceDereference`，以及两个函数指针 `DxgkDdiI2CTransmitDataToDisplay`、`DxgkDdiI2CReceiveDataFromDisplay`；版本常量形如 `DXGK_I2C_INTERFACE_VERSION_1`，定义在 `dispmprt.h` [参考: ext-src/ms-learn-i2c/ns-dispmprt-_dxgk_i2c_interface.html:800-830]。
 - 第 2 版另有 `DxgkDdiI2CTransmitAndReceiveDataFromDisplay`，把一次写与一次读合成一笔事务 [SDK: km/dispmprt.h:460-535]。该回调的公共 learn 页面未查到：按 `DXGKDDI_I2C_TRANSMIT_AND_RECEIVE_DATA_FROM_DISPLAY` 与 `nc-dispmprt-dxgkddi_i2c_transmit_and_receive_data_from_display` 在 learn 站内搜索、在 `ext-src\windows-driver-docs\` 全文检索，只找到 IddCx 1.11 的同类 DDI。其语义可参照 IddCx 的说明：把一次 I2C 操作放进单个调用，避免驱动自己的 I2C 操作与系统操作交错 [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/iddcx1-dot-11-updates.md:68-73]。
+- 系统取哪一版、怎样核对，见[系统取哪一版接口](#系统取哪一版接口)。
 - DDC/CI 的八位从机地址 `DXGK_I2C_ADDRESS_MCCS` = `0x6E`，对应七位 `0x37`；读方向的八位写法是 `0x6F` [SDK: km/dispmprt.h:4697-4703]。
 - 两个 DDI 的地址参数名为 `SevenBitI2CAddress`，参数说明只写"I2C 设备的地址" [参考: ext-src/ms-learn-i2c/nc-dispmprt-dxgkddi_i2c_transmit_data_to_display.html:818][参考: ext-src/ms-learn-i2c/nc-dispmprt-dxgkddi_i2c_receive_data_from_display.html:819]。备注一节规定：写 DDI 必须向地址 `0x6E` 的设备发送，读 DDI 必须从地址 `0x6F` 的设备接收，其余地址允许拒绝 [参考: ext-src/ms-learn-i2c/nc-dispmprt-dxgkddi_i2c_transmit_data_to_display.html:854][参考: ext-src/ms-learn-i2c/nc-dispmprt-dxgkddi_i2c_receive_data_from_display.html:880]。即该参数收的是带方向位的八位写法，不是参数名所说的七位地址。
 - 开发板实测：系统经 `DxgkDdiI2CTransmitDataToDisplay` 送来的地址是 `0x6E`，两个口相同，每笔写 6 字节。读 DDI 送来的取值尚无读数（写被拒绝后系统没有再调读 DDI）。
 - 因此驱动受理 `0x6E`、`0x6F` 与七位写法 `0x37`，三者在总线上都发七位地址 `0x37`，方向位由所调的 DDI 决定。受理规则与理由见 [design.md](design.md) 的"地址参数"。
-- 本驱动的 `driver/qiname.h` 名表登记第 1 版与第 2 版两个 GUID，都标为"已提供"；`RkgDxgkQueryInterface` 按 GUID 核对 `Size` 与 `Version` 后交出对应版本的接口。开发板实测（接口接入之前）：系统查询 {2564AA4F-…} 时本驱动返回 `0xC00000BB`（`STATUS_NOT_SUPPORTED`）；装上新驱动后应回 `STATUS_SUCCESS`，实际查询的 GUID 与版本仍按"开发板要取的读数"第 1 项记。
+- 本驱动仅提供第 1 版：`RkgDxgkQueryInterface` 核对第 1 版 GUID 的 `Size` 与 `Version` 后提供接口，对第 2 版 GUID 返回 `STATUS_NOT_SUPPORTED`。`driver/qiname.h` 名表登记两个 GUID，第 1 版标为"已提供"，第 2 版写不提供的原因。开发板实测（26300.10251）：系统先查询 {15CCA904-…}，得到 `0xC00000BB`，随后查询 {2564AA4F-…}，得到 `0x00000000`。原因见[系统取哪一版接口](#系统取哪一版接口)。
 
 ## 系统对两个 DDI 的要求
 
@@ -74,9 +75,20 @@
 - 时钟拉伸：把 SCL 置为高阻后读 `ext_port` 的 SCL 位，读到 0 时等待从机释放，超过上限判超时 [推断]。
 - 位操作的速率取 50 kHz 以下，一个半周期不小于 10 µs [推断]。
 
+## 系统取哪一版接口
+
+`DxgkDdiAddDevice` 返回成功之后，系统在同一次设备添加里取 I2C 接口（`DpiAddDevice` 的 `DpiFdoInitializeFdo`）。以下来自 `dxgkrnl.sys` 10.0.26100.9444 与 10.0.26100.10248 的反汇编，两版的规则相同：
+
+1. `Feature_I2CInterface_V2` 打开时，先以第 2 版 GUID 查询，`Version` 为 2、`Size` 为 56。
+2. 查询成功时核对返回的 `Size`（56）、`Version`（2）与三个函数指针。大小或版本不符，或任一指针为空（含 `DxgkDdiI2CTransmitAndReceiveDataFromDisplay`），设备添加以 `0xC000000D` 失败，系统随后调用 `DxgkDdiRemoveDevice`。
+3. 特性未打开，或第 2 版查询失败时，以第 1 版 GUID 查询。第 1 版的返回码不影响设备添加。
+
+- 特性是否打开随系统而定，与 `dxgkrnl.sys` 的版本没有固定对应。开发板实测：Windows 11 IoT 企业版 LTSC 2024（26100，`dxgkrnl.sys` 10.0.26100.9444）仅取第 1 版；Windows 11 26300.10251（`dxgkrnl.sys` 10.0.26100.10248）先取第 2 版。
+- 开发板实测：驱动包 30.26.1221.132 对第 2 版返回成功而合并收发 DDI 为空，在 26300.10251 上设备停在问题码 31（`CM_PROB_FAILED_ADD`）、状态 `0xC000000D`。内核日志中 `I2C v2` 查询一行之后紧接 `remove device`，没有 display mux、OPM 等后续查询。
+
 ## 未查到的事实与开发板要取的读数
 
-- `Feature_I2CInterface_V2`、`Feature_I2CInterface_AtomicTransactions` 的作用与取值、系统实际取哪一版接口、一次能力串查询发出几笔事务及每笔长度，均未查到：按 `Feature_I2CInterface`、`I2CInterface_V2`、`AtomicTransactions`、`GUID_DEVINTERFACE_I2C_VERSION_2` 在 `docs`、`design`、`ref` 与 `docs/external/dxgkrnl` 中检索，没有对应的反汇编记录。这些由开发板采集。
+- `Feature_I2CInterface_AtomicTransactions` 的作用、一次能力串查询发出几笔事务及每笔长度，均未查明，由开发板采集。
 - 开发板要取的读数见 [design.md 的"开发板要取的读数"](design.md#开发板要取的读数)。
 
 ## 术语

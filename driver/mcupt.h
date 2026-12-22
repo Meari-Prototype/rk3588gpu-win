@@ -75,7 +75,7 @@ typedef struct _MCUPT_OPS {
   void *Ctx;
   // 分配一页（4 KiB 对齐、已清零）的表，返回 0 = 成功，*Pa = 物理地址，*Cpu = CPU 指针
   int (*AllocTable)(void *Ctx, CSF_U64 *Pa, volatile CSF_U64 **Cpu);
-  // 把 AllocTable 给过的表 PA 换回 CPU 指针（换不回返返回 CSF_NULL）
+  // 把 AllocTable 给过的表 PA 换回 CPU 指针（换不回返回 CSF_NULL）
   volatile CSF_U64 *(*TableCpu)(void *Ctx, CSF_U64 Pa);
 } MCUPT_OPS;
 
@@ -90,7 +90,7 @@ typedef struct _MCUPT {
 // 分配根表（L0）
 int McuPtInit(MCUPT *Pt, const MCUPT_OPS *Ops);
 // 把 [Va, Va+Size) 映射到 [Pa, Pa+Size)，逐 4 KiB 页写 L3 描述符 = Attr | (PA & MCUPT_PA_MASK)；中间级按需建表。
-// 只用 4 KiB 页（不做 2 MiB 块：本固件不需要）。页已映射返返回 MCUPT_E_BUSY。
+// 只用 4 KiB 页（不做 2 MiB 块：本固件不需要）。页已映射返回 MCUPT_E_BUSY。
 int McuPtMap(MCUPT *Pt, CSF_U64 Va, CSF_U64 Pa, CSF_U64 Size, CSF_U64 Attr);
 // 页描述符属性模板（不含 PA），全部地址空间共用：AS0 的固件段与内核窗口、用户地址空间里驱动写的页描述符。
 // 取舍照 panthor_mmu.c flags_to_prot()：Cached → SH=IS、AttrIndx 1（WB），否则 SH=OS、AttrIndx 0（NC）；
@@ -102,18 +102,18 @@ CSF_U64 McuPtAttrNonShareable(CSF_U64 Attr);
 // AS_LOCKADDR 的最小锁定区域（panthor_mmu_regs.h AS_LOCK_REGION_MIN_SIZE）
 #define MCUPT_LOCK_REGION_MIN_SIZE (1ull << 15)
 // panthor_mmu.c pack_region_range()（按原样写）：把 [*Start, *Start+*Size) 扩成 2 的幂块（≥ 32 KiB），回写 *Start/*Size，
-// 返返回 AS_LOCKADDR 值（= 起点 | (log2(块大小) − 1)）。*Size == 0 返回 0 且不改。全部地址空间共用。
+// 返回 AS_LOCKADDR 值（= 起点 | (log2(块大小) − 1)）。*Size == 0 返回 0 且不改。全部地址空间共用。
 // 注意（panthor 原样）：起点按 GENMASK(63, log2(块) − 1) 清低位，只在最小块（32 KiB）时可能留下 bit14——硬件按块大小
 // 忽略低位，锁住的是自然对齐的那块；调用者若要记录锁定范围，用 *Start & ~(*Size − 1)。
 CSF_U64 McuPtLockRegion(CSF_U64 *Start, CSF_U64 *Size);
 // 查表：Desc[0..3] = 各级读到的描述符（停下后为 0），*Levels = 读了几级，*Pa = 结果（未映射为 0）。
-// 映射了返返回 MCUPT_OK，否则 MCUPT_E_BADTABLE。
+// 映射了返回 MCUPT_OK，否则 MCUPT_E_BADTABLE。
 int McuPtWalk(const MCUPT *Pt, CSF_U64 Va, CSF_U64 Desc[MCUPT_LEVELS], CSF_U32 *Levels, CSF_U64 *Pa);
 
 // 核对 Va 所在页的映射是否指向 ExpectPa 所在页（固件启动失败时从 CPU 一侧沿页表重走一遍，与建表时记下的段物理地址比对）。
 // 与 McuPtWalk 的区别：分出"描述符无效"与"表描述符指向的地址不是本页表的表页"两种中途停止，并给出停在哪一级。
 // 结果写进 *V：Desc[] 为各级读到的描述符（未读到的级为 0），Levels 为读了几级，Level 为不一致的一级（一致时为 3），
-// GotPa 为停下那一级描述符给出的物理地址（一致或 L3 不符时是页地址）。返返回值同 V->Result。
+// GotPa 为停下那一级描述符给出的物理地址（一致或 L3 不符时是页地址）。返回值同 V->Result。
 #define MCUPT_VERIFY_OK        0                         // 四级都是表/页描述符，L3 指向 ExpectPa 所在页
 #define MCUPT_VERIFY_NOTABLE   1                         // 没有根表，或 Va 不小于 2^48
 #define MCUPT_VERIFY_INVALID   2                         // 第 Level 级描述符低两位不是 0b11（含整项为 0）

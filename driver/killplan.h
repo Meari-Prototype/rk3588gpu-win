@@ -41,7 +41,7 @@ typedef enum _RKG_KILL_CAUSE {
   RKG_KILL_CAUSE_COUNT = 11
 } RKG_KILL_CAUSE;
 
-// 判定结果（RkgKillReportPlan 的返返回值）
+// 判定结果（RkgKillReportPlan 的返回值）
 #define RKG_KILL_REPORT_NONE        0u  // 不另报：系统不需要知道（上下文销毁、虚拟机关闭），或别的路径已经或将会告诉系统
                                         // （页错误上报、引擎判死后的 TDR、软件调度挂起超时扣住上报等 TDR、组已带待作废
                                         // 标记、组进来时已终止过）

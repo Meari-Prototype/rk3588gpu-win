@@ -155,7 +155,7 @@ RkgFeatureNotSupportedReason (uint32_t FeatureId, uint32_t AllowExperimental)
 // ---- 接口里的两个函数（PASSIVE，都在系统问的时候调） ------------------------------------------------------------------
 #if RKG_DDI_LEVEL >= 32
 
-// 先把出参清成不支持，再按特性表回答。特性号不在表里返返回 STATUS_INVALID_PARAMETER，写一行原因。
+// 先把出参清成不支持，再按特性表回答。特性号不在表里返回 STATUS_INVALID_PARAMETER，写一行原因。
 static NTSTATUS APIENTRY
 RkgFeatureQuerySupport (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_QUERYFEATURESUPPORT pArgs)
 {
@@ -206,7 +206,7 @@ RkgFeatureQuerySupport (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_QUERYFEATURESUP
     return STATUS_SUCCESS;
 }
 
-// 不支持的特性与越界的版本都返返回 STATUS_UNSUCCESSFUL（头文件把这两种情况定成同一个返回码），日志分行写原因。
+// 不支持的特性与越界的版本都返回 STATUS_UNSUCCESSFUL（头文件把这两种情况定成同一个返回码），日志分行写原因。
 // 特性报支持但没有接口时返回成功并报 InterfaceSize = 0。本驱动现在没有给任何特性提供接口。
 static NTSTATUS APIENTRY
 RkgFeatureQueryInterface (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_QUERYFEATUREINTERFACE pArgs)

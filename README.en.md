@@ -11,7 +11,7 @@ This project provides a Windows 11 ARM64 graphics driver for the Mali-G610 GPU o
 | Item | Details |
 |---|---|
 | Development board | Radxa ROCK 5T |
-| Operating system | Windows 11 IoT Enterprise LTSC 2024 ARM64 (Build 26100) |
+| Operating system | Windows 11 IoT Enterprise LTSC 2024 ARM64 (Build 26100); Windows 11 Pro 26H2 ARM64 (Build 26300) |
 | UEFI firmware | Upstream [edk2-porting/edk2-rk3588](https://github.com/edk2-porting/edk2-rk3588); until the related PRs are merged, build ROCK 5T firmware from the maintainer's [`rock5t-gpu-win`](https://github.com/Meari-Prototype/edk2-rk3588/tree/rock5t-gpu-win) fork branch, the merge of `rock5t` ([#293](https://github.com/edk2-porting/edk2-rk3588/pull/293)) with [#292](https://github.com/edk2-porting/edk2-rk3588/pull/292) (memory map), [#291](https://github.com/edk2-porting/edk2-rk3588/pull/291) (I2S0 MCLK), [#295](https://github.com/edk2-porting/edk2-rk3588/pull/295) (thermal) plus enabling thermal on ROCK 5T, FUSB302, and RK806 power-off (all numbers are edk2-porting/edk2-rk3588 PRs). The fan does not spin at low duty with the 4 ms period; see issue [#294](https://github.com/edk2-porting/edk2-rk3588/issues/294) |
 | Community driver patches | Upstream [worproject/Rockchip-Windows-Drivers](https://github.com/worproject/Rockchip-Windows-Drivers); until the patches are merged upstream, use the maintainer's [`rock5t`](https://github.com/Meari-Prototype/Rockchip-Windows-Drivers/tree/rock5t) fork branch: it merges into upstream master the `csaudiork3x` HDMI jack ([#64](https://github.com/worproject/Rockchip-Windows-Drivers/pull/64)), DP0 audio (SPDIF_TX2, [#65](https://github.com/worproject/Rockchip-Windows-Drivers/pull/65)), `pl330dma` peripheral request numbers ([#66](https://github.com/worproject/Rockchip-Windows-Drivers/pull/66)), the `rk3xi2c` DPC fix ([#67](https://github.com/worproject/Rockchip-Windows-Drivers/pull/67)), and `rk3588tsadc` ([#63](https://github.com/worproject/Rockchip-Windows-Drivers/pull/63)); the numbers in parentheses are the separate PRs submitted to worproject/Rockchip-Windows-Drivers |
 | Graphics and compute APIs | D3D9, D3D10, D3D11, D3D12, Vulkan 1.4, OpenGL 4.6, OpenCL 3.0 |
@@ -249,7 +249,7 @@ Videos requiring the following protections cannot be played.
 
 - Open-circuit +5V diode on HDMI port 0 of the maintainer's board: this is a physical defect on that specific board, not a driver limitation. When the Linkr HDMI capture device is connected to port 0, HPD remains constantly low, so several port-0 tests involving Linkr cable swaps or disconnecting sink EDID have not been run.
 - Only two monitors are available: the group moving target 2 in and out of the topology (`dp-move`) needs three monitors scanning out at once and has not been run; item 9 of the multi-plane completion report requires switching off the port-0 monitor alone and has not been run.
-- The board runs Windows 11 IoT Enterprise LTSC, which lacks Store components and their licenses: the Store extension Edge needs for HEVC playback, Movies & TV, and Game Bar are absent, and the inbox MPEG-2 decoder MFT fails to activate (`0xc004f011`); application tests that need them are skipped.
+- The Windows 11 IoT Enterprise LTSC (26100) system on the board lacks Store components and their licenses: the Store extension Edge needs for HEVC playback, Movies & TV, and Game Bar are absent, and the inbox MPEG-2 decoder MFT fails to activate (`0xc004f011`); application tests that need them are skipped.
 
 ## Switches
 
@@ -467,7 +467,15 @@ Run the following steps as Administrator on the development board.
 
 2. Reboot the board.
 3. Get the driver package: download a release from [GitHub Releases](https://github.com/Meari-Prototype/rk3588gpu-win/releases), or build one as described in [Building](#building); copy it onto the board.
-4. Run the installer script:
+4. For a first installation, install the test ACPI table and the kernel driver first. Skip this step for upgrades and rollbacks.
+
+   ```
+   pwsh -File <package>\install-gpu.ps1
+   ```
+
+   The last output line is `RESULT: OK`, and `REBOOT REQUIRED` is printed. Reboot the board into Windows; `RK3588 GPU` appears in Device Manager.
+
+5. Run the installer script:
 
    ```
    pwsh -File <package>\install-resident.ps1
@@ -475,13 +483,13 @@ Run the following steps as Administrator on the development board.
 
    Use the same command for initial installation, upgrades, and rollbacks.
 
-5. Check the last output line:
+6. Check the last output line:
    - `RESULT: OK`: installation succeeded.
-   - `RESULT: REBOOT PENDING (exit 3010)`: reboot the board.
+   - `RESULT: REBOOT PENDING (exit 3010)`: reboot the board, then run step 5 again.
 
 For full details, see [docs/install/setup/README.md](docs/install/setup/README.md) and Section 3.1 of [tools/README.md](tools/README.md) (in Chinese).
 
-> Note: On a fresh OS installation, run `install-gpu.ps1 -Variant wddm` first and reboot to install the test ACPI table. Once installed, follow the script prompt to configure the display topology once in the desktop session. The full clean-install sequence from a brand-new OS has not been end-to-end verified.
+> Note: To change how multiple monitors are arranged, follow the script prompt to configure the display topology once in the desktop session.
 
 ## Recovery
 

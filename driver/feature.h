@@ -44,8 +44,8 @@ typedef enum _RKG_FEATURE_ID {
 #define RKG_FEATURE_VERSION_MIN         1u       // 报支持的特性给的版本范围 1～1
 #define RKG_FEATURE_VERSION_MAX         1u
 
-// 特性号在不在表里：RkgFeatureSupport 的返返回值。
-#define RKG_FEATURE_QUERY_UNKNOWN 0u             // 不在表里，调用方返返回 STATUS_INVALID_PARAMETER
+// 特性号在不在表里：RkgFeatureSupport 的返回值。
+#define RKG_FEATURE_QUERY_UNKNOWN 0u             // 不在表里，调用方返回 STATUS_INVALID_PARAMETER
 #define RKG_FEATURE_QUERY_KNOWN   1u
 
 // QueryFeatureInterface 的判定结果，调用方按它选返回码与日志原因。
@@ -86,7 +86,7 @@ const RKG_FEATURE_ENTRY *RkgFeatureEntry(uint32_t FeatureId);
 const char *RkgFeatureName(uint32_t FeatureId);
 
 // 一次 QueryFeatureSupport 的判定。先把 Out 清零（出参不许残留上一次的回答），再按表与开关填。
-// 返返回 RKG_FEATURE_QUERY_UNKNOWN / RKG_FEATURE_QUERY_KNOWN；Out 为 NULL 时只回号在不在表里。
+// 返回 RKG_FEATURE_QUERY_UNKNOWN / RKG_FEATURE_QUERY_KNOWN；Out 为 NULL 时只回号在不在表里。
 // HwSchOn = Parameters\HwSch 的原值（只有 1 报 HWSCH；2 只询问系统，不报），ProbeBits = Parameters\FeatureProbe
 // 的原值（只用位 0），HwFlipQueueOn = Parameters\HwFlipQueue 归一后的值（只有 1 报 HWFLIPQUEUE），
 // HwFlipQueueReady = 本模块的就绪位（RKG_HWFQ_READY；0 时 HWFLIPQUEUE 不报支持）。
@@ -138,7 +138,7 @@ uint32_t RkgFeatureRoute(uint32_t IfaceAvailable, uint32_t DdiLevel);
 
 // 把一条路的答复整理成结果。CallOk = 0 时 OsEnabled 与四项全 0 并保留 Via；qfs 一路固定按
 // DriverSupportState = 2 询问，所以 Driver 填 1、Version 填 1；ife 一路没有支持级别，Driver 取 DriverSupports。
-// Answer 为空时按全 0 处理。返返回 Out->Via；Out 为空时返返回 Via。
+// Answer 为空时按全 0 处理。返回 Out->Via；Out 为空时返回 Via。
 uint32_t RkgFeatureProbe(uint32_t Via, uint32_t DriverSupports, uint32_t CallOk, const RKG_FEATURE_ANSWER *Answer,
                          RKG_FEATURE_PROBE *Out);
 

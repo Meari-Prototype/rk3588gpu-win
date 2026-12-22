@@ -35,7 +35,7 @@
 //   RkgDxgkDestroyAllocation         销毁：放创建引用与簿记
 //   RkgDxgkOpenAllocation            打开：DxgkCbAcquireHandleData 取返回 RKG_ALLOC、当场 DxgkCbReleaseHandleData，建设备侧引用
 //   RkgDxgkCloseAllocation           关闭：放 OpenAllocation 建的引用
-//   RkgDxgkDescribeAllocation        返回表面描述：标准分配返回宽高格式，UMD 建的共享表面也回，其余返返回 STATUS_NOT_SUPPORTED
+//   RkgDxgkDescribeAllocation        返回表面描述：标准分配返回宽高格式，UMD 建的共享表面也回，其余返回 STATUS_NOT_SUPPORTED
 //                                    （dxgkrnl 要能描述 Present 的源分配，learn DxgkDdiDescribeAllocation Remarks）
 //   RkgAllocNoteSurf / RkgAllocDescSource   CreateAllocation 从资源级私有数据 RKG_SURF_PRIV 取表面描述记进
 //                                    RKG_ALLOC（校验与 DXGI → D3DDDIFORMAT 转换在 surfdesc.h，纯逻辑、有主机单测）；日志包装问来源
@@ -286,7 +286,7 @@ RkgAllocQueryOpen (_In_opt_ HANDLE hOpen, _In_opt_ PGPU_DEVICE Dev, _Out_ RKG_DI
 
 // 翻页 DDI 的 hAllocation → 分配记录快照，供 DIRQL 上的直接翻转核对用。只读创建后不再改的字段：
 // 不拿锁、不分配、不写日志、不清引用；调用者不持任何引用，分配被 VidMm 钉住期间由它保活（读不到的字段按 0 记）。
-// 句柄为空、不像内核池指针、不是本驱动的 RKG_ALLOC 或不属于 Dev 时返返回 STATUS_INVALID_HANDLE；已销毁时回
+// 句柄为空、不像内核池指针、不是本驱动的 RKG_ALLOC 或不属于 Dev 时返回 STATUS_INVALID_HANDLE；已销毁时回
 // STATUS_DELETE_PENDING。两种都让调用点按原路径写硬件（读不到记录不能冻结桌面）。
 NTSTATUS
 RkgAllocQueryFlip (_In_opt_ HANDLE hAllocation, _In_opt_ PGPU_DEVICE Dev, _Out_ RKG_DISP_FLIP_ALLOC *Out)
@@ -337,7 +337,7 @@ static volatile LONG RkgAllocPidAmbiguous;
 // 同进程设备；Open/Close 直接取本次 hDevice。设备存在期间其进程对象有效。
 // 虚拟机的工作者进程与全部来宾进程在宿主上的 EPROCESS 都是 vmmem，PID 相同
 // [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/gpu-paravirtualization.md:119-125]：同一 PID 下有属于
-// 不同进程对象的设备时认不出是哪一个，不猜，返返回 NULL（这次建分配不记归属进程，与"没记到"同口径），原因行写适配器、
+// 不同进程对象的设备时认不出是哪一个，不猜，返回 NULL（这次建分配不记归属进程，与"没记到"同口径），原因行写适配器、
 // PID 与两个进程对象。宿主进程的多个设备属于同一个进程对象，结果不变。判定是 vmpolicy.h 的 RkgPvPidPickStep。
 // Destroy 不用本函数：开发板实测按当前 PID 找不到发起进程，销毁按 RKG_ALLOC.Owner 记。
 static PRKG_PROCESS
@@ -387,7 +387,7 @@ C_ASSERT(RKG_ALLOC_COUNT_CREATED == RKGPU_ALLOC_ACCT_CREATED && RKG_ALLOC_COUNT_
 
 // 本次分配 DDI 的计数记到哪个进程（规则见共享头的 RkgpuAllocAcctCharges，主机测试 KMD-DIAG-DESC 组走同一份）。
 //   建 / 开 / 关记本次调用定位到的进程 Caller；销毁记 A->Owner（建分配时记下的归属），Owner 没记到或已
-//   DestroyProcess（Magic 不再是 RKG_PROCESS_MAGIC）时返返回 NULL，不计。Owner 对象由 A->OwnerVm 的引用保活，
+//   DestroyProcess（Magic 不再是 RKG_PROCESS_MAGIC）时返回 NULL，不计。Owner 对象由 A->OwnerVm 的引用保活，
 //   所以这里读它的 Magic 安全（见 RKG_ALLOC 的 Owner/OwnerVm 注释）。
 static PRKG_PROCESS
 RkgAllocAcctProcess (_In_ RKG_ALLOC_COUNT_OP Op, _In_opt_ PRKG_PROCESS Owner, _In_opt_ PRKG_PROCESS Caller)
@@ -490,7 +490,7 @@ RkgAllocUnref (_In_opt_ PVOID Alloc, _In_z_ PCSTR Why)
 }
 
 // 校验是带 RKG_ALLOC_PRIV_F_SHARE_KMD 建的分配；把 Addr 写进 A->KmdBacking（NULL = 清），并把原值、归属进程、
-// Label、尺寸返回给 bstor.c。不是本驱动分配或不带新位时不动任何字段，返返回 STATUS_INVALID_HANDLE。已 Destroy 的分配不许
+// Label、尺寸返回给 bstor.c。不是本驱动分配或不带新位时不动任何字段，返回 STATUS_INVALID_HANDLE。已 Destroy 的分配不许
 // 再记新地址（DDI 晚到的一条要拒），但允许清成 NULL：销毁时 alloc.c 先清地址、后放创建引用，此时 Destroyed 已是 1。
 NTSTATUS
 RkgAllocBstorBackingSet (_In_opt_ PGPU_DEVICE Dev, _In_ HANDLE hAlloc, _In_opt_ PVOID Addr,
@@ -568,7 +568,7 @@ RkgAllocParsePriv (_In_ const DXGK_ALLOCATIONINFO *Info, _Out_ RKG_ALLOC_PRIV2 *
 // 设备分配只在私有数据以 RKG_SURF_PRIV 魔数开头时看（D3D12 的 Blt 呈现中转资源）。A->Size 必须已填。
 // Modifier = 0 的线性路径：不合格或没有私有数据只记限频日志、照样建（这类分配仍然建成，拒了会弄坏现有路径），不描述；
 // 前 RKG_ALLOC_LOG_FIRST 次逐条，之后每 256 次一条；没有 RKG_SURF_PRIV 记 'I'，有但不合格记 'W'。
-// Modifier 不为 0（AFBC）而核对不合格：返返回 STATUS_INVALID_PARAMETER 让 CreateAllocation 拒建，日志写出对象、字段与取值，
+// Modifier 不为 0（AFBC）而核对不合格：返回 STATUS_INVALID_PARAMETER 让 CreateAllocation 拒建，日志写出对象、字段与取值，
 // 每种原因第一次写全（原因串变化时再写全一行），之后只计数并每 64 次重报一行。理由：AFBC 是
 // UMD 显式声明的新布局，尺寸核错会让扫描越过分配。
 static NTSTATUS
@@ -756,7 +756,7 @@ RkgAllocPvNote (_In_ const RKG_ALLOC *A, _In_opt_ PRKG_PROCESS Process, _In_ con
  * Cached 0（跨适配器堆为 1；私有数据另带 RKG_ALLOC_PRIV_F_CPU_CACHED 的光圈段普通设备分配为 1，见填值处的
  * RkgAllocCachedFlag）、PermanentSysMem = !(Flags.Resource 或主表面)（共享分配不得置，见下方填值处；跨适配器标准分配
  * 恒 0）、其余 0）；3.0 起带私有数据新位 RKG_ALLOC_PRIV_F_SHARE_KMD 且判定通过的分配另置 Flags2.ShareBackingStoreWithKmd）；
- * Flags.Resource 时 hResource = 首个分配。中途失败放掉本次已建的、返回错误。只返返回 SUCCESS / INVALID_PARAMETER / NO_MEMORY。 */
+ * Flags.Resource 时 hResource = 首个分配。中途失败放掉本次已建的、返回错误。只返回 SUCCESS / INVALID_PARAMETER / NO_MEMORY。 */
 NTSTATUS APIENTRY RkgDxgkCreateAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_CREATEALLOCATION pCreateAllocation)
 {
   PGPU_DEVICE                Dev = (PGPU_DEVICE)hAdapter;
@@ -1031,7 +1031,7 @@ NTSTATUS APIENTRY RkgDxgkCreateAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKA
     Info->FlagsWddm2.AccessedPhysically = SegPlan.AccessedPhysically;
     Info->FlagsWddm2.ExplicitResidencyNotification = SegPlan.ExplicitResidency;
     // 段 1 是 Aperture + CpuVisible 的光圈段（qai.c），
-    // dxgkrnl 对这种段里 CpuVisible = 0 的分配一律返返回 STATUS_INVALID_PARAMETER（GPU 内核驱动的 Create/Open 都成功后被它自己
+    // dxgkrnl 对这种段里 CpuVisible = 0 的分配一律返回 STATUS_INVALID_PARAMETER（GPU 内核驱动的 Create/Open 都成功后被它自己
     // Close/Destroy；开发板实测 kmtprobe alloc -Flags nocpu 4 KiB 也被拒，与尺寸无关）。系统内存后备的分配天然 CPU 可见：
     // 段集合含光圈段时恒报 1，F_NO_CPU_VISIBLE 单独出现（PanVK 的 NO_MMAP BO：描述符环缓冲等）仍只在 PrivFlags 里记
     // "UMD 不会 Lock2"。
@@ -1157,7 +1157,7 @@ NTSTATUS APIENTRY RkgDxgkCreateAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKA
  * 引用（引用归零才释放，§0 计数规则）；坏句柄记 'W' + Diag.AllocBadHandle、继续；DestroyResource / hResource 只记日志（hResource 是
  * CreateAllocation 回写的首个分配句柄，不另释放）。进程计数记到建分配时记下的归属进程（RKG_ALLOC.Owner），
  * 不按本次调用的当前进程；归属进程已退出时不计，写一行 'W'（原因 + 两个 pid，限前 16 次与每 256 次）。
- * 恒返返回 SUCCESS（参数为空除外）。 */
+ * 恒返回 SUCCESS（参数为空除外）。 */
 NTSTATUS APIENTRY RkgDxgkDestroyAllocation(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_DESTROYALLOCATION pDestroyAllocation)
 {
   PGPU_DEVICE                       Dev = (PGPU_DEVICE)hAdapter;
@@ -1218,7 +1218,7 @@ NTSTATUS APIENTRY RkgDxgkDestroyAllocation(IN_CONST_HANDLE hAdapter, IN_CONST_PD
  * 返回表面描述。标准分配（StdType ≠ 0）返回 CreateAllocation 记下的宽高格式、无多重采样、
  * 刷新率（类型 1 才有）、旋转 IDENTITY。UMD 建的共享表面（Surf ≠ 0，RkgAllocNoteSurf 从 RKG_SURF_PRIV 记下的）同样回；
  * 共享表面的刷新率按分配的宽高取当前提交模式的 VSyncFreq（RkgDispCommitRefreshRate）；
- * 其余分配（普通 UMD 分配、没有或不合格的 RKG_SURF_PRIV、不认的句柄）仍返返回 STATUS_NOT_SUPPORTED。
+ * 其余分配（普通 UMD 分配、没有或不合格的 RKG_SURF_PRIV、不认的句柄）仍返回 STATUS_NOT_SUPPORTED。
  * 依据：learn DxgkDdiDescribeAllocation Remarks——驱动必须能描述"可能是 Present 源（DXGKARG_PRESENT.hSource）的分配"和主表面类分配；
  * Format 是 D3DDDIFORMAT（d3dkmddi.h 的 DXGKARG_DESCRIBEALLOCATION），CreateAllocation 已把 DXGI 值转好。 */
 NTSTATUS APIENTRY RkgDxgkDescribeAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_DESCRIBEALLOCATION pDescribeAllocation)
@@ -1354,7 +1354,7 @@ RkgStdLogReject (_In_ PGPU_DEVICE Dev, _In_ const RKG_STD_IN *In, _In_ const RKG
  *     ... to obtain the required sizes of the buffers"
  *     [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-_dxgkarg_getstandardallocationdriverdata.md:110]。
  *   - 第二趟（缓冲非空）：先核对调用方给的 AllocationPrivateDriverDataSize 不小于 sizeof(RKG_STD_ALLOC_PRIV)，不足时写一次原因、
- *     返返回 STATUS_INVALID_PARAMETER，不写缓冲、不写行距、不改两个出参的大小。够时写 RKG_STD_ALLOC_PRIV，类型 2、3、4 把行距
+ *     返回 STATUS_INVALID_PARAMETER，不写缓冲、不写行距、不改两个出参的大小。够时写 RKG_STD_ALLOC_PRIV，类型 2、3、4 把行距
  *     写回 Pitch（"The driver must return pitch if allocation is CPU visible"，d3dkmdt.h 的 D3DKMDT_GDISURFACEDATA）。dxgkrnl 在
  *     第二趟之后对跨适配器分配核对行距（有格式时 Pitch 须为宽 × 每像素字节向上 128 对齐；
  *     dxgkrnl 10.0.26100.9444 的 DXGDEVICE::CreateStandardAllocation 反汇编，triage "Driver returned invalid pitch ... for the
@@ -1550,7 +1550,7 @@ NTSTATUS APIENTRY RkgDxgkOpenAllocation(IN_CONST_HANDLE hDevice, IN_CONST_PDXGKA
 
 /* d3dkmddi.h 的 DXGKDDI_CLOSEALLOCATION（首参 hDevice；PASSIVE）
  * 关闭分配：逐个 pOpenHandleList（= OpenAllocation 回的 hDeviceSpecificAllocation）放
- * RKG_ALLOC_OPEN 及其持有的 RKG_ALLOC 引用；坏句柄记 'W' + Diag.AllocBadHandle、继续。恒返返回 SUCCESS（参数为空除外）。 */
+ * RKG_ALLOC_OPEN 及其持有的 RKG_ALLOC 引用；坏句柄记 'W' + Diag.AllocBadHandle、继续。恒返回 SUCCESS（参数为空除外）。 */
 NTSTATUS APIENTRY RkgDxgkCloseAllocation(IN_CONST_HANDLE hDevice, IN_CONST_PDXGKARG_CLOSEALLOCATION pCloseAllocation)
 {
   PRKG_DEVICE                     D = RkgDeviceFromHandle(hDevice);

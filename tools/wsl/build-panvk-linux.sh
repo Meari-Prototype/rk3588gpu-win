@@ -11,7 +11,7 @@
 # 文件名取各库的 SONAME；GL 探针编到 <产物目录>/tests/glprobe-linux。
 # 退出码：0 成功；1 用法错；2 路径不存在、建不出目录、找不到工具、复制或 strip 失败；
 #   3 meson setup 失败；4 ninja 失败；5 产物缺失；6 产物核对不符（机器不是 AArch64，清单路径不是 /usr/lib，
-#   或 GL 库没有 SONAME）；7 计算程序编译失败；8 GL 探针编译失败。
+#   GL 库没有 SONAME，或产物包含 /mnt/ 下的本机路径）；7 计算程序编译失败；8 GL 探针编译失败。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
 set -u
@@ -53,6 +53,12 @@ if ! mkdir -p "$build" "$out"; then
     exit 2
 fi
 
+# __FILE__ 按编译命令行里的路径展开，源码树在 /mnt/<盘符>/ 下时本机路径会写入产物的断言文本。
+# 去除源码树的前缀（meson 用相对构建目录的路径，也可能用绝对路径），契约头目录替换为 driver/，
+# 预生成产物目录替换为 pregen/。
+src_rel=$(realpath --relative-to="$build" "$src")
+prefix_map="['-ffile-prefix-map=$src_rel/=','-ffile-prefix-map=$src/=','-ffile-prefix-map=$drvdir/=driver/','-ffile-prefix-map=$pregen/=pregen/']"
+
 # PanVK 与 zink（OpenGL ES 经 Vulkan）合一档。platforms 为空：来宾没有 X 与 Wayland，
 # EGL 的 surfaceless 平台在 egl 打开时由 mesa 自动加入，运行时用 EGL_PLATFORM 选。
 # 不用 glvnd：来宾不装 libglvnd，产物自带 libEGL.so.1。
@@ -67,7 +73,8 @@ set -- \
     -Dperfetto=false -Dbuild-tests=false -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
     -Dgallium-va=disabled -Dvulkan-manifest-per-architecture=true \
     -Dpanthor-linux-guest=enabled \
-    -Drk3588gpu-driver-dir="$drvdir"
+    -Drk3588gpu-driver-dir="$drvdir" \
+    "-Dc_args=$prefix_map" "-Dcpp_args=$prefix_map"
 
 # 契约头目录每次都传：--reconfigure 与 --wipe 两条路径都按本次的值重设，构建目录原先
 # 记的目录（或没记、取 mesa 缺省的源码树上三级 driver/）与本次不同时以本次为准。
@@ -220,6 +227,14 @@ if [ ! -s "$out/tests/glprobe-linux" ]; then
     printf 'PANVK-LINUX-BUILD: error=artifact-missing path=%s\n' "$out/tests/glprobe-linux"
     exit 5
 fi
+
+# 产物随驱动包发布，不得包含本机路径。
+for f in "$out/libvulkan_panfrost.so" "$out"/gl/*.so* "$out/tests/vkcompute-linux" "$out/tests/glprobe-linux"; do
+    if grep -aqE '/mnt/[a-z]/' "$f"; then
+        printf 'PANVK-LINUX-BUILD: error=local-path path=%s value=%s expected=no-/mnt-path\n' "$f" "$(grep -aoE '/mnt/[a-z]/[A-Za-z0-9._/-]*' "$f" | head -n 1)"
+        exit 6
+    fi
+done
 
 printf 'PANVK-LINUX-BUILD: artifacts so=%s json=%s testprog=%s gl=%s glprobe=%s\n' "$out/libvulkan_panfrost.so" "$out/panfrost_icd.aarch64.json" "$out/tests/vkcompute-linux" "$out/gl" "$out/tests/glprobe-linux"
 exit 0

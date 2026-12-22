@@ -88,7 +88,7 @@ typedef struct _RKG_PS_PLAN {
 uint32_t RkgPsSlotRequest(uint32_t Present, uint32_t State, uint32_t CanRun);
 // 同上，再看预留区：本来要发 SUSPEND 而 Unlinked 非 0 时改发 TERMINATE；其余结果与 RkgPsSlotRequest 相同。
 uint32_t RkgPsSlotRequestResv(uint32_t Present, uint32_t State, uint32_t CanRun, uint32_t Unlinked);
-// 填每槽的 Act / Res / 补发位与各计数、整体结果。返返回 Out->Result。
+// 填每槽的 Act / Res / 补发位与各计数、整体结果。返回 Out->Result。
 uint32_t RkgPsPlan(const RKG_PS_IN *In, RKG_PS_PLAN *Out);
 
 // ---- 引擎挂起与恢复的状态转移与提交去向 -------------------------------------------------------------------------------
@@ -110,7 +110,7 @@ uint32_t RkgPsPlan(const RKG_PS_IN *In, RKG_PS_PLAN *Out);
 #define RKG_PS_SUB_DEFER      0u   // 入待发队列、不就地推入：已挂起、判死、没绑槽、硬件不可用。不报错
 #define RKG_PS_SUB_PUSH       1u   // 入队并就地推入：可用、未判死、组在槽、没有待处理的抢占
 
-// 状态转移：返回新状态，非法边返返回 RKG_PS_ENG_ILLEGAL。不访问锁、不读写寄存器。
+// 状态转移：返回新状态，非法边返回 RKG_PS_ENG_ILLEGAL。不访问锁、不读写寄存器。
 uint32_t RkgPsEngineNext(uint32_t Op, uint32_t State);
 // 这次提交入队后要不要就地推入（Bound = 组在槽、硬件可用、没有待处理的抢占）。
 uint32_t RkgPsSubmitRoute(uint32_t EngState, uint32_t Faulted, uint32_t Bound);
@@ -139,7 +139,7 @@ uint32_t RkgPsSubmitRoute(uint32_t EngState, uint32_t Faulted, uint32_t Bound);
 // D3 走温路径还是冷路径。ActionType、引擎状态、HwState、开关 WarmPower（非 0 = 开）四个入参定结果。
 // 判定顺序：关机系 → 开关 → 引擎状态 → HwState；越靠前的原因优先写进日志。不访问锁、不读写寄存器。
 uint32_t RkgPsPowerRoute(uint32_t ActionType, uint32_t EngState, uint32_t HwState, uint32_t WarmPower);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsPowerRouteName(uint32_t Route);
 
 // ---- D0 温重启 --------------------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ const char *RkgPsPowerRouteName(uint32_t Route);
 
 // D0 走温重启还是现行冷 bringup。判定顺序：开关 → HwState → 引擎状态。不访问锁、不读写寄存器。
 uint32_t RkgPsWarmResumeRoute(uint32_t HwState, uint32_t EngState, uint32_t WarmPower);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsWarmResumeRouteName(uint32_t Route);
 
 // 温重启的步骤。失败行与单测按这些编号取步骤名；成功用 DONE。
@@ -163,7 +163,7 @@ const char *RkgPsWarmResumeRouteName(uint32_t Route);
 #define RKG_PS_WSTEP_ENGINE   4u   // 引擎恢复（RkgEngineResume）
 #define RKG_PS_WSTEP_DONE     5u
 
-// 温重启各步骤的英文名（失败行写 `at '<name>'`）；不认识的返返回值写 "?"。
+// 温重启各步骤的英文名（失败行写 `at '<name>'`）；不认识的返回值写 "?"。
 const char *RkgPsWarmStepName(uint32_t Step);
 
 // 温重启的结果。成功时 Ok = 1、Step = DONE、Status = 0；失败时 Ok = 0、Step 是失败的那一步、Status 原样保留，
@@ -186,7 +186,7 @@ void RkgPsWarmResumeOutcome(uint32_t GroupsKept, uint32_t Vms, uint32_t Step, in
 #define RKG_PS_SEG_KEEP_PARTIAL   0x200u
 #define RKG_PS_SEG_KEEP_MASK      (RKG_PS_SEG_KEEP_STANDBY | RKG_PS_SEG_KEEP_HIBERNATE | RKG_PS_SEG_KEEP_PARTIAL)
 
-// 返返回值。合法组合只有四种：1/1/0（0x180）、1/0/1（0x280）、1/0/0（0x080）、0/0/0（0x000）。
+// 返回值。合法组合只有四种：1/1/0（0x180）、1/0/1（0x280）、1/0/0（0x080）、0/0/0（0x000）。
 #define RKG_PS_SEG_LEGAL      0u   // 输入已是四种合法组合之一
 #define RKG_PS_SEG_NORMALIZED 1u   // 缺待机位：补上后得到合法组合
 #define RKG_PS_SEG_REFUSED    2u   // 拒绝：带三个保留位以外的位，或补上待机位后仍不是合法组合
@@ -197,7 +197,7 @@ void RkgPsWarmResumeOutcome(uint32_t GroupsKept, uint32_t Vms, uint32_t Step, in
 uint32_t RkgPsSegPreserve(uint32_t Want, uint32_t *Out);
 // 这个标志字里的保留位是不是四种合法组合之一（其它位不看）。
 uint32_t RkgPsSegPreserveLegal(uint32_t Flags);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsSegPreserveName(uint32_t Result);
 
 // ---- 电源循环测试入口 -------------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ const char *RkgPsSegPreserveName(uint32_t Result);
 #define RKG_PS_PC_OFF_MS_MAX  500u
 
 uint32_t RkgPsPowerCycleCheck(uint32_t OffMs, uint32_t Mode, uint32_t PowerCycleTest, uint32_t HwState, uint32_t EngState);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsPowerCycleReasonName(uint32_t Reason);
 
 // ---- 渲染引擎入口的放行判定 -------------------------------------------------------------------------------------------
@@ -224,12 +224,12 @@ const char *RkgPsPowerCycleReasonName(uint32_t Reason);
 #define RKG_PS_GATE_OK          0u   // 放行
 #define RKG_PS_GATE_REF_STATE   1u   // 引擎不是 READY（已挂起、复位中、故障、已停）
 #define RKG_PS_GATE_REF_RUNDOWN 2u   // 状态是 READY 但 rundown 已收掉：挂起收了，恢复没有重开
-#define RKG_PS_GATE_OK_RTPM_OFF 3u   // 放行：引擎因运行时电源断电而挂起、rundown 已重开（RkgPsEntryGate 不返返回它，由
+#define RKG_PS_GATE_OK_RTPM_OFF 3u   // 放行：引擎因运行时电源断电而挂起、rundown 已重开（RkgPsEntryGate 不返回它，由
                                      // gpu_rtpm_calc.h 的 RkgGpuRtpmEntryGate 给出；只读缓存或只改内存的入口仍然执行）
 
 // 引擎入口放不放行。RundownCompleted 非 0 = ExAcquireRundownProtection 已经失败。不访问锁、不读写寄存器。
 uint32_t RkgPsEntryGate(uint32_t EngState, uint32_t RundownCompleted);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsEntryGateName(uint32_t Gate);
 
 // ---- 冷丢失标志与上报顺序 ---------------------------------------------------------------------------------------------
@@ -241,7 +241,7 @@ const char *RkgPsEntryGateName(uint32_t Gate);
 
 // 这个组该不该置冷丢失标志。ColdEntry = 1 表示入口是可恢复冷路径；State 取 RKG_PS_GROUP_*；Destroyed = 1 表示组已销毁。
 uint32_t RkgPsColdLostMark(uint32_t ColdEntry, uint32_t State, uint32_t Destroyed);
-// 上面返返回值的英文名，日志用；不认识的返返回值写 "?"。
+// 上面返回值的英文名，日志用；不认识的返回值写 "?"。
 const char *RkgPsColdLostMarkName(uint32_t Mark);
 
 // 一批退役项（表头起连续已完成的项）的报文顺序，按 fence 顺序走一遍：故障项（页错误或冷丢失）之前还没报的普通项
@@ -277,7 +277,7 @@ uint32_t RkgPsRetireReportPlan(const RKG_PS_RETIRE_IN *In, uint32_t Count, RKG_P
 // 断电前挂起全部在槽组：能运行且预留区可达的发 SUSPEND，其余发终止；一次写完、一次写门铃寄存器、逐槽等 ack；挂起超时的组改发终止、
 // 只作废它；清 L2 与 LSC，清失败时刚挂起的组全部终止；全部组解绑离槽，保留组对象、环、接口页、同步对象与挂起缓冲。
 // 调用者持 HwGate 独占（调度线程停在共享门上）与 SchedLock，PASSIVE 级（等 ack 最多每槽 100 ms、清缓存 100 ms）。
-// 返返回 STATUS_SUCCESS：全部组已按上表收好（挂起保留或终止）；STATUS_DEVICE_HARDWARE_ERROR：清缓存失败、有终止没 ack
+// 返回 STATUS_SUCCESS：全部组已按上表收好（挂起保留或终止）；STATUS_DEVICE_HARDWARE_ERROR：清缓存失败、有终止没 ack
 // 或硬件不可用，调用者退回现行冷路径。不置引擎判死、不排整卡复位：下一步停 MCU 失败同样由调用者退回冷路径。
 #if defined(_KERNEL_MODE)
 #include "render.h"

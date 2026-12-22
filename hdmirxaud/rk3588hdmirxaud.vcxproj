@@ -58,6 +58,8 @@
       <WppEnabled>false</WppEnabled>
       <TreatWarningAsError>true</TreatWarningAsError>
       <WarningLevel>Level4</WarningLevel>
+      <!-- 不使用 /FC：WdfObjectReference 一类的宏包含 __FILE__，/FC 会把源文件的本机绝对路径写入 .sys -->
+      <UseFullPaths>false</UseFullPaths>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <!-- SDK shared（acpiioct.h 在 shared；WDK 包没有）+ ACX 的头（$(DDK_INC_PATH) = WDK 的 km 头目录，
            acx\km\1.1 在 WDK 包的 Include\...\km 下） -->

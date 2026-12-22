@@ -128,7 +128,7 @@ typedef struct _CSF_FW_ENTRY {
 typedef void CSF_FW_ENTRY_FN(void *Ctx, const CSF_FW_ENTRY *Entry);
 
 // 按 panthor_fw_load() / panthor_fw_load_entry() / panthor_fw_load_section_entry() / panthor_fw_read_build_info()
-// 的规则解析镜像。只读 Image，不分配。返返回 CSF_OK 或 CSF_E_*，Info->Error 给出原因。
+// 的规则解析镜像。只读 Image，不分配。返回 CSF_OK 或 CSF_E_*，Info->Error 给出原因。
 int CsfFwParse(const CSF_U8 *Image, CSF_U32 Size, CSF_FW_INFO *Info, CSF_FW_ENTRY_FN *OnEntry, void *Ctx);
 
 // ---- 非缓存（可能是 Device 属性）内存的对齐写（不用 memset/memcpy，只用对齐的 4/8 字节访问） -------
@@ -404,18 +404,18 @@ typedef struct _CSF_GLB_SUMMARY {
 } CSF_GLB_SUMMARY;
 
 // Shared = 共享段的 CPU 映射（4 字节对齐，只做 32 位对齐读），SharedSize = 段长，SharedVa = 0x04000000。
-// 不检查 version（镜像里是 0；运行后由调用者核对 0x01050000）。返返回 CSF_OK 或 CSF_E_SHARED，*Error 给原因。
+// 不检查 version（镜像里是 0；运行后由调用者核对 0x01050000）。返回 CSF_OK 或 CSF_E_SHARED，*Error 给原因。
 int CsfGlbCheck(const volatile CSF_U32 *Shared, CSF_U32 SharedSize, CSF_U32 SharedVa,
                 CSF_GLB_SUMMARY *Sum, const char **Error);
 
-// MCU VA → 共享段内偏移（iface_fw_to_cpu_addr 的规则）；不在段内返返回 CSF_NO_INDEX
+// MCU VA → 共享段内偏移（iface_fw_to_cpu_addr 的规则）；不在段内返回 CSF_NO_INDEX
 CSF_U32 CsfSharedOffset(CSF_U32 SharedVa, CSF_U32 SharedSize, CSF_U32 McuVa, CSF_U32 ObjSize);
 
 // req 的翻转/更新（panthor_fw.h panthor_fw_toggle_reqs / panthor_fw_update_reqs 的算式）
 CSF_U32 CsfToggleReqs(CSF_U32 Req, CSF_U32 Ack, CSF_U32 Mask);
 CSF_U32 CsfUpdateReqs(CSF_U32 Req, CSF_U32 Val, CSF_U32 Mask);
 
-// panthor_fw.c panthor_fw_conv_timeout()：TimerHz = 0 时返返回 GLB_TIMER_VAL(~0) | GPU 计数器源
+// panthor_fw.c panthor_fw_conv_timeout()：TimerHz = 0 时返回 GLB_TIMER_VAL(~0) | GPU 计数器源
 CSF_U32 CsfConvTimeout(CSF_U32 TimeoutUs, CSF_U64 TimerHz);
 
 // ---- GPU 一侧的时基 -----------------------------------------------------------------------------------------------

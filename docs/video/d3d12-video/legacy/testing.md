@@ -81,3 +81,4 @@ pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch arm64 -Src mesa\src\mesa-26.0.
 | 日期 | 驱动包 | 结论 |
 |---|---|---|
 | 2026-11-28 | —（电脑） | `d3d12_tcopy_rules_test` 按开发板实测的 YUY2 读回足迹通过（`d3d12_tcopy_rules_test: ok`），`d3d12_cmd_tcopy_test: ok`；ARM64 的 `vulkan_panfrost`、`rk3588gpu_umd12` 链接 0 警告。开发板判据待下一个驱动包 |
+| 2026-12-22 | `30.26.1222.1751`（发布档、开发证书签名的本地包，源码提交 `1222e3f6b`，mesa `09e3c342c`） | 开发板，Windows 26300.10251，缺省开关：`-vdeclegacy` 在 ARM64、x64、x86 上都没有失败项，MPEG-2、MPEG-4 Part 2 与 VP8 十八段通过，MPEG-1 的两段码流经 `MPEG1_AND_MPEG2` 通过，`vleg_mpeg1-zelda` 记 `SKIP reason=profile_not_reported`；`-vdecjpeg`（仅运行 ARM64）没有失败项。命令与合计见[接口与能力回答的验证记录](../ddi/testing.md#验证记录) |

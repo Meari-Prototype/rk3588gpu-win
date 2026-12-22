@@ -535,7 +535,7 @@ RkgGpuRtpmSubmitInF1 (PGPU_DEVICE Dev, PCSTR Path)
   RkgGpuRtpmWantOn(Dev, NULL);
 }
 
-// 断电期间入口拒绝的原因行：对象（What）、返返回值、HwState、模式与 F 状态、引擎状态；同一入口只写第一次
+// 断电期间入口拒绝的原因行：对象（What）、返回值、HwState、模式与 F 状态、引擎状态；同一入口只写第一次
 _Use_decl_annotations_
 VOID
 RkgGpuRtpmEntryRefuse (PGPU_DEVICE Dev, ULONG Entry, PCSTR What, NTSTATUS St)

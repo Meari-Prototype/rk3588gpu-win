@@ -10,7 +10,7 @@
 //   STATUS_NOT_SUPPORTED，本驱动没有厂商 OPM 许可；
 //   GPU 分区 = not implemented；名表里其余接口 = not provided；表外查不到（unknown）。
 //   交出时不写原因的行 Why 为 NULL：显示诊断接口交出后没有原因可写，拒绝的原因由交出函数自己写（日志 I 行末尾因此为空）。
-// GUID 取值依据与"返返回值为什么不改"的完整说明见 docs/display/protected/opm/README.md。
+// GUID 取值依据与"返回值为什么不改"的完整说明见 docs/display/protected/opm/README.md。
 #pragma once
 
 #include "rk3588gpu_wddm.h"
@@ -36,7 +36,7 @@ typedef enum _RKG_QI_KIND {
   RKG_QI_KIND_OTHER          // 名表里其余的接口（I2C、亮度、显示复用器等）
 } RKG_QI_KIND;
 
-// 名表一行。Name 与 Why 是静态字符串；Why 是返返回 STATUS_NOT_SUPPORTED 时日志 I 行末尾的原因，已提供的接口与交出时
+// 名表一行。Name 与 Why 是静态字符串；Why 是返回 STATUS_NOT_SUPPORTED 时日志 I 行末尾的原因，已提供的接口与交出时
 // 不写原因的接口除外（后者 Why 为 NULL）。
 typedef struct _RKG_QI_DESC {
   GUID         Guid;
@@ -49,12 +49,13 @@ typedef struct _RKG_QI_DESC {
 #define RKG_QI_WHY_NOTIMPL  "not implemented"
 #define RKG_QI_WHY_NOTPROV  "not provided"
 #define RKG_QI_WHY_PROVIDED "provided"
+#define RKG_QI_WHY_I2CV2    "no combined transmit and receive DDI, the OS falls back to I2C version 1"
 
 // 依据：WDK dispmprt.h 的 GUID_* 宏（接口 GUID）；散热接口取自 wdmguid.h 的 GUID_*；
 // 面板缓冲控制一项 dispmprt.h 里没有，名字取自反汇编。表内 24 个 GUID 互不相同。
-// I2C 两版、DisplayPort、被动散热接口与显示诊断接口由 RkgDxgkQueryInterface 交出。版本不符时返返回 STATUS_NOT_SUPPORTED，
+// I2C 第 1 版、DisplayPort、被动散热接口与显示诊断接口由 RkgDxgkQueryInterface 提供。版本不符时返回 STATUS_NOT_SUPPORTED，
 // 交出函数另写首次 W 说明请求与支持的版本/大小，RkgLogQueryInterface 不把 provided 接到 I 行末尾。
-// DisplayPort 这一项只在开关把目标 2 报出来（PortMask 含 bit2）时交出，否则仍返返回 STATUS_NOT_SUPPORTED 并写原因。
+// DisplayPort 这一项只在开关把目标 2 报出来（PortMask 含 bit2）时交出，否则仍返回 STATUS_NOT_SUPPORTED 并写原因。
 static const RKG_QI_DESC RkgQiTable[] = {
   { { 0xBF4672DEu, 0x6B4Eu, 0x4BE4u, { 0xA3, 0x25, 0x68, 0xA9, 0x1E, 0xA4, 0x9C, 0x09 } },
     "OPM v1", RKG_QI_WHY_OPM, RKG_QI_KIND_OPM },
@@ -69,7 +70,7 @@ static const RKG_QI_DESC RkgQiTable[] = {
   { { 0x2564AA4Fu, 0xDDDBu, 0x4495u, { 0xB4, 0x97, 0x6A, 0xD4, 0xA8, 0x41, 0x63, 0xD7 } },
     "I2C", RKG_QI_WHY_PROVIDED, RKG_QI_KIND_OTHER },
   { { 0x15CCA904u, 0x0671u, 0x4876u, { 0x94, 0x13, 0xE3, 0x02, 0xD8, 0x7D, 0x88, 0x7A } },
-    "I2C v2", RKG_QI_WHY_PROVIDED, RKG_QI_KIND_OTHER },
+    "I2C v2", RKG_QI_WHY_I2CV2, RKG_QI_KIND_OTHER },
   { { 0xECBE47A8u, 0xC498u, 0x4BB9u, { 0xBD, 0x70, 0xE8, 0x67, 0xE0, 0x94, 0x0D, 0x22 } },
     "thermal cooling", RKG_QI_WHY_PROVIDED, RKG_QI_KIND_OTHER },
   { { 0x086467FBu, 0xDDDFu, 0x4C19u, { 0x97, 0xD5, 0xC4, 0x1D, 0x76, 0x72, 0x21, 0xC7 } },

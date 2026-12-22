@@ -84,7 +84,7 @@ void RkgHwqWinOpen(RKG_HWQ_WIN *W);
 // VidSchiProcessIsrSuspendContextCompleted 与 VidSchiProcessIsrHwQueuePageFaulted 同样查节点的复位状态，状态字为 2 时
 // 以 0x119 子类型 0x10 终止系统（反汇编，见模块文档）。
 uint32_t RkgHwqWinPlan(RKG_HWQ_WIN *W, uint32_t Type, uint64_t Value, uint32_t *Reason);
-// ResumeHwEngine 进入时调：把窗口拷到 *Out 并关闭（Open 清 0、计数清零）。返返回 REPLAY 或 NOTHING，*Reason 给原因。
+// ResumeHwEngine 进入时调：把窗口拷到 *Out 并关闭（Open 清 0、计数清零）。返回 REPLAY 或 NOTHING，*Reason 给原因。
 uint32_t RkgHwqWinResume(RKG_HWQ_WIN *W, RKG_HWQ_WIN *Out, uint32_t *Reason);
 // 窗口开着而系统不再调 ResumeHwEngine 时调：整卡复位（ResetFromTimeout 返回之前）、StopDevice 与 StartDevice 的入口。
 // 把窗口拷到 *Out 并关闭；窗口开着且压住过上报时返回 DISCARD（原因 R_DISCARD），开着而空返回 NOTHING（R_EMPTY），没开回
@@ -176,7 +176,7 @@ uint32_t RkgHwqTdrLogClose(RKG_HWQ_TDRLOG *L, uint64_t Round, RKG_HWQ_TDRCNT *Co
 
 // 判定的去向与原因。
 #define RKG_HWQ_RSTEP_NEXT        0u   // 继续下一步
-#define RKG_HWQ_RSTEP_FAIL        1u   // 按失败返回（ResetHwEngine 返返回 STATUS_UNSUCCESSFUL、系统整卡复位）
+#define RKG_HWQ_RSTEP_FAIL        1u   // 按失败返回（ResetHwEngine 返回 STATUS_UNSUCCESSFUL、系统整卡复位）
 #define RKG_HWQ_RSTEP_R_OK        0u
 #define RKG_HWQ_RSTEP_R_OVERRUN   1u   // 做完了，但用时超过本步上限（观察类步骤）：只写一行
 #define RKG_HWQ_RSTEP_R_TIMEOUT   2u
@@ -237,7 +237,7 @@ typedef struct _RKG_HWQ_INV_PLAN {
 } RKG_HWQ_INV_PLAN;
 
 // 受害表里一个组的处置。判定次序：组是否被终止 → 有没有上下文句柄 → 主因还是连带。Innocent 是组终止时定的旁观者
-// 标记；作业超时杀掉的组一律按主因（Innocent 不看）。返返回 Out->Action；Out 为空时仍返回动作，不写。
+// 标记；作业超时杀掉的组一律按主因（Innocent 不看）。返回 Out->Action；Out 为空时仍返回动作，不写。
 uint32_t RkgHwqResetInvalidatePlan(uint32_t Source, uint32_t Terminated, uint32_t HasHwContext, uint32_t Innocent,
                                    RKG_HWQ_INV_PLAN *Out);
 const char *RkgHwqResetInvalidateReasonName(uint32_t Reason);
@@ -376,7 +376,7 @@ ULONG RkgHwqWinGateSync(_In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data, _In_ U
 // ddi.c：门控截下之后、放掉中断锁再调（≤ DISPATCH）：同一原因只写第一次，之后只计数。
 VOID RkgHwqWinGateLog(_In_ const RKG_HWQ_WIN_NOTE *Note);
 // ddi.c：RkgNotifyInterrupt 的带值版本。MONITORED_FENCE_SIGNALED 的载荷不带进度值，复位窗口的日志与补报要它，
-// 由调用方另给；其余类型的值从载荷里取，Value 不用。返返回值同 RkgNotifyInterrupt（被门控截下时返回 FALSE）。
+// 由调用方另给；其余类型的值从载荷里取，Value 不用。返回值同 RkgNotifyInterrupt（被门控截下时返回 FALSE）。
 BOOLEAN RkgNotifyInterruptValue(_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data, _In_ ULONG64 Value);
 // hwq.c：系统不会再为开着的复位窗口调 ResumeHwEngine 时关掉全部节点的窗口（RkgHwqWinAbandon），压住的上报丢弃，
 // 每个开着的窗口写一行原因。调用点：ResetFromTimeout 返回之前、StopDevice 与 StartDevice 的入口。PASSIVE。

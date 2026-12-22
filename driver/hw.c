@@ -24,8 +24,8 @@
 static const char *GpuIrqName[RK3588GPU_IRQ_COUNT] = { "job", "mmu", "gpu" };
 
 // ---- 与 ISR 互斥：DxgkCbSynchronizeExecution --------------------------------------------------------------------------
-// 原型见 wddmif.h：在 DIRQL 跑 Proc（与本适配器的 ISR 互斥），返返回 Proc 的返返回值；回调表还没存（StartDevice 之前或之外）
-// 或回调失败时不执行，返返回 FALSE（调用者按"中断没有连接"处理）。≤ DISPATCH。
+// 原型见 wddmif.h：在 DIRQL 跑 Proc（与本适配器的 ISR 互斥），返回 Proc 的返回值；回调表还没存（StartDevice 之前或之外）
+// 或回调失败时不执行，返回 FALSE（调用者按"中断没有连接"处理）。≤ DISPATCH。
 // 形参按回调槽的实际类型写 PKSYNCHRONIZE_ROUTINE：wddmif.h 的 RKG_SYNC_PROC 没有 _Function_class_
 // (KSYNCHRONIZE_ROUTINE)，定义侧照抄那个别名再转进槽位时 /analyze 判 C28023；两者签名同为 BOOLEAN(PVOID)，
 // 调用方仍按 RKG_SYNC_PROC 传。
@@ -909,7 +909,7 @@ GpuIrqDpcLine (PGPU_DEVICE Dev, ULONG Index, ULONG Bits)
   BOOLEAN     Eng;
 
   // 合并 Seen 之后把引擎态的 JOB 位（CSG + GLOBAL）、MMU 的 AS 故障位转给调度线程
-  // （engine.c RkgEngineOnIrq：只在 EvtLock 下记位 + KeSetEvent，DISPATCH 可调；引擎 OFF 时返返回 FALSE、什么都不做）。
+  // （engine.c RkgEngineOnIrq：只在 EvtLock 下记位 + KeSetEvent，DISPATCH 可调；引擎 OFF 时返回 FALSE、什么都不做）。
   // GLB_IDLE 应答、GPU_FAULT 等日志仍由下面第 0 段原样处理。
   Eng = RkgEngineOnIrq(Dev, Index, Bits);
   if (RkgEng(Dev)->State == RKGPU_ENGINE_OFF || GpuIrqLogAllow()) {
@@ -1224,13 +1224,13 @@ GpuCruHardReset (PGPU_DEVICE Dev)
 //   1. GpuGpuSuspend(Fast)：L2 下电、三组屏蔽清零、INT_CLEAR、关 HwOn（同温断电第 3 步）。
 //   2. 闸门：请求 GPU 总线空闲，等应答（0x118 bit0）与空闲（0x120 bit0）各 10 ms。断电前先对 NIU 发空闲请求、等应答
 //      [参考: ref/linux/soc/pm-domains.c:408-445、664-669]。核已复位、不再发请求时仍等不到，说明 GPU 的总线口在互连上
-//      还有没完成的事务：撤回请求、电源域不动、不启动固件，返返回 STATUS_IO_TIMEOUT，调用者进 BROKEN。此时启动固件，MCU
+//      还有没完成的事务：撤回请求、电源域不动、不启动固件，返回 STATUS_IO_TIMEOUT，调用者进 BROKEN。此时启动固件，MCU
 //      的第一笔取指走的就是这条通路，会把刚复位好的 GPU 再卡死（开发板实测的第二次现场）；不启动则 GPU 核停在干净状态，
 //      下一次 StartDevice 的残留状态恢复还能再试。
 //   3. GpuPowerSeqOff → GpuPowerSeqOn：与 StopDevice / StartDevice 同一套下电与 P1～P4 上电，电源域里的 GPU 与它的总线
 //      接口一并复位。QoS 寄存器不保存恢复：驱动的冷启动同样不配（Linux 的 rockchip_pmu_save_qos 是另一回事）。
 //   4. 前置检查 → 开 HwOn → GPU_ID 核对 → 软复位（轮询）→ L2 上电：与 GpuHwUpLocked 上电之后的两步相同。
-// 只在驱动侧电源路径上做（PowerPath = DRIVER）；ACPI 或手动路径返返回 STATUS_NOT_SUPPORTED（写一行 'W'），调用者照旧继续。
+// 只在驱动侧电源路径上做（PowerPath = DRIVER）；ACPI 或手动路径返回 STATUS_NOT_SUPPORTED（写一行 'W'），调用者照旧继续。
 // 成功后 As0Enabled = FALSE、HwState 不变（TDR 是 FW_LOADED，StartDevice 是 ON），记下 HardCycled 与应答轮询次数，
 // GpuOpFwStart 失败时据此写判读行。失败路径各写一行 'E'，格式 {对象, 字段, 期望/实际}。调用者持 CtlLock 或 HwGate 独占，
 // PASSIVE。
@@ -1609,7 +1609,7 @@ GpuOpL2Power (PGPU_DEVICE Dev, const RK3588GPU_L2_IN *In, RK3588GPU_L2_OUT *Out)
 //     或清位，会让 ISR 先认领、清掉对方在轮询的完成位，对方判超时并请求一次不该有的复位。持 FlushLock 时不写日志，
 //     IsrCount 增量在放锁之后判。
 //   * 加位时以等待 0 取 HwGate 共享（同 GpuClockSetRuntime）：取不到说明单引擎复位（不取 CtlLock）正持独占或在排队，
-//     拒绝并写一次原因（每路各写第一次，之后只计数），返返回 STATUS_DEVICE_BUSY，不改屏蔽。整卡 TDR 的 ResetFromTimeout
+//     拒绝并写一次原因（每路各写第一次，之后只计数），返回 STATUS_DEVICE_BUSY，不改屏蔽。整卡 TDR 的 ResetFromTimeout
 //     同样不取 CtlLock，但它按第三级同步调用，与本函数所在的第二级 Escape 不会同时运行（同上面 RestartFromTimeout 一条的依据）。去位时等待
 //     取得：这一位不能留在屏蔽里。持独占的路径要么同时持 CtlLock（引擎停止、挂起、调度线程的复位，本函数持锁期间
 //     进不来），要么是单引擎复位，在一个调用内放门，等待有界。取 AsLock 可能要等调度线程的一条 AS 命令（每条最多

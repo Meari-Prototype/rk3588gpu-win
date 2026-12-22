@@ -14,6 +14,7 @@
 | 清单 | 上一项的解析结果与本项目签名者名 | 删 168 个、留 30 个；删除次序按组 1～9 不下降，第一项是虚拟显示器驱动包；读数里的 `pl330dma` 只有 10 个补丁版、没有社区版，版本最高的 `oem202.inf`（30.0.1123.2213）在留着表、原因写"驱动库里最后一个 pl330dma"，其余 9 个在删除表；Microsoft 的包全部在留着表；`rk3588nvme`、`rk3588tsadc` 与 `WDKTestCert` 签的三个旧包在留着表，原因写实际的 Provider |
 | 清单：设想 | 只有一个 `ROCK5T local`、`Class Extension` 的 `rk3588idd-ext.inf` 包 | 删除表第一项，组 1 |
 | 清单：设想 | 签名者为空的 `pl330dma`；签名者为 `WDKTestCert` 的 `pl330dma` | 留着，原因分别是 `signer unknown` 与 `third-party package (signer <名>)` |
+| 证书 | 2026-12-22 SD 卡系统的读数：两个存储各有开发、发布两张证书，保留的 `dwcmshc.inf` 以开发证书签名 | 开发证书保留，原因写出 `oem8.inf dwcmshc.inf`，发布证书删除；计划末行仅计入待删除的 2 项；没有保留的包使用该证书时仍删除 |
 | 设备节点 | `ROOT\DEVGEN\RK3588IDD`、`SWD\DEVGEN\RK3588IDD`、`SWD\DRIVERENUM\{8CC465C6-AEE6-569B-90B6-1669D88B2957}#RK3588IDD&3&2D6B397F&0`（开发板实测的组件设备实例路径）、`ROOT\DISPLAY\0000` | 前三个匹配，最后一个不匹配 |
 | 服务 | 键在且有一个在场设备用它；键在且没有在场设备用它；键不在 | 留并写出设备实例；删；不提 |
 | 旧文件 | `drivers\UMDF\rk3588idd.dll` 在、没有服务指向；`drivers\rk3588gpu\` 里有 `mali_csffw.bin`、服务的 `ImagePath` 是 `\SystemRoot\System32\drivers\rk3588gpu.sys`；`drivers\rk3588nvme.sys` 由 `rk3588nvme` 的 `ImagePath` 用着；目录下有服务的 `ImagePath` 指向 | 删；删目录；留并写出服务；留 |
@@ -30,7 +31,7 @@
 | 静态 | 脚本的 AST | `-DryRun` 在任何删除调用之前以 `exit 0` 结束；删除调用只有 `pnputil` 的 `/delete-driver`、`/remove-device`、`sc.exe delete`、`Remove-Item`、`Move-Item`、注册表与证书的删除方法；每个删除用清单里的对象；删除节的键在删包之前读；注册的删除只经 `regTargets`，都在 `try` 块里（异常经 `Add-RegistryFailure` 记 `WARN` 与失败，同一原因只写第一次，卸载继续）；不用 `DeleteSubKeyTree`；服务清单是八个名字，不含 `rk3588nvme` 与 `Pl330DMA` |
 | 静态：残留报告 | 脚本的 AST | `-DryRun` 的分支里先调用 `Invoke-ResidualReport`、再打印计划（末行是 `DRYRUN`）；真实运行在删除与汇总之后调用一次；汇总有 `registry` 一行 |
 
-- 静态核对按源码位置判：删除调用要么在 `if ($DryRun) { exit 0 }` 之后，要么在只从该位置之后调用的函数里（回退的证书处理、ACPI 表的挪动、注册键的删除）。把任意一条删除调用挪到该判断之前，用例报出它的行号。
+- 静态核对按源码位置判定：删除调用要么在 `if ($DryRun) { exit 0 }` 之后，要么在仅从该位置之后调用的函数中（回退的证书处理、ACPI 表的移动、注册键的删除），函数套函数时一直查到顶层的调用点。把任意一条删除调用移到该判断之前，用例报出它的行号。
 
 ## 电脑自测
 
@@ -92,3 +93,6 @@ pwsh -NoProfile -File tools\uninstall-gpu.ps1 -DryRun -GpuRoot tmp\uninstall-dry
 | 2026-12-05 | 无（电脑自测） | 切片 `dryrun`、`full` 由判据库的 `Import-BoardSpec` 读入通过；只读的步骤按运行器生成的步骤脚本在电脑上运行，判定库按判据读出各行（电脑上非管理员，演练以 `run as administrator` 结束、次序行为 `False`，属预期）；工具自测末行 `all 452 tests passed, 25 skipped (product not found)`；开发板上两个切片都没有运行过 |
 | 2026-12-08 | 30.0.1208.1934 | 开发板切片 `full` 通过：演练列出 13 项（`DRYRUN: 13 object(s) would be removed`），真删之后各注册键都是 `present=False`；卸载后重启核对残留，再装回驱动，整板共重启三次，最后 GPU 设备 `PNPPROB 0 OK`、版本 30.0.1208.1934。保留项与设计相同：`C:\rock5t\`、`DisableAutoAcpiPostDeivce`、测试签名。全程约 28 分钟，远超切片写的 60 秒预算 |
 | 2026-12-08 | 30.0.1208.1934 | 开发板切片 `dryrun` 通过：先报残留、后报计划，没有删任何对象 |
+| 2026-12-22 | 30.26.1222.1102（本地测试包，卸载脚本为修改后的版本） | SD 卡系统（Windows 11 26300.10251）上仅运行 `-DryRun`：开发证书在两个存储中都列为 `keep`，原因写出 4 个 `dwcmshc.inf`，末行 9 项；临时把发布证书加入 `Root` 后再次运行，仅增加删除发布证书的一行，末行 10 项。未执行实际卸载 |
+| 2026-12-22 | 30.26.1222.1355（`-Release` 出的本地包） | 同一系统上执行完整卸载：退出码 0，用时不到 90 秒；删除 5 个驱动包、1 个虚拟显示器设备、3 个服务与 Vulkan 注册，移走 ACPI 表，各类 0 WARN；开发证书在两个存储中都保留。重启后驱动库中没有 `rk3588*` 包，三个服务与 `HKLM\SOFTWARE\Khronos` 都不在，GPU 设备不再出现；随后用同一个包重新安装成功，见[首次安装的测试](../first-install/testing.md#验证记录) |
+| 2026-12-22 | 30.26.1222.1751（开发证书签名的本地包） | 同一系统上执行完整卸载：退出码 0，删除 5 个驱动包、1 个虚拟显示器设备、3 个服务，移走 ACPI 表，各类 0 WARN；两个社区音频驱动与其余第三方驱动保留，开发证书因仍有 6 个保留的驱动包用它签名而保留。重启后没有 `rk3588*` 包、服务、Khronos 注册与 GPU 设备，随后首次安装 `30.26.1222.1827` 成功 |

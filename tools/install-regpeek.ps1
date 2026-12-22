@@ -42,6 +42,30 @@ function Get-DeviceInf([string]$Id) {
   if ($p -and $p.PSObject.Properties['Data'] -and $p.Data) { "$($p.Data)" } else { '' }
 }
 function Say([string]$s = '') { [Console]::Out.WriteLine($s) }
+# 测试证书的临时信任。install-gpu.ps1、uninstall-gpu.ps1、install-regpeek.ps1 与 idd\install-idd.ps1 各有一份逐字相同的
+# 副本（各脚本单独复制到开发板），修改一处时须同时修改其余三处。Add-TestCertTrust 仅加入存储中没有的证书，返回已加入的存储名；
+# Remove-TestCertTrust 仅删除这些证书。安装之前已有的证书保持不变：其他驱动可能使用同一张证书签名，用户也可能已自行信任它。
+function Add-TestCertTrust($Cert) {
+  $added = @()
+  try {
+    foreach ($s in 'Root', 'TrustedPublisher') {
+      $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+      try {
+        $x.Open('ReadWrite')
+        if (@($x.Certificates | Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }).Count) { Say "  test certificate already in ${s}: left as it is" }
+        else { $x.Add($Cert); $added += $s }
+      } finally { $x.Close() }
+    }
+  } catch { Remove-TestCertTrust $Cert $added; throw }
+  return $added
+}
+function Remove-TestCertTrust($Cert, [string[]]$Added) {
+  foreach ($s in $Added) {
+    $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+    try { $x.Open('ReadWrite'); $x.Remove($Cert) } finally { $x.Close() }
+    Say "  test certificate removed again from $s"
+  }
+}
 function Invoke-Native([string]$exe, [string[]]$a) {
   Say ("> $exe " + ($a -join ' '))
   $o = & $exe @a 2>&1
@@ -87,7 +111,7 @@ if ($DryRun) {
   Say "plan: no device yet -> devgen $($devgenArgs -join ' '), then pnputil /add-driver rk3588regpeek.inf /install AGAIN (devgen only creates the node)"
   Say "plan: device not on this package (downgrade / same-version rebuild / still unbound) -> UpdateDriverForPlugAndPlayDevicesW($HwId, FORCE|NONINTERACTIVE)"
   Say 'plan: pnputil /scan-devices; poll (ROOT|SWD)\*RK3588REGPEEK* until Status OK + DriverInfPath = that oemNN.inf (60s), else FAIL'
-  Say 'plan: untrust certificate again; the tool opens \\.\RK3588REGPEEK'
+  Say 'plan: untrust the certificate again in the stores this install added it to; the tool opens \\.\RK3588REGPEEK'
   Say 'DRYRUN: nothing was changed'
   exit 0
 }
@@ -95,11 +119,7 @@ if ($DryRun) {
 # ---- 2. 临时信任证书 → 装包 → 建设备 → 绑定 → 等 OK → finally 删证书 -------------------------------------------------
 $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $dir 'rock5t-driver-test.cer'))
 Say "test certificate $($cert.Subject) $($cert.Thumbprint): trusted only while installing"
-$stores = 'Root', 'TrustedPublisher'
-foreach ($s in $stores) {
-  $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
-  $x.Open('ReadWrite'); $x.Add($cert); $x.Close()
-}
+$certAdded = @(Add-TestCertTrust $cert)
 try {
   $code = Invoke-Native 'pnputil.exe' @('/add-driver', $inf, '/install')
   if ($code -notin 0, 3010, 259) { throw "pnputil /add-driver failed ($code)" }
@@ -163,11 +183,7 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, 
     else { throw "device $($dev.InstanceId) is not on this package after 60s (status $($dev.Status), INF '$nowInf', want $($storePkg.Driver))" }
   }
 } finally {
-  foreach ($s in $stores) {
-    $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
-    $x.Open('ReadWrite'); $x.Remove($cert); $x.Close()
-  }
-  Say ('  test certificate removed again: ' + (($stores | ForEach-Object { "$_=" + (-not (Get-ChildItem "Cert:\LocalMachine\$_\$($cert.Thumbprint)" -ErrorAction SilentlyContinue)) }) -join ' '))
+  Remove-TestCertTrust $cert $certAdded
 }
 
 Say "device ready: $HwId, symbolic link \\.\RK3588REGPEEK"

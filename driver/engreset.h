@@ -58,7 +58,7 @@ typedef struct _RKG_ER_SUSPEND_INPUT {
 #define RKG_ER_ENTRY_PAGING   1u   // 真分页包
 #define RKG_ER_ENTRY_NULL     2u   // 空包：按已完成登记，没有作业，也没有组
 
-// 判定结果（RkgErPlan 的返返回值与 RKG_ER_PLAN.Result）。OK、OK_NOTHING 是返返回 STATUS_SUCCESS 的两种情形，其余返回
+// 判定结果（RkgErPlan 的返回值与 RKG_ER_PLAN.Result）。OK、OK_NOTHING 是返回 STATUS_SUCCESS 的两种情形，其余返回
 // STATUS_UNSUCCESSFUL 交整卡。按结果分支写日志的 switch 不写 default、把 Result 转成本类型再分支，并在那一段打开
 // C4062：增删结果时漏写的分支编译即报错。
 typedef enum _RKG_ER_RESULT {

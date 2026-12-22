@@ -108,6 +108,7 @@ sed -n 's/.*"library_path".*/&/p' "$OUT/panfrost_icd.aarch64.json"
 | 2026-11-12 | PanVK 与 zink 合一档，mesa 26.0.8（本项目分支） | 退出 0；`libvulkan_panfrost.so` strip 后 16,752,048 字节；`gl/`：`libEGL.so.1` 396,360、`libGLESv2.so.2` 67,360、`libgallium-26.0.8.so` 19,282,216 字节，均为 AArch64；`build.ninja` 含 `-DPAN_WDDM` 1316 处、`-DHAVE_LIBDRM` 0 处 |
 | 2026-12-03 | 同一档，`-Wmissing-prototypes` 不降级；改 `panvk_shader.h` 之后的增量构建，重编 147 个目标 | 退出 0；`libvulkan_panfrost.so` strip 后 18,849,552 字节；`gl/`：`libEGL.so.1` 396,360、`libGLESv2.so.2` 67,360、`libgallium-26.0.8.so` 19,347,784 字节，均为 AArch64；`tests/vkcompute-linux` 为 `ELF 64-bit LSB pie executable, ARM aarch64`；`build.ninja` 含 `-DPAN_WDDM` 1373 处、`-DHAVE_LIBDRM` 0 处；重编的目标共 6 条 warning，都是没改的 `csf/panvk_vX_bind_queue.c` 报的 `-Wmaybe-uninitialized` |
 | 2026-12-04 | 同一档，改 `csf/panvk_vX_bind_queue.c` 的等待一步（`STACK_ARRAY` 之前按计数为 0 提前返回）之后的增量构建，重编 3 个目标加链接 | 退出 0；`libvulkan_panfrost.so` strip 后 18,849,552 字节；`gl/`：`libEGL.so.1` 396,360、`libGLESv2.so.2` 67,360、`libgallium-26.0.8.so` 19,347,784 字节，均为 AArch64；`tests/` 的两件照常产出；重编的目标 0 条 warning |
+| 2026-12-22 | 以同一份源码重新编译随包的 2026-11-12 版库两次：一次使用原路径，一次加入 `-ffile-prefix-map` | 使用原路径时，六个文件与随包的文件逐字节相同。加入映射后，产物中没有 `/mnt/` 路径；四个库的 `.text` 大小与指令条数不变，去除地址与立即数后的反汇编相同；`vkcompute-linux`、`glprobe-linux` 与 ICD 清单逐字节不变。未在来宾中运行 |
 
 最近一次输出：
 

@@ -52,7 +52,7 @@
           %SystemRoot%\System32\drivers\rk3588gpu\mali_csffw.bin；Parameters\FirmwarePath 缺席不算问题（新 INF 用 DelReg
           删掉旧值），写在注册表里却读不出内容才算；wddm 另核运行映像：包内 kmtprobe-arm64.exe enum 看到 ours=1 的适配器
           （按适配器类型只认 render=1 display=0 indirect=0 的那一个、要恰 1 个且 UMD 是本包 FileRepository
-          里的——IDD 的间接显示适配器也答 ours=1，不算；Parameters\GpuDisplay = 1 时改认 display=1、源数 ≥ 1；kmtprobe 输出缺类型行时放宽成"≥ 1 个、每个的 UMD 都是本包的"，
+          里的——IDD 的间接显示适配器也返回 ours=1，不计入；Parameters\GpuDisplay = 1 时改为要求 display=1；源数不作为判据，见 Test-KmtprobeEnum；kmtprobe 输出缺类型行时放宽成"≥ 1 个、每个的 UMD 都是本包的"，
           输出行写明用的哪种判定；kmtprobe 自己的 RESULT 只照抄不判）。以上任一不成立 = 失败。另记（只警告，不判失败）：软件键 FeatureScore = 0xD1（wddm）；UserModeDriverName
           只对 wddm 查（mcdm 不查）：期望 3 项都是新包 FileRepository 目录下的 rk3588gpu_umd.dll，
           且 DLL 与旁边的 rk_umd_deny.txt 在（拒绝名单）；三件式包另要 rk3588gpu_umd_arm64.dll / rk3588gpu_umd_x64.dll 在同目录；
@@ -263,10 +263,34 @@ function Select-StoreDriverPackage {
   ))
   return $ordered[0]
 }
-# 显式安装并绑定驱动包：临时信任测试证书 → pnputil /add-driver /install → 在场设备仍用其他包或版本不符时强制绑定 → finally 移除证书。
+# 测试证书的临时信任。install-gpu.ps1、uninstall-gpu.ps1、install-regpeek.ps1 与 idd\install-idd.ps1 各有一份逐字相同的
+# 副本（各脚本单独复制到开发板），修改一处时须同时修改其余三处。Add-TestCertTrust 仅加入存储中没有的证书，返回已加入的存储名；
+# Remove-TestCertTrust 仅删除这些证书。安装之前已有的证书保持不变：其他驱动可能使用同一张证书签名，用户也可能已自行信任它。
+function Add-TestCertTrust($Cert) {
+  $added = @()
+  try {
+    foreach ($s in 'Root', 'TrustedPublisher') {
+      $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+      try {
+        $x.Open('ReadWrite')
+        if (@($x.Certificates | Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }).Count) { Say "  test certificate already in ${s}: left as it is" }
+        else { $x.Add($Cert); $added += $s }
+      } finally { $x.Close() }
+    }
+  } catch { Remove-TestCertTrust $Cert $added; throw }
+  return $added
+}
+function Remove-TestCertTrust($Cert, [string[]]$Added) {
+  foreach ($s in $Added) {
+    $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+    try { $x.Open('ReadWrite'); $x.Remove($Cert) } finally { $x.Close() }
+    Say "  test certificate removed again from $s"
+  }
+}
+# 显式安装并绑定驱动包：临时信任测试证书 → pnputil /add-driver /install → 在场设备仍用其他包或版本不符时强制绑定 → finally 移除自己加入的证书。
 # $InfLike：驱动库中按此模式查找新导入的包（缺省 *\rk3588gpu*.inf）。
 # $TargetInstanceId / $TargetHardwareId：目标设备实例匹配式与强制绑定所用的硬件 ID（缺省取本脚本的 GPU 设备常量）。
-# $PreserveExistingCert：安装前已在存储中的证书不移除，缺少证书文件时仅输出提示而不抛异常（供常驻安装脚本点源复用）。
+# $PreserveExistingCert：缺少证书文件时仅输出提示而不抛异常，在场设备的版本不符时也强制绑定（供常驻安装脚本点源复用）。
 # $RankedOnly：由 PnP 选择排名最高的驱动，调用方核对目标设备的安装结果。
 # 返回 @{ Pkg = 驱动库中的新包对象; Reboot = 是否要求重启 }
 function Install-DriverPackage(
@@ -282,39 +306,15 @@ function Install-DriverPackage(
   if (-not $TargetHardwareId) { $TargetHardwareId = $HardwareId }
   if (-not (Test-Path -LiteralPath $inf -PathType Leaf)) { throw "INF file not found: $inf" }
   foreach ($p in Get-GpuPackages $InfLike) { Say ("  in store before: {0} {1} {2} {3}" -f $p.Driver, $p.Version, $p.ClassName, $p.OriginalFileName) }
-  $stores = 'Root', 'TrustedPublisher'
   $res = @{ Pkg = $null; Reboot = $false }
   $cert = $null
   $certAdded = @()
-  if ($PreserveExistingCert) {
-    if (Test-Path -LiteralPath $cerPath) {
-      $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($cerPath)
-      Say "  test certificate $($cert.Subject) $($cert.Thumbprint): trusted only while installing"
-      try {
-        foreach ($s in $stores) {
-          $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
-          $x.Open('ReadWrite')
-          try {
-            if (@($x.Certificates | Where-Object { $_.Thumbprint -eq $cert.Thumbprint }).Count -eq 0) {
-              $x.Add($cert); $certAdded += $s
-            }
-          } finally { $x.Close() }
-        }
-      } catch {
-        foreach ($s in $certAdded) {
-          $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
-          $x.Open('ReadWrite')
-          try { $x.Remove($cert) } finally { $x.Close() }
-        }
-        throw
-      }
-    } else {
-      Say '  no rock5t-driver-test.cer in the package: pnputil may refuse the package signature'
-    }
+  if ($PreserveExistingCert -and -not (Test-Path -LiteralPath $cerPath)) {
+    Say '  no rock5t-driver-test.cer in the package: pnputil may refuse the package signature'
   } else {
     $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($cerPath)
     Say "  test certificate $($cert.Subject) $($cert.Thumbprint): trusted only while installing"
-    foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Add($cert); $x.Close() }
+    $certAdded = @(Add-TestCertTrust $cert)
   }
   try {
     $pnp = Invoke-NativeCapture 'pnputil.exe' @('/add-driver', $inf, '/install')
@@ -365,18 +365,7 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, 
       }
     }
   } finally {
-    if ($PreserveExistingCert) {
-      foreach ($s in $certAdded) {
-        $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
-        $x.Open('ReadWrite')
-        try { $x.Remove($cert) } finally { $x.Close() }
-      }
-      if ($certAdded.Count) { Say ('  test certificate removed again from ' + ($certAdded -join ', ')) }
-    } else {
-      foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Remove($cert); $x.Close() }
-      Say ('  test certificate removed again: ' + (($stores | ForEach-Object { "$_=" + (-not (Get-ChildItem "Cert:\LocalMachine\$_\$($cert.Thumbprint)" -ErrorAction SilentlyContinue)) }) -join ' '))
-    }
-    if ($cert) { $cert.Dispose() }
+    if ($cert) { Remove-TestCertTrust $cert $certAdded; $cert.Dispose() }
   }
   return $res
 }
@@ -865,7 +854,8 @@ function Restart-GpuDevice {
 # 常驻配置里 IDD 设了渲染适配器后 dxgkrnl 多一个间接显示适配器：描述同名、UMDRIVERPRIVATE 也答 QKGR（ours=1），但
 # render=0 display=1 indirect=1（开发板上 IDD 日志 ADAPTER_ENUM 同形态），kmtprobe 对它记 ours_mismatch → RESULT FAIL / exit 1。
 # 判定：每个 ours=1 都带类型行 → 按类型只认 render=1 display=<GpuDisplay> indirect=0 的那一个（= 我们的 KMD），要恰 1 个且 UMD 是本包的；
-# GpuDisplay = 1 时另要源数 ≥ 1（开关为 1 时报 1 个源、display=1；开关值由 Test-WddmInstall 从服务键读出传入）。
+# 开关值由 Test-WddmInstall 从服务键读出传入。源数仅输出，不作为判据：系统对所有适配器都报告 sources=0，正在输出画面的适配器也是如此
+# （tools\kmtprobe.c 开头 enum/open 一段；开发板实测：桌面已由本驱动输出，以"源数 ≥ 1"为判据时仍失败）。
 # 有 ours=1 缺类型行 → 放宽成"≥ 1 个 ours=1"，UMD 则每个都要是本包的（分不出哪个是 KMD）。$UmdWant 空 = 不核 UMD（输出里写明）。
 # 返回 @{ Pass; Mode; Lines（逐适配器说明）; Why（失败原因或通过摘要） }
 function Test-KmtprobeEnum([string[]]$Lines, [string]$UmdWant, [int]$GpuDisplay = 0) {
@@ -892,18 +882,18 @@ function Test-KmtprobeEnum([string[]]$Lines, [string]$UmdWant, [int]$GpuDisplay 
   $out = [Collections.Generic.List[string]]::new()
   $mine = { param($a) (-not $UmdWant) -or ($a.Umd -ieq $UmdWant) }
   foreach ($a in $ours) {
-    $a.Role = if (-not $a.Typed) { 'type line missing' } elseif ($a.Render -eq 1 -and $a.Display -eq $GpuDisplay -and $a.Indirect -eq 0 -and ($GpuDisplay -eq 0 -or $a.Sources -ge 1)) { 'KMD (judged)' } elseif ($a.Indirect -eq 1) { 'IDD indirect display adapter (not judged)' } else { 'other (not judged)' }
+    $a.Role = if (-not $a.Typed) { 'type line missing' } elseif ($a.Render -eq 1 -and $a.Display -eq $GpuDisplay -and $a.Indirect -eq 0) { 'KMD (judged)' } elseif ($a.Indirect -eq 1) { 'IDD indirect display adapter (not judged)' } else { 'other (not judged)' }
     $t = if ($a.Typed) { "render=$($a.Render) display=$($a.Display) sources=$($a.Sources) indirect=$($a.Indirect)" } else { 'no type line' }
     $um = if (-not $UmdWant) { 'not checked' } elseif (& $mine $a) { 'this package' } else { 'NOT this package' }
     $mm = if ($a.Typed -and $mism.ContainsKey($a.Index)) { ', kmtprobe ours_mismatch' } else { '' }
     $out.Add("adapter $($a.Index) luid $($a.Luid): $t, how=$($a.How)$mm -> $($a.Role); UMD $um ('$($a.Umd)')")
   }
   if (-not $ours.Count) {
-    return [pscustomobject]@{ Pass = $false; Mode = 'no adapter with ours=1'; Lines = $out.ToArray(); Why = 'kmtprobe enum sees no adapter with ours=1: the WDDM image is not running (old image still loaded?)' }
+    return [pscustomobject]@{ Pass = $false; Mode = 'no adapter with ours=1'; Lines = $out.ToArray(); Why = 'kmtprobe enum sees no adapter with ours=1: the WDDM image is not running (the device did not start, or an old image is still loaded)' }
   }
   $umdNote = if ($UmdWant) { "UMD = $UmdWant" } else { 'UMD path not checked (store package unknown)' }
   if (-not @($ours | Where-Object { -not $_.Typed }).Count) {
-    $mode = if ($GpuDisplay) { 'by adapter type (only ours=1 render=1 display=1 sources>=1 indirect=0 counts)' } else { 'by adapter type (only ours=1 render=1 display=0 indirect=0 counts)' }
+    $mode = "by adapter type (only ours=1 render=1 display=$GpuDisplay indirect=0 counts)"
     $kmd = @($ours | Where-Object { $_.Role -like 'KMD*' })
     if ($kmd.Count -ne 1) { return [pscustomobject]@{ Pass = $false; Mode = $mode; Lines = $out.ToArray(); Why = "kmtprobe enum: $($kmd.Count) KMD-shaped adapters with ours=1 (want exactly 1; $($ours.Count) with ours=1 in all; gpu_display=$GpuDisplay)" } }
     if (-not (& $mine $kmd[0])) { return [pscustomobject]@{ Pass = $false; Mode = $mode; Lines = $out.ToArray(); Why = "kmtprobe enum: our KMD adapter (luid $($kmd[0].Luid)) uses UMD '$($kmd[0].Umd)', not this package's $UmdWant (old image still running?)" } }
@@ -966,7 +956,7 @@ function Test-WddmInstall([string]$newInf, [string]$pkgFirmware) {
     $fwp = if ($fwpHas) { $par.FirmwarePath } else { $null }
     Say "  Parameters\FirmwarePath: $(if ($fwpHas) { "'$fwp'" } else { 'absent (the INF deletes the old default)' })"
     if ($fwpHas -and -not $fwp) { $fail.Add('Parameters\FirmwarePath is written but reads back empty') }
-    # GpuDisplay = 1 时我们的适配器报 display=1、源数 ≥ 1；kmtprobe 与下面的判定取同一个值。
+    # GpuDisplay = 1 时本驱动的适配器报告 display=1；kmtprobe 与下面的判定取同一个值。
     # 驱动在值缺席时按 1 走，所以只在值写在注册表里时覆盖上面的缺省 1。
     if ($par -and $par.PSObject.Properties['GpuDisplay']) { $gpuDisplay = if ([int]$par.GpuDisplay -ne 0) { 1 } else { 0 } }
     Say "  Parameters\GpuDisplay: $gpuDisplay (kmtprobe enum/open expectations follow it)"
@@ -1080,7 +1070,7 @@ function Invoke-Rollback([string]$why) {
   if ($NoRollback) { Say '  -NoRollback: not rolling back'; return $false }
   if ($Kind -eq 'kmdf') { Say '  this install was the KMDF package itself: nothing to roll back to'; return $false }
   $rbInf = Join-Path $RollbackPackage 'rk3588gpu.inf'
-  if (-not (Test-KmdfInf $rbInf)) { Say "  ROLLBACK IMPOSSIBLE: no KMDF rk3588gpu.inf in $RollbackPackage"; return $false }
+  if (-not (Test-KmdfInf $rbInf)) { Say "  ROLLBACK IMPOSSIBLE: no KMDF rk3588gpu.inf in $RollbackPackage (a new system has no such package): the driver just installed stays in place"; return $false }
   try {
     if (Test-Path -LiteralPath (Join-Path $RollbackPackage 'SHA256SUMS')) { [void](Test-PackageSums $RollbackPackage) }
     $rbCer = Join-Path $RollbackPackage 'rock5t-driver-test.cer'
@@ -1540,7 +1530,10 @@ if ($dev) {
 } else { Say "  $InstanceId not present yet" }
 if ($needReboot) {
   Say ''
-  Say 'REBOOT REQUIRED (需要重启): C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)'
+  Say "REBOOT REQUIRED (需要重启): $(if (Test-Path -LiteralPath 'C:\rock5t\tools\rock5t-boot.ps1') { 'C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)' } else { 'restart Windows (if the board starts another system by default, choose Windows)' })"
+} elseif ($failed) {
+  Say ''
+  Say 'the install failed: see the FAIL, WARNING and rollback lines above (安装失败：见上面的 FAIL、WARNING 与 rollback 行)'
 } else {
   Say ''
   Say 'no reboot needed (不需要重启)'

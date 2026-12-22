@@ -143,7 +143,7 @@ RkgDdiLevelCrossAdapterResource (uint32_t Level)
 
 // ---- 3.0 起 CPU 可见分配的段集合必须含光圈段 ----
 // 板上 26100 的 dxgmms2 在驱动版本不小于 3000 时，对报 CpuVisible、段集合里没有光圈段、又不带系统内部 Primary 位
-// （DXGK_ALLOCATIONINFO.Flags 位 30）的分配返返回 STATUS_INVALID_PARAMETER（triage 3192："CPUVisible allocations must
+// （DXGK_ALLOCATIONINFO.Flags 位 30）的分配返回 STATUS_INVALID_PARAMETER（triage 3192："CPUVisible allocations must
 // include an aperture segment in the supported segment set"）。用户态驱动建的主表面（私有标志 F_SCANOUT）只放第 2 段
 // （不是光圈段）并报 CpuVisible；它建在 dwm 的非 legacy 设备上，dxgkrnl 给它置的是 ManagedPrimary 位（位 31），
 // 不豁免，于是 dwm 的输出交换链建不出来、开机黑屏。CDD 的标准主表面带位 30，豁免，不经这里。
@@ -181,7 +181,7 @@ RkgDdiLevelAllocCpuVisible (uint32_t Level, uint32_t ScanoutPrimary, uint32_t Cp
 // 用途：按接口版本合成系统内存光圈段的 DXGK_SEGMENTFLAGS 标志字。
 // 调用条件：纯函数，不访问全局状态、不取锁，任意 IRQL 与主机单测均可调用。
 // 入参：BaseFlags 段基础标志字；KeepFlags 待机与休眠保留位；DdiVersion 接口版本（DXGKDDI_INTERFACE_VERSION）。
-// 返返回值：合成后的 32 位段标志字（基础标志与保留位为 0x00000185 时，不低于 WDDM 2.0 返回 0x00080185，否则返回 0x00000185）。
+// 返回值：合成后的 32 位段标志字（基础标志与保留位为 0x00000185 时，不低于 WDDM 2.0 返回 0x00080185，否则返回 0x00000185）。
 static __inline uint32_t
 RkgQaiApertureSegFlags (uint32_t BaseFlags, uint32_t KeepFlags, uint32_t DdiVersion)
 {

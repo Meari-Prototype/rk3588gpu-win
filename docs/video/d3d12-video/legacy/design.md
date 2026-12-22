@@ -11,6 +11,8 @@
 | VDPU121 | MPEG-2、MPEG-1、MPEG-2 and 1、MPEG-4 Part 2 Simple、MPEG-4 Part 2 Advanced Simple、VP8 |
 | rkjpegd | MJPEG 4:2:0、MJPEG 4:2:2、MJPEG 4:4:4、JPEG 4:2:0、JPEG 4:2:2、JPEG 4:4:4 |
 
+MPEG-1 仅由 D3D11 与 D3D9 报告：D3D12 未定义它，报告时新的运行时不返回视频设备（见 [D3D12 视频接口的平台事实](../ddi/platform.md#清单包含-mpeg-1-时不返回视频设备)）。D3D12 下 MPEG-1 的码流使用 MPEG-2 and 1 解码。
+
 旧格式的输出格式是 NV12。JPEG 的主输出格式是 NV12，4:2:2 的两行另收 YUY2。
 
 两个单元与十二个格式的判定、缓冲集合、原生布局、等关键帧与复位窗口的补提在公共层 `src/rockchip/vcore/` 与寄存器库 `src/rockchip/vcodec/`。D3D11、D3D9 与 D3D12 共用这一份，D3D12 一侧仅填录制与执行两个接点：解码器与解码器堆的对象、命令记录、延后段里的整帧次序与结果码沿用[视频解码](../decoder/design.md)（`VID-D12V-DEC`）。本模块因此不改公共层与寄存器库，D3D11 与 D3D9 的行为不变。
@@ -23,7 +25,7 @@
 
 本设备的不变式：每个报出的解码 profile，它的每个解码输出格式在 `pfnCheckFormatSupport` 的回答里都包含解码输出位，以及运行时核对的其余视频位。
 
-配置 A（`VideoEnable`、`VideoAv1`、`VideoLegacy`、`VideoJpeg` 都为 1，`VideoDecodeH264`、`VideoDecodeHevc` 都为 1）的节点映射是 VDPU381 = 1、VDPU981 = 2、VEPU580 没有节点、VDPU121 = 3、RKJPEGD = 4。开发板实测：该配置下 profile 计划报出 18 个 profile；格式能力一侧缺 YUY2 的解码输出位时，两个适配器的 `QueryInterface(ID3D12VideoDevice)` 都返回 `E_NOINTERFACE`（`0x80004002`），驱动日志末笔格式查询是 `pfnCheckFormatSupport: format 107 -> 0x80`。107 是 `DXGI_FORMAT_YUY2`，0x80 是视频处理输入位，缺 0x20。同一查询在补齐之后应包含 0x20，运行时随后继续核对其余格式并交出视频设备。
+配置 A（`VideoEnable`、`VideoAv1`、`VideoLegacy`、`VideoJpeg` 都为 1，`VideoDecodeH264`、`VideoDecodeHevc` 都为 1）的节点映射是 VDPU381 = 1、VDPU981 = 2、VEPU580 没有节点、VDPU121 = 3、RKJPEGD = 4。开发板实测（D3D12 一侧报告 MPEG-1 时）：该配置下 profile 计划报告 18 个 profile，不报告 MPEG-1 时为 17 个；格式能力一侧缺 YUY2 的解码输出位时，两个适配器的 `QueryInterface(ID3D12VideoDevice)` 都返回 `E_NOINTERFACE`（`0x80004002`），驱动日志末笔格式查询是 `pfnCheckFormatSupport: format 107 -> 0x80`。107 是 `DXGI_FORMAT_YUY2`，0x80 是视频处理输入位，缺 0x20。同一查询在补齐之后应包含 0x20，运行时随后继续核对其余格式并返回视频设备。
 
 YUY2 的位按"本设备报出的解码 profile 里有没有收 YUY2 的行"决定，判定由三段组成：
 

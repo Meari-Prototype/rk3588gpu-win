@@ -154,7 +154,7 @@ RkgHeapAllocChunks (RKG_HEAP_POOL *Pool, RKG_VM *Vm, RKG_HEAP *Heap, ULONG Count
 
 // ---- heap（panthor_heap_destroy_locked / panthor_heap_create） ----------------------------------------------------------
 
-// 持池锁。Handle 是 heap id（TILER_HEAP_DESTROY 的 handle 低 16 位，xa_erase 对不存在的下标返返回 NULL → -EINVAL）
+// 持池锁。Handle 是 heap id（TILER_HEAP_DESTROY 的 handle 低 16 位，xa_erase 对不存在的下标返回 NULL → -EINVAL）
 static NTSTATUS
 RkgHeapDestroyLocked (RKG_HEAP_POOL *Pool, ULONG Handle)
 {
@@ -512,7 +512,7 @@ RkgHeapPoolDestroy (RKG_VM *Vm)
 
 // ---- Escape 入口（panthor_ioctl_tiler_heap_create / _destroy） ----------------------------------------------------------
 // 进程由 escape.c 按 hDevice → hKmdProcess 定位，Vm 取好传入
-//（escape.c 持引用期间调用）。vm_id 入参保留（调用方填 0），非 0 时返返回 EINVAL；handle 出参 = heap id
+//（escape.c 持引用期间调用）。vm_id 入参保留（调用方填 0），非 0 时返回 EINVAL；handle 出参 = heap id
 //（0..JS_HEAP_MAX_PER_POOL-1，不用 vm_id << 16 | id——每进程一个池，id 在进程内已唯一）；DESTROY 按它直接销毁。
 
 _Use_decl_annotations_

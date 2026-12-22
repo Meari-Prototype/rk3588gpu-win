@@ -2001,8 +2001,8 @@ TestQiname (void)
         D->Kind == RKG_QI_KIND_OTHER && strcmp(D->Why, "provided") == 0 && strcmp(D->Name, "I2C") == 0,
         "I2C 归其它类，原因 provided");
   Check(QiParse("15cca904-0671-4876-9413-e302d87d887a", &G) == 1 && (D = RkgQiLookup(&G)) != NULL &&
-        D->Kind == RKG_QI_KIND_OTHER && strcmp(D->Why, "provided") == 0 && strcmp(D->Name, "I2C v2") == 0,
-        "I2C 第 2 版（GUID_DEVINTERFACE_I2C_VERSION_2）归其它类，原因 provided");
+        D->Kind == RKG_QI_KIND_OTHER && strcmp(D->Why, RKG_QI_WHY_I2CV2) == 0 && strcmp(D->Name, "I2C v2") == 0,
+        "I2C 第 2 版（GUID_DEVINTERFACE_I2C_VERSION_2）归其它类，原因是不提供合并收发、系统退回第 1 版");
 
   // 3. display mux 第 1 版（板上只问到 v2；GUID 取 WDK dispmprt.h 的 GUID_WDDM_INTERFACE_DISPLAYMUX）也能查到
   Check(QiParse("086467fb-dddf-4c19-97d5-c41d767221c7", &G) == 1 && (D = RkgQiLookup(&G)) != NULL &&

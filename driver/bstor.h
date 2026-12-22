@@ -103,7 +103,7 @@ typedef struct _RKG_BSTOR_ALLOC_INFO {
 } RKG_BSTOR_ALLOC_INFO;
 
 // ---- 入口（bstor.c 实现） ----------------------------------------------------------------------------------------
-// 3.0 起恒挂在初始化表上：系统没有打开特性时写原因返返回 STATUS_NOT_SUPPORTED，参数不合格写原因回
+// 3.0 起恒挂在初始化表上：系统没有打开特性时写原因返回 STATUS_NOT_SUPPORTED，参数不合格写原因回
 // STATUS_INVALID_PARAMETER，成功记地址、挂链、写一行 'I'。重复调用（Reclaim 重新提交）以新地址覆盖。PASSIVE。
 #if RKG_DDI_LEVEL >= 30
 NTSTATUS APIENTRY RkgDxgkSetAllocationBackingStore(_In_ HANDLE hAdapter,
@@ -118,7 +118,7 @@ VOID RkgBstorStopDev(_In_ struct _GPU_DEVICE *Dev, _In_z_ PCSTR Why);
 // 销毁分配之前由 alloc.c 调用（KmdShared 为 1 时）：持互斥量摘链、清分配记下的地址，放锁后释放节点。
 // 取用方持同一把锁访问视图，本函数返回时没有在途的访问；之后取用函数找不到它。PASSIVE。
 VOID RkgBstorOnDestroy(_In_ struct _GPU_DEVICE *Dev, _In_ HANDLE hAlloc);
-// 按"归属进程 + 私有数据 Label"找已记过地址的分配，取一个分配引用后返回地址与大小。找不到返返回 STATUS_NOT_FOUND。
+// 按"归属进程 + 私有数据 Label"找已记过地址的分配，取一个分配引用后返回地址与大小。找不到返回 STATUS_NOT_FOUND。
 // Owner 为 NULL 时只按 Label 找。在 PASSIVE 调用；成功时持着 Bstor.Lock 返回（APC_LEVEL），用完必须调
 // RkgBstorRelease，其间不写日志、不取别的锁，除 RkgBstorViewRead、RkgBstorViewWrite 与 RkgBstorViewLockRange /
 // RkgBstorViewUnlockRange 之外不再调本模块的函数。失败时不持锁。
@@ -129,13 +129,13 @@ NTSTATUS RkgBstorAcquire(_In_ struct _GPU_DEVICE *Dev, _In_opt_ struct _RKG_PROC
 _IRQL_requires_max_(APC_LEVEL) VOID RkgBstorRelease(_Inout_ RKG_BSTOR_VIEW *View);
 // 读视图 [Offset, Offset + Bytes)：经 MmCopyMemory(MM_COPY_MEMORY_VIRTUAL) 读进栈上的中转缓冲，读全之后拷进 Dst。
 // 视图已被系统解除时返回 MmCopyMemory 的失败码（或读不全时 STATUS_PARTIAL_COPY），不蓝屏、Dst 不动。Bytes 为 1～64，
-// 范围须在 View->Size 之内，否则返返回 STATUS_INVALID_PARAMETER。*Done（可空）回实际拷贝的字节数。在取用与放锁之间调用。
+// 范围须在 View->Size 之内，否则返回 STATUS_INVALID_PARAMETER。*Done（可空）回实际拷贝的字节数。在取用与放锁之间调用。
 _IRQL_requires_max_(APC_LEVEL)
 NTSTATUS RkgBstorViewRead(_In_ const RKG_BSTOR_VIEW *View, _In_ ULONG64 Offset, _Out_writes_bytes_(Bytes) PVOID Dst,
                           _In_ ULONG Bytes, _Out_opt_ SIZE_T *Done);
 // 锁住视图 [Offset, Offset + Bytes) 的页，并把这些页另映射一份到系统空间。成功时填 Lk（Mdl 与 Sys 都非空），调用方经
 // Lk->Sys 读写这一段，写完调一次 RkgBstorViewUnlockRange。锁页之后系统解除视图（让出并丢弃提交）不影响这一份映射与锁住的
-// 页。参数规则与 RkgBstorViewRead 相同（Bytes 为 1～64，范围须在 View->Size 之内），不合格返返回 STATUS_INVALID_PARAMETER；
+// 页。参数规则与 RkgBstorViewRead 相同（Bytes 为 1～64，范围须在 View->Size 之内），不合格返回 STATUS_INVALID_PARAMETER；
 // 每次成功的加锁都要调一次解锁。每条失败路径按反序收回已取的资源，失败时不留下锁住的页或映射。在取用与放锁之间调用。
 _IRQL_requires_max_(APC_LEVEL)
 NTSTATUS RkgBstorViewLockRange(_In_ const RKG_BSTOR_VIEW *View, _In_ ULONG64 Offset, _In_ ULONG Bytes,
@@ -153,12 +153,12 @@ NTSTATUS RkgBstorViewWrite(_In_ const RKG_BSTOR_VIEW *View, _In_ ULONG64 Offset,
                            _In_ ULONG Bytes, _Out_opt_ SIZE_T *Done);
 
 // ---- alloc.c 的包装（RKG_ALLOC 布局私有，bstor.c 只经这三条访问） -------------------------------------------------
-// 认句柄并取一个引用（不认、不带新位或已销毁返返回 STATUS_INVALID_HANDLE，*Out 返回 NULL）。PASSIVE。
+// 认句柄并取一个引用（不认、不带新位或已销毁返回 STATUS_INVALID_HANDLE，*Out 返回 NULL）。PASSIVE。
 NTSTATUS RkgAllocRefByHandle(_In_opt_ struct _GPU_DEVICE *Dev, _In_ HANDLE hAlloc, _Out_ PVOID *Out);
 // 放一个引用（= RkgAllocPut）；Alloc 为 NULL 时不做。PASSIVE。
 VOID RkgAllocUnref(_In_opt_ PVOID Alloc, _In_z_ PCSTR Why);
 // 校验是带 RKG_ALLOC_PRIV_F_SHARE_KMD 建的分配，把 Addr 写进 A->KmdBacking 并回原值与其他几项。
-// 不是本驱动分配、已销毁或不带新位返返回 STATUS_INVALID_HANDLE。PASSIVE。
+// 不是本驱动分配、已销毁或不带新位返回 STATUS_INVALID_HANDLE。PASSIVE。
 NTSTATUS RkgAllocBstorBackingSet(_In_opt_ struct _GPU_DEVICE *Dev, _In_ HANDLE hAlloc, _In_opt_ void *Addr,
                                  _Out_opt_ RKG_BSTOR_ALLOC_INFO *Info);
 

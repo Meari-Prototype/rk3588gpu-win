@@ -235,7 +235,7 @@
 
 ### 触发条件
 
-主流程第 6c 段，未给 `-NoIdd` 时运行 `idd/build.ps1`。
+主流程第 6c 段，未给 `-NoIdd` 时运行 `idd/build.ps1`，用 `-CertSubject` 传入整包的证书主题。
 
 ### 流程
 

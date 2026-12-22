@@ -142,7 +142,7 @@ RkgVopMmuCalcWinFromRes (uint32_t Count, const RKG_DISP_RES *Res, RKG_VOPMMU_WIN
 #define RKG_VOPMMU_LUT1_IOVA          (RKG_VOPMMU_LUT_BASE + 0x00010000u) // 第二个口（VP1）
 #define RKG_VOPMMU_LUT_WIN            0x0000D000u                          // 每口 13 页，第二个口的窗口到 0x0042_CFFF
 
-// RkgVopMmuCalcSelfInterval 的返返回值：区间编号与"不在任何一段里"。光标、第一个口与第二个口的 3D 表、蓝屏缓冲
+// RkgVopMmuCalcSelfInterval 的返回值：区间编号与"不在任何一段里"。光标、第一个口与第二个口的 3D 表、蓝屏缓冲
 //   与写回的取帧缓冲各一段。
 #define RKG_VOPMMU_SELF_NONE          0xFFFFFFFFu
 #define RKG_VOPMMU_SELF_CURSOR        0u
@@ -541,7 +541,7 @@ typedef struct _RKG_VOPMMU_PA_SRC {
   uint64_t (*Get) (void *Ctx, uint32_t Index);
 } RKG_VOPMMU_PA_SRC;
 
-// 映射与撤下的结果。非 OK 时一个表项也不写、不清 TLB，调用者写日志（对象、字段与取值）并返返回 STATUS_SUCCESS：WDK 规定
+// 映射与撤下的结果。非 OK 时一个表项也不写、不清 TLB，调用者写日志（对象、字段与取值）并返回 STATUS_SUCCESS：WDK 规定
 // BuildPagingBuffer 只在 DMA 缓冲不够时失败，别的失败码系统按致命错误处理；VidMm 之后仍认为这一段已经映射或撤下。
 #define RKG_VOPMMU_AP_OK        0u    // 表项已写
 #define RKG_VOPMMU_AP_SEG       1u    // 段号不是 1
@@ -622,7 +622,7 @@ uint32_t RkgVopMmuDrainGroup (const struct _RKG_VID_SEQ_CB *Cb, void *Ctx, const
                               RKG_VOPMMU_DRAIN_RUN *Out);
 
 // 停机交回时的关分页执行器（先组 1 后组 0，带页错误进行中时的强制复位回退）：先按 Mem 排空页错误位为 1 的组
-//   （RkgVopMmuDrainGroup），再按 RkgVopMmuCalcStopPlan 算计划并执行；返返回 RKG_VID_MMU_OK 表示两组分页与页错误态都已
+//   （RkgVopMmuDrainGroup），再按 RkgVopMmuCalcStopPlan 算计划并执行；返回 RKG_VID_MMU_OK 表示两组分页与页错误态都已
 //   清零（含本来就是 0x18 的空操作），非 0 表示核对未过或强制复位仍失败。Mem 为空时跳过排空（照旧直接走强制复位）。
 uint32_t RkgVopMmuStopCb (const struct _RKG_VID_SEQ_CB *Cb, void *Ctx, uint32_t CheckOk,
                           struct _RKG_VID_MMU_RUN *Run, const RKG_VOPMMU_MEM *Mem, RKG_VOPMMU_STOP_RUN *StopOut);

@@ -20,6 +20,7 @@
 |---|---|
 | dxgkrnl.sys | 10.0.26100.9444（ARM64），取自开发板 |
 | Windows 11 26H2 官方 ARM64 映像（26300.9457） | 带的 `dxgkrnl.sys` 与上一行是同一个文件，本目录的条件同样适用 |
+| Windows 11 26300.10251 | 带 `dxgkrnl.sys` 10.0.26100.10248。仅核对过设备添加时取 I2C 接口的部分（见 [DDC/CI › 系统取哪一版接口](../../display/monitors/ddc-ci/platform.md#系统取哪一版接口)），本目录的其他条件未核对 |
 | dxgmms2.sys、win32kbase.sys、win32kfull.sys | 与 dxgkrnl 同一批版本，映像取自开发板 |
 
 - 本目录的结论按上表版本得出。换系统版本后要重新核对。

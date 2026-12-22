@@ -13,14 +13,14 @@
 // 应答规则：下面 16 种类型逐个应答，另有 13 种新增类型（34～46）按回答方式表处理，合计 29 种；其余一律返回
 // STATUS_NOT_SUPPORTED、写一行 'I' 日志（同一组合只写第一次；状态非成功时另写一行 'W'），并把类型号记进
 // Diag 未知表（回归的 kmtprobe counters 一步据此列出系统问过的类型）。类型 7 仅在报告的电源组件数非 0 时应答，
-// 否则落到未知类型（返返回值与计数不变）。
+// 否则落到未知类型（返回值与计数不变）。
 // 输入不够长 → STATUS_INVALID_PARAMETER；输出不够长 → STATUS_BUFFER_TOO_SMALL。除 QUERYSEGMENT4 首趟（仅写
 // NbSegment，不访问其它成员）与 PHYSICALADAPTERCAPS（保留 dxgkrnl 带进来的句柄）外，输出先按结构大小清零再填。
 // StartDevice 之前（AddDevice 之后 WDDMDEVICECAPS 就会来）只有 UMDRIVERPRIVATE 的 DEVICE_INFO/DEV_QUERY 依赖
 // 硬件 → STATUS_DEVICE_NOT_READY；其余全是编译期常量。
 // 默认分支另接类型 19 QUERYCOLORIMETRYOVERRIDES：开关 HdrCaps 恰为 1 时按目标 EDID 应答 DXGK_COLORIMETRY
 // （RkgQaiColorimetryOverrides，判定与 52 字节应答在纯函数 RkgDispEdidColorimetryQuery 里），开关不设时仍走
-// 未知类型分支，返返回值、日志与 Diag 计数都与不接这一类型时相同。判定读写 EDID 缓存时解析一次存下的能力与
+// 未知类型分支，返回值、日志与 Diag 计数都与不接这一类型时相同。判定读写 EDID 缓存时解析一次存下的能力与
 // 模式列表（Tgt[].EdidInfo、EdidModes）。
 //
 // 函数与应答的类型：
@@ -53,8 +53,8 @@
 //   同一原因仅写第一次。Frequency 取所选 GPU 时钟，MaxFrequency 取上限档（单位 Hz）。
 // RkgQaiAdapterPerfData 除 PowerStateOverride（1）与 GPU 温度外全 0。
 // RkgQaiDisplayDriverCapsExtension、RkgQaiDisplayIdDescriptor 仅在 GpuDisplay = 1 时应答：前者全 0 返回
-//   STATUS_SUCCESS，后者对上报的子设备返返回 Length 0 + STATUS_SUCCESS（走 EDID，无 DisplayID）；GpuDisplay = 0
-//   时返返回 STATUS_NOT_SUPPORTED。
+//   STATUS_SUCCESS，后者对上报的子设备返回 Length 0 + STATUS_SUCCESS（走 EDID，无 DisplayID）；GpuDisplay = 0
+//   时返回 STATUS_NOT_SUPPORTED。
 // RkgQaiColorimetryOverrides 按目标 EDID 的原色、HDR 静态元数据的亮度与色度块的 BT.2020 位填；开关 HdrCaps = 1
 //   时才应答。读写缓存时解析一次存下的能力与模式列表，不要求模式表已经生成。
 // RkgQaiUmdPrivate 的 VERSION/DEVICE_INFO 调 engine.c 的 RkgIo_VERSION/RkgIo_DEVICE_INFO，DEV_QUERY 调
@@ -576,7 +576,7 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
   // 上下文，驱动不能假定上下文存在 [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmddi/ns-d3dkmddi-_dxgk_drivercaps]。
   // 本驱动的呈现路径满足这一条：DxgkDdiPresent 的翻转类（系统合成的帧，DMA 长度 0）不访问上下文也不访问分配，
   // 上下文句柄为空时照旧返回成功；上下文为空时 Blt / ColorFill 走不到拷贝那一段（那里要求 Disp 非空），落到最后
-  // 一段返返回 STATUS_NOT_SUPPORTED 并写原因（RkgDxgkPresentStub）。只计算变体不挂 DxgkDdiPresent，不报这一位。
+  // 一段返回 STATUS_NOT_SUPPORTED 并写原因（RkgDxgkPresentStub）。只计算变体不挂 DxgkDdiPresent，不报这一位。
   C->MiscCaps.Value |= (UINT)RkgDdiLevelContextlessPresent(RKG_DDI_LEVEL, 1u);
   // GpuDisplay = 1 时适配器是"完整图形驱动"（渲染 + 显示），按 WDDM 驱动与功能能力表（1.2 起，2.x 沿用）里
   // 对 Full graphics driver 标 M 的显示项补位；缺省 render-only 路径（GpuDisplay = 0）逐位不变。MCDM 是 ComputeOnly，
@@ -592,7 +592,7 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
     // 用途。只在显示变体、显示开启时报；只计算变体（MCDM）要求它为 0，那一支在上面的 #if 里，走不到这里
     // [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/mcdm-implementation-guidelines.md:414]。
     C->MemoryManagementCaps.SectionBackedPrimary = (VopReady != 0) ? 1 : 0;
-    // 本驱动不做内核态位块传输——DxgkDdiPresent 对 Blt / ColorFill 返返回 STATUS_NOT_SUPPORTED（ddi.c）。
+    // 本驱动不做内核态位块传输——DxgkDdiPresent 对 Blt / ColorFill 返回 STATUS_NOT_SUPPORTED（ddi.c）。
     // 缺省全 0 的 PresentationCaps 等于声明"支持"（字段名都是 No…，置 1 才是否定），
     // 系统据此把 CDD 的屏幕到屏幕位块呈现发给驱动；失败后源被停用，随后每次 SetDisplayMode 都仅返回成功、
     // 不再调 SetVidPnSourceAddress（[推断]，据反汇编 DXGDEVICE::SetDisplayMode →
@@ -780,8 +780,8 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
 }
 
 // ---- (16) DISPLAY_DRIVERCAPS_EXTENSION（GpuDisplay = 1 时 StartDevice 之后 dxgkrnl 问类型 16） -----------------------------
-// 类型 16 返返回 NOT_SUPPORTED 会让 dxgkrnl 建不出显示相关对象：事件 549 / 0xC00000BB
-// （StartAdapter_DpiFdoCreateRelatedObjectsFailed）。旧 HDMI 显示驱动对同一查询清零返返回 STATUS_SUCCESS
+// 类型 16 返回 NOT_SUPPORTED 会让 dxgkrnl 建不出显示相关对象：事件 549 / 0xC00000BB
+// （StartAdapter_DpiFdoCreateRelatedObjectsFailed）。旧 HDMI 显示驱动对同一查询清零返回 STATUS_SUCCESS
 // （display/disp.c）。结构是一个 UINT 的能力位 [SDK: shared/d3dkmddi.h DXGK_DISPLAY_DRIVERCAPS_EXTENSION]，
 // 缺省不置任何位，与旧驱动相同。开关为 0 时不回答，其余查询的应答不受影响。
 // GpuDisplay 取 StartDevice 缓存的结果（dispout.h 的 RKG_DISP），不再读注册表；Disp 为 NULL（开关都为 0 或
@@ -822,8 +822,8 @@ RkgQaiDisplayDriverCapsExtension (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSi
 // ---- (20) DISPLAYID_DESCRIPTOR（类型 16 之后 dxgkrnl 问，失败前最后一次失败应答） ------------------------------------------
 // 输入 DXGK_QUERYDISPLAYIDIN（TargetId，4 B），输出 DXGK_QUERYDISPLAYIDOUT（Length + pDescriptor，16 B）
 // [SDK: shared/d3dkmddi.h DXGK_QUERYDISPLAYIDIN、DXGK_QUERYDISPLAYIDOUT]。本驱动的口都是外部 HDMI，仅有 EDID，
-// 没有 DisplayID 描述符：对上报的子设备返返回 Length = 0、pDescriptor 不动、STATUS_SUCCESS，让 dxgkrnl 继续走
-// EDID/通用监视器；其他目标返返回 STATUS_INVALID_PARAMETER。微软文档仅给出该类型的输入/输出结构，没有规定"没有
+// 没有 DisplayID 描述符：对上报的子设备返回 Length = 0、pDescriptor 不动、STATUS_SUCCESS，让 dxgkrnl 继续走
+// EDID/通用监视器；其他目标返回 STATUS_INVALID_PARAMETER。微软文档仅给出该类型的输入/输出结构，没有规定"没有
 // DisplayID 描述符时怎么应答"，因此按不报描述符处理。目标号与子设备 UID 同号：UID 0 恒有，PortMask 含 bit1 时
 // 才有 UID 1（RkgDispCalcChildUidValid）。GpuDisplay = 0 时不回答（与类型 16 相同），其余查询逐项不变。
 static NTSTATUS
@@ -1076,7 +1076,7 @@ RkgQaiColorimetryOverrides (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const
 
 // 两个段都要带待机与休眠保留标志（1/1/0）。组合由纯函数 RkgPsSegPreserve 定：缺待机位时补上，两个休眠位
 // 同时设（1/1/1）或带三个保留位以外的位时拒绝。拒绝或结果不是四种合法组合之一时不设任何保留位，并写一行 W 说明
-// 是哪个段、哪个字段、取值多少。返返回值只可能是 0x000、0x080、0x180、0x280 之一。
+// 是哪个段、哪个字段、取值多少。返回值只可能是 0x000、0x080、0x180、0x280 之一。
 static UINT
 RkgQaiSegPreserve (_In_ UINT Segment, _In_ UINT Want)
 {
@@ -1332,7 +1332,7 @@ C_ASSERT(DXGK_MAX_F_STATES == 8 && DXGK_POWER_COMPONENT_NAME_SIZE == 40 && DXGK_
 
 // (7) POWERCOMPONENTINFO：入参是组件序（UINT，pInputData）。入参不足 4 字节、组件序不小于报告的组件数时回
 //   STATUS_INVALID_PARAMETER，写一行 W（对象、字段与取值：入参长度、组件序、组件数），两个原因各只写第一次；
-//   出参不足结构大小时返返回 STATUS_BUFFER_TOO_SMALL。填写照 DXGK_POWER_RUNTIME_COMPONENT：状态数与状态表、组件映射、
+//   出参不足结构大小时返回 STATUS_BUFFER_TOO_SMALL。填写照 DXGK_POWER_RUNTIME_COMPONENT：状态数与状态表、组件映射、
 //   标志、GUID、名字（ASCII、以 0 结尾），ProviderCount 为 0（本驱动不用"先要活跃的其它组件"）。映射与 F 状态的取值
 //   按组件种类：引擎报 DXGK_POWER_COMPONENT_ENGINE + 节点序，显示控制器报 DXGK_POWER_COMPONENT_OTHER、联合体全 0，
 //   状态表取显示组件的取值表（RkgDispPwrComp）。
@@ -1515,7 +1515,7 @@ RkgQaiNodeRefuse (_In_ PGPU_DEVICE Dev, _In_ ULONG Node, _In_ ULONG Nodes, _In_o
 
 // 24 NODEPERFDATA。报出的每个节点序都答（0 到节点数减一）：dxgkrnl 逐节点轮询。视频节点的频率取同一组值——三个
 //   视频单元同视频子系统、与 GPU 共用 GPLL，都没有自己的时钟计数器，标定也没有按节点的计数器（CalibrateGpuClock
-//   在所有视频节点都返返回 STATUS_NOT_SUPPORTED，docs/video/engine/nodes/design.md）。拒绝只剩"没有输入""输入不足
+//   在所有视频节点都返回 STATUS_NOT_SUPPORTED，docs/video/engine/nodes/design.md）。拒绝只剩"没有输入""输入不足
 //   4 字节""节点序不在报出的节点里"三条。
 static NTSTATUS
 RkgQaiNodePerfData (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const VOID *In, _In_ ULONG InSize,
@@ -1586,7 +1586,7 @@ RkgQaiAdapterPerfDataCaps (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const 
 
 // ---- (34)～(46) 2.9～3.2 新增的查询类型 ----------------------------------------------------------------------------------
 // 回答方式由 ddilevel.h 的纯函数 RkgQaiAnswerInfo 按类型与编译级别给（与主机单测 KMD-LC-CAPS 组共用一份）。表里没有的类型、
-// 以及比本包编译级别新的类型，落回未知类型分支：返返回 STATUS_NOT_SUPPORTED、进未知类型表。
+// 以及比本包编译级别新的类型，落回未知类型分支：返回 STATUS_NOT_SUPPORTED、进未知类型表。
 // 开发板实测：这几类中只有 47 号被问过一次，34～46 一次也没问过。因此不写每调一行：第一次被问时写一行（类型名、
 // 入出大小、回答与原因），之后仅走 Diag.Qai 的计数。
 // 纯函数与头文件枚举的对应在下面用 C_ASSERT 锁住；2.7 档头文件里没有 2.9 起的枚举名与结构，那一段编不进来。
@@ -2187,7 +2187,7 @@ NTSTATUS APIENTRY RkgDxgkQueryAdapterInfo(IN_CONST_HANDLE hAdapter, IN_CONST_PDX
         break;
     case DXGKQAITYPE_POWERCOMPONENTINFO:
         // 报告的组件数为 0（开关为 0、开关为 2、没有视频节点）时与没有运行时电源时逐笔相同：落到未知类型的
-        //   返返回值、Diag 未知表的计数与日志都与未知类型分支一致
+        //   返回值、Diag 未知表的计数与日志都与未知类型分支一致
         if (Dev->Vid.Rtpm.Reported == 0u) {
             RkgDiagNoteUnknownQai(Dev, Type);
             St = STATUS_NOT_SUPPORTED;
@@ -2217,7 +2217,7 @@ NTSTATUS APIENTRY RkgDxgkQueryAdapterInfo(IN_CONST_HANDLE hAdapter, IN_CONST_PDX
         } else if ((Type == DXGKQAITYPE_QUERYCOLORIMETRYOVERRIDES) && (Dev->Disp != NULL) &&
                    (Dev->Disp->GpuDisplay != 0) && (Dev->Disp->HdrCaps == 1)) {
             /* 开关 HdrCaps 恰为 1 时才应答类型 19。开关不设（含 2 等其它值）或没有显示上下文时
-               落到下面的未知类型分支：返返回值、Diag 未知表的计数与日志都与不应答这一类型时相同。 */
+               落到下面的未知类型分支：返回值、Diag 未知表的计数与日志都与不应答这一类型时相同。 */
             St = RkgQaiColorimetryOverrides(Dev, In, InSize, Out, OutSize);
         } else {
             RkgDiagNoteUnknownQai(Dev, Type);        /* 类型号进 Diag 未知表（>= 64 的 RkgDiagCountQai 已记） */

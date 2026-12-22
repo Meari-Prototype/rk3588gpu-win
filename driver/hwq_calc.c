@@ -333,10 +333,10 @@ RkgHwqDdiReturn (uint32_t Slot, int32_t Status)
       return NotImplemented;
     }
   }
-  return Status;                                     // ResetHwEngine 的包装函数不核返返回值，原样交回
+  return Status;                                     // ResetHwEngine 的包装函数不核返回值，原样交回
 }
 
-// 规则与依据见 hwq.h。不返返回 STATUS_NOT_IMPLEMENTED：系统把它当成"已经交给 GPU"，这笔提交的进度栅栏永远不到。
+// 规则与依据见 hwq.h。不返回 STATUS_NOT_IMPLEMENTED：系统把它当成"已经交给 GPU"，这笔提交的进度栅栏永远不到。
 int32_t
 RkgHwqSubmitReturn (int32_t Status)
 {
@@ -1334,7 +1334,7 @@ RkgHwqSysStalePlan (uint64_t FenceNow, uint64_t SubmitValue, uint32_t ArrivedBef
 
 // 四种现场：已有一笔在等 ack → 不重复发（WAIT，完成报两笔里较大的栅栏，先前记下的恢复意图作废）；已挂起 → 返回成功；离槽 → 没有在跑的 CS，
 // 固件无从挂起，返回成功并把标记置上（组冻结时也带未完成作业，重启槽要等 ResumeContext）；其余（在槽，含空闲）→
-// 发 CSG SUSPEND，返返回 STATUS_PENDING。在槽空闲也要发：固件只有在 CSG 状态为 SUSPEND 之后才保证不再动这个槽的接口页。
+// 发 CSG SUSPEND，返回 STATUS_PENDING。在槽空闲也要发：固件只有在 CSG 状态为 SUSPEND 之后才保证不再动这个槽的接口页。
 uint32_t
 RkgHwqSuspendPlan (uint32_t InSlot, uint32_t InFlight, uint32_t AlreadySuspended, uint32_t Pending,
                    RKG_HWQ_SUSP_PLAN *Out)

@@ -170,7 +170,7 @@ typedef struct _RKG_CPUEV_DEV {
 } RKG_CPUEV_DEV;
 
 // ---- 入口（cpuev.c 实现） ----------------------------------------------------------------------------------------
-// 3.0 起恒挂在初始化表上：系统没有打开特性时写原因返返回 STATUS_NOT_SUPPORTED，参数不合格写原因回
+// 3.0 起恒挂在初始化表上：系统没有打开特性时写原因返回 STATUS_NOT_SUPPORTED，参数不合格写原因回
 // STATUS_INVALID_PARAMETER，成功建对象、挂链、写回 hKmdCpuEvent 并写一行 'I'。PASSIVE。
 #if RKG_DDI_LEVEL >= 30
 NTSTATUS APIENTRY RkgDxgkCreateCpuEvent(_In_ HANDLE hAdapter, INOUT_PDXGKARG_CREATECPUEVENT pArgs);
@@ -178,12 +178,12 @@ NTSTATUS APIENTRY RkgDxgkDestroyCpuEvent(_In_ HANDLE hAdapter, _In_ HANDLE hKmdC
 #endif
 // 已知 Escape D3DDDI_DRIVERESCAPETYPE_CPUEVENTUSAGE（类型 2）的收口，由 RkgDxgkEscape 在信封校验之前调用（安全虚拟机
 // 发来的类型 2 也走这里）。Device 是分发层用 RkgDeviceLookup 认出的 hDevice，认不出为 NULL。PASSIVE；检视链时持
-// Dev->CpuEv.Lock。返返回 STATUS_SUCCESS（收下用途）或 STATUS_INVALID_PARAMETER（长度、设备、对象或用途不合格）。
+// Dev->CpuEv.Lock。返回 STATUS_SUCCESS（收下用途）或 STATUS_INVALID_PARAMETER（长度、设备、对象或用途不合格）。
 NTSTATUS RkgCpuEvUsageEscape(_In_ struct _GPU_DEVICE *Dev, _In_ struct _RKG_DEVICE *Device,
                              _In_ const DXGKARG_ESCAPE *pEscape);
 // 记一次拒绝（InterlockedIncrement），回这个原因累计的次数（1 = 第一次，调用方写全行）。Reason 越界返回 0。
 LONG RkgCpuevNoteRefusal(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG Reason);
-// 链上还挂着几个对象（持互斥量数一遍）。StopDevice 用它的返返回值决定写不写"还有对象没销毁"那一行。PASSIVE。
+// 链上还挂着几个对象（持互斥量数一遍）。StopDevice 用它的返回值决定写不写"还有对象没销毁"那一行。PASSIVE。
 ULONG RkgCpuevCount(_In_ struct _GPU_DEVICE *Dev);
 
 // ---- 置位一侧（cpuev.c；对象链只在工作项里访问） ------------------------------------------------------------------

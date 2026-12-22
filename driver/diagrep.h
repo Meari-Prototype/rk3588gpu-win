@@ -27,7 +27,7 @@
 #define RKG_DIAGREP_NOTIF_PSR_HW       0x2u
 #define RKG_DIAGREP_PROG_SYNCLOCK      0x1u
 
-// 判定结果。前三个非成功值都在驱动入口返返回 STATUS_INVALID_PARAMETER；英文名供日志，见 RkgDiagRepVerdictName。
+// 判定结果。前三个非成功值都在驱动入口返回 STATUS_INVALID_PARAMETER；英文名供日志，见 RkgDiagRepVerdictName。
 typedef enum _RKG_DIAGREP_VERDICT {
   RKG_DIAGREP_OK = 0,          // 受理：支持表已写进两组出参，或请求集合是支持集合的子集
   RKG_DIAGREP_BAD_POINTER,     // 入参指针为空（系统正常调用不会出现）

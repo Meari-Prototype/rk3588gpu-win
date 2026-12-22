@@ -29,7 +29,7 @@ pwsh -NoProfile -File C:\rock5t\gpu\tools\uninstall-gpu.ps1 [-DriverOnly | -Ssdt
 | 行 | 含义 |
 |---|---|
 | `log: <路径>` | 本次的日志文件。 |
-| `=== state` | 读到的状态：证书文件的签名者与指纹、`pnputil /enum-drivers` 的包数、设备节点数、服务名数、在场设备数、`ImagePath` 数、旧文件数、证书数。 |
+| `=== state` | 读到的状态：本项目各张测试证书的签名者与指纹、`pnputil /enum-drivers` 的包数、设备节点数、服务名数、在场设备数、`ImagePath` 数、旧文件数、证书数。 |
 | `plan: pnputil /delete-driver <Published Name> /uninstall /force   (<Original Name> <Driver Version>; <原因>)` | 要删的驱动包；真实运行时同一行之后是 `pnputil` 的原文与退出码。 |
 | `plan: pnputil /remove-device <实例路径>   (status <状态>, class <类>, present <在场>)` | 要删的设备节点。 |
 | `plan: sc.exe delete <服务名>   (<原因>)` | 要删的服务。 |
@@ -37,11 +37,10 @@ pwsh -NoProfile -File C:\rock5t\gpu\tools\uninstall-gpu.ps1 [-DriverOnly | -Ssdt
 | `plan: remove HKLM\<键>   (<原因>)` | 要删的注册键：MFT 的键、OpenGL 的子键、虚拟显示器的配置键。 |
 | `plan: remove certificate <指纹> from Cert:\LocalMachine\<存储> (<主题>)` | 要删的测试证书。 |
 | `plan: move <源> to <备份路径>   (<原因>)` | 要挪走的 ACPI 表。 |
-| `keep: <对象> (<原因>)` | 清单内但留下的对象：驱动包、服务或文件。原因写实际取值，例如 Provider、签名者、占用它的服务。 |
+| `keep: <对象> (<原因>)` | 清单内但保留的对象：驱动包、服务、文件或证书。原因写实际取值，例如 Provider、签名者、占用它的服务、仍使用这张证书签名的驱动包。 |
 | `remove: <对象> (<原因>)` | 真实运行时开始删除一个对象。 |
 | `WARNING: <对象>: <原因>` | 删除失败；同一原因只写第一次，之后只计数。 |
-| `<类> : <n> removed, <n> kept (<原因与条数>), <n> WARN` | 每类一行的汇总，类为 `drivers`、`devices`、`registry`、`services`、`files`、`ssdt`。 |
-| `certificate : <n> removed` | 证书一行；通常是 0。 |
+| `<类> : <n> removed, <n> kept (<原因与条数>), <n> WARN` | 每类一行的汇总，类为 `drivers`、`devices`、`registry`、`services`、`files`、`certificate`、`ssdt`。证书通常是 0。 |
 | `LEFT <对象> (<原因>)` | 残留报告：清单内没删掉的对象与原因。`-DryRun` 没有删除，不写这一行。 |
 | `FOREIGN <对象> (not created by this project: kept)` | 残留报告：清单外、名字含 `rk3588`、`panfrost`、`Rusticl` 或 `libgallium` 的全局值与键。 |
 | `KEPT <对象> (<理由>)` | 残留报告：设计里列出的不删项（`C:\rock5t\` 的文件、测试签名开关、其他证书、`DisableAutoAcpiPostDeivce`、Hyper-V 来宾）。 |
@@ -115,7 +114,8 @@ pwsh -NoProfile -File C:\rock5t\gpu\tools\uninstall-gpu.ps1 [-DriverOnly | -Ssdt
 
 ### 证书与 ACPI 表
 
-- 测试证书的主题是 `CN=ROCK5T local driver test`，指纹是 `F5E82C7B4C29ECB77BAC1DE6DDBE4A6FBB3DDC7C`。指纹先从证书文件读；文件不在时用这个常量。
+- 测试证书有两张：开发包 `CN=ROCK5T local driver test`，指纹 `F5E82C7B4C29ECB77BAC1DE6DDBE4A6FBB3DDC7C`；发布包 `CN=rk3588gpu-win release test`，指纹 `5A3832B8CA1D8585AB52742B1AD5B3102E5ECC26`。另加上脚本所在目录、它的 `idd\`、`<GpuRoot>\tools\` 与 `<GpuRoot>\` 下 `rock5t-driver-test.cer` 的指纹。
+- 驱动库中保留的包（包括 `pl330dma` 的最后一个补丁版）仍使用同一签名者时，保留证书。
 - ACPI 表按表头判：类型 `SSDT`、OEM ID `RKCP  `、Table ID `RKGPU   `。备份目录是 `<GpuRoot>\backup\`，文件名带时间。
 
 ## 日志与证据

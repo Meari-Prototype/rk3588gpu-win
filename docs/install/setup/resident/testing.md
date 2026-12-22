@@ -127,5 +127,7 @@
 |---|---|---|
 | 2026-10-25 | `0.0.1025.1357` | 新表上同包再次运行：HDMI 显示设备的不在场记录被当成在场，第 6 步对它调 `pnputil` 回 `exit 1167`，汇总写 `present`。脚本改为按不存在处理 |
 | 2026-11-01 | `0.0.1101.1612` | 从只计算变体切回：`kmd` 行 `REBOOT PENDING (device class ComputeAccelerator -> Display)`，末行 `RESULT: REBOOT PENDING (exit 3010)`；重启后设备在 `Display` 类、状态 OK，桌面正常。同版本重新运行 `kmd` 跳过，`RESULT: OK` |
+| 2026-12-22 | `30.26.1222.1751`（发布档、开发证书签名的本地包，源码提交 `1222e3f6b`，mesa `09e3c342c`） | 开发板，Windows 26300.10251，从 `30.26.1222.1355` 覆盖升级：`kmd` 行 `installed 30.26.1222.1751, no extra restart`，`acpi` 行 `same`，`vmon`、`hdmirx`、`hdmirxaud` 三行按内容标识相同沿用 1355，`hotupdate` 行 `no-reboot`，末行 `RESULT: OK`（162 秒）。升级后未重启系统：GPU 设备 OK，两块屏的系统桌面截图与 HDMI1 的采集画面正常，D3D11（ARM64、x86）、D3D12、Vulkan、OpenGL 与 OpenCL（ARM64、x64、x86）离屏探针没有失败项，没有新的转储 |
+| 2026-12-22 | `30.26.1222.2231`（`-Release` 出的发布候选包，源码提交 `74086e329`，mesa 公开分支提交 `aef9be9af`） | 同一系统，从 `30.26.1222.1827` 覆盖升级：`kmd` 与 `hdmirxaud` 两行为 `installed 30.26.1222.2231`，`vmon`、`hdmirx` 按内容标识相同沿用 1827，`hotupdate` 行 `no-reboot`，末行 `RESULT: OK`（171 秒）。随后重启系统一次：设备都是 OK，两块屏的系统桌面截图正常，D3D11（ARM64、x86）、D3D12、Vulkan、OpenGL 与 OpenCL（ARM64、x64、x86）离屏探针没有失败项，内核日志 E 行 0，没有新的转储，发布证书不在存储中。未重新执行首次安装：与 1827 相比，安装脚本仅注释不同 |
 
 - 本入口只剩长期 GPU 显示一种装法。

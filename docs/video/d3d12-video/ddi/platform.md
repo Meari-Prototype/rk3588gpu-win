@@ -68,6 +68,27 @@
 
 本驱动按三类判定回答这三个格式的视频位：NV12 与 P010 在报出解码时带解码输出位；YUY2 另要报出收 YUY2 的解码 profile（JPEG 4:2:2 两行）。各格式的取值见[视频资源的参考](../resources/reference.md)的"视频位表"。
 
+以上次序在开发板以往的 26100 系统上测得。
+
+### 清单包含 MPEG-1 时不返回视频设备
+
+`D3D12Core.dll` 10.0.26100.10248（Windows 26300.10251）与 Agility 运行时 1.620.2 在清单（类型 1）中发现 MPEG-1（`6f3ec719-3735-42cc-8063-65cc3cb36616`）时终止，不再查询后面的类型，应用得到 `E_NOINTERFACE`（`0x80004002`），解码、处理与编码因此都不可用。开发板实测，六个旧格式各自单独报告（其余五个不报告，其他格式正常报告）时：
+
+| 单独报告的旧格式 | `QueryInterface(ID3D12VideoDevice)` |
+|---|---|
+| MPEG-1 | `0x80004002` |
+| MPEG-2 | 成功 |
+| MPEG-2 与 1 | 成功 |
+| MPEG-4 Part 2 Simple | 成功 |
+| MPEG-4 Part 2 Advanced Simple | 成功 |
+| VP8 | 成功 |
+
+六个全部报告时失败；仅去除 MPEG-1、报告其余五个时成功。MPEG-1 是驱动可报告的 18 个 profile 中唯一未在 D3D12 头文件中定义的 [SDK: um/d3d12video.h:6334-6370，10.0.28000 版]，仅 D3D11 的头文件定义了它（`D3D11_DECODER_PROFILE_MPEG1_VLD`）[SDK: um/d3d11.h]。运行时因此拒绝它 [推断]，未查到说明这条规则的文档。
+
+这是系统变化带来的兼容问题，不是驱动的回归：30.26.1218.312 的 D3D12 用户态驱动在以往的 26100 系统上报告 18 个 profile（含 MPEG-1）时可以取得视频设备，同一份文件在 26300 系统上同样得到 `0x80004002`；它与 30.26.1222.1355 之间，视频能力回答的源码仅许可头不同。未查明具体是哪个系统组件收紧了检查：以往的系统上未使用 Agility 1.620.2 测试。
+
+本驱动在 D3D12 一侧不报告 MPEG-1：能力回答、建解码器与建解码器堆都使用 `vcore_c_build_profile_plan_d3d12`（公共层 `VideoCaps.h` 的 `ProfilePlanForD3d12`），这一行的原因短词是 `d3d12-unsupported`。MPEG-1 的码流在 D3D12 下使用 `D3D12_VIDEO_DECODE_PROFILE_MPEG1_AND_MPEG2` 解码。D3D11 与 D3D9 仍报告 MPEG-1。
+
 ## 视频架构 IOCoherent 的运行时分流
 
 本驱动在设备视频表第 46 类（`D3D12DDICAPS_TYPE_VIDEO_0098_ARCHITECTURE`）[SDK: um/d3d12umddi.h:17835-17838] 的 `answer_architecture`（`src/panfrost/d3d12/d3d12_video_caps.c`）中，三个架构实体（ARM64、x64、x86）均返回 `IOCoherent = TRUE`（不引用能力 1002 的 `d3d12_caps_iocoherent_for_entity_arch`，能力 1002 保持原有按实体架构返回）。开发板上三种进程查询 `D3D12_FEATURE_VIDEO_ARCHITECTURE`（`17`）[SDK: um/d3d12video.h:313] 均获得 `1`：

@@ -6085,7 +6085,7 @@ static const RoTestRun k_ro_test_rapa_mpp_rps[] = {
     { 0x260u, "21FEFF05001A0004" },
 };
 
-/* vp8-comprehensive-002 第 2 帧（关键帧）我方 prob 表的前 64 字节；MPP 同一表只在第 1～3
+/* vp8-comprehensive-002（已不在内置码流里）第 2 帧（关键帧）我方 prob 表的前 64 字节；MPP 同一表只在第 1～3
  * 字节不同（14 FF 80，上一帧间帧的 prob_intra、prob_last、prob_golden）。 */
 static const char k_ro_test_vp8_prob_ours[] =
     "C7000000FFFFFF0070568C25A265CC00A2A48080FEFEFEFE8081844B91B2CEEF8"
@@ -6301,7 +6301,7 @@ static void ro_cmp_narrow_selftest(RoTestReport *report)
     }
 
     /* 寄存器条件：VP8 prob 第 1～3 字节，条件 0x0E4 & 0x00004000 == 0（PIC_INTER_E 为 0，
-     * 关键帧）。输入取 vp8-comprehensive-002 第 2 帧：两边 0x0E4 = 0x00000030。 */
+     * 关键帧）。输入取 vp8-comprehensive-002（已不在内置码流里）第 2 帧：两边 0x0E4 = 0x00000030。 */
     {
         static const RoKnownMem prob_items[1] = {
             { 4, 0x20A, "prob", 1u, 3u, "test-vp8-key-ref-probs",
@@ -10307,7 +10307,7 @@ int ro_cmp_selftest(RoTestReport *report)
         RoJobOffset offsets[1];
         RoJob job;
         const RoJob *jobs[1];
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-001")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-001")];
 
         ent[0].Offset = 0x220u; ent[0].Value = 0x21000000u; ent[0].Flags = 0x0001u;
         ro_test_frame(&frames[0], ent, 1);
@@ -10323,7 +10323,7 @@ int ro_cmp_selftest(RoTestReport *report)
                                    sizeof(lines), why, sizeof(why));
         pass = pass && stats.Compared == 2 && stats.AddrOk == 1 && stats.Unknown == 1 &&
                stats.Equal == 0;
-        pass = pass && strstr(lines, "DIFF vp8-comprehensive-001 frame 0 reg=0x220"
+        pass = pass && strstr(lines, "DIFF vp8-own-001 frame 0 reg=0x220"
                                      " class=addrflag mpp=0x00000001 ours=0x00000000") != NULL;
         ro_check(report, "cmp-addrflag", pass,
                  "the sign bias bit of 0x220 was not counted as one addr_ok and one unknown of"
@@ -10339,7 +10339,7 @@ int ro_cmp_selftest(RoTestReport *report)
         RoJobOffset offsets[1];
         RoJob job;
         const RoJob *jobs[1];
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-001")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-001")];
 
         ent[0].Offset = 0x254u; ent[0].Value = 0x20200001u; ent[0].Flags = 0x0001u;
         ro_test_frame(&frames[0], ent, 1);
@@ -10446,7 +10446,7 @@ int ro_cmp_selftest(RoTestReport *report)
     /* VP8 的 0x100：我方地址 0x200002D0 在 stream 块里（偏移 0x2D0），MPP 记下的偏移也是
      * 0x2D0：记 addroff_ok。 */
     {
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-002")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-002")];
         RoTestAddr c;
 
         memset(&c, 0, sizeof(c));
@@ -10469,7 +10469,7 @@ int ro_cmp_selftest(RoTestReport *report)
     /* VP8 的 0x254：地址字里的标志位（掩码 0x3）去掉后两边的偏移都是 0：记 addroff_ok，
      * 标志位一类照旧记 equal。 */
     {
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-002")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-002")];
         RoTestAddr c;
 
         memset(&c, 0, sizeof(c));
@@ -10494,7 +10494,7 @@ int ro_cmp_selftest(RoTestReport *report)
     /* VP8 的 0x20C：我方偏移 0、MPP 记下 0x63，没有登记：记 addroff_unknown，写一行
      * ADDROFF，退出码 1。 */
     {
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-002")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-002")];
         RoTestAddr c;
 
         memset(&c, 0, sizeof(c));
@@ -10510,7 +10510,7 @@ int ro_cmp_selftest(RoTestReport *report)
         pass = ro_test_compare_addr(seg, &c, NULL, 0, NULL, 0, 0, &stats, lines, sizeof(lines),
                                     why, sizeof(why));
         pass = pass && stats.AddroffUnknown == 1 && stats.AddroffOk == 0;
-        pass = pass && strstr(lines, "ADDROFF vp8-comprehensive-002 frame 0 reg=0x20C"
+        pass = pass && strstr(lines, "ADDROFF vp8-own-002 frame 0 reg=0x20C"
                                     " mpp_off=0x63 ours_off=0x0 ours_block=surface[0]") != NULL;
         pass = pass && ro_cmp_exit_code(0, stats.Unknown, stats.MemUnknown, stats.AddroffUnknown) ==
                          RO_EXIT_CHECK;
@@ -10525,7 +10525,7 @@ int ro_cmp_selftest(RoTestReport *report)
             { 4, 0x20A, 0x20Cu, 0xFFFFFFFFu, RO_KNOWN_F_ADDR_OFF, 0u, 0u, 0u, 0u, 0u,
               "test-addr-off", "the test explains the offset difference", "this file" }
         };
-        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-comprehensive-002")];
+        const RoSegment *seg = &k_ro_segments[ro_segment_find("vp8-own-002")];
         RoTestAddr c;
 
         memset(&c, 0, sizeof(c));
@@ -10544,7 +10544,7 @@ int ro_cmp_selftest(RoTestReport *report)
         pass = pass && ro_test_compare_addr(seg, &c, known_off, 1, NULL, 0, 1, &stats, lines,
                                             sizeof(lines), why, sizeof(why));
         pass = pass && stats.AddroffKnown == 1 &&
-               strstr(lines, "ADDROFF vp8-comprehensive-002 frame 0 reg=0x20C mpp_off=0x63"
+               strstr(lines, "ADDROFF vp8-own-002 frame 0 reg=0x20C mpp_off=0x63"
                              " ours_off=0x0 ours_block=surface[0] known=test-addr-off") != NULL;
         ro_check(report, "cmp-addroff-known", pass,
                  "an offset difference covered by a known item was not counted as one"

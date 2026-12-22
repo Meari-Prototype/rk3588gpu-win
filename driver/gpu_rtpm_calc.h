@@ -74,7 +74,7 @@
 #define RKG_GPU_RTPM_HW_OFF_KEPT            5u
 
 // ---- 一次切换的动作 ---------------------------------------------------------------------------------------------------
-// RkgGpuRtpmPlan 的返返回值。判定次序：停止中 → 入参表外 → 已在目标 → 要 F1 时依次看整卡复位、引擎不是 READY 或
+// RkgGpuRtpmPlan 的返回值。判定次序：停止中 → 入参表外 → 已在目标 → 要 F1 时依次看整卡复位、引擎不是 READY 或
 //   HwState 不是 FW_RUNNING、活跃引用数不为 0、忙 → 要 F0 时整卡复位推迟。拒绝与推迟都不动硬件。
 #define RKG_GPU_RTPM_ACT_NONE              0u   // 已在目标状态
 #define RKG_GPU_RTPM_ACT_DOWN              1u   // 整个 GPU 温断电
@@ -88,7 +88,7 @@
 #define RKG_GPU_RTPM_ACT_COUNT             9u
 
 // ---- 系统请求的入参（组件 0） -----------------------------------------------------------------------------------------
-// RkgGpuRtpmRequestPlan 的返返回值。PASS = 本模块不接这一次请求，交回现有的 RkgFStateRequestPlan（模式 0 与 2：组件 0
+// RkgGpuRtpmRequestPlan 的返回值。PASS = 本模块不接这一次请求，交回现有的 RkgFStateRequestPlan（模式 0 与 2：组件 0
 //   对系统只有 F0，F0 收下不动作、其余 F 状态参数无效）
 #define RKG_GPU_RTPM_REQ_PASS   0u
 #define RKG_GPU_RTPM_REQ_OK     1u

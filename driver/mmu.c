@@ -129,7 +129,7 @@ GpuAs0Disable (PGPU_DEVICE Dev, PBOOLEAN Unmapped)
 
 // 设备启停层的 MMU 一段（panthor_mmu_suspend，[参考: ref/linux/panthor/panthor_mmu.c:1936-1950]：解除 AS 槽、使内容写回内存，
 // 再停 MMU 中断）。用户 AS 由引擎停止或挂起收回；这里处理 MCU 的 AS0：启用着或段在用时 GpuAs0Disable（置 UNMAPPED，
-// 再清缓存），然后 MMU 屏蔽 0。返返回 AS0 停用的结果；失败时是否进 BROKEN 由调用者决定。调用者持 CtlLock，PASSIVE。
+// 再清缓存），然后 MMU 屏蔽 0。返回 AS0 停用的结果；失败时是否进 BROKEN 由调用者决定。调用者持 CtlLock，PASSIVE。
 _Use_decl_annotations_
 NTSTATUS
 GpuMmuSuspend (PGPU_DEVICE Dev)

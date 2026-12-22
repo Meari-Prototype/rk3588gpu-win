@@ -169,7 +169,7 @@ GPIO 位操作不可行是跳过传输实现与接口接入两张单的条件；
 
 ## 开发板要取的读数
 
-1. 接口版本：系统 `DxgkDdiQueryInterface` 实际查询的 GUID（第 1 版还是第 2 版）、入参 `Size` 与 `Version`；`Feature_I2CInterface_V2` 与 `Feature_I2CInterface_AtomicTransactions` 是否启用。这决定要不要提供 `DxgkDdiI2CTransmitAndReceiveDataFromDisplay`。
+1. 接口版本：系统取哪一版由 `Feature_I2CInterface_V2` 决定，已查明，见 [platform.md](platform.md#系统取哪一版接口)。`Feature_I2CInterface_AtomicTransactions` 的作用仍未查明；提供第 2 版之前须先查明。
 2. 能力串事务：一次能力串查询发出几笔事务，每笔的方向、地址参数、`DataLength` 与 `Flags`，以及相邻两笔的间隔。
 3. IOMUX 原值与写回值：四个引脚在空闲（HDMI 功能）与事务中（GPIO 功能）时，四个 IOMUX 寄存器字段的原值，以及切回后读回的值。每次事务的 `disp.ddcci:` I 日志写出 `iomux <原值>/<原值> -> <切回值>/<切回值>`；切回核对失败另有一行 E 日志。
 4. 高电平：GPIO 模式下 SCL、SDA 放开为高阻时 `ext_port` 读到的电平，确认外部上拉把总线拉到有效高电平。
@@ -179,5 +179,4 @@ GPIO 位操作不可行是跳过传输实现与接口接入两张单的条件；
 
 ## 未决事项
 
-- 系统实际查询哪一版 GUID、`Feature_I2CInterface_V2` 与 `Feature_I2CInterface_AtomicTransactions` 是否启用，仍以上板读数为准（接口接入已同时受理两个 GUID）。
-- 第 2 版的 `DxgkDdiI2CTransmitAndReceiveDataFromDisplay` 按本设计的结论不提供：接口接入只填第 1 版的两个 DDI，合并收发指针留空；系统仍可经两个 DDI 完成查询。若上板读数表明系统只在合并收发 DDI 存在时才用第 2 版，再补这一项。
+- 不提供第 2 版接口，查询返回不支持，系统改为查询第 1 版。`DxgkDdiI2CTransmitAndReceiveDataFromDisplay` 对写与读之间的间隔、重复起始与错误码的要求没有公共文档；查明之前，不提供行为未经核对的实现。

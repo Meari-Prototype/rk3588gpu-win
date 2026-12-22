@@ -1610,7 +1610,7 @@ if ($Overlay) {
   }
 
   if ($onlyList -contains 'vmon') {
-    $ovIddArgs = @('-Version', $Version) + @(if ($Clean) { '-Clean' })
+    $ovIddArgs = @('-Version', $Version, '-CertSubject', $certSubject) + @(if ($Clean) { '-Clean' })
     $ovIb = @(& pwsh -NoProfile -File (Join-Path $root 'idd\build.ps1') @ovIddArgs 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) { Fail "overlay idd\build.ps1 failed (exit $LASTEXITCODE)" }
     $ovIddOut = @($ovIb | Where-Object { $_ -match '^output: (.+)$' } | Select-Object -Last 1)
@@ -3523,7 +3523,7 @@ if (-not $NoIdd) {
     Say "=== idd reused from aux cache (version $iddVer, unchanged sources) -> $iddDst"
   } else {
     Say "=== idd (idd\build.ps1 -Version $Version -> idd\)"
-    $iddArgs = @('-Version', $Version)
+    $iddArgs = @('-Version', $Version, '-CertSubject', $certSubject)
     if ($Clean) { $iddArgs += '-Clean' }
     $ib = & pwsh -NoProfile -File (Join-Path $root 'idd\build.ps1') @iddArgs 2>&1 | ForEach-Object { "$_" }
     $ibExit = $LASTEXITCODE

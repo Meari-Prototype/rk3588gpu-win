@@ -140,7 +140,7 @@ static BOOLEAN  g_RkgTermAckDropBootDoneSet;
 
 // 本次开机是不是还没启动过设备（判据与写法同 StartFailAt 的 A7.6 一段）：KUSER_SHARED_DATA 的 BootId 每次开机加一，
 // 持久状态键 MarkName 记着上一次处理过的开机；两者不等 = 本次开机的第一次 StartDevice，参数键里那个注入值只能是上一次
-// 开机留下的（脚本还没写新的）。参数键按系统规定只读，驱动不改它；开机标记写回持久状态键。返返回 TRUE = 本次开机的
+// 开机留下的（脚本还没写新的）。参数键按系统规定只读，驱动不改它；开机标记写回持久状态键。返回 TRUE = 本次开机的
 // 第一次 StartDevice。进程内缓存兜住持久状态键写不进去的情形，只在驱动映像没重载时有效：/restart-device 会重跑
 // DriverEntry、清掉缓存变量，此时下一次新写的注入可能又被当作残留忽略（日志里有 boot marker 写失败的 W 行）。
 // Name 只用于日志，MarkName 是持久状态键里的值名。PASSIVE，StartDevice 调。

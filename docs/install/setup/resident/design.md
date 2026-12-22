@@ -32,7 +32,7 @@
 | 8 | 删 `<UmdLogDir>` 下早于 `-UmdLogDays` 天的 `d3d10umd-*.log` | 无；出错只警告 |
 
 - 第 3、6b～6f 步开始前按内容标识与实装状态判断是否安装：内容相同、记录可用且设备正常时不装，汇总写 `skipped` 或 `same`。第 6b 步不装时不运行 `install-idd.ps1`，仍按 `-VirtualMonitor` 停用或启用设备。规则见[按组件判断与实装状态](#按组件判断与实装状态)。
-- 第 3 步用 `-NoRestart`：`install-gpu.ps1` 的装后核对要求本适配器的源数至少为 1，而开发板上两条路径、这个值 0 和 1 时都报 0。重启与核对改由本脚本做：`pnputil /restart-device ACPI\RKCP3005\0`，等设备回到 `OK`，再核类 `Display`、版本等于包、问题码 0。
+- 第 3 步用 `-NoRestart`：`install-gpu.ps1` 带 `-DriverOnly` 时一律重启设备，而 `add-driver /install` 可能已重启过一次设备。使用 `-NoRestart` 时，它不重启设备，也跳过装后核对，重启与核对由本脚本执行：`pnputil /restart-device ACPI\RKCP3005\0`，等待设备恢复为 `OK`，再核对类 `Display`、版本等于包、问题码 0。
 - 第 3 步装成后才动旧显示设备：从旧显示路径升级的开发板上 `rk3588disp` 还在管第一个口，先停掉它再让新驱动接管。装成后先停设备、再写两个开关、最后才决定要不要重启 GPU 设备；旧显示设备停不住时不重启 GPU 设备，只以 3010 结束，下次开机时 `Start` = 4 与 `GpuDisplay` = 1 一起生效。
 - `install-gpu.ps1` 的 wddm 分支按 `Parameters\GpuDisplay` 判 `DisableAutoAcpiPostDeivce` 的目标值：显示配置（缺省）要 0，render-only 才要 1。第 3 步在它返回后写回 0（清掉旧版本脚本或中断留下的 1）；`catch` 里再写一次，第二次只打 `is already 0 (nothing to write back)`。
 - 第 4 步只在 GPU 驱动已在本包上核对通过后换表：旧驱动遇到新表的六块显示内存资源会启动失败；新驱动在旧表上正常工作。第 3 步返回 3010、或旧显示设备停不住而没有重启设备时，这次不换表，要求先重启再运行一次。
@@ -266,7 +266,7 @@ GPU 内核驱动另核两项：
 | 运行时持有系统命名互斥体，不用锁文件 | 两次运行交错写实装状态会记错；进程以任何方式结束时系统释放互斥体，不留锁 | 锁文件；不加锁 | `Global\rock5t-install-resident` |
 | 失败即停 | 后面的组件依赖前面的，接着装会把半成品留在设备上 | 每步失败都继续 | 顶层 `try`/`catch` |
 | 内核驱动带 `-NoRollback` | 回退方式是降级到旧包，不是回到留档的 KMDF 包 | 沿用 `install-gpu.ps1` 的缺省回退 | 第 3 步的子脚本调用 |
-| 内核驱动带 `-NoRestart`，重启与核对自己做 | `install-gpu.ps1` 的装后核对要求本适配器的源数至少为 1，开发板上恒 0 | 沿用它的重启与核对 | 开发板实测：两条路径下这个值 0 与 1 都报 0 |
+| 内核驱动带 `-NoRestart`，重启与核对由本脚本执行 | `install-gpu.ps1` 带 `-DriverOnly` 时一律重启设备，不考虑 `add-driver /install` 是否已重启过设备 | 沿用其重启与核对 | `Get-HotUpdatePlan`；`tools/install-gpu.ps1` 的 3d 步 |
 | 装完把两个开关写成长期 GPU 显示的值 | `install-gpu.ps1` 在 render-only 配置下会把 `DisableAutoAcpiPostDeivce` 写成 1；旧路径的板上 `GpuDisplay` 可能被删或写成 0 | 留给手工改注册表 | `Set-GpuDisplayOn`、`Restore-PostSwitch` |
 | 装完不一律重启设备 | `add-driver /install` 自己会把设备重新启动一次，再 `restart-device` 就是第二次，画面多黑一次 | 每次装完都 `pnputil /restart-device` | `Get-HotUpdatePlan` |
 | 要不要重启设备看设备版本与日志里的 `start device: OK` | `DEVPKEY_Device_DriverVersion` 在 `add-driver` 之后就会更新，只看它会漏判；日志那一行只在 `StartDevice` 真的运行过时出现 | 只看设备版本，或一律重启 | `Get-HotUpdatePlan`；驱动在 `StartDevice` 成功时写这一行（`driver/device.c`） |

@@ -207,7 +207,7 @@ RkgEscReqRefuse (_Inout_ PRKG_REQ Req, _In_ ULONG Reason, _In_z_ _Printf_format_
 }
 
 // 入参长度合法而仅出参容量不足时 DxgkDdiEscape 的返回码（escape.c 内部属性，不放入共享头）：
-//   0xE0A、0xE0B 与 0xE0C 约定返返回 STATUS_BUFFER_TOO_SMALL，其余码返返回 STATUS_INVALID_PARAMETER。
+//   0xE0A、0xE0B 与 0xE0C 约定返回 STATUS_BUFFER_TOO_SMALL，其余码返回 STATUS_INVALID_PARAMETER。
 static NTSTATUS
 RkgEscOutShortStatus (_In_ ULONG Code)
 {
@@ -317,7 +317,7 @@ typedef struct {
 
 // 操作类诊断码的公共前置：取 CtlLock 最多等 GPU_QUERY_LOCK_TIMEOUT_MS（与 0x80E、0x80F 相同）。同一适配器的 Level 2
 // Escape 由 dxgkrnl 串行，一个无限等锁的操作会挡住其后全部 Level 2 Escape。取不到时不执行、不放锁，返回 FALSE，
-// Result 返返回 STATUS_DEVICE_BUSY 与 STEP_STATE，原因写一次（之后只计数）。
+// Result 返回 STATUS_DEVICE_BUSY 与 STEP_STATE，原因写一次（之后只计数）。
 static BOOLEAN
 GpuOpBegin (PGPU_DEVICE Dev, GPU_OP *Op, PCSTR Name, ULONG Code, ULONG In0, RK3588GPU_RESULT *Result)
 {
@@ -530,8 +530,8 @@ GpuQueryReadPhysVop2 (PGPU_DEVICE Dev, const RK3588GPU_PHYS_READ_IN *In, PULONG 
 // READ_PHYS 的第四个只读窗口——两个 HDMI 控制器各一页（RkgDispPortHw[Port].HdmiPa 起 RKG_DISP_HDMIQP_HDMI_LEN
 // 字节），只许读 14 个信息帧寄存器（RkgDispCalcHdmiDiagWindow 的许可表）。映射、时钟守卫与读在 dispout_hdmiqp.c 的
 // RkgDispHdmiQpPktRead：本笔映射本口控制器窗、读完即解，不建常驻映射。这里只判适配器 D0、本口归属与整段是否跨出
-// 控制器窗口；适配器不在 D0、显示上下文不在、端口没点亮或时钟守卫不过都返返回 STATUS_DEVICE_NOT_READY，许可表之外的
-// 偏移与跨段返返回 STATUS_ACCESS_DENIED，每次返回 NTSTATUS 之前都已被 RkgDispHdmiQpPktRead 解映射。
+// 控制器窗口；适配器不在 D0、显示上下文不在、端口没点亮或时钟守卫不过都返回 STATUS_DEVICE_NOT_READY，许可表之外的
+// 偏移与跨段返回 STATUS_ACCESS_DENIED，每次返回 NTSTATUS 之前都已被 RkgDispHdmiQpPktRead 解映射。
 // 理由写全：码在 RkgEscRefuse 的行里，正文写物理地址、字数、端口、控制器基址、读到的 CMU_STATUS 与哪一条不满足。
 // 0x812 不走这里：这两个窗口不开放写。
 static NTSTATUS
@@ -1252,7 +1252,7 @@ static const PCSTR RkgEscPBltReasonName[RKG_PBLT_REG_R_COUNT] = {
    登记对象是交帧用的那个上下文，句柄走 pEscape->hContext（DXGKARG_ESCAPE 的驱动上下文句柄，与 GROUP_GET_STATE 同一套语义、
    由 dxgkrnl 换算）。两段模板长度都为 0 = 清除；其余先过 RkgDispCalcPBltRegCheck
    （魔数、版本、Flags、队列号、工作组尺寸、两段模板流的地址与长度、源格式）。只有普通上下文能登记：
-   系统上下文与空上下文都返返回 STATUS_INVALID_PARAMETER。PASSIVE（分发层在 PASSIVE）；副本在 RKG_CONTEXT.PBltLock 下
+   系统上下文与空上下文都返回 STATUS_INVALID_PARAMETER。PASSIVE（分发层在 PASSIVE）；副本在 RKG_CONTEXT.PBltLock 下
    整块拷贝，日志一律在锁外。发现日志：登记、覆盖、清除各一行 'I'；拒绝每种原因只写第一次的详情 'W'，之后只计数。 */
 _IRQL_requires_(PASSIVE_LEVEL)
 static NTSTATUS
@@ -2751,8 +2751,8 @@ RkgEscDispLink (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutByte
 //     管理级 + Level 2、只读：码表属性 DIAG2，入参 8 字节 rkgpu_esc_hdcp_in（端口号、保留），出参 64 字节
 //     rkgpu_disp_hdcp。查询体在 dispout_ddc.c 的 RkgDispHdcpQuery：调 RkgDispDdcHdcpRead 读一趟
 //     （只读从机 0x3A 的 0x40 / 0x00～0x04 / 0x50，全程无 I2CM 写；结果 I 行由读入口写），解码用 dispout_calc.c
-//     的纯函数。端口号不是 0 或 1 返返回 STATUS_INVALID_PARAMETER（查询体写原因，只写 E 行、不写结果 I 行）；
-//     其余一律返返回 STATUS_SUCCESS，读不成在 result 里。Bksv 原值不进日志、不进出参、不保存。
+//     的纯函数。端口号不是 0 或 1 返回 STATUS_INVALID_PARAMETER（查询体写原因，只写 E 行、不写结果 I 行）；
+//     其余一律返回 STATUS_SUCCESS，读不成在 result 里。Bksv 原值不进日志、不进出参、不保存。
 //     PASSIVE，本文件不访问 DDC 与任何锁。
 // =====================================================================================================================
 
@@ -2848,7 +2848,7 @@ RkgEscGpuClock (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutByte
 // 5e2. 视频单元探测（VIDEO_PROBE）：按需为一个视频单元上电／下电的探测入口（共享头 rk3588gpu_wddm.h）
 //     管理级 + Level 2（DIAG2）。校验与探测的全程在 video_hw.c 的 RkgVidProbe：一个入口，按单元描述分发（单元 0
 //     vdec0、1 vdec1、2 AV1、3 与 4 编码核 0 与 1、5 VDPU121、6 rkjpegd），本层不按单元号分流。单元与模式不合法回
-//     STATUS_INVALID_PARAMETER（拒绝原因同一原因只写第一次、之后计数）；其余一律返返回 STATUS_SUCCESS，探测已运行（成败
+//     STATUS_INVALID_PARAMETER（拒绝原因同一原因只写第一次、之后计数）；其余一律返回 STATUS_SUCCESS，探测已运行（成败
 //     都在出参 Result 里，出参按已执行到的步骤填写）。各单元的流程、拒绝与出参版本（单元 0、2 写 2，单元 3、4 写 3，
 //     单元 1 写 4，单元 5 写 5，单元 6 写 6）见 docs/video/platform/diagnostics/reference.md；出参长度 1196 字节，
 //     各单元只用到自己那一段：前 564 字节的布局不变，vdec1 快照到 848 字节、VDPU121 段到 1024 字节，其后是 rkjpegd 段。
@@ -3337,7 +3337,7 @@ static volatile LONG mgVidDecResMiss;                              // 0xE0B 环�
 static volatile LONG mgVidIepResReasons[RKG_VID_ENC_RES_R_COUNT];  // 0xE0C 按原因的拒绝次数
 static volatile LONG mgVidIepResMiss;                              // 0xE0C 环中未找到的次数
 
-// 返回结果读返返回 Escape 拒绝原因的说明文本（PASSIVE_LEVEL）。Kind 是 RKG_VID_RES_KIND_*：拒绝行写出被拒的是哪一类上下文
+// 返回结果读返回 Escape 拒绝原因的说明文本（PASSIVE_LEVEL）。Kind 是 RKG_VID_RES_KIND_*：拒绝行写出被拒的是哪一类上下文
 static PCSTR
 RkgEscVidResReasonText (_In_ ULONG Why, _In_ uint32_t Kind)
 {
@@ -3353,8 +3353,8 @@ RkgEscVidResReasonText (_In_ ULONG Why, _In_ uint32_t Kind)
   }
 }
 
-// 公共定位与入参校验（PASSIVE_LEVEL）：通过时返返回 STATUS_SUCCESS 并输出 CtxOut、UnitOut、NodeOut；
-//   拒绝时记录计数、在首次出现时输出日志、置 Req->Refused 并返返回 STATUS_INVALID_PARAMETER。
+// 公共定位与入参校验（PASSIVE_LEVEL）：通过时返回 STATUS_SUCCESS 并输出 CtxOut、UnitOut、NodeOut；
+//   拒绝时记录计数、在首次出现时输出日志、置 Req->Refused 并返回 STATUS_INVALID_PARAMETER。
 //   Kind 是 RKG_VID_RES_KIND_*：定位链按它选单元类别（编码、解码、IEP2），拒绝行也按它写。
 static NTSTATUS
 RkgEscVideoResLocate (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, _Inout_ PRKG_REQ Req,
@@ -3496,7 +3496,7 @@ RkgEscVideoDecResult (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, 
 
 // IEP2 结果查询（VIDEO_IEP_RESULT）：按 IEP2 上下文与用户序号取一项检测结果（共享头 rk3588gpu_wddm.h）。入参复用编码结果查询的 16 字节结构
 //   （用户序号与保留字），出参 264 字节 rkgpu_video_iep_result。定位链与拒绝写法同 0xE0A，单元类别是单元 8：
-//   其它单元的上下文按 RKGPU_VENC_ESC_UNIT 拒绝并写原因。环里没有该序号时返返回 STATUS_NOT_FOUND 并写一次原因。
+//   其它单元的上下文按 RKGPU_VENC_ESC_UNIT 拒绝并写原因。环里没有该序号时返回 STATUS_NOT_FOUND 并写一次原因。
 static NTSTATUS
 RkgEscVideoIepResult (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, _Inout_ PRKG_REQ Req,
                       _Out_ PULONG OutBytes)
@@ -3593,7 +3593,7 @@ RkgEscDispReset (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutByt
 
 // =====================================================================================================================
 // 5e5. WDDM 段 0xE09 DISP_CTM：按预设造 3×4 结构，经类型 4 的按目标入口装表并读回。
-//      管理级 + Level 2（同 0x814 的 DIAG2）；ColorTransform 为 1 时才受理，否则返返回 STATUS_NOT_SUPPORTED 并写原因。
+//      管理级 + Level 2（同 0x814 的 DIAG2）；ColorTransform 为 1 时才受理，否则返回 STATUS_NOT_SUPPORTED 并写原因。
 //      入参 8 字节 rkgpu_esc_disp_ctm_in（目标号、预设号）；出参 rkgpu_esc_disp_ctm_out。
 //      预设 0 = 恒等并关表，1 = 通道轮换，2 = 全通道 × 0.5，三个都是恒等 1D 表；预设 3 = 通道轮换 + 1D 表 R、G 恒等、
 //      B 恒为 0，专给"3D 表与 1D Gamma 表谁先作用"（A15.2）的判据用：两者不可交换，青色底在两种次序下一红一黄。PASSIVE。
@@ -3732,7 +3732,7 @@ RkgEscDispCtm (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes
 //     七个，码表见 rk3588gpu_wddm.h），其余拒绝：DDI 返回成功、信封 status = STATUS_ACCESS_DENIED，与现有管理级拒绝
 //     同回法。拒绝原因经 RkgEscRefuse 写（同一步骤与码只写第一次，之后只计数）。三处不经这里：管理级码已被上面的
 //     管理员位拒绝（虚拟机进程的管理员位恒 0，ddi.c 的 RkgPvAdminGranted）；EOPNOTSUPP 号段在码表层对所有人回
-//     STATUS_NOT_SUPPORTED；码表外的码在查表层返返回 STATUS_INVALID_DEVICE_REQUEST。非虚拟机进程不进这一段。
+//     STATUS_NOT_SUPPORTED；码表外的码在查表层返回 STATUS_INVALID_DEVICE_REQUEST。非虚拟机进程不进这一段。
 // =====================================================================================================================
 
 // 调用方的两个进程对象（5f 与 5g 的 RkgEscSecureKnownEscape 同用）：P = hDevice 所属的进程对象（hDevice 不是本适配器的
@@ -3843,7 +3843,7 @@ RkgEscVmAllowed (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, _In_ 
 //     校验之前拦下分类。本项目的用户态驱动不发这类 Escape：mesa 的 gpu-win 分支搜不到
 //     DriverKnownEscape 与 D3DDDI_DRIVERESCAPETYPE，kmod 与交帧登记发 Escape 时 Flags 都整块清零。
 //     微软也只要求"只允许"，不要求实现其中某一种 [SDK: shared/d3dukmdt.h]。
-//     结论：四种类型都返返回 STATUS_NOT_SUPPORTED，日志写类型与长度；非安全虚拟机与宿主返回 FALSE，照旧走信封校验。
+//     结论：四种类型都返回 STATUS_NOT_SUPPORTED，日志写类型与长度；非安全虚拟机与宿主返回 FALSE，照旧走信封校验。
 //     安全虚拟机在本板搭不出来，这一段只有单元测试，未上板验证。
 // =====================================================================================================================
 
@@ -3852,7 +3852,7 @@ RkgEscVmAllowed (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, _In_ 
 static volatile LONG RkgVmKeEscSeen;
 static volatile LONG RkgVmKeEscTimes;
 
-// 安全虚拟机带 DriverKnownEscape 的 Escape 怎么收尾。返回 TRUE = 已收走（调用方直接返返回 STATUS_NOT_SUPPORTED）；
+// 安全虚拟机带 DriverKnownEscape 的 Escape 怎么收尾。返回 TRUE = 已收走（调用方直接返回 STATUS_NOT_SUPPORTED）；
 // 返回 FALSE = 调用方不属于安全虚拟机，照旧走信封校验。类型 2（CPUEVENTUSAGE）不经过本函数：它由调用方在更前面分给
 // RkgCpuEvUsageEscape（安全虚拟机发来的类型 2 也一样）。PASSIVE。
 static BOOLEAN
@@ -3874,7 +3874,7 @@ RkgEscSecureKnownEscape (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscap
     return FALSE;
   }
 
-  // 分类：私有数据开头是 D3DDDI_DRIVERESCAPETYPE。四种与越界值同返返回 STATUS_NOT_SUPPORTED（本驱动一种都不
+  // 分类：私有数据开头是 D3DDDI_DRIVERESCAPETYPE。四种与越界值同返回 STATUS_NOT_SUPPORTED（本驱动一种都不
   // 实现）；私有数据比类型字段还短时写 type short，不猜类型。类型字段按字节拷，不假设对齐。
   Size = pEscape->PrivateDriverDataSize;
   HaveType = (RkgPvKnownEscHaveType(Size) != 0) ? TRUE : FALSE;
@@ -3930,7 +3930,7 @@ RkgEscIsCpuEvUsage (_In_ const DXGKARG_ESCAPE *pEscape)
  * 分发层按码表做全部公共的事：信封 → 查码表 → EOPNOTSUPP 号段 → 入出参大小 → 权限（hDevice、管理员位与调用线程的
  * 有效令牌、虚拟机进程、0x811/0x812 的开关，见 escape_calc.h 的 RkgEscAdmit）→ Level 2 → 虚拟机放行 → 引擎上下文 →
  * 入参副本 → 分发 → status/args_size 回写。每个拒绝出口都经 RkgEscRefuse 写原因（同一步骤与码只写第一次）。
- * 信封合法一律返返回 STATUS_SUCCESS，结果在 status。 */
+ * 信封合法一律返回 STATUS_SUCCESS，结果在 status。 */
 NTSTATUS APIENTRY RkgDxgkEscape(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_ESCAPE pEscape)
 {
   PGPU_DEVICE          Dev = (PGPU_DEVICE)hAdapter;
@@ -3961,7 +3961,7 @@ NTSTATUS APIENTRY RkgDxgkEscape(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_ESCA
   if (pEscape->Flags.DriverKnownEscape && RkgEscIsCpuEvUsage(pEscape)) {
     return RkgCpuEvUsageEscape(Dev, RkgDeviceLookup(Dev, pEscape->hDevice), pEscape);
   }
-  // 其余已知 Escape：安全虚拟机发来的返返回 STATUS_NOT_SUPPORTED（5g 一节）；非安全虚拟机与宿主返回 FALSE，照旧走信封校验。
+  // 其余已知 Escape：安全虚拟机发来的返回 STATUS_NOT_SUPPORTED（5g 一节）；非安全虚拟机与宿主返回 FALSE，照旧走信封校验。
   if (pEscape->Flags.DriverKnownEscape && RkgEscSecureKnownEscape(Dev, pEscape)) {
     return STATUS_NOT_SUPPORTED;
   }

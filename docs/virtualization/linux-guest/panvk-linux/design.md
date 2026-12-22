@@ -96,7 +96,8 @@ meson setup <构建目录> <mesa 源码树> \
   -Dexpat=disabled -Dxmlconfig=disabled -Dvalgrind=disabled -Dlibunwind=disabled \
   -Dperfetto=false -Dbuild-tests=false -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
   -Dgallium-va=disabled -Dvulkan-manifest-per-architecture=true \
-  -Dpanthor-linux-guest=enabled
+  -Dpanthor-linux-guest=enabled \
+  "-Dc_args=<前缀映射>" "-Dcpp_args=<前缀映射>"
 ```
 
 | 选项 | 为什么 |
@@ -111,6 +112,7 @@ meson setup <构建目录> <mesa 源码树> \
 | `-Dvulkan-manifest-per-architecture=true` | 产出 `panfrost_icd.aarch64.json`，`library_path` 是绝对路径 `[参考: mesa/src/mesa-26.0.8/src/vulkan/util/vk_icd_gen.py:69-85]` |
 | `--prefix=/usr --libdir=lib` | `library_path` 取 `<prefix>/<libdir>` `[参考: mesa/src/mesa-26.0.8/meson.build:2439-2443]`。`libdir` 必须显式给 `lib`，缺省值在 Debian 与 Ubuntu 上是 `lib/<多架构三元组>`；给了才得到 `/usr/lib/libvulkan_panfrost.so`，ICD 装到 `/usr/share/vulkan/icd.d` |
 | `-Dpanthor-linux-guest=enabled` | 新选项（feature，缺省 disabled）：把系统按非 KMS/DRM 处理，`dep_libdrm` 落 `null_dep`、不定义 `HAVE_LIBDRM`；kmod 只编 WDDM 一侧的四个文件，不编 DRM 后端、KMT 与 D3DDDI 传输、ETW |
+| `-Dc_args`、`-Dcpp_args` 的 `-ffile-prefix-map` | 断言文本中的 `__FILE__` 按编译命令行的路径展开，源码树在 `/mnt/<盘符>/` 下时本机路径会写入随包发布的库。映射去除源码树的前缀（相对与绝对两种形式），契约头目录替换为 `driver/`，预生成产物目录替换为 `pregen/`；脚本收集产物时再次检查，仍有 `/mnt/` 路径时以退出码 6 停止 |
 
 `-Dpanthor-linux-guest` 的类型是 feature，命令行取值是 `enabled` 或 `disabled`，不能写 `true`。
 

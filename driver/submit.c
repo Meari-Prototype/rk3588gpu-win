@@ -4,7 +4,7 @@
 //
 // 文档：KMD-SCH-RING-PUSH、KMD-SCH-FENCE-RET、KMD-SCH-FENCE-PF、KMD-SCH-PRMT
 // 作业超时缺省 5 s（JobTimeoutMs），等在 SYNC_WAIT 上的队列不续期。
-// 来源：下列函数的流程、检查顺序与返返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
+// 来源：下列函数的流程、检查顺序与返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
 //   * panthor_sched.c（Copyright 2023 Collabora ltd.）：queue_run_job（写环、
 //     input.extract = output.extract、insert、写队列门铃寄存器；空流 = "等本队列此前全部完成"）、queue_check_job_completion、
 //     group_sync_upd_work、queue_timeout_work / queue_timedout_job（到期先查完成，再发 CSG_STATUS_UPDATE 看
@@ -302,7 +302,7 @@ RkgJobFree (PRKG_ENGINE Eng, RKG_JOB *J)
 
 // 带 Error 信号 Done、释放。SchedLock。回收对每个作业只做一次。
 // 作业还在组队列链表上时由本函数摘这一次；已经在排空 / 拆除路径的本地批里（BATCH）时不再摘；还挂在硬件队列
-// 待发表上（HWQ）或已经回收过（NONE）时拒绝并写一次原因、返返回 FALSE。重复摘除同一链表项会以 0x139 参数 3 蓝屏；
+// 待发表上（HWQ）或已经回收过（NONE）时拒绝并写一次原因、返回 FALSE。重复摘除同一链表项会以 0x139 参数 3 蓝屏；
 // 因此回收仅摘一次，按 Owner 区分是否摘链。
 // 硬件队列的作业在这时推进度栅栏（只按序前进、64 位原子写），之后才释放。退役顺序 = 该队列的提交
 // 顺序（未完成表按 seqno，待发表按提交顺序），所以进度值单调；扫描万一先看到大的值，纯函数也不会让旧值回退。
@@ -490,7 +490,7 @@ RkgRingJobId (RKG_JOB *J)
 }
 
 // 作业能否写环。软件调度与硬件队列的作业用同一个判定（hwq_calc.c 的 RkgHwqRingPlan）：写入后"插入点 − 取出点所在作业
-// 的起点"必须严格小于环长，否则作业留在待发链上，返返回 FALSE。完成扫描与完成中断会再叫醒调度线程，取出点前进之后再判。
+// 的起点"必须严格小于环长，否则作业留在待发链上，返回 FALSE。完成扫描与完成中断会再叫醒调度线程，取出点前进之后再判。
 // 排队行每个作业只写一次；输入不合格的每种结果只在第一次写全取值，之后每 64 次一行计数。
 static BOOLEAN
 RkgRingAdmitLocked (RKG_QUEUE *Q, RKG_JOB *J, ULONG64 Extract)
@@ -2526,7 +2526,7 @@ RkgWddmSubmit (PGPU_DEVICE Dev, RKG_GROUP *G, const RKG_SUB_PRIV *S, UINT FenceI
   RkgLockRelease(&Eng->SchedLock);
   RkgHwGateRelease(Eng);
   if (!Accept && G->ColdLost) {
-    // 冷丢失的旧组：上下文状态随冷重装丢了，作业不执行。这次提交本身没有出错，返返回 STATUS_SUCCESS；失效经退役表的冷丢失故障
+    // 冷丢失的旧组：上下文状态随冷重装丢了，作业不执行。这次提交本身没有出错，返回 STATUS_SUCCESS；失效经退役表的冷丢失故障
     // 上报传给用户态。上面分配失败时回的 STATUS_NO_MEMORY 是提交本身的失败，与这里无关。
     LONG nth = InterlockedIncrement(&Eng->WStat.ColdSubmits);
 
@@ -2611,7 +2611,7 @@ RkgHwqRaise64 (volatile LONG64 *Field, ULONG64 Value)
   }
 }
 
-// 系统上下文队列的栅栏写地址。FenceMapVa 已有就返返回它；还没有（建队列时 CPU 映射为空且当时页表没描述
+// 系统上下文队列的栅栏写地址。FenceMapVa 已有就返回它；还没有（建队列时 CPU 映射为空且当时页表没描述
 // 栅栏页）就在这里补建。PASSIVE、调用方持 SysRunLock（补建要 MmCopyMemory 读分页进程的表页；SysRunLock 是 KMUTEX，
 // 持锁等待与 PagingLock 下的既有做法同类）。建成之后 FencePending 清 0，之后的提交在判定时就取得写地址。
 // 仍失败返回 NULL 并限频记一行：这笔提交的栅栏不写，系统等不到会 TDR，但日志写明了原因。
@@ -5597,7 +5597,7 @@ RkgPfPreSnap (PRKG_ENGINE Eng, RKG_GROUP *G, const RKG_SUB_PRIV *S, UINT FenceId
   ExFreePoolWithTag(B, RKG_POOL_TAG);
 }
 
-// 取出（组、队列）的快照拷到 *Out。没有时返返回 FALSE。PASSIVE；只在 PfPreLock 下拷内存。
+// 取出（组、队列）的快照拷到 *Out。没有时返回 FALSE。PASSIVE；只在 PfPreLock 下拷内存。
 static BOOLEAN
 RkgPfPreFind (PRKG_ENGINE Eng, ULONG Group, ULONG QueueIndex, RKG_PF_PRE *Out)
 {

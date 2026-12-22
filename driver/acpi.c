@@ -5,7 +5,7 @@
 //
 // POWER_ON 缺省走驱动侧 P0～P5 上电序列；RK3588GPU_F_USE_ACPI 才走 SSDT 的 CKDV(5)/CLKE/PWON（备份、对照用），
 // RK3588GPU_F_SKIP_ACPI 不跑任何序列。ACPI 上电路径保留、当前不采用：bringup 传 Flags=0 直接走驱动侧，Escape 的
-// POWER_* 恒返返回 EOPNOTSUPP，没有调用者带 F_USE_ACPI。ACPI 方法经 DxgkCbEvalAcpiMethod 评估（StartDevice 存的回调表）：
+// POWER_* 恒返回 EOPNOTSUPP，没有调用者带 F_USE_ACPI。ACPI 方法经 DxgkCbEvalAcpiMethod 评估（StartDevice 存的回调表）：
 //   * DeviceUid = DISPLAY_ADAPTER_HW_ID；_UID = 0 的说法与回调语义不符，不采用；
 //   * 入参缓冲按回调原型 PACPI_EVAL_INPUT_BUFFER_COMPLEX（'CieA'、4 字符方法名，无参时 ArgumentCount = 0），大小不小于
 //     sizeof(ACPI_EVAL_INPUT_BUFFER_COMPLEX)（dispmprt.h 的 _In_range_ 要求）；
@@ -45,7 +45,7 @@ GpuAcpiCopyElements (PACPI_METHOD_ARGUMENT Arg, PUCHAR End, ULONG MaxCount, RK35
   return N;
 }
 
-// 评估一个 ACPI 方法：入参按回调原型打包，返返回值解析进 Out。
+// 评估一个 ACPI 方法：入参按回调原型打包，返回值解析进 Out。
 _Use_decl_annotations_
 NTSTATUS
 GpuAcpiEval (PGPU_DEVICE Dev, PCSTR Name, ULONG ArgCount, const ULONG64 *Args, RK3588GPU_ACPI_EVAL_OUT *Out)
@@ -135,7 +135,7 @@ GpuAcpiEval (PGPU_DEVICE Dev, PCSTR Name, ULONG ArgCount, const ULONG64 *Args, R
         Out->Value[0] = GpuAcpiArgInteger(A);
       }
     } else {
-      Out->Type = ACPI_METHOD_ARGUMENT_PACKAGE;      // 返返回 Package 时 ACPI 把元素平铺在顶层
+      Out->Type = ACPI_METHOD_ARGUMENT_PACKAGE;      // 返回 Package 时 ACPI 把元素平铺在顶层
       Out->Count = GpuAcpiCopyElements(A, End, OutBuf->Count, Out);
     }
   }
@@ -148,7 +148,7 @@ GpuAcpiEval (PGPU_DEVICE Dev, PCSTR Name, ULONG ArgCount, const ULONG64 *Args, R
   return St;
 }
 
-// 评估一个无参或单参方法并要求 Integer 返返回值 == Want；返返回值存进 *Result
+// 评估一个无参或单参方法并要求 Integer 返回值 == Want；返回值存进 *Result
 static NTSTATUS
 GpuAcpiCall (PGPU_DEVICE Dev, PCSTR Name, ULONG ArgCount, ULONG64 Arg0, ULONG64 Want, ULONG64 *Result)
 {
@@ -166,12 +166,12 @@ GpuAcpiCall (PGPU_DEVICE Dev, PCSTR Name, ULONG ArgCount, ULONG64 Arg0, ULONG64 
   *Result = R.Value[0];
   if (R.Value[0] != Want) {
     GpuLog('E', "acpi %s returned 0x%llx, expected 0x%llx", Name, R.Value[0], Want);
-    return STATUS_UNSUCCESSFUL;                      // 方法返返回值不对 = STATUS_UNSUCCESSFUL
+    return STATUS_UNSUCCESSFUL;                      // 方法返回值不对 = STATUS_UNSUCCESSFUL
   }
   return STATUS_SUCCESS;
 }
 
-// 按上电所走的路径反向下电。AcpiResult[0..1] = PWOF、CLKD 的返返回值（ACPI 路径）。
+// 按上电所走的路径反向下电。AcpiResult[0..1] = PWOF、CLKD 的返回值（ACPI 路径）。
 _Use_decl_annotations_
 NTSTATUS
 GpuPowerDown (PGPU_DEVICE Dev, ULONG Path, ULONG64 *AcpiResult, PULONG Step)
@@ -186,7 +186,7 @@ GpuPowerDown (PGPU_DEVICE Dev, ULONG Path, ULONG64 *AcpiResult, PULONG Step)
     }
     break;
   case GPU_PWR_ACPI:
-    // SSDT：PWOF 返回 0 成功；CLKD 返返回 GATE_CON66 & 0xD2，0xD2 = 四个门都关了
+    // SSDT：PWOF 返回 0 成功；CLKD 返回 GATE_CON66 & 0xD2，0xD2 = 四个门都关了
     St = GpuAcpiCall(Dev, "PWOF", 0, 0, 0, &AcpiResult[0]);
     if (NT_SUCCESS(St)) {
       Dev->AcpiOn = FALSE;
@@ -257,7 +257,7 @@ GpuOpPowerOn (PGPU_DEVICE Dev, const RK3588GPU_POWER_IN *In, RK3588GPU_POWER_OUT
     }
     Dev->PowerPath = GPU_PWR_DRIVER;
   } else if (Path == GPU_PWR_ACPI) {
-    // SSDT 方法：CKDV(5) 返返回 CLKSEL_CON158 & 0x40FF（期望 5）；CLKE 返回门关位（期望 0）；PWON 返回 0
+    // SSDT 方法：CKDV(5) 返回 CLKSEL_CON158 & 0x40FF（期望 5）；CLKE 返回门关位（期望 0）；PWON 返回 0
     St = GpuAcpiCall(Dev, "CKDV", 1, 5, CRU_SEL158_CHECK_WANT, &Out->AcpiResult[0]);
     if (NT_SUCCESS(St)) {
       St = GpuAcpiCall(Dev, "CLKE", 0, 0, 0, &Out->AcpiResult[1]);
@@ -368,7 +368,7 @@ Rollback:
                        RK3588GPU_ACPI_NOT_CALLED };
     (VOID)GpuPowerDown(Dev, PrevPath, Tmp, &DummyStep);
     if (PrevPath == GPU_PWR_ACPI) {
-      Out->AcpiResult[3] = Tmp[0];                   // 回退时的 PWOF 返返回值
+      Out->AcpiResult[3] = Tmp[0];                   // 回退时的 PWOF 返回值
     }
   }
   Dev->PowerPath = GPU_PWR_NONE;

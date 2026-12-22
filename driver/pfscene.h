@@ -34,7 +34,7 @@ typedef struct _RKG_PFS_HIST {
   RKG_PFS_HIST_REC Rec[RKG_PFS_HIST_LEN];
 } RKG_PFS_HIST;
 
-// 写一条，返返回它的下标。表满时覆盖最旧的一条。
+// 写一条，返回它的下标。表满时覆盖最旧的一条。
 uint32_t RkgPfsHistPush(RKG_PFS_HIST *H, const RKG_PFS_HIST_REC *R);
 
 // 最新一条的下标；表空时 -1。
@@ -67,7 +67,7 @@ typedef struct _RKG_PFS_TARGET {
 } RKG_PFS_TARGET;
 
 // 扫 Words[0..N)，把立即数不小于 RKG_PFS_MOV48_MIN 的 MOVE48 按首次出现的次序追加到 Out[Have..Max)，与 Out[0..Have)
-// 已有的去重（只按立即数比较）。返回追加之后的个数（不超过 Max）。两段流分两次调用，第二次的 Have 取第一次的返返回值。
+// 已有的去重（只按立即数比较）。返回追加之后的个数（不超过 Max）。两段流分两次调用，第二次的 Have 取第一次的返回值。
 uint32_t RkgPfsMov48Targets(const uint64_t *Words, uint32_t N, uint32_t Src, RKG_PFS_TARGET *Out, uint32_t Have,
                             uint32_t Max);
 
@@ -252,7 +252,7 @@ const char *RkgPfsPsnapStateName(uint32_t State);
 uint32_t RkgPfsWordsDiffMask(const uint64_t *A, const uint64_t *B, uint32_t N);
 // 置位的个数。
 uint32_t RkgPfsBitCount(uint32_t M);
-// S[0..N) 里 TilerCtx 等于 Ctx 且写过（Seq 不为 0）的槽中 Seq 最大的槽号；*Matches 是这样的槽数。没有时返返回 N。
+// S[0..N) 里 TilerCtx 等于 Ctx 且写过（Seq 不为 0）的槽中 Seq 最大的槽号；*Matches 是这样的槽数。没有时返回 N。
 uint32_t RkgPfsPsnapPick(const RKG_PFS_PSNAP_SLOT *S, uint32_t N, uint64_t Ctx, uint32_t *Matches);
 // 把 Va 加进 *Set：0 与已有的不加，满了不加。返回加完之后的个数。
 uint32_t RkgPfsCtxSetAdd(RKG_PFS_CTX_SET *Set, uint64_t Va);
@@ -468,6 +468,6 @@ uint64_t RkgPfsHeapPoison(uint32_t ChunkSeq, uint32_t Off);
 // 写 0，其余第 i 个字写 RkgPfsHeapPoison(ChunkSeq, i × 8)。W 是块的写合并映射，只做对齐的 8 字节写。
 #define RKG_PFS_HEAP_HDR_WORDS     8u
 void     RkgPfsHeapPoisonFill(volatile uint64_t *W, uint32_t Words, uint32_t ChunkSeq);
-// 判一个值（出错地址或内存里的字）是不是哨兵。返返回 RKG_PFS_POISON_*；是哨兵时 *Id 为块序号或池号，*Off 为块内偏移
+// 判一个值（出错地址或内存里的字）是不是哨兵。返回 RKG_PFS_POISON_*；是哨兵时 *Id 为块序号或池号，*Off 为块内偏移
 // （出错地址是"哨兵 + 被访问字段的偏移"，偏移相应偏大）。
 uint32_t RkgPfsPoisonDecode(uint64_t V, uint32_t *Id, uint32_t *Off);

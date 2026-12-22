@@ -4,7 +4,7 @@
 // Copyright (c) 2026 Meari
 //
 // 一块连续池，MmAllocateContiguousNodeMemory，HighestAcceptableAddress = 0xFFFFFFFF，
-// 先试 PAGE_READWRITE | PAGE_WRITECOMBINE，返返回 NULL 再试 PAGE_READWRITE | PAGE_NOCACHE；用了哪种记进 GET_STATE 和日志。
+// 先试 PAGE_READWRITE | PAGE_WRITECOMBINE，返回 NULL 再试 PAGE_READWRITE | PAGE_NOCACHE；用了哪种记进 GET_STATE 和日志。
 // 池上的清零/拷贝一律用 csffw.c 的 CsfNcZero/CsfNcCopy（对齐的 4/8 字节 volatile 写），不用 memset/memcpy，
 // 也不在池上用原子指令（Device 属性内存上 DC ZVA 和非对齐访问会对齐异常）。
 #include "rk3588gpu.h"

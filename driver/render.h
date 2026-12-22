@@ -319,7 +319,7 @@ typedef struct _RKG_DEVICE {
 //   * 本函数给只带 hDevice、不带适配器句柄的 DDI 用（OpenAllocation、CloseAllocation、CreateContext、DestroyDevice 等）：
 //     hDevice 是 CreateDevice 交回 dxgkrnl 的 RKG_DEVICE*，dxgkrnl 在这些 DDI 里原样交回，按指针直接取，做法同 ROS 的
 //     RosKmDevice::Cast [参考: ext-src/graphics-driver-samples/render-only-sample/roskmd/RosKmdDevice.h、
-//     RosKmdDdi.cpp]；另核 Magic，空句柄与不是本驱动设备的对象返返回 NULL。任意 IRQL。
+//     RosKmdDdi.cpp]；另核 Magic，空句柄与不是本驱动设备的对象返回 NULL。任意 IRQL。
 //   * 带适配器的入口（Escape）用 RkgDeviceLookup，在本适配器的设备表里按指针比对、不解引用。Escape 的分发层只认一次，
 //     结果放进 RKG_REQ.Device 交给处理函数，处理函数不再另核句柄。
 static __inline PRKG_DEVICE
@@ -498,7 +498,7 @@ typedef struct _RKG_WSTAT {
   volatile LONG   PreemptRemoved;// 抢占摘掉的项（未写环的包）
   volatile LONG   PreemptReported;// 发出的 DMA_PREEMPTED
   volatile LONG   PreemptDropped;// 代数变了被丢掉的抢占请求（取请求 / 拿锁后 / 报之前，见 submit.c 的三处检查）
-  volatile LONG   PageFaults;    // 尝试上报 DMA_PAGE_FAULTED 的次数（先加计数再调通知例程，不看返返回值）
+  volatile LONG   PageFaults;    // 尝试上报 DMA_PAGE_FAULTED 的次数（先加计数再调通知例程，不看返回值）
   volatile LONG   ColdLost;      // 上报的冷丢失故障数（可恢复冷路径丢掉的旧组提交）
   volatile LONG   ColdSubmits;   // 冷丢失旧组上到达的提交数（不执行、仅上报故障）
   volatile LONG   TdrFlushed;    // RestartFromTimeout 清掉的退役表项
@@ -553,7 +553,7 @@ typedef struct _RKG_WSTAT {
 } RKG_WSTAT;
 
 // 汇总行的变化签名（submit.c 的 RkgWStatSig 与主机单测共用）：两个节点 fence 与 N 个计数都按 32 位原样零扩展，按无符号
-// 64 位乘加、按 2^64 取模，只用来判断计数有没有变化。返返回值不是对外可比的标识。
+// 64 位乘加、按 2^64 取模，只用来判断计数有没有变化。返回值不是对外可比的标识。
 ULONG64 RkgWStatSigCalc(_In_reads_(N) const volatile LONG *P, ULONG N, LONG Completed, LONG Submitted);
 
 // ---- 页错误上报的现场（vm.c RkgVmHandleFaults 填，调度线程在锁外上报 DMA_PAGE_FAULTED） ----------------------------
@@ -1227,7 +1227,7 @@ typedef struct _RKG_REQ {
 
 // =====================================================================================================================
 // 3. 第 1 段的四个处理函数（都在 engine.c）：PANTHOR_DEV_QUERY、VERSION、DEVICE_INFO、ENGINE_CTL。Args 指向请求里的
-//    顶层参数结构（就地读写），返返回值写进信封 status（RKGPU_ST_* 对应的 STATUS_*）。调用方：escape.c 的 Escape 码表
+//    顶层参数结构（就地读写），返回值写进信封 status（RKGPU_ST_* 对应的 STATUS_*）。调用方：escape.c 的 Escape 码表
 //    （RKGPU_ESC_PANTHOR_DEV_QUERY、VERSION、DEVICE_INFO、ENGINE_CTL）与 qai.c 的 UMDRIVERPRIVATE（只调 VERSION、DEVICE_INFO，Req 只填 Dev、Eng）。经 escape.c 调用之前，
 //    分发层已按码表核过信封与尺寸、调用者权限；码表带 ENGINE 属性的码另持 Eng->Rundown 且引擎 READY。全部 PASSIVE、
 //    调用者线程。ENGINE 属性的处理函数不得拿 Dev->CtlLock（引擎停止持 CtlLock 等 Eng->Rundown 归零）。
@@ -1283,7 +1283,7 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgTablePageFree(_In_ PRKG_ENGINE Eng, _In_ 
 VOID RkgVmGet(_In_ RKG_VM *Vm);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmPut(_In_ RKG_VM *Vm);
 // panthor_vm_active：组上槽时，分配或复用 AS（无 → EBUSY）。用 Vm->RootPa 写 TRANSTAB，RootPa == 0 → STATUS_DEVICE_NOT_READY 不激活。
-// Vm->RootPa 为 0（SetRootPageTable 从未被调用）时改用所属进程 lvl-3 UPDATE 观察到的 RootPaSeen；两者都 0 才返返回 NOT_READY
+// Vm->RootPa 为 0（SetRootPageTable 从未被调用）时改用所属进程 lvl-3 UPDATE 观察到的 RootPaSeen；两者都 0 才返回 NOT_READY
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgVmActive(_In_ RKG_VM *Vm);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmIdle(_In_ RKG_VM *Vm);                        // panthor_vm_idle：组下槽时，进 LRU
 // 这个 VM 现在能不能拿到 AS（ActiveCnt > 0 / 还占着 AS / LRU 里有可回收 / 有空 AS）——调度线程腾槽前过门用，只读
@@ -1308,7 +1308,7 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmProcessDestroy(_In_ RKG_VM *Vm);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmSetRoot(_In_ RKG_VM *Vm, _In_ ULONG64 RootPa, _In_ ULONG NumEntries, _In_ BOOLEAN FromDdi,
                                                  _Out_ PBOOLEAN AsUpdated);
 // paging.c 调：写完页表后让该 VM 的 TLB 失效。Vm 占着硬件上活的 AS 且可写硬件 → LOCK/UNLOCK（含清缓存），*Flushed = TRUE、
-// 返回 AS 命令结果；不占 AS，或 GPU 已停（复位已清 AS 寄存器）→ *Flushed = FALSE、返返回 SUCCESS；GPU 可能仍在运行而不能写硬件 →
+// 返回 AS 命令结果；不占 AS，或 GPU 已停（复位已清 AS 寄存器）→ *Flushed = FALSE、返回 SUCCESS；GPU 可能仍在运行而不能写硬件 →
 // *Flushed = TRUE、返回 RKG_ST_VM_TLB_STALE。*Flushed 为真而不成功 = TLB 没有失效，分页包要压到复位之后。
 // 调用者可持 PagingLock（L1.5），不得持 HwGate 之后的锁。
 #define RKG_ST_VM_TLB_STALE  STATUS_DEVICE_NOT_READY
@@ -1372,7 +1372,7 @@ BOOLEAN RkgProcessVmOwnRecord(_In_opt_ PRKG_PROCESS Process, _Out_ GUID *Guid, _
 VOID RkgProcessVmAttr(_In_opt_ PRKG_PROCESS Process, _Out_ RKG_VM_ATTR *Attr, _Out_opt_ PRKG_PROCESS *Worker);
 // 归属快照 → 日志行的归属后缀（vmpolicy.h 的 RkgPvAttrText 生成）：宿主进程空串，判不出 ", vm unknown"，有记录
 // ", vm <GUID> (<名字>)"，CountWord 非 NULL 时再接 " <CountWord> <Attr->Count>"。Buf 给 RKG_PV_ATTR_TEXT_MAX 字节，
-// 返返回 Buf，调用方以一个 %s 写进日志行。任意 IRQL。
+// 返回 Buf，调用方以一个 %s 写进日志行。任意 IRQL。
 PCSTR RkgProcessVmAttrFormat(_In_ const RKG_VM_ATTR *Attr, _In_opt_ PCSTR CountWord, _Out_writes_z_(Cb) PCHAR Buf, _In_ ULONG Cb);
 // 进程对象里的进程名 → 日志的 %wZ（没有进程对象或没名字时 "(none)"）。UNICODE_STRING 指进进程对象，调用方持有该
 // 进程期间有效。日志的 %wZ 要求 PASSIVE_LEVEL。
@@ -1479,7 +1479,7 @@ _IRQL_requires_(PASSIVE_LEVEL) ULONG RkgSchedTerminateVictimsLocked(_In_ PRKG_EN
 // ---- 单引擎复位的核心（ddi.c；ResetEngine 与 ResetHwEngine 共用） ---------------------------------------------
 // ddi.c：单引擎复位的全部步骤（1～11 步）。PASSIVE；自己拿
 // HwGate 独占 → SchedLock → RetireLock。开关 EngineReset 关闭、引擎不在 READY、判死、整卡 TDR、PING 超时、受害组
-// TERMINATE 不应答、有分页包等情形返返回 STATUS_UNSUCCESSFUL（系统改走整卡复位）；不设两次复位之间的最小间隔。LastAborted
+// TERMINATE 不应答、有分页包等情形返回 STATUS_UNSUCCESSFUL（系统改走整卡复位）；不设两次复位之间的最小间隔。LastAborted
 // 可空（ResetHwEngine 的入参没有这个出参）；Vic 非空时记下本次收尾的组，*VicCount 是实际数（Vic 为空时也写）。
 NTSTATUS RkgErRunReset(_In_ PGPU_DEVICE Dev, _In_ ULONG Node, _In_ ULONG Engine, _Out_opt_ PULONG LastAborted,
                        _Out_writes_opt_(VicCap) RKG_ER_VICTIM_OUT *Vic, _In_ ULONG VicCap, _Out_opt_ PULONG VicCount);
@@ -1508,7 +1508,7 @@ _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgHeapEscDestroy(_In_ RKG_VM *Vm,
                                                           _Inout_ struct rkgpu_panthor_tiler_heap_destroy *Args);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHeapPoolPut(_In_ RKG_HEAP_POOL *Pool);
 // 页错误时的堆现场（vm.c 调；调用者持 VM 引用，不持 HwGate、SchedLock、AsLock 与进程锁）。
-// RkgHeapPfFind：Va 落在该 VM 某个分块堆的块里时返返回 TRUE，并给出堆号、块序号与块的起点（现场扫描用）。
+// RkgHeapPfFind：Va 落在该 VM 某个分块堆的块里时返回 TRUE，并给出堆号、块序号与块的起点（现场扫描用）。
 // RkgHeapPfLog：每个堆写一行堆上下文（64 字节）与每个块的块头（64 字节，从旧到新）；每个堆至多写 RKG_HEAP_PF_CHUNKS_MAX
 // 个块。Tag 是行首（现场扫描时 "pfscan"，缺省的前几次 "pfheap"），Nth 是行首之后的 #<n>。
 #define RKG_HEAP_PF_CHUNKS_MAX  16u
@@ -1529,7 +1529,7 @@ _IRQL_requires_max_(DISPATCH_LEVEL) VOID RkgResetRequest(_In_ PRKG_ENGINE Eng, _
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgResetRun(_In_ PRKG_ENGINE Eng);                 // 调度线程：复位步骤 ①～⑧
 // 复位的硬件步骤 ②～⑦（慢复位与整卡 TDR 共用）：调用者持 HwGate 独占、引擎已 RESETTING、JOB/MMU 已屏蔽。
 // Failed = TRUE 时不访问固件（只做簿记步骤）；HardRetry = TRUE 时软复位失败先补一次 CRU 硬复位再重试，*HardReset 置 1。
-// *Stage 写最近走到的步骤号（2..7），*FailedOut 在失败一确定时就写 TRUE；三个出参可以为 NULL。返返回 TRUE = 失败（引擎应进 LOST）。
+// *Stage 写最近走到的步骤号（2..7），*FailedOut 在失败一确定时就写 TRUE；三个出参可以为 NULL。返回 TRUE = 失败（引擎应进 LOST）。
 _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgResetSteps(_In_ PRKG_ENGINE Eng, _In_ ULONG Reason, _In_ BOOLEAN Failed,
                                                      _In_ BOOLEAN HardRetry, _Out_opt_ PULONG Stage,
                                                      _Out_opt_ PULONG HardReset, _Out_opt_ PBOOLEAN FailedOut);
@@ -1548,13 +1548,13 @@ _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgTdrSoftResetFailArmed(_In_ PGPU_DEVICE
 // ---- group.c ----
 BOOLEAN RkgSchedHwOk(_In_ PRKG_ENGINE Eng);                 // 第 0 段没判死硬件、共享段接口可用（持 HwGate 时读）
 BOOLEAN RkgGroupCanRun(_In_ RKG_GROUP *Group);              // SchedLock：panthor group_can_run
-// 挂起门：SUSPEND 会写回 CS 现场，只有预留区可达才返返回 RKG_RG_SUSPEND。Slot 与 Cause 用于分原因计数和日志。SchedLock。
+// 挂起门：SUSPEND 会写回 CS 现场，只有预留区可达才返回 RKG_RG_SUSPEND。Slot 与 Cause 用于分原因计数和日志。SchedLock。
 RKG_RESV_GROUP_ACT RkgGroupSuspendGateLocked(_In_ RKG_GROUP *Group, _In_ ULONG Slot, _In_ ULONG Cause);
 BOOLEAN RkgGroupCanAccept(_In_ RKG_GROUP *Group);           // SchedLock：能收作业（CREATED 等绑槽 / ACTIVE / SUSPENDED），没被销毁或判死
 // Locked：TERMINATE → 残留事件 → 解绑 → 作业带错完成。所有杀组点经它并给出原因（killplan.h）：终止之前按原因与现场
 // 做上报准备（RkgSchedKillReportLocked），杀组点自己不置待作废标记、不上报。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgGroupKillLocked(_In_ RKG_GROUP *Group, _In_ RKG_KILL_CAUSE Cause);
-// Locked：CSG_STATUS_UPDATE 异步收发（Want 时发出、不等；确认后同步阻塞与空闲位；超过 100 ms 未确认返返回 STATUS_IO_TIMEOUT）
+// Locked：CSG_STATUS_UPDATE 异步收发（Want 时发出、不等；确认后同步阻塞与空闲位；超过 100 ms 未确认返回 STATUS_IO_TIMEOUT）
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgCsgStatusUpdateAsyncLocked(_In_ PRKG_ENGINE Eng, _In_ ULONG Slot, _In_ BOOLEAN Want,
                                                                       _Inout_ PULONG SendMask);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgCsgStatusUpdateRingLocked(_In_ PRKG_ENGINE Eng, _In_ ULONG SendMask);
@@ -1572,7 +1572,7 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgGroupReleaseDrain(_In_ PRKG_ENGINE Eng); 
 // 且根表 PA 已有（SetRootPageTable 的 RootPa 或 lvl-3 UPDATE 观察到的 RootPaSeen）→ RkgGroupBindStartLocked（SUSPENDED 走
 // RESUME）；不满足就留在 Pending、每组记一次 'W'。槽满（BUSY）且能过 AS 门时先 SUSPEND 换出一个腾槽（每轮 ≤ 1 个）、
 // 时按 VM 整组换出腾 AS（分流与门都在 RkgSchedMakeRoomLocked），同轮重试一次。
-// 返返回 TRUE = 还有组在等（调度线程缩短等待时间轮询）
+// 返回 TRUE = 还有组在等（调度线程缩短等待时间轮询）
 // 空闲换出的换出对象（group.c；调用者持 SchedLock）：Busy = FALSE 时先按宽限门扫一趟（刚空闲的组不换）、
 // 没有安静够的候选时放行全部（不饿死等槽组）。主机单测直接调这个函数核两趟扫描。
 _IRQL_requires_(PASSIVE_LEVEL) RKG_GROUP *RkgSchedPickSuspendLocked(_In_ PRKG_ENGINE Eng, _In_ BOOLEAN Busy,
@@ -1596,7 +1596,7 @@ _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgGroupSetScheduling(_In_ PRKG_ENGINE En
                                                              _In_ ULONG Tier, _In_ ULONG FrontMost, _In_ ULONG RtLevel,
                                                              _In_ LONG InProcPriority, _In_ ULONG SliceMs, _In_ ULONG GraceMs);
 // SuspendContext（PASSIVE）。按 RkgHwqSuspendPlan 判定：离槽 / 已挂起 → STATUS_SUCCESS 并置标记；在槽时
-// 在挂起请求记录上置 RKG_SUSP_OS：预留区可达就发 SUSPEND（已在途时并入），不可达就只置位、不发。在槽时返返回 STATUS_PENDING。
+// 在挂起请求记录上置 RKG_SUSP_OS：预留区可达就发 SUSPEND（已在途时并入），不可达就只置位、不发。在槽时返回 STATUS_PENDING。
 // 等确认、推迟重试、解绑与上报都在调度线程（RkgSchedSuspendPollLocked）。
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgGroupSuspendContext(_In_ PRKG_ENGINE Eng, _Inout_ RKG_GROUP *Group,
                                                               _In_ HANDLE hContext, _In_ ULONG64 Fence);
@@ -1637,7 +1637,7 @@ _IRQL_requires_(PASSIVE_LEVEL) RKG_KBO *RkgGroupZombieTakeLocked(_In_ PRKG_ENGIN
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgKboFreeChain(_In_opt_ RKG_KBO *Bo);
 
 // ---- submit.c ----
-_IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgQueueCheckCompletionLocked(_In_ PRKG_ENGINE Eng, _In_ RKG_QUEUE *Queue); // SchedLock：有进展返返回 TRUE
+_IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgQueueCheckCompletionLocked(_In_ PRKG_ENGINE Eng, _In_ RKG_QUEUE *Queue); // SchedLock：有进展返回 TRUE
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgQueueFaultLocked(_In_ RKG_QUEUE *Queue, _In_ ULONG64 Extract, _In_ NTSTATUS Error);  // SchedLock：CS_FAULT
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgQueueFailJobsLocked(_In_ PRKG_ENGINE Eng, _In_ RKG_QUEUE *Queue, _In_ NTSTATUS Error); // SchedLock：终止后处理
 // 挂起超时终止组之前，检查该组的软件调度提交是否还在系统的硬件队列中。

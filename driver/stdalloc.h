@@ -65,8 +65,8 @@ RKGPU_W_STATIC_ASSERT(sizeof(RKG_STD_ALLOC_PRIV) == 88, "RKG_STD_ALLOC_PRIV must
 
 // 判定结果
 #define RKG_STD_OK                   0u
-#define RKG_STD_INVALID              1u   // 驱动返返回 STATUS_INVALID_PARAMETER
-#define RKG_STD_NOT_SUPPORTED        2u   // 驱动返返回 STATUS_NOT_SUPPORTED
+#define RKG_STD_INVALID              1u   // 驱动返回 STATUS_INVALID_PARAMETER
+#define RKG_STD_NOT_SUPPORTED        2u   // 驱动返回 STATUS_NOT_SUPPORTED
 
 // 受理后的种类
 #define RKG_STD_KIND_SURFACE         0u   // 类型 1～4 的普通线性表面

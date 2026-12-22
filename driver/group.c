@@ -6,7 +6,7 @@
 //
 // 文档：KMD-SCH-SLOT-BIND、KMD-SCH-SLOT-EVICT、KMD-SCH-CTX-FREE
 // 静态槽：固件优先级 = 类别基数 + (7 − 槽号)；tiler OOM 在调度线程处理，分配 chunk 时不持 SchedLock。
-// 来源：下列函数的流程、检查顺序与返返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
+// 来源：下列函数的流程、检查顺序与返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
 //   * panthor_sched.c（Copyright 2023 Collabora ltd.）：group_bind_locked / group_unbind_locked、group_can_run、
 //     cs_slot_prog_locked / cs_slot_reset_locked、csg_slot_sync_state_locked、csg_slot_prog_locked、
 //     cs_slot_process_fatal_event_locked / fault_event_locked / tiler_oom_event_locked、cs_slot_process_irq_locked、
@@ -535,7 +535,7 @@ RkgHostT501SnapReset (VOID)
 }
 #endif
 
-// csgs_upd_ctx_apply_locked。返返回 STATUS_SUCCESS，或有槽等确认超时时 STATUS_IO_TIMEOUT（槽在 C->TimedoutMask）。
+// csgs_upd_ctx_apply_locked。返回 STATUS_SUCCESS，或有槽等确认超时时 STATUS_IO_TIMEOUT（槽在 C->TimedoutMask）。
 // 全部槽共用一个截止时刻（发出时刻 + C->TimeoutMs）。
 static NTSTATUS
 RkgCsgUpdApplyLocked (PRKG_ENGINE Eng, RKG_CSG_UPD_CTX *C)
@@ -1061,7 +1061,7 @@ RkgCsgStartLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG StateReq)
 
 // CSG_STATUS_UPDATE 的异步收发（panthor 在 tick 里发、在确认时同步队列状态 [参考: ref/linux/panthor/panthor_sched.c:2147-2149,
 // 1990-1993]）：Want 时发出、不等确认；之后每轮看确认，确认了就同步阻塞与空闲位（RkgCsgSyncQueuesStateLocked）；
-// 超过 RKG_CSG_ACK_TIMEOUT_MS 仍未确认就判引擎无响应并返返回 STATUS_IO_TIMEOUT，调用者本轮不再向其余槽发请求。
+// 超过 RKG_CSG_ACK_TIMEOUT_MS 仍未确认就判引擎无响应并返回 STATUS_IO_TIMEOUT，调用者本轮不再向其余槽发请求。
 // 槽上有挂起在等确认时不发（固件在状态转换完成前不确认同一个 req 字里的其它请求）。判定在 jobtimeout.h 的
 // RkgJobTimeoutStatusStep。要发的槽只记进 *SendMask，调用者对全部槽判完之后调一次 RkgCsgStatusUpdateRingLocked，
 // 经 CSG 批量请求一次写完、一次写门铃寄存器（panthor 在 tick 里对全部槽登记后一次发出
@@ -1545,7 +1545,7 @@ RkgGroupPfSceneLog (PRKG_ENGINE Eng, RKG_VM *Vm, ULONG Nth, ULONG As, ULONG64 Fa
   }
 }
 
-// cs_slot_process_irq_locked + fatal/fault/tiler_oom 三个事件处理。返返回 TRUE = 要给这个 CS 翻 doorbell_req。
+// cs_slot_process_irq_locked + fatal/fault/tiler_oom 三个事件处理。返回 TRUE = 要给这个 CS 翻 doorbell_req。
 // AllowDefer = TRUE 只在调度线程的事件轮（RkgSchedProcessEventsLocked）：测试钩子只推迟调度线程读到的
 // 下一个 CS 致命错误；杀组 / 挂起收尾 / 受害组终止这些路径传 FALSE，照原路径立即处理。
 static BOOLEAN
@@ -2530,7 +2530,7 @@ RkgGroupNoteMidHeldLocked (PRKG_ENGINE Eng, RKG_GROUP *G)
 //   RESUMED  → 系统已恢复这个上下文：清位、报完成，组留在槽上；
 //   SEND     → 预留区重新可达：发出 SUSPEND，之后按已发出的请求推进；
 //   其余     → 继续等。
-// 返返回 TRUE = 这个槽的推迟请求已结束或已发出。Locked，硬件可用。
+// 返回 TRUE = 这个槽的推迟请求已结束或已发出。Locked，硬件可用。
 static BOOLEAN
 RkgSchedOsDeferStepLocked (PRKG_ENGINE Eng, RKG_GROUP *G, ULONG Slot)
 {
@@ -2898,7 +2898,7 @@ static BOOLEAN RkgSchedRotateLocked (PRKG_ENGINE Eng, RKG_GROUP *Wait, BOOLEAN F
 // 槽满 = 缺槽：先过 AS 门——等槽组的 VM 已有 / 能获得 AS（RkgVmAsAvailable：已有 AS / 空 AS / LRU 可回收）才走空闲换出
 // 路径换一个最久空闲的组腾槽；无法获得时腾了槽也绑不上（每轮白换一个组），改为按 VM 换出（槽 + AS
 // 一起腾）。以上空闲换出都无解（都在忙 / 没有全空闲 VM）时落到时间片轮转 RkgSchedRotateLocked（允许冻结；本 tick
-// 换过就不换）。都不成就仍按推迟处理。挂起请求发出即返返回 TRUE，不等确认；已有为腾地方发出、还没确认的请求时不再发，
+// 换过就不换）。都不成就仍按推迟处理。挂起请求发出即返回 TRUE，不等确认；已有为腾地方发出、还没确认的请求时不再发，
 // 等它确认后的下一轮再绑。Locked。
 static BOOLEAN
 RkgSchedMakeRoomLocked (PRKG_ENGINE Eng, RKG_GROUP *Wait)
@@ -3954,7 +3954,7 @@ RkgSchedTilerOom (PRKG_ENGINE Eng)
 // Reset：复位③——肇事组保留标志，其余组 TIMEDOUT + INNOCENT，状态 DEAD（等用户 GROUP_DESTROY）。
 // ColdLost：可恢复冷路径的入口传 TRUE，给每个旧组置冷丢失标志（判据在 pwrsave_calc.c 的 RkgPsColdLostMark）；
 // D3 / 关机 / 停设备 / 移除设备传 FALSE，不置标志。
-// 返返回值：Reset 时不在槽、组里还有中途抢占保留的提交（随组作废）的组数——RkgSchedPreReset 把它们并进
+// 返回值：Reset 时不在槽、组里还有中途抢占保留的提交（随组作废）的组数——RkgSchedPreReset 把它们并进
 // "groups lost"；Reset = FALSE 恒 0。
 // NoTermMask：这些槽上的在槽组不发 TERMINATE、也不按接口页收尾（复位②③ 只对按槽记了账的槽这样传，见 RkgSchedPreReset）。
 // *TermMask / *SkippedMask（可 NULL）：登记了 TERMINATE 的槽号 / 在槽 ACTIVE 但按 NoTermMask 没有发的槽号，只给复位前
@@ -4417,7 +4417,7 @@ typedef struct _RKG_GROUP_PARAMS {
   ULONG    QRingSize[RKG_MAX_CS_PER_CSG];
 } RKG_GROUP_PARAMS;
 
-// panthor_ioctl_group_create / group_priority_permit / panthor_group_create / group_create_queue 的参数检查（顺序与返返回值照
+// panthor_ioctl_group_create / group_priority_permit / panthor_group_create / group_create_queue 的参数检查（顺序与返回值照
 // panthor）。MappedHigh = 按映像名映射出的 HIGH 档（不过特权门）。
 static NTSTATUS
 RkgGroupCheckParams (PRKG_ENGINE Eng, const RKG_GROUP_PARAMS *Gp, BOOLEAN MappedHigh)
@@ -5524,7 +5524,7 @@ RkgCsgScanCsFaultLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *In, 
 }
 
 // 挂起请求每一步（RkgCsgSuspendStepLocked）判定怎么推进：读 CS 事件位填 SIn，再按 RkgErSuspendPlan 判定。
-// 返返回 RKG_ER_SUSPEND_FATAL 时已写原因行并应答 CS 事件——固件在事件没应答时不处理 CSG 状态请求；随后由调用者按
+// 返回 RKG_ER_SUSPEND_FATAL 时已写原因行并应答 CS 事件——固件在事件没应答时不处理 CSG 状态请求；随后由调用者按
 // RkgSuspStepActs 收掉这个 CSG（挂起已确认就先解绑，再走杀组路径：在槽就 TERMINATE 等 ack，已离槽就只做簿记），
 // 组的包带错完成。不排复位，引擎仍然用。其余结果只做判定。
 static ULONG

@@ -256,7 +256,7 @@ GpuRegDeleteStateValue (PCWSTR Name)
 // 打不开时同样优先（判不出它过没过期）；其余情形读参数键（系统文档的读写建议：先查可变状态，再查只读的 Parameters）。
 //   持久状态键里有这个值但读不出来时把那个状态返回给调用者，不再看参数键：值坏了要报出来，不能悄悄换成缺省。
 //   持久状态的值过期（参数键里没有这个值，或不是 2）时删掉它并写一行原因，这一次就读参数键。
-//   两个键都没有这个值时返返回 STATUS_OBJECT_NAME_NOT_FOUND。*Src（可为 NULL）写值从哪里来（GPU_REG_SRC_*）。PASSIVE。
+//   两个键都没有这个值时返回 STATUS_OBJECT_NAME_NOT_FOUND。*Src（可为 NULL）写值从哪里来（GPU_REG_SRC_*）。PASSIVE。
 _Use_decl_annotations_
 NTSTATUS
 GpuRegQueryULongSwitchEx (PCWSTR Name, PULONG Value, PULONG Src)
@@ -447,8 +447,8 @@ GpuRegQueryString (HANDLE Key, PCWSTR Name, PWCHAR Buf, ULONG BufBytes, PUNICODE
 
 // 读服务键自己的字符串值——服务键是 RegistryPath 本身，不是 Parameters 子键。驱动库里 rk3588gpu.sys
 // 的全路径就在它的 ImagePath 里，固件按这个目录找（INF 不写 FirmwarePath 缺省值）。取值规则与 GpuRegQueryString 相同：
-// REG_SZ/REG_EXPAND_SZ 原样取出（不展开）、去掉结尾 NUL、Buf 放不下返返回 STATUS_BUFFER_OVERFLOW。
-// 键路径没存成（GpuLogInit 之前、路径过长）或不在 PASSIVE 时返返回 STATUS_OBJECT_NAME_NOT_FOUND；键打不开时返回 ZwOpenKey 的状态。
+// REG_SZ/REG_EXPAND_SZ 原样取出（不展开）、去掉结尾 NUL、Buf 放不下返回 STATUS_BUFFER_OVERFLOW。
+// 键路径没存成（GpuLogInit 之前、路径过长）或不在 PASSIVE 时返回 STATUS_OBJECT_NAME_NOT_FOUND；键打不开时返回 ZwOpenKey 的状态。
 _Use_decl_annotations_
 NTSTATUS
 GpuRegQueryServiceString (PCWSTR Name, PWCHAR Buf, ULONG BufBytes, PUNICODE_STRING Out)
@@ -897,7 +897,7 @@ GpuLogPersistThread (PVOID Context)
 // 建落盘线程。只在 PASSIVE 且持 mFileMutex 时调（与 GpuLogClose 置 mClosed、GpuLogStopThread 互斥），同一时刻只建一个。
 // 不在 GpuLogInit 里建：DriverEntry 失败时驱动被直接卸下（不调 DxgkDdiUnload），那时还有活线程就是蓝屏。所以推迟到
 // "距 GpuLogInit 已过 GPU_LOG_THREAD_DELAY_MS 的第一次落盘"——那时 DriverEntry 早已返回成功，失败路径不可能再有落盘调用。
-// 返返回 TRUE = 线程在跑（或刚建好）。
+// 返回 TRUE = 线程在跑（或刚建好）。
 static BOOLEAN
 GpuLogStartThread (VOID)
 {

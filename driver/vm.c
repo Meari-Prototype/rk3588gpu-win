@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 来源：下列函数的流程、检查顺序与返返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
+// 来源：下列函数的流程、检查顺序与返回值按原样写 Linux panthor（drivers/gpu/drm/panthor，SPDX GPL-2.0 or MIT，按 MIT 使用）：
 //   * panthor_mmu.c：wait_ready / as_send_cmd_and_wait、panthor_mmu_as_enable / as_disable、panthor_vm_release_as_locked、
 //     panthor_vm_active / panthor_vm_idle、panthor_vm_lock_region / unlock_region、panthor_vm_alloc_va（≥ 2 MiB 用 2 MiB 对齐）、
 //     panthor_mmu_irq_handler、panthor_mmu_pre_reset / post_reset（全部 AS 的收回与延迟放页的位置）
@@ -242,7 +242,7 @@ RkgAsWriteCb (void *Ctx, uint32_t As, uint32_t Cmd)
 // as_send_cmd_and_wait（:556）+ wait_ready（:536）：等 AS_ACTIVE 清零 → 写命令 → 再等，每次最多 100 ms。步骤与判定在
 // mmuwait.h：一次超时就把 MMU 标记为无响应、只请求一次复位，之后的 AS 命令直接返回 RKG_ST_MMU_SKIPPED，不等待也不写
 // 寄存器，直到 AS 全部重建时清标记（复位⑤的 RkgVmReleaseAllAs，或 GPU 软复位成功之后的 GpuGpuReset）。
-// 超时返返回 STATUS_DEVICE_HARDWARE_ERROR。AS0（MCU）与用户 AS 都走这一份：panthor 的 MCU VM 同样经 as_send_cmd_and_wait。
+// 超时返回 STATUS_DEVICE_HARDWARE_ERROR。AS0（MCU）与用户 AS 都走这一份：panthor 的 MCU VM 同样经 as_send_cmd_and_wait。
 // 等待状态在 Dev->MmuWait，引擎不存在或不在运行时也能用；RkgResetRequest 只在引擎 READY / RESETTING 时起作用，
 // bringup 与拆除阶段的超时由调用者按返回码进 BROKEN。
 _Use_decl_annotations_
@@ -300,7 +300,7 @@ RkgMmuIrqSet (PRKG_ENGINE Eng, ULONG As, BOOLEAN On)
 }
 
 // 清缓存的寄存器序列：清掉完成位 → 写 GPU_CMD → 等 CLEAN_CACHES_COMPLETED。调用者持 Dev->FlushLock，持锁期间
-// 不写日志。超时返返回 STATUS_IO_TIMEOUT。
+// 不写日志。超时返回 STATUS_IO_TIMEOUT。
 _Use_decl_annotations_
 NTSTATUS
 GpuDevFlushCachesLocked (PGPU_DEVICE Dev)
@@ -681,7 +681,7 @@ RkgVmIdle (RKG_VM *Vm)
 
 // 判断这个 VM 当前能否取得 AS：ActiveCnt > 0（RkgVmActive 的复用路径）、已占着 AS（Enable 或 MakeActive 路径）、
 // LRU 中有可回收的槽或有空槽。只读软件簿记、不访问寄存器，持 AsLock（调用者可持 SchedLock，锁序不变）。
-// 调度线程腾槽之前调用：本函数返返回 FALSE 时，腾槽之后 BindStart 仍返返回 BUSY（AS 已满）。
+// 调度线程腾槽之前调用：本函数返回 FALSE 时，腾槽之后 BindStart 仍返回 BUSY（AS 已满）。
 _Use_decl_annotations_
 BOOLEAN
 RkgVmAsAvailable (_In_ RKG_VM *Vm)
@@ -881,7 +881,7 @@ RkgVmSuspendAllAs (PRKG_ENGINE Eng)
     }
     // 解绑行只在 AS 确认停用（本次停用成功，或此前已因页错误、进程销毁关掉）时写 UNMAPPED；没有确认时写原因，
     // 不对 UNMAPPED 下结论：RkgAsDisable 的两种失败（UPDATE 失败时 AS 状态未知；UPDATE 成功、清缓存失败时 AS 已是
-    // UNMAPPED，前面已有 UNMAPPED done 一行）从返返回值上分不出，是哪一步失败看前面的 UNMAPPED 行与清缓存行。
+    // UNMAPPED，前面已有 UNMAPPED done 一行）从返回值上分不出，是哪一步失败看前面的 UNMAPPED 行与清缓存行。
     if (NotOff == NULL) {
       GpuLog('I', "vm: AS%u -> UNMAPPED (engine suspend), vm %u (seq %llu) kept with its page tables", As, X->Vm.Id,
              X->Vm.Seq);
@@ -1328,7 +1328,7 @@ RkgVmResvWrite (const RKG_PROCESS *P, ULONG64 Va, ULONG64 Size, RKG_BO *Bo, ULON
 //   Vm != NULL：本进程的内核对象预留区。GPU 可能仍在运行时不建映射；可写硬件时写 KMD 叶表 → dsb →（VM 占 AS 时）
 //     LOCK/UNLOCK；GPU 已停时只写叶表。进程无预留 / 叶表不齐 / 进程已 DestroyProcess / 区内 VA 不足 →
 //     STATUS_INSUFFICIENT_RESOURCES。AS 命令失败（已排复位）→ 清回 PTE、还 VA、回该错误。
-// 不能建映射时返返回 STATUS_DEVICE_NOT_READY，调用者按分配失败处理。全部失败计一次 kobj_fail。
+// 不能建映射时返回 STATUS_DEVICE_NOT_READY，调用者按分配失败处理。全部失败计一次 kobj_fail。
 _Use_decl_annotations_
 NTSTATUS
 RkgVmMapKernel (PRKG_ENGINE Eng, RKG_VM *Vm, RKG_BO *Bo, ULONG Flags, PULONG64 GpuVa)
@@ -1444,7 +1444,7 @@ MapKernelFail:
 // GROUP_CREATE 失败路径都会走到这里，一直等待 CtlLock 会与停止流程互锁；复位线程（RESETTING）本身持着 CtlLock（不可重入）。
 // 上述改表操作只在"State == OFF 且持 CtlLock"时执行，而停止流程从置 OFF 到释放 CtlLock 之间 SchedThread 一直非 NULL
 // （RkgStopSchedThread 等线程退出后才清），所以：State ≠ OFF 或 SchedThread ≠ NULL 时该操作不会执行，无需取得；
-// 否则带超时循环取得（每轮重查条件，等待期间 START 启动也能退出）。返返回 TRUE 表示已取得，调用者负责释放。
+// 否则带超时循环取得（每轮重查条件，等待期间 START 启动也能退出）。返回 TRUE 表示已取得，调用者负责释放。
 // 残余窗口（仅记录）：读到 SchedThread ≠ NULL 后停止流程恰好收尾放锁、紧接着又来一个 FW_UNLOAD，需要人工命令落在几微秒内。
 #define RKG_MCU_CTL_POLL_MS 10u
 
@@ -1458,7 +1458,7 @@ RkgMcuWinCtlAcquire (PRKG_ENGINE Eng)
     if (Eng->State != RKGPU_ENGINE_OFF || Eng->SchedThread != NULL) {
       return FALSE;
     }
-    // RkgLockAcquireTimeout 返返回 BOOLEAN（仅 STATUS_SUCCESS 视为取得）；
+    // RkgLockAcquireTimeout 返回 BOOLEAN（仅 STATUS_SUCCESS 视为取得）；
     // 超时后继续下一轮直到退出条件成立（不把超时视为已持有）
     if (RkgLockAcquireTimeout(&Eng->Dev->CtlLock, &Timeout)) {
       return TRUE;
@@ -2005,9 +2005,9 @@ RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG Ou
 // ---- IOCTL ------------------------------------------------------------------------------------------------------------
 
 // panthor_ioctl_vm_get_state（:1463）。Vm 由调用方（escape.c）按 hDevice → RKG_DEVICE.hKmdProcess → RKG_PROCESS.Vm 取得，
-// 并在调用期间持引用（RkgVmGet/Put 包住）；vm_id 入参字段保留，非 0 时返返回 EINVAL（调用方填 0）。
+// 并在调用期间持引用（RkgVmGet/Put 包住）；vm_id 入参字段保留，非 0 时返回 EINVAL（调用方填 0）。
 // 只读簿记、不访问引擎，也不持锁。VM 没有转为不可用的条件：页表归 VidMm，用户 AS 的页错误只杀该 VM 的组、
-// 下次激活时重新启用 AS，所以 VM_GET_STATE 恒返返回 USABLE。
+// 下次激活时重新启用 AS，所以 VM_GET_STATE 恒返回 USABLE。
 _Use_decl_annotations_
 NTSTATUS
 RkgVmEscGetState (_In_ RKG_VM *Vm, _Inout_ struct rkgpu_panthor_vm_get_state *Args)

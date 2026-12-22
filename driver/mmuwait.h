@@ -93,7 +93,7 @@ RkgMmuCmdName (uint32_t Cmd)
 }
 
 // 执行一条 AS 命令：MMU 已标记为无响应时直接跳过；否则等 AS_ACTIVE 清零 → 写命令 → 再等清零，任一次等待超时
-// 就标记。返返回 RKG_MW_*，*Ev 同时填好。
+// 就标记。返回 RKG_MW_*，*Ev 同时填好。
 static __inline uint32_t
 RkgMmuCmdRun (RKG_MMU_WAIT *W, uint32_t As, uint32_t Cmd, RKG_MW_POLL_FN Poll, RKG_MW_WRITE_FN Write, void *Ctx,
               RKG_MW_EVENT *Ev)
@@ -205,7 +205,7 @@ RkgMmuAsOffName (uint32_t Result)
 }
 
 // 按文件头"用户 AS 的停用"一条的次序调用三个回调：IrqOff → Unmap；Unmap 失败就返回，不调 Flush；成功再 Flush。
-// 返返回 RKG_ASOFF_*，*Out 同时填好。
+// 返回 RKG_ASOFF_*，*Out 同时填好。
 static __inline uint32_t
 RkgMmuAsDisableRun (void *Ctx, uint32_t As, RKG_ASOFF_IRQ_FN IrqOff, RKG_ASOFF_STEP_FN Unmap, RKG_ASOFF_STEP_FN Flush,
                     RKG_ASOFF_OUT *Out)

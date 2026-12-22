@@ -99,7 +99,7 @@ extern "C" {
 // =====================================================================================================================
 
 // 结果码：NTSTATUS 数值 ↔ errno（kmod 后端用 rkgpu_status_to_errno() 转）。
-// 名字后缀是 Linux panthor/drm 在同一情形下返回的 errno；内核实现按 panthor 的返返回值选这里的码。
+// 名字后缀是 Linux panthor/drm 在同一情形下返回的 errno；内核实现按 panthor 的返回值选这里的码。
 #define RKGPU_ST_OK          0x00000000  // STATUS_SUCCESS
 #define RKGPU_ST_EPERM       0xC0000061  // STATUS_PRIVILEGE_NOT_HELD     （BO_MMAP_OFFSET 对 NO_MMAP；非创建进程调用）
 #define RKGPU_ST_ENOENT      0xC0000225  // STATUS_NOT_FOUND              （句柄/ID 不存在：drm_syncobj、heap、group 查找）
@@ -307,7 +307,7 @@ struct rkgpu_panthor_vm_bind {
 };
 
 // enum drm_panthor_vm_state
-// 驱动仅返返回 USABLE：页表归 VidMm，用户 AS 页错误只杀该 VM 的组，VM 不会变成不可用。
+// 驱动仅返回 USABLE：页表归 VidMm，用户 AS 页错误只杀该 VM 的组，VM 不会变成不可用。
 #define RKGPU_PANTHOR_VM_STATE_USABLE    0u
 #define RKGPU_PANTHOR_VM_STATE_UNUSABLE  1u
 
@@ -523,7 +523,7 @@ struct rkgpu_syncobj_timeline_array {
 #define RKGPU_CAP_SYNCOBJ             (1ull << 0)  // = DRM_CAP_SYNCOBJ
 #define RKGPU_CAP_SYNCOBJ_TIMELINE    (1ull << 1)  // = DRM_CAP_SYNCOBJ_TIMELINE（kmod 后端的 drmGetCap 据此返回 1）
 #define RKGPU_CAP_VM_BIND_ASYNC       (1ull << 2)  // 第一版不置
-#define RKGPU_CAP_FLUSH_ID_PAGE       (1ull << 3)  // 第一版不置（FLUSH_ID_MAP 返返回 EOPNOTSUPP）
+#define RKGPU_CAP_FLUSH_ID_PAGE       (1ull << 3)  // 第一版不置（FLUSH_ID_MAP 返回 EOPNOTSUPP）
 #define RKGPU_CAP_BO_WB_MMAP          (1ull << 4)  // 光圈段分配可按私有标志 RKG_ALLOC_PRIV_F_CPU_CACHED 报 Cached，
                                                    // CPU 映射是可缓存内存。一致性不靠 VidMm（WDK 只写"适当的时候"，
                                                    // 常驻的光圈段映射没有那个时机），而要用户态在映射边界经 0xE12

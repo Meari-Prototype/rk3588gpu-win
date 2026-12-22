@@ -44,7 +44,7 @@
 3. 该格式所在的视频单元有节点——四种已上板格式还要视频在运行（`VideoEnable` = 1、`Running` = 1）且 VDPU381 有节点：H.264、HEVC、VP9 在 VDPU381，AV1 在 VDPU981；MPEG 系与 VP8 六行在 VDPU121、JPEG 六行在 RKJPEGD，这两处的行只看本单元有节点，不看这两个读数（第 6 节的"视频节点的读数"分两支）（profile 表的 `unit` 列）；判定见下面第 6 节的"视频节点的读数"与"节点映射"，不满足原因写"视频节点不可用"。
 4. 有开关的 profile 开关为开——H.264 看 `VideoDecodeH264`，HEVC 两行看 `VideoDecodeHevc`，两个开关互不影响；否则原因写"开关关"。VP9、AV1 与 JPEG 没有开关，缺省就报。
 
-D3D9 一侧取同一份计划再滤一遍（`ProfilePlanForD3d9`）：表里 `d3d9` 为假的行改成不报、原因写"只在 D3D11 一侧报出"（`d3d9-unsupported`）。解码组的 GUID、配置项计数、压缩缓冲信息与建解码设备都取滤过的计划，JPEG 的六个 GUID 因此不进 D3D9 的解码组。
+D3D9 一侧取同一份计划再过滤一次（`ProfilePlanForD3d9`）：表里 `d3d9` 为假的行改为不报告，原因写"仅在 D3D11 一侧报告"（`d3d9-unsupported`）。解码组的 GUID、配置项计数、压缩缓冲信息与建解码设备都使用过滤后的计划，JPEG 的六个 GUID 因此不进 D3D9 的解码组。D3D12 一侧另取 `ProfilePlanForD3d12`：仅过滤 MPEG-1，原因是 `d3d12-unsupported`，见 [D3D12 视频接口的平台事实](../../d3d12-video/ddi/platform.md#清单包含-mpeg-1-时不返回视频设备)。
 
 `GetVideoDecoderProfileCount` 报被报出 profile 的个数，`GetVideoDecoderProfile` 按序给出它们的 GUID `[SDK: um/d3d10umddi.h:3797-3801]`。每个设备第一次查 profile 时驱动写一行 `video: caps summary`：三个开关的读数与失败原因（两个专利开关与视频处理的 `VideoVpHw`，后者追加在行尾的 `vp-hw=` 一项）、`0xE08` 的读数（读不到写 `read-failed`）、节点映射（格式见第 6 节的"节点映射"）、报出的 profile、没报出的行与逐行原因；上板按这一行对账。
 

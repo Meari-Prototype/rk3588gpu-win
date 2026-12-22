@@ -130,7 +130,7 @@ typedef struct _RKG_ESC_ADMIT_IN {
   uint32_t PhysState;    // Parameters\DiagPhysAccess 的判定（RKG_ESC_PHYS_*）
 } RKG_ESC_ADMIT_IN;
 
-// 返返回 RKG_ESC_ADMIT_*。DeviceAdmin、ThreadAdmin、CallerVm、PhysState 只在管理级码上用到；调用方没取的那几项写 0。
+// 返回 RKG_ESC_ADMIT_*。DeviceAdmin、ThreadAdmin、CallerVm、PhysState 只在管理级码上用到；调用方没取的那几项写 0。
 static __inline uint32_t
 RkgEscAdmit (const RKG_ESC_ADMIT_IN *In)
 {

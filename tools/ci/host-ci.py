@@ -760,6 +760,7 @@ PY_TESTS = (
     # 合流一并合同名 mesa 分支、fix_commits 记 mesa:<号>
     PyTest('test_merge_mesa.py', ('tools/merge-batch.py', 'tools/gwlib/fixcommits.py')),
     PyTest('test_gc.py', ('tools/gc.py', ABI_LIST)),
+    PyTest('test_privacy_scan.py', ('tools/release/privacy-scan.py',)),
     # build-batch.py 读 mesa/tests/build-tests.ps1 的程序表，单测也按真实的这份核对
     PyTest('test_build_batch.py', ('tools/pkg/', 'tools/build.ps1', 'mesa/tests/build-tests.ps1')),
     # 测试程序表的 InputDirs 是否写全：新增跨程序目录的 #include、改程序表或 build-batch.py 的解析时都要核

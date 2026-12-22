@@ -41,7 +41,7 @@ int      VaTreeInsert(VA_TREE *T, VA_NODE *N);
 void     VaTreeRemove(VA_TREE *T, VA_NODE *N);
 VA_NODE *VaTreeFirst(const VA_TREE *T);
 VA_NODE *VaTreeNext(const VA_NODE *N);
-// 包含 Addr 的区间（没有返返回 CSF_NULL）
+// 包含 Addr 的区间（没有返回 CSF_NULL）
 VA_NODE *VaTreeLookup(const VA_TREE *T, CSF_U64 Addr);
 
 // ---- 区间分配器：在 [Base, Limit) 里首次适配分配对齐的区间（节点由调用者提供，嵌在内核映射记录里） --------------------

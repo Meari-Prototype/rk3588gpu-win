@@ -113,7 +113,7 @@ typedef struct {
 
 // 保留 Keep 份（含当前文件）时的轮转步骤：先删掉最老的一份 .log.<Keep-1>，再把留给下一代的那几份依次后移一位
 // （.log.<Keep-2> 改名为 .log.<Keep-1>，……，.log.1 改名为 .log.2），最后把当前文件改名为 .log.1。
-// 步骤按这个顺序写进 Steps（最多 Max 步），返返回步数；Keep 越界或放不下时返回 0，调用者不轮转。
+// 步骤按这个顺序写进 Steps（最多 Max 步），返回步数；Keep 越界或放不下时返回 0，调用者不轮转。
 static uint32_t
 GpuLogRotatePlan (uint32_t Keep, GPU_LOG_ROTATE_STEP *Steps, uint32_t Max)
 {

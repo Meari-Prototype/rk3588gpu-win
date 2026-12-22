@@ -193,6 +193,30 @@ if ($PrimaryOnly) {
   }
 }
 function Say([string]$s = '') { [Console]::Out.WriteLine($s); if ($logPath) { [IO.File]::AppendAllText($logPath, $s + "`n", $Utf8) } }
+# 测试证书的临时信任。install-gpu.ps1、uninstall-gpu.ps1、install-regpeek.ps1 与 idd\install-idd.ps1 各有一份逐字相同的
+# 副本（各脚本单独复制到开发板），修改一处时须同时修改其余三处。Add-TestCertTrust 仅加入存储中没有的证书，返回已加入的存储名；
+# Remove-TestCertTrust 仅删除这些证书。安装之前已有的证书保持不变：其他驱动可能使用同一张证书签名，用户也可能已自行信任它。
+function Add-TestCertTrust($Cert) {
+  $added = @()
+  try {
+    foreach ($s in 'Root', 'TrustedPublisher') {
+      $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+      try {
+        $x.Open('ReadWrite')
+        if (@($x.Certificates | Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }).Count) { Say "  test certificate already in ${s}: left as it is" }
+        else { $x.Add($Cert); $added += $s }
+      } finally { $x.Close() }
+    }
+  } catch { Remove-TestCertTrust $Cert $added; throw }
+  return $added
+}
+function Remove-TestCertTrust($Cert, [string[]]$Added) {
+  foreach ($s in $Added) {
+    $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+    try { $x.Open('ReadWrite'); $x.Remove($Cert) } finally { $x.Close() }
+    Say "  test certificate removed again from $s"
+  }
+}
 function Invoke-Native([string]$exe, [string[]]$a) {
   Say ("> $exe " + ($a -join ' '))
   $o = & $exe @a 2>&1
@@ -316,7 +340,7 @@ if ($DryRun) {
     Say 'plan: pnputil /scan-devices; poll the component device until Status OK + Class Display + DriverInfPath = that oemNN.inf (60s), else FAIL'
   }
   Say "plan: migration: every older RK3588IDD root device node (instance ROOT\... or SWD\... with RK3588IDD, not the component device) -> pnputil /remove-device <instance>; $wantText"
-  Say 'plan: untrust certificate again'
+  Say 'plan: untrust the certificate again in the stores this install added it to'
 } else {
   $gpu = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match $GpuRe }) | Select-Object -First 1
   if (-not $gpu) { throw "the GPU device ($GpuId) is not present: the virtual monitor is its software component and needs the parent started; nothing changed" }
@@ -329,8 +353,7 @@ if ($DryRun) {
   }
   $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $dir 'rock5t-driver-test.cer'))
   Say "test certificate $($cert.Subject) $($cert.Thumbprint): trusted only while installing"
-  $stores = 'Root', 'TrustedPublisher'
-  foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Add($cert); $x.Close() }
+  $certAdded = @(Add-TestCertTrust $cert)
   try {
     # 组件驱动先进驱动库：扩展 INF 建出子设备时，系统要能在库里找到它。
     $code = Invoke-Native 'pnputil.exe' @('/add-driver', $inf)
@@ -472,8 +495,7 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, 
     $migrateWant = if ($VirtualMonitor) { $VirtualMonitor } elseif ($DriverOnly) { 'off' } else { '' }
     if (-not $script:CompPending) { Invoke-IddMigration $migrateWant }
   } finally {
-    foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Remove($cert); $x.Close() }
-    Say ('  test certificate removed again: ' + (($stores | ForEach-Object { "$_=" + (-not (Get-ChildItem "Cert:\LocalMachine\$_\$($cert.Thumbprint)" -ErrorAction SilentlyContinue)) }) -join ' '))
+    Remove-TestCertTrust $cert $certAdded
   }
 }
 # 组件设备还没建出：后面几步都要用它，到此结束。install-resident.ps1 把 3010 记成"要重启"，不记失败。

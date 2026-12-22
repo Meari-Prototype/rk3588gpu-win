@@ -99,9 +99,12 @@ $Utf8 = [Text.UTF8Encoding]::new($false)
 $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
 $InstanceId = 'ACPI\RKCP3005\0'
 $HardwareId = 'ACPI\RKCP3005'
-# 本项目测试证书：签名者名是证书主题的 CN（pnputil 的 Signer Name 就是它），指纹是固定常量（证书文件取不到时用）。
-$OurSignerFallback = 'ROCK5T local driver test'
-$OurCertThumbprint = 'F5E82C7B4C29ECB77BAC1DE6DDBE4A6FBB3DDC7C'
+# 本项目的两张测试证书：日常开发包一张、发布包一张。签名者名是证书主题的 CN（pnputil 的 Signer Name 就是它）。
+# 自行打包的计算机使用自己的证书，运行时另加上包内与 <GpuRoot> 下的证书文件。
+$OurCerts = @(
+  [pscustomobject]@{ Signer = 'ROCK5T local driver test'; Thumbprint = 'F5E82C7B4C29ECB77BAC1DE6DDBE4A6FBB3DDC7C' }
+  [pscustomobject]@{ Signer = 'rk3588gpu-win release test'; Thumbprint = '5A3832B8CA1D8585AB52742B1AD5B3102E5ECC26' }
+)
 # 服务的清单：设计总述第 5 条的名字（rk3588gpuc 是只计算变体的服务），加上开发板读数的判读里本项目留下的
 # rk3588disp（旧显示骨架包的服务）与 rk3588tsadc（温度传感器的服务）。rk3588nvme 是社区 NVMe 驱动包的服务，
 # Pl330DMA 归社区 pl330dma 包（包留着），两者都不在本项目的清单里。
@@ -146,7 +149,8 @@ function Test-KmdfInf([string]$inf) { (Test-Path -LiteralPath $inf) -and [bool](
 
 # pnputil /enum-drivers 的原文 -> 包对象，字段取输出的六个英文行（Published、Original、Provider、Class、
 # Version、Signer）。一条记录从 "Published Name:" 开始到空行结束；"Microsoft PnP Utility" 一类的抬头跳过。
-# 开发板是英文系统，字段名按英文输出；"Signer Name: (none)" 按空签名者算。
+# 仅识别英文字段名：上面把控制台输出编码设成 UTF-8 之后，pnputil 在中文系统上也按英文输出（开发板实测）；
+# 其他语言的系统未核实。"Signer Name: (none)" 按空签名者处理。
 function ConvertFrom-PnputilEnumDrivers([string[]]$Lines) {
   $out = [Collections.Generic.List[object]]::new()
   $cur = $null
@@ -185,7 +189,7 @@ function New-PackagePlanEntry($Driver, [string]$Reason, [int]$Rank = -1, [int]$O
 # 这时把版本号最高的一个补丁版移到留着表（同版本取先读到的），原因写明；其余补丁版照删。
 # 删除次序（Rank）：0 虚拟显示器扩展包、1 虚拟显示器驱动包、2 输入音频、3 采集、4 GPU、5 usbc、6 regpeek、
 # 7 补丁版 pl330dma、8 其余 ROCK5T local 的包；同一 Rank 按读入次序。
-function Get-UninstallPackagePlan($Drivers, [string]$OurSigner) {
+function Get-UninstallPackagePlan($Drivers, [string[]]$OurSigners) {
   $rank = @{
     'rk3588idd-ext.inf'  = 0
     'rk3588idd.inf'      = 1
@@ -213,7 +217,7 @@ function Get-UninstallPackagePlan($Drivers, [string]$OurSigner) {
     }
     if ($name -ieq 'pl330dma.inf') {
       if (-not $signer) { $keep.Add((New-PackagePlanEntry $d 'signer unknown')); continue }
-      if ($OurSigner -and $signer -ieq $OurSigner) { $remove.Add((New-PackagePlanEntry $d "patched pl330dma (signer '$signer')" 7 $order)) }
+      if ($signer -iin $OurSigners) { $remove.Add((New-PackagePlanEntry $d "patched pl330dma (signer '$signer')" 7 $order)) }
       else { $keep.Add((New-PackagePlanEntry $d "third-party package (signer $signer)")) }
       continue
     }
@@ -233,6 +237,19 @@ function Get-UninstallPackagePlan($Drivers, [string]$OurSigner) {
   }
   $sorted = @($remove.ToArray() | Where-Object { -not [object]::ReferenceEquals($_, $last) } | Sort-Object Rank, Order)
   return [pscustomobject]@{ Remove = $sorted; Keep = $keep.ToArray() }
+}
+# 证书的计划。驱动库中保留的包（$KeptPackages，驱动包计划的 Keep）仍使用同一签名者时，保留证书：该证书可能是为这些包信任的。
+function Get-UninstallCertPlan($Found, $KeptPackages) {
+  foreach ($c in @($Found)) {
+    if (-not $c) { continue }
+    $cn = if ("$($c.Subject)" -match 'CN=([^,]+)') { $Matches[1].Trim() } else { '' }
+    $users = @($KeptPackages | Where-Object { $_ -and $cn -and "$($_.Signer)".Trim() -ieq $cn } | ForEach-Object { "$($_.Published) $($_.Original)" })
+    [pscustomobject]@{
+      Store = $c.Store; Thumbprint = $c.Thumbprint; Subject = $c.Subject
+      Action = $(if ($users.Count) { 'keep' } else { 'remove' })
+      Reason = $(if ($users.Count) { "signs $($users.Count) driver package(s) that stay: $($users -join ', ')" } else { '' })
+    }
+  }
 }
 # 虚拟显示器的设备节点：旧根设备（ROOT\DEVGEN\RK3588IDD、SWD\DEVGEN\RK3588IDD）与扩展 INF 建出的组件设备
 # （SWD\DRIVERENUM\{<ExtensionId>}#RK3588IDD&<实例>，开发板实测的形状；SWC\RKCP3005_RK3588IDD 是它的硬件 ID，
@@ -522,6 +539,7 @@ function Format-UninstallPlan {
     $any = $false
     foreach ($c in @($CertPlan)) {
       $any = $true
+      if ($c.Action -eq 'keep') { $lines.Add("keep: certificate $($c.Thumbprint) in Cert:\LocalMachine\$($c.Store) ($($c.Subject); $($c.Reason))"); continue }
       $lines.Add("plan: remove certificate $($c.Thumbprint) from Cert:\LocalMachine\$($c.Store) ($($c.Subject))")
       $n++
     }
@@ -705,7 +723,7 @@ function Invoke-ResidualReport($Failures, [switch]$DryRun) {
     'C:\rock5t\ (logs, backups, the rollback and archive packages)'
     "HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers\DisableAutoAcpiPostDeivce = $($script:acpiValue) (display-path setting, no recoverable original)"
     'testsigning (test-signing stays on: turning it off stops every test-signed driver, including the network adapter)'
-    'certificates other than the project test certificate'
+    'certificates other than the project test certificates, and those a kept driver package is signed with'
     'Hyper-V guest copies (the guest has its own system)'
   )
   foreach ($l in (Format-ResidualReport -Left $left -Foreign $foreign.ToArray() -Kept $kept -DryRun:$DryRun)) { Say $l }
@@ -714,6 +732,30 @@ function Wait-GpuDeviceOk([int]$ms = 60000) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   do { $d = Get-GpuDevice; if ($d -and $d.Status -eq 'OK') { return $d }; Start-Sleep -Milliseconds 500 } until ($sw.ElapsedMilliseconds -ge $ms)
   return (Get-GpuDevice)
+}
+# 测试证书的临时信任。install-gpu.ps1、uninstall-gpu.ps1、install-regpeek.ps1 与 idd\install-idd.ps1 各有一份逐字相同的
+# 副本（各脚本单独复制到开发板），修改一处时须同时修改其余三处。Add-TestCertTrust 仅加入存储中没有的证书，返回已加入的存储名；
+# Remove-TestCertTrust 仅删除这些证书。安装之前已有的证书保持不变：其他驱动可能使用同一张证书签名，用户也可能已自行信任它。
+function Add-TestCertTrust($Cert) {
+  $added = @()
+  try {
+    foreach ($s in 'Root', 'TrustedPublisher') {
+      $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+      try {
+        $x.Open('ReadWrite')
+        if (@($x.Certificates | Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }).Count) { Say "  test certificate already in ${s}: left as it is" }
+        else { $x.Add($Cert); $added += $s }
+      } finally { $x.Close() }
+    }
+  } catch { Remove-TestCertTrust $Cert $added; throw }
+  return $added
+}
+function Remove-TestCertTrust($Cert, [string[]]$Added) {
+  foreach ($s in $Added) {
+    $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine')
+    try { $x.Open('ReadWrite'); $x.Remove($Cert) } finally { $x.Close() }
+    Say "  test certificate removed again from $s"
+  }
 }
 # 把设备强制绑回留档 KMDF 包（install-gpu.ps1 的 Install-DriverPackage 同一序列）；返回驱动库里的包对象
 function Install-KmdfArchive([string]$pkg) {
@@ -732,8 +774,7 @@ function Install-KmdfArchive([string]$pkg) {
   }
   $infHash = (Get-FileHash -LiteralPath $inf).Hash
   $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $pkg 'rock5t-driver-test.cer'))
-  $stores = 'Root', 'TrustedPublisher'
-  foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Add($cert); $x.Close() }
+  $certAdded = @(Add-TestCertTrust $cert)
   try {
     $code = Invoke-Native 'pnputil.exe' @('/add-driver', $inf, '/install')
     if ($code -notin 0, 3010, 259) { throw "pnputil /add-driver failed ($code)" }
@@ -756,8 +797,7 @@ public static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, 
       if ($rb) { $script:needReboot = $true }
     }
   } finally {
-    foreach ($s in $stores) { $x = [Security.Cryptography.X509Certificates.X509Store]::new($s, 'LocalMachine'); $x.Open('ReadWrite'); $x.Remove($cert); $x.Close() }
-    Say '  test certificate removed again'
+    Remove-TestCertTrust $cert $certAdded
   }
   return $pkgObj
 }
@@ -861,22 +901,19 @@ $acpiValue = 'absent'
 # ---- 读状态（只读）：驱动库、设备、服务、旧文件、证书、SSDT、注册 ----
 Say '=== state'
 $drivers = @()
-$ourSigner = $OurSignerFallback
-$certThumb = $OurCertThumbprint
-$cerPath = @((Join-Path $GpuRoot 'tools\rock5t-driver-test.cer'), (Join-Path $GpuRoot 'rock5t-driver-test.cer')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($cerPath) {
+$certs = [Collections.Generic.List[object]]::new()
+foreach ($c in $OurCerts) { $certs.Add($c) }
+foreach ($cerPath in (Join-Path $PSScriptRoot 'rock5t-driver-test.cer'), (Join-Path $PSScriptRoot 'idd\rock5t-driver-test.cer'), (Join-Path $GpuRoot 'tools\rock5t-driver-test.cer'), (Join-Path $GpuRoot 'rock5t-driver-test.cer')) {
+  if (-not (Test-Path -LiteralPath $cerPath)) { continue }
   try {
     $certFile = [Security.Cryptography.X509Certificates.X509Certificate2]::new($cerPath)
-    if ($certFile.Thumbprint) { $certThumb = $certFile.Thumbprint }
-    if ($certFile.Subject -match 'CN=([^,]+)') { $ourSigner = $Matches[1].Trim() }
+    $cn = if ($certFile.Subject -match 'CN=([^,]+)') { $Matches[1].Trim() } else { '' }
+    if ($cn -and $certFile.Thumbprint -notin @($certs | ForEach-Object { $_.Thumbprint })) { $certs.Add([pscustomobject]@{ Signer = $cn; Thumbprint = $certFile.Thumbprint }) }
     $certFile.Dispose()
-    Say "  test certificate file: $cerPath (signer '$ourSigner', thumbprint $certThumb)"
-  } catch {
-    Say "  WARNING: cannot read $cerPath ($($_.Exception.Message)); using the built-in signer '$ourSigner' and thumbprint $certThumb"
-  }
-} else {
-  Say "  no test certificate file under $GpuRoot; using the built-in signer '$ourSigner' and thumbprint $certThumb"
+  } catch { Say "  WARNING: cannot read $cerPath ($($_.Exception.Message))" }
 }
+$ourSigners = @($certs | ForEach-Object { $_.Signer } | Select-Object -Unique)
+foreach ($c in $certs) { Say "  project test certificate: '$($c.Signer)' $($c.Thumbprint)" }
 if (-not $SsdtOnly) {
   $raw = @(& pnputil.exe /enum-drivers 2>&1 | ForEach-Object { "$_" })
   $code = $LASTEXITCODE
@@ -891,6 +928,7 @@ $serviceKeyExists = @{}
 $deviceServices = @()
 $serviceImages = @()
 $oldItems = @()
+$certFound = @()
 $certPlan = @()
 if (-not $SsdtOnly -and -not $Rollback) {
   $devices = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { Test-IddDeviceNode $_.InstanceId })
@@ -904,11 +942,13 @@ if (-not $SsdtOnly -and -not $Rollback) {
   foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:windir 'System32\drivers') -Filter 'rk3588*.sys' -File -ErrorAction SilentlyContinue)) {
     $oldItems += [pscustomobject]@{ Path = $f.FullName; Kind = 'file'; Detail = @() }
   }
-  foreach ($s in 'Root', 'TrustedPublisher') {
-    $c = Get-StoreCertificate $s $certThumb
-    if ($c) { $certPlan += [pscustomobject]@{ Store = $s; Thumbprint = $certThumb; Subject = $c.Subject }; $c.Dispose() }
+  foreach ($our in $certs) {
+    foreach ($s in 'Root', 'TrustedPublisher') {
+      $c = Get-StoreCertificate $s $our.Thumbprint
+      if ($c) { $certFound += [pscustomobject]@{ Store = $s; Thumbprint = $our.Thumbprint; Subject = $c.Subject }; $c.Dispose() }
+    }
   }
-  Say ("  {0} virtual-display device node(s), {1} service name(s), {2} present device(s) with a service, {3} service ImagePath(s), {4} old file(s), {5} test certificate(s)" -f $devices.Count, $OurServiceNames.Count, $deviceServices.Count, $serviceImages.Count, $oldItems.Count, $certPlan.Count)
+  Say ("  {0} virtual-display device node(s), {1} service name(s), {2} present device(s) with a service, {3} service ImagePath(s), {4} old file(s), {5} test certificate(s)" -f $devices.Count, $OurServiceNames.Count, $deviceServices.Count, $serviceImages.Count, $oldItems.Count, $certFound.Count)
 }
 
 # 注册的读数（只读）：两个视图的 Vulkan、OpenCL 值，OpenGL 的子键，显示路径的设置值。
@@ -973,7 +1013,8 @@ if (-not $SsdtOnly -and -not $Rollback) {
 # ---- 计划（纯函数）与打印 ----
 $pkgPlan = $null; $svcPlan = $null; $filePlan = $null; $ssdtPlan = $null
 if (-not $SsdtOnly -and -not $Rollback) {
-  $pkgPlan = Get-UninstallPackagePlan $drivers $ourSigner
+  $pkgPlan = Get-UninstallPackagePlan $drivers $ourSigners
+  $certPlan = @(Get-UninstallCertPlan $certFound $pkgPlan.Keep)
   $svcPlan = Get-UninstallServicePlan $OurServiceNames $serviceKeyExists $deviceServices
   $filePlan = Get-UninstallFilePlan $oldItems $serviceImages
   # 注册的计划：只列现在就在的键。MFT 的键在删包之后可能随适配器软件键一起消失，执行时按"在不在"处理。
@@ -1175,9 +1216,10 @@ if ($Rollback) {
     } catch { Add-TallyWarn $fileTally $f.Path "delete failed: $($_.Exception.Message)"; Add-Failure $f.Path "delete failed: $($_.Exception.Message)" }
   }
 
-  # ---- 5. 证书兜底：按指纹删，不按主题删 ----
+  # ---- 5. 证书的最后处理：按指纹删除，不按主题删除；保留的驱动包仍使用它签名时不删除 ----
   Say '=== test certificate'
   foreach ($c in $certPlan) {
+    if ($c.Action -eq 'keep') { Say ("  keep: {0} in Cert:\LocalMachine\{1} ({2}; {3})" -f $c.Thumbprint, $c.Store, $c.Subject, $c.Reason); Add-TallyKept $certTally $c.Reason; continue }
     $found = Get-StoreCertificate $c.Store $c.Thumbprint
     if (-not $found) { Say "  gone already: Cert:\LocalMachine\$($c.Store)\$($c.Thumbprint)"; continue }
     Say ("  remove: {0} from Cert:\LocalMachine\{1} ({2})" -f $c.Thumbprint, $c.Store, $found.Subject)
@@ -1204,7 +1246,7 @@ if (-not $SsdtOnly -and -not $Rollback) {
   Write-ClassSummary 'registry' $regTally
   Write-ClassSummary 'services' $svcTally
   Write-ClassSummary 'files' $fileTally
-  Say ("certificate : {0} {1}" -f $certTally.Removed, $(if ($DryRun) { 'would be removed' } else { 'removed' }))
+  Write-ClassSummary 'certificate' $certTally
 }
 if ($null -ne $ssdtPlan) { Write-ClassSummary 'ssdt' $ssdtTally }
 
@@ -1219,6 +1261,6 @@ if ($script:failures.Count) {
   exit 1
 }
 Say ''
-if ($needReboot) { Say 'REBOOT REQUIRED (需要重启): C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)' }
+if ($needReboot) { Say "REBOOT REQUIRED (需要重启): $(if (Test-Path -LiteralPath 'C:\rock5t\tools\rock5t-boot.ps1') { 'C:\rock5t\tools\rock5t-boot.ps1 -Target windows   (a plain restart boots Armbian)' } else { 'restart Windows (if the board starts another system by default, choose Windows)' })" }
 else { Say 'no reboot needed (不需要重启)' }
 exit 0
