@@ -528,6 +528,7 @@ mesa 源码不在本仓库中，维护在派生仓库 [rk3588gpu-mesa](https://g
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献指南（英文版见 [CONTRIBUTING.en.md](CONTRIBUTING.en.md)）：开发与合并政策、验证方法与文档约定 |
 | [SECURITY.md](SECURITY.md) | 安全策略与私密漏洞报告渠道（英文版见 [SECURITY.en.md](SECURITY.en.md)） |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方组件、权利人与许可证清单（英文版见 [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md)） |
+| [CHANGELOG.md](CHANGELOG.md) | 版本更新日志（英文版见 [CHANGELOG.en.md](CHANGELOG.en.md)） |
 | [driver/README.md](driver/README.md) | GPU 内核驱动 |
 | [idd/README.md](idd/README.md) | 虚拟显示器驱动 |
 | [umdfwd/README.md](umdfwd/README.md) | D3D 用户态驱动的转发 DLL |

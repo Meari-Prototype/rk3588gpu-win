@@ -528,6 +528,7 @@ To ensure developers who do not use AI coding agents can realistically participa
 | [CONTRIBUTING.en.md](CONTRIBUTING.en.md) | Contributing guide ([中文](CONTRIBUTING.md)): development and merge policy, verification methods, and documentation conventions |
 | [SECURITY.en.md](SECURITY.en.md) | Security policy and private vulnerability reporting channel ([中文](SECURITY.md)) |
 | [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md) | Inventory of third-party components, copyright holders, and licenses ([中文](THIRD-PARTY-NOTICES.md)) |
+| [CHANGELOG.en.md](CHANGELOG.en.md) | Release changelog ([中文](CHANGELOG.md)) |
 | [driver/README.md](driver/README.md) | GPU kernel driver (in Chinese) |
 | [idd/README.md](idd/README.md) | Virtual display driver (in Chinese) |
 | [umdfwd/README.md](umdfwd/README.md) | Forwarder DLLs for D3D user-mode drivers (in Chinese) |
