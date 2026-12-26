@@ -24,7 +24,7 @@ WDK 对本 DDI 只给出原型与 IRQL：`PASSIVE_LEVEL`，两个 `UINT64` 都�
 |---|---|---|---|
 | 0 | `NO_DISPLAY` | `Dev` 或 `Disp` 为空、`GpuDisplay` 为 0、VOP2 没有映射 | `STATUS_UNSUCCESSFUL` |
 | 1 | `BUGCHECK` | 蓝屏路径已接管显示（`BsActive` 非 0） | `STATUS_UNSUCCESSFUL` |
-| 2 | `TDR_ACTIVE` | 超时恢复正在进行（`Tdr.Active` 非 0） | `STATUS_UNSUCCESSFUL` |
+| 2 | `TDR_ACTIVE` | 超时恢复正在进行（`Tdr.Active` 非 0，经 `driver/host_tdr.h` 的 `RkgHostTdrActive` 互锁读） | `STATUS_UNSUCCESSFUL` |
 | 3 | `BUSY` | 另一次复位占着互锁 | `STATUS_UNSUCCESSFUL` |
 | 4 | `POWERED_DOWN` | Cluster 域关着（`PwrPdOff` 为 1） | 成功，一笔寄存器都不写 |
 | 5 | `RUN` | 其余 | 按步骤表的结果 |
@@ -150,14 +150,14 @@ DDI 的挂法：3.2 档，`DisplayEngineReset` 为 1 且显示 DDI 已挂时挂 
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->ResetActive` | 互锁：一次复位在判定之前占、出口清 | 本体用比较交换；其它路径只读 |
-| `Disp->ResetHold` | "复位中"：第 1 步置、第 8 步清 | 只在 `Disp->Lock` 里写；翻页在 DIRQL 只读 |
-| `Disp->ResetSeq` | 复位尝试的序号（含拒绝），日志的 `#<n>` 与停设备汇总行用它 | 入口原子加 |
-| `Disp->ResetRefused[4]` | 前四支拒绝原因各一个去重计数 | 入口原子加；第一行写全原因，之后只计数 |
+| `Disp->Reset.ResetActive` | 互锁：一次复位在判定之前占、出口清 | 本体用比较交换；其它路径只读 |
+| `Disp->Reset.ResetHold` | "复位中"：第 1 步置、第 8 步清 | 只在 `Disp->Lock` 里写；翻页在 DIRQL 只读 |
+| `Disp->Reset.ResetSeq` | 复位尝试的序号（含拒绝），日志的 `#<n>` 与停设备汇总行用它 | 入口原子加 |
+| `Disp->Reset.ResetRefused[4]` | 前四支拒绝原因各一个去重计数 | 入口原子加；第一行写全原因，之后只计数 |
 | `RKG_DISP_RST_RESULT` | 结论码、步骤数、失败步、各步用时、前后读回、前后出图掩码 | 本体填写；Escape 拷进出参 |
 | `In.Period100ns[2]` | 各口实测帧长（100 ns，0 = 未知） | 本体从显示侧取；纯函数只读 |
-| `Disp->ResetSave[82]` | 第 4 步读下的全局寄存器，第 8 步写回 | 只在持 `Disp->Lock` 的复位本体里读写 |
-| `Disp->ResetRelight` | "复位后的重新点亮进行中"：第 8 步调重新点亮入口的前后置 1、清 0 | 本体原子写；HDMI 控制器配置的时钟守卫原子读 |
+| `Disp->Reset.ResetSave[82]` | 第 4 步读下的全局寄存器，第 8 步写回 | 只在持 `Disp->Lock` 的复位本体里读写 |
+| `Disp->Reset.ResetRelight` | "复位后的重新点亮进行中"：第 8 步调重新点亮入口的前后置 1、清 0 | 本体原子写；HDMI 控制器配置的时钟守卫原子读 |
 
 ## 设计选择
 

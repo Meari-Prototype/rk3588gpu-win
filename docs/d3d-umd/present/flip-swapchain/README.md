@@ -3,9 +3,9 @@ id: D3D-PRES-FLIP
 title: flip 与合成交换链
 paths:
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/Rotate.cpp
-  - mesa:src/gallium/frontends/d3d10umd/RotateIdentity.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Rotate.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/RotateIdentity.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
 ---
 # flip 与合成交换链
 

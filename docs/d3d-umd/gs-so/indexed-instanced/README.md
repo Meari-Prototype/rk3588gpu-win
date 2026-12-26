@@ -5,6 +5,7 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_sidefx.h
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/panfrost/libpan/geometry.cl
   - mesa:src/poly/nir/poly_nir_lower_gs.c
@@ -32,7 +33,7 @@ paths:
 |---|---|---|---|
 | GPU 取索引与图元重启展开 | `D3D-GSSO-INST-IXRD` | 软件变体按索引缓冲取索引；带重启时 libpan 的展开内核与 setup 内核在 GPU 上展开并改写参数缓冲 | `pan_gs.c` 的 `panfrost_gs_vs_sw_nir`、`pan_gs_index_buffer`、`panfrost_gs_plan_upload`；`pan_sidefx.h` 的 `pan_gs_input_assembly`；`pan_csf.c` 的 `csf_gs_unroll_restart`；`InputAssembly.cpp` 的 `IaSetIndexBuffer` |
 | 实例化与实例号 | `D3D-GSSO-INST-GRID` | 放大各级网格，每实例属性从起始实例号起取元素 | `poly_nir_lower_gs.c` 的 `lower_gs_instancing`；`InputAssembly.cpp` 的 `CreateElementLayout`、`IaSetVertexBuffers`；`Draw.cpp` 的 `DrawInstanced`、`DrawIndexedInstanced` |
-| DrawAuto | `D3D-GSSO-INST-AUTO` | 按流输出目标的写入量得出顶点数，转换成一次非索引直接绘制 | `pan_cmdstream.c` 的 `panfrost_draw_auto_count`、`panfrost_gs_draw_vbo`；`pan_context.c` 的 `panfrost_streamout_sync_offset`；`Draw.cpp` 的 `DrawAuto` |
+| DrawAuto | `D3D-GSSO-INST-AUTO` | 按流输出目标的写入量得出顶点数，转换成一次非索引直接绘制 | `pan_cmdstream.c` 的 `panfrost_draw_auto_count`；`pan_cmdstream_gs.c` 的 `panfrost_gs_draw_vbo`；`pan_context.c` 的 `panfrost_streamout_sync_offset`；`Draw.cpp` 的 `DrawAuto` |
 
 ## 取索引
 
@@ -70,7 +71,7 @@ paths:
 
 ## DrawAuto
 
-顶点数的算法与没有几何着色器时相同：`(目标已写到的字节 − 顶点缓冲 0 的偏移) / 步长`，见[流输出](../stream-output/design.md)（`D3D-GSSO-SO-TGT`）。本模块多做一步：计算出的顶点数当作一次非索引直接绘制，经过同一条几何着色器链。代码在 `pan_cmdstream.c` 的 `panfrost_gs_draw_vbo`。
+顶点数的算法与没有几何着色器时相同：`(目标已写到的字节 − 顶点缓冲 0 的偏移) / 步长`，见[流输出](../stream-output/design.md)（`D3D-GSSO-SO-TGT`）。本模块多做一步：计算出的顶点数当作一次非索引直接绘制，经过同一条几何着色器链。代码在 `pan_cmdstream_gs.c` 的 `panfrost_gs_draw_vbo`。
 
 - 顶点数为 0 时不绘制。
 - 几何着色器路径的偏移在 GPU 上，计算之前先由 `panfrost_streamout_sync_offset` 读回 CPU，这一步会等 GPU。

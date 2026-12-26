@@ -9,6 +9,9 @@ paths:
   - driver/dispout_calc.c
   - driver/dispout_child.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_diagout.h
+  - driver/dispout_diag.c
   - driver/dispout_hdmiqp.c
   - test/disp/test_path.c
   - test/disp/test_irq.c
@@ -74,7 +77,10 @@ paths:
 | `driver/dispout_regs.h` | 缺省值常量 `RKG_DISP_DEF_SET_TIMINGS` |
 | `driver/dispout_vidpn.c` | `RkgDispSetTimingsFromVidPn`：入口、输出回填、日志与目标记录；复制目标位图（`RkgDispSetTimingCopyMask`）；色彩空间切换的"已切换"一行（`RkgDispHdrCsNote`）；`RkgDispCommitVidPnBody` 是两个提交入口共用的本体；入口末尾按路径的 `Active` 位向显示器电源的共用入口提请求（判定是 `driver/dispout_calc.c` 的 `RkgDispCalcSetTimingPower`，共用入口是 `driver/dispout_child.c` 的 `RkgDispPortPowerRequest`）；`RkgDispSetTargetContentType`：内容类型入口、目标记录与日志 |
 | `driver/dispout_calc.c` | `RkgDispCalcSetTimingPaths`、结果码与字段名的名称函数、编码名表、回填状态与挂接判定；输出编号的取法与记录同步（`RkgDispCalcCchgLinkId`、`RkgDispCalcCchgLinkSet`，连接变化队列的纯函数段）；输出色彩空间 12 的两条拓扑门槛；内容类型的映射、名称与适用范围（`RkgDispCalcTargetContent`、`RkgDispCalcContent*`） |
-| `driver/dispout.h` | 输入/输出/拒绝结构、线路编码、色彩空间常量、结果码与字段码、原型、`Tgt[]` 的记录字段、内容类型记录与 0xE03 的 wire 块 |
+| `driver/dispout.h` | 原型（`RkgDispSetTimingsFromVidPn`、`RkgDispSetTargetContentType` 等）与开关名 |
+| `driver/dispout_state.h` | 目标记录（`RKG_DISP_TARGET`）里 `Tgt[]` 的记录字段与内容类型记录、`RKG_DISP` 的 `SetTiming` 子结构、0xE03 的 wire 块结构 `RKG_DISP_WIRE_STATE`；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_calc.h` | 输入/输出/拒绝结构、线路编码 `RKG_DISP_WIRE_*`、色彩空间常量、结果码与字段码 |
+| `driver/dispout_diagout.h`、`driver/dispout_diag.c` | wire 块的填充 `RkgDispWireStateFill`（原型与实现；`driver/escape.c` 的块表只转调） |
 | `driver/dispout_hdmiqp.c` | `RkgDispHdmiQpAviContentSet`：按目标记录只重写 AVI 的 IT 位与 CN 字节；控制器配置与 AVI 重写也按记录填这两处 |
 | `test/disp/test_path.c`、`test/disp/test_irq.c`、`test/disp/test_color.c` | `hosttest_disp` 的单元测试：`DSP-TOP-STIM set timing paths`、`DSP-TOP-STIM set timing paths: target 2 (dp)`、`DSP-TOP-STIM set timings output`、`DSP-TOP-STIM default` 在 `test_path.c`；`DSP-MON set timings connection change id` 在 `test_irq.c`；`DSP-TOP-STIM target content type` 在 `test_color.c` |
 

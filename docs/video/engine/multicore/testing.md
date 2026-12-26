@@ -60,7 +60,7 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_video
 | `unit-kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_video` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `rtpm-pair` | 切片 | `VID-ENG-MCORE:rtpm-pair` | — |
 
-- `code` 只写 [README.md](README.md)"代码位置"表里只属于本模块的 `driver/video_mcore_calc.h`：分派、上报表、上下文绑定、抢占应答与节点计数的纯判定都在这里。`driver/vdec.c` 里的分派、按序上报与节点复位，与作业执行、引擎复位、写表校验等模块的代码在同一个文件里；`driver/video_calc.h` 是各视频模块共用的纯计算头；`driver/qai.c` 归[适配器能力](../../../kmd/lifecycle/adapter-caps/README.md)（`KMD-LC-CAPS`）。这三个文件都不写进来：写进去之后，别的模块改动它们也会让本模块的读数变旧。
+- `code` 只写 [README.md](README.md)"代码位置"表里只属于本模块的 `driver/video_mcore_calc.h`：分派、上报表、上下文绑定、抢占应答与节点计数的纯判定都在这里。`driver/vdec.c` 里的分派、按序上报与节点复位，与作业执行、引擎复位、写表校验等模块的代码在同一个文件里；`driver/video_node_calc.h`、`driver/video_rst_calc.h`（经伞头 `driver/video_calc.h` 包含）是各视频模块共用的纯计算头；`driver/qai.c` 归[适配器能力](../../../kmd/lifecycle/adapter-caps/README.md)（`KMD-LC-CAPS`）。这三个文件都不写进来：写进去之后，别的模块改动它们也会让本模块的读数变旧。
 - `unit` 运行整份核心主机自测，"单元测试"一表的 `VID-ENG-MCORE` 一节与两条下电链的写序是其中三节；别的节失败时这一项同样不通过。
-- `unit-kshim` 只运行"内核状态机测试"一节的 `test_kmd_video`：在 kshim 上运行 `vdec.c` 的分派与队列，缺省开 AddressSanitizer。
+- `unit-kshim` 只运行"内核状态机测试"一节的 `test_kmd_video`：在 kshim 上运行 `vid_mcore.c` 的分派与 `vdec.c` 的队列，缺省开 AddressSanitizer。
 - `rtpm-pair` 是"开发板判据"第 3 条在驱动自管的运行时电源（`VideoRtpm` 缺省 2）下的一组：三轮各先空闲 3 s 让解码节点关闭，再同时运行 `-vp9 -load 20`、`-h264`、`-hevc` 三个进程，每轮都要 `pair_start` 增加、节点 1 组件的 `to_f0` 增加、三个进程 `fail=0`。`VideoDec1`、`VideoEnable`（缺省 1）与 `VideoRtpm`（缺省 2）均已随驱动缺省生效，切片不再写 `Switches` 或重启 GPU 设备，改由 `Preflight` 核对三项处于缺省值。其余七条还没有切片。

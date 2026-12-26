@@ -149,6 +149,7 @@ pfnCreatePipelineState: pipeline state <地址> created: CS sm 5.0, bytecode=DXB
 - `push` 是根签名的推常量双字数，交给编译的字节数是它的 4 倍。
 - `resources` 四项是翻译时四个回调映射成功的资源个数，按类别；采样器按根签名核对覆盖（表内采样器与静态采样器）后计入。
 - 两段耗时各用性能计数器量一次，只进日志。
+- 出现条件：两种写法（未命中与缓存命中）共用一个键，本进程前 8 个计算管线状态写关键行；之后详细开关打开时写详细行（级别 `V`，文字不变），关闭时只计数。累计到 16、32、64……个时写一行计数行 `pfnCreatePipelineState:compute pso x<次数> so far, …`，汇总里的 `pfnCreatePipelineState:compute pso x<次数>` 给总数（`d3d12_log_first_n`，见[日志的参考](../../loading/logging/reference.md)）。
 
 ## `pfnDestroyPipelineState`
 
@@ -219,7 +220,7 @@ pfnCreatePipelineState: pipeline state <地址> created: CS sm 5.0, bytecode=DXB
 
 | 日志行（原文） | 含义 | 出现条件 |
 |---|---|---|
-| `pfnCreatePipelineState: pipeline state <地址> created: CS sm 6.0, hash <32 位十六进制>, workgroup <x>x<y>x<z>, shared <字节数> bytes, binary <字节数> bytes, push <双字数> dwords, resources srv=<个数> uav=<个数> cbv=<个数> sampler=<个数>, translate <微秒> us, compile <微秒> us`（DXBC 的着色器是 `CS sm 5.0, bytecode=DXBC`，见上面第二段原文） | 对象建成 | 每次成功创建一行 |
+| `pfnCreatePipelineState: pipeline state <地址> created: CS sm 6.0, hash <32 位十六进制>, workgroup <x>x<y>x<z>, shared <字节数> bytes, binary <字节数> bytes, push <双字数> dwords, resources srv=<个数> uav=<个数> cbv=<个数> sampler=<个数>, translate <微秒> us, compile <微秒> us`（DXBC 的着色器是 `CS sm 5.0, bytecode=DXBC`，见上面第二段原文） | 对象建成 | 本进程前 8 个写关键行，之后详细开关下写详细行，计数行与汇总给次数（`pfnCreatePipelineState:compute pso`） |
 | `pfnCreatePipelineState: pipeline state <地址> rejected: <原因>, device <设备>, hComputeShader=<句柄>, hRootSignature=<句柄>, return <码>; nothing is translated and no count changes` | 校验拒绝 | 每类原因第一次；原因串见下面的原因键 |
 | `pfnCreatePipelineState: pipeline state <地址> rejected: <上限的原因>, hash <32 位十六进制>, hComputeShader=<句柄>, E_INVALIDARG (0x80070057) returned to the runtime; nothing is compiled and no count changes` | 编译前的工作组上限 | 第一次 |
 | `pfnCreatePipelineState: pipeline state <地址> rejected after compile: <上限的原因>, hash <32 位十六进制>, hComputeShader=<句柄>, entry point "<字节码一侧的入口名>" (<DXIL 或 DXBC>), SPIR-V entry "<码流入口名>", binary <字节数> bytes, E_INVALIDARG (0x80070057) returned to the runtime; the compiled shader is released and no count changes` | 编译后的上限 | 第一次 |

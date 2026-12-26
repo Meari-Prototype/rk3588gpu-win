@@ -73,21 +73,6 @@ RkgDispVop2Read (_In_ PRKG_DISP Disp, _In_ ULONG Off)
   return (ULONG)RkgDispVop2ReadReg(Disp, Off);
 }
 
-// 当前实际在扫描出帧（会产生垂直同步）的目标位图（bit0 端口 0、bit1 端口 1、bit2 目标 2）。
-// 经纯函数 RkgDispCalcReadyMask 计算，中断确认、垂直同步代报与全部翻页路径共用本函数。任意 IRQL，只读状态与原子标志。
-uint32_t
-RkgDispReadyMask (_In_opt_ PRKG_DISP Disp)
-{
-  if (Disp == NULL) {
-    return 0u;
-  }
-  return RkgDispCalcReadyMask(RkgDispCalcScanAddrUsable(Disp->FwScanPa),
-                              (uint32_t)InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-                              (uint32_t)InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0),
-                              RkgDispVpLit(Disp, RKG_DISP_PORT1) ? 1u : 0u,
-                              (Disp->DpAppliedValid != 0) ? 1u : 0u);
-}
-
 // 收集全部已报告显示源的目标位图，折叠进 RkgDispCalcVsyncOffTargets 的两个位图入参。任意 IRQL。
 static VOID
 RkgDispIrqAllTargetMasks (_In_ PRKG_DISP Disp, _Out_ uint32_t *OutMask0, _Out_ uint32_t *OutMask1)
@@ -108,8 +93,8 @@ RkgDispIrqAllTargetMasks (_In_ PRKG_DISP Disp, _Out_ uint32_t *OutMask0, _Out_ u
 static ULONG
 RkgDispIrqPowerOffMask (_In_ PRKG_DISP Disp)
 {
-  return ((Disp->PortPowerOff[RKG_DISP_PORT0] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT0) : 0) |
-         ((Disp->PortPowerOff[RKG_DISP_PORT1] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT1) : 0);
+  return ((Disp->Mon.PortPowerOff[RKG_DISP_PORT0] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT0) : 0) |
+         ((Disp->Mon.PortPowerOff[RKG_DISP_PORT1] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT1) : 0);
 }
 
 ULONG
@@ -132,7 +117,7 @@ static VOID
 RkgDispIsrConfirm (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
 {
   ULONG Needed;
-  LONG  Tag = InterlockedCompareExchange(&Disp->MpoFlipTag[Source], 0, 0);
+  LONG  Tag = InterlockedCompareExchange(&Disp->Plane.MpoFlipTag[Source], 0, 0);
   LONG  Latch;
 
   if (Tag == 0) {
@@ -140,15 +125,15 @@ RkgDispIsrConfirm (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
   }
   Needed = RkgDispConfirmTargets(Disp, Source);
   if ((Needed & RKG_DISP_TGT_BIT_DP) != 0u) {
-    Latch = InterlockedCompareExchange(&Disp->MpoLatchDp[Source], 0, 0);
+    Latch = InterlockedCompareExchange(&Disp->Plane.MpoLatchDp[Source], 0, 0);
     if ((int32_t)((uint32_t)Latch - (uint32_t)Tag) < 0) {
       return;                                    // VP0 还没在帧起点取走这一笔
     }
   }
   if (RkgDispCalcFlipConfirmed(Needed & (RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1)), Tag,
-                               InterlockedCompareExchange(&Disp->MpoCommitSeq[Source], 0, 0),
-                               InterlockedCompareExchange(&Disp->MpoLatchSeq[Source][RKG_DISP_PORT0], 0, 0),
-                               InterlockedCompareExchange(&Disp->MpoLatchSeq[Source][RKG_DISP_PORT1], 0, 0)) != 0u) {
+                               InterlockedCompareExchange(&Disp->Plane.MpoCommitSeq[Source], 0, 0),
+                               InterlockedCompareExchange(&Disp->Plane.MpoLatchSeq[Source][RKG_DISP_PORT0], 0, 0),
+                               InterlockedCompareExchange(&Disp->Plane.MpoLatchSeq[Source][RKG_DISP_PORT1], 0, 0)) != 0u) {
     // 需要确认的口为 0（显示器关停、口没有就绪）：这一笔在途时口关了，没有帧起点确认它，各层编号记已取消。
     RkgDispMpoLatch(Disp, Source, (Needed != 0u) ? TRUE : FALSE);
   }
@@ -175,9 +160,9 @@ RkgDispNoScanVsyncSync (_In_ PVOID Ctx)
   }
   RkgDispIsrConfirm(Disp, C->Source);
   if ((Ready & ~Off) == 0u && Disp->GpuDisplay != 0 &&
-      (Disp->IrqEnable & RKG_DISP_VOP2_INT_FS_FIELD) != 0 &&
+      (Disp->Irq.IrqEnable & RKG_DISP_VOP2_INT_FS_FIELD) != 0 &&
       Dev != NULL && Dev->IrqConnected) {
-    InterlockedOr((volatile LONG *)&Disp->IsrPending, (LONG)RKG_DISP_PEND_OFF_SYNTH);
+    InterlockedOr((volatile LONG *)&Disp->Irq.IsrPending, (LONG)RKG_DISP_PEND_OFF_SYNTH);
     if (Dev->Iface.DxgkCbQueueDpc != NULL && Dev->DxgkDeviceHandle != NULL) {
       (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
     }
@@ -246,9 +231,9 @@ RkgDispIsrSource (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN MeasureF
   // 每口量帧：相邻两次 FS_FIELD 的间隔就是本口一帧的长度（刷新率的倒数），扫描行查询按目标取本口的一份。
   // 第一次同步没有上一次可减；时钟没前进时不更新，免得把 0 或回绕值当成周期。
   Qpc = KeQueryInterruptTimePrecise(&Qpc);
-  Prev = (ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->PortVsync100ns[Port], (LONG64)Qpc);
+  Prev = (ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->Irq.PortVsync100ns[Port], (LONG64)Qpc);
   if (Prev != 0 && Qpc > Prev) {
-    InterlockedExchange64((volatile LONG64 *)&Disp->PortPeriod100ns[Port], (LONG64)(Qpc - Prev));
+    InterlockedExchange64((volatile LONG64 *)&Disp->Irq.PortPeriod100ns[Port], (LONG64)(Qpc - Prev));
   }
   // 硬件翻转队列的帧开始时钟：同一次取的计数用于本帧的日志时间戳（Hwfq.IsrNow），相邻两次之差是本口的帧长。
   Perf = (ULONG64)KeQueryPerformanceCounter(NULL).QuadPart;
@@ -259,9 +244,9 @@ RkgDispIsrSource (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN MeasureF
   InterlockedExchange64((volatile LONG64 *)&Disp->Hwfq.IsrNow, (LONG64)Perf);
   if (MeasureFrame) {
     // 第一个口另记计数（10 秒重写回按它判第一个口还在不在出帧）。
-    InterlockedIncrement64((volatile LONG64 *)&Disp->VsyncCount);
+    InterlockedIncrement64((volatile LONG64 *)&Disp->Irq.VsyncCount);
   }
-  InterlockedIncrement((volatile LONG *)&Disp->IsrCount);
+  InterlockedIncrement((volatile LONG *)&Disp->Irq.IsrCount);
   // 周期帧通知的帧开始行：帧开始（场）中断触发时的当前行，比较行从这一行往前推。读得早一点，离中断触发时刻更近。
   RkgDispIsrPfnFrameStart(Disp, Port);
   // 本口由 Tgt[Port].Feed 那个源提供画面；没有路径（例如复制时目标 1 的 VP1 待机）时不置待报位、不记锁存序号。
@@ -269,15 +254,15 @@ RkgDispIsrSource (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN MeasureF
   if (Source < RKG_DISP_SRC_COUNT) {
     // 待报位按目标。端口 p 的帧开始置目标 p。
     Bits = (Port == RKG_DISP_PORT0) ? (ULONG)RKG_DISP_PEND_TARGET0 : (ULONG)RKG_DISP_PEND_TARGET1;
-    InterlockedOr((volatile LONG *)&Disp->IsrPending, (LONG)Bits);
+    InterlockedOr((volatile LONG *)&Disp->Irq.IsrPending, (LONG)Bits);
     // 生效按整笔写组与本口 CFG_DONE 位自清判 [参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:2028-2036、
     // 2347-2358]：先读本源的写组发布序号，再读 CFG_DONE；本口位已清，说明读之前发布的写组（寄存器与它的 CFG_DONE 都在
     // 发布之前写完）都已进了硬件，本口的锁存序号记成读到的发布序号。不读窗口的 MST 与 WIN_EN：同一缓冲连续两次呈现时
     // 地址分不出新旧一笔。写方（设扫描地址的 DDI，PASSIVE 的那几次经 RkgDispMpoRecSync）与本函数都在中断同步里，读到的
     // 待生效记录是完整的。
-    Commit = InterlockedCompareExchange(&Disp->MpoCommitSeq[Source], 0, 0);
+    Commit = InterlockedCompareExchange(&Disp->Plane.MpoCommitSeq[Source], 0, 0);
     if ((RkgDispVop2Read(Disp, RKG_DISP_VOP2_CFG_DONE) & RKG_DISP_VOP2_CFG_DONE_BIT(Port)) == 0) {
-      InterlockedExchange(&Disp->MpoLatchSeq[Source][Port], Commit);
+      InterlockedExchange(&Disp->Plane.MpoLatchSeq[Source][Port], Commit);
     }
   }
   {
@@ -320,19 +305,19 @@ RkgDispIsrVp0 (_Inout_ PRKG_DISP Disp)
     return TRUE;
   }
   RkgVopMmuIrqFrame();                             // 目标 2 单独出帧时这是唯一的一帧起点，计数与风暴恢复都靠它
-  if (Disp->DpAppliedValid == 0) {
+  if (Disp->DpTgt.DpAppliedValid == 0) {
     return TRUE;                                 // 清掉待机前后留下的位，不再记账
   }
-  InterlockedIncrement((volatile LONG *)&Disp->IsrCount);
+  InterlockedIncrement((volatile LONG *)&Disp->Irq.IsrCount);
   // 目标 2 的帧时刻与帧长（100 ns 的中断时间）：与两个口同一个口径，GetScanLine 按目标 2 取这一份估算扫描行。
   {
     ULONG64 Stamp;
     ULONG64 Now = KeQueryInterruptTimePrecise(&Stamp);
-    ULONG64 Prev = (ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->PortVsync100ns[RKG_DISP_TGT_DP],
+    ULONG64 Prev = (ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->Irq.PortVsync100ns[RKG_DISP_TGT_DP],
                                                  (LONG64)Now);
 
     if (Prev != 0 && Now > Prev) {
-      InterlockedExchange64((volatile LONG64 *)&Disp->PortPeriod100ns[RKG_DISP_TGT_DP], (LONG64)(Now - Prev));
+      InterlockedExchange64((volatile LONG64 *)&Disp->Irq.PortPeriod100ns[RKG_DISP_TGT_DP], (LONG64)(Now - Prev));
     }
   }
   // 目标 2 的帧开始行（VP0 的 dsp_vcnt）：与两个口同一个口径，比较行从这一行往前推。
@@ -351,10 +336,10 @@ RkgDispIsrVp0 (_Inout_ PRKG_DISP Disp)
   }
   Source = Disp->Tgt[RKG_DISP_TGT_DP].Feed;
   if (Source < RKG_DISP_SRC_COUNT) {
-    InterlockedOr((volatile LONG *)&Disp->IsrPending, (LONG)RKG_DISP_PEND_TARGET2);
-    Commit = InterlockedCompareExchange(&Disp->MpoCommitSeq[Source], 0, 0);
+    InterlockedOr((volatile LONG *)&Disp->Irq.IsrPending, (LONG)RKG_DISP_PEND_TARGET2);
+    Commit = InterlockedCompareExchange(&Disp->Plane.MpoCommitSeq[Source], 0, 0);
     if ((RkgDispVop2Read(Disp, RKG_DISP_VOP2_CFG_DONE) & RKG_DISP_VOP2_CFG_DONE_VP0_BIT) == 0) {
-      InterlockedExchange(&Disp->MpoLatchDp[Source], Commit);
+      InterlockedExchange(&Disp->Plane.MpoLatchDp[Source], Commit);
     }
   }
   {
@@ -383,7 +368,7 @@ RkgDispIrqSetup (_In_opt_ PGPU_DEVICE Dev, _Out_ PRKG_DISP *DispOut)
 }
 
 // ---- 中断使能：镜像与三个 VP 的 INT_EN ----
-// Disp->IrqEnable 记全局 CRTC_VSYNC 开关（FS_FIELD 位）、"第二个口在运行"（RKG_DISP_IRQ_PORT1）、"目标 2 在运行"
+// Disp->Irq.IrqEnable 记全局 CRTC_VSYNC 开关（FS_FIELD 位）、"第二个口在运行"（RKG_DISP_IRQ_PORT1）、"目标 2 在运行"
 // （RKG_DISP_TGT_BIT_DP）与每目标的"行标志 1 在跑"（RKG_DISP_IRQ_LINE1，周期帧通知），是三个 VP INT_EN 的唯一依据。
 // 四个改动方（初始化、恢复重设、RkgDispIrqPort1、ControlInterrupt）与周期帧通知的建毁都在 Disp->Lock 内先改镜像，
 // 再经
@@ -403,7 +388,7 @@ RkgDispIrqSetup (_In_opt_ PGPU_DEVICE Dev, _Out_ PRKG_DISP *DispOut)
 static VOID
 RkgDispIrqVp0Reconcile (_Inout_ PRKG_DISP Disp)
 {
-  ULONG   Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  ULONG   Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   BOOLEAN Want = ((RkgDispCalcIrqRearmPorts(Mirror) & RKG_DISP_TGT_BIT_DP) != 0u) ? TRUE : FALSE;
   BOOLEAN Cur = ((RkgDispVpRead(Disp, RKG_DISP_VP0, RKG_DISP_VP_INT_EN) & RKG_DISP_VOP2_INT_FS_FIELD) != 0u) ? TRUE
                                                                                                        : FALSE;
@@ -416,7 +401,7 @@ RkgDispIrqVp0Reconcile (_Inout_ PRKG_DISP Disp)
     RkgDispVpWrite(Disp, RKG_DISP_VP0, RKG_DISP_VP_INT_EN, RkgDispCalcIntEnable(RKG_DISP_VOP2_INT_FS_FIELD));
   } else {
     RkgDispVpWrite(Disp, RKG_DISP_VP0, RKG_DISP_VP_INT_EN, RkgDispCalcIntMask(RKG_DISP_VOP2_INT_FS_FIELD));
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET2);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET2);
   }
 }
 
@@ -547,7 +532,7 @@ RkgDispHwfqHoldWorker (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
   UNREFERENCED_PARAMETER(IoWorkItem);
   if (Disp != NULL) {
     RkgLockAcquire(&Disp->Lock);
-    Prev = Disp->IrqEnable;
+    Prev = Disp->Irq.IrqEnable;
     // 保持位只在系统关着 CRTC_VSYNC 时有意义：系统又打开时它没有用，与清它一起收敛。
     Want = (((Prev & RKG_DISP_VOP2_INT_FS_FIELD) == 0u) && (RkgDispHwfqQueueNonEmpty(Disp) != FALSE)) ? TRUE : FALSE;
     // 设备已经停止（销毁路径把 Dev->Disp 清空之后）：只清镜像的保持位，不写 INT_EN——中断已由停止路径屏蔽，
@@ -557,11 +542,11 @@ RkgDispHwfqHoldWorker (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
       Want = FALSE;
     }
     if (Want) {
-      (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_IRQ_HWFQ_HOLD);
+      (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_IRQ_HWFQ_HOLD);
     } else {
-      (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_HWFQ_HOLD);
+      (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_HWFQ_HOLD);
     }
-    New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+    New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
     if (Stopping == FALSE) {
       RkgDispIrqApply(Disp, Prev, New, En);
     } else {
@@ -603,7 +588,7 @@ RkgDispHwfqHoldSettle (_Inout_ PRKG_DISP Disp)
   BOOLEAN NonEmpty;
   BOOLEAN Hold;
 
-  Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   if ((Mirror & RKG_DISP_VOP2_INT_FS_FIELD) != 0u) {
     return;
   }
@@ -687,13 +672,13 @@ RkgDispIsrSys (_Inout_ PRKG_DISP Disp)
     St[n] = RkgDispVop2Read(Disp, RKG_DISP_VOP2_SYS_INT_STATUS(n));
     if (St[n] != 0) {
       RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_SYS_INT_CLR(n), RkgDispCalcIntClear(St[n]));
-      (VOID)InterlockedExchange(&Disp->BusErrStatus[n], (LONG)St[n]);
+      (VOID)InterlockedExchange(&Disp->Irq.BusErrStatus[n], (LONG)St[n]);
     }
   }
   Claim = RkgDispCalcSysIrqClaim(St[0], St[1]);
   for (n = 0; n < RKG_DISP_VOP2_SYS_INT_COUNT; n++) {
     if ((Claim & (1u << n)) != 0) {
-      (VOID)InterlockedIncrement(&Disp->BusErrCount[n]);
+      (VOID)InterlockedIncrement(&Disp->Irq.BusErrCount[n]);
     }
   }
   return (Claim != 0) ? TRUE : FALSE;
@@ -712,8 +697,8 @@ RkgDispIrqStateFill (_In_opt_ PRKG_DISP Disp, _Out_ RKG_DISP_IRQ_STATE *Out)
     return;
   }
   for (n = 0; n < RKG_DISP_VOP2_SYS_INT_COUNT; n++) {
-    Out->BusErr[n] = (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[n], 0, 0);
-    Out->BusErrStatus[n] = (ULONG)InterlockedCompareExchange(&Disp->BusErrStatus[n], 0, 0);
+    Out->BusErr[n] = (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[n], 0, 0);
+    Out->BusErrStatus[n] = (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrStatus[n], 0, 0);
   }
 }
 
@@ -722,17 +707,17 @@ RkgDispIrqStateFill (_In_opt_ PRKG_DISP Disp, _Out_ RKG_DISP_IRQ_STATE *Out)
 static VOID
 RkgDispDpcBusErrNote (_Inout_ PRKG_DISP Disp)
 {
-  ULONG Count0 = (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[0], 0, 0);
-  ULONG Count1 = (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[1], 0, 0);
+  ULONG Count0 = (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[0], 0, 0);
+  ULONG Count1 = (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[1], 0, 0);
 
-  if (Disp->BusErrLogged != 0 || (Count0 | Count1) == 0) {
+  if (Disp->Irq.BusErrLogged != 0 || (Count0 | Count1) == 0) {
     return;
   }
-  Disp->BusErrLogged = 1;
+  Disp->Irq.BusErrLogged = 1;
   GpuLog('W', RKG_DISP_LOG_IRQ " vop2 bus error (BUS_ERRPR): SYS0 %lu time(s) status 0x%08x, SYS1 %lu time(s) status "
          "0x%08x; the vop2 reported an AXI error while fetching or writing a buffer (logged once, later ones only "
-         "counted)", Count0, (ULONG)InterlockedCompareExchange(&Disp->BusErrStatus[0], 0, 0), Count1,
-         (ULONG)InterlockedCompareExchange(&Disp->BusErrStatus[1], 0, 0));
+         "counted)", Count0, (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrStatus[0], 0, 0), Count1,
+         (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrStatus[1], 0, 0));
 }
 
 // 设备启动时的初始化。PASSIVE（StartDevice 成功后）；自己持 Disp->Lock。
@@ -763,9 +748,9 @@ RkgDispIrqInit (_Inout_ PGPU_DEVICE Dev)
 
   RkgLockAcquire(&Disp->Lock);
   RkgDispIrqReset(Disp, Sys);
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   Bits = RkgDispCalcIrqInitEnable(Prev);
-  (VOID)InterlockedExchange((volatile LONG *)&Disp->IrqEnable, (LONG)Bits);
+  (VOID)InterlockedExchange((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)Bits);
   RkgDispIrqApply(Disp, 0u, Bits, En);
   RkgLockRelease(&Disp->Lock);
 
@@ -774,8 +759,8 @@ RkgDispIrqInit (_Inout_ PGPU_DEVICE Dev)
          "bus errors %lu/%lu); VP%u INT_EN 0x%08x, VP%u INT_EN 0x%08x, VP%u INT_EN 0x%08x (IrqEnable 0x%02x -> 0x%02x, "
          "GpuDisplay %lu, Vop2Irq %lu): %s", RKG_DISP_VOP2_INT_KNOWN, Sys[0], Sys[1], Sys[2], Sys[3],
          RkgDispCalcIntEnable(RKG_DISP_VOP2_SYS_INT_BUS_ERR),
-         (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[0], 0, 0),
-         (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[1], 0, 0), RkgDispPortHw[RKG_DISP_PORT0].Vp,
+         (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[0], 0, 0),
+         (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[1], 0, 0), RkgDispPortHw[RKG_DISP_PORT0].Vp,
          En[RKG_DISP_PORT0], RkgDispPortHw[RKG_DISP_PORT1].Vp, En[RKG_DISP_PORT1], RKG_DISP_VP0, En[RKG_DISP_TGT_DP],
          Prev, Bits, Disp->GpuDisplay, Disp->Vop2Irq,
          ((Bits & RKG_DISP_IRQ_PORT1) != 0) ? "second port was lit before init, its FS_FIELD request is kept"
@@ -803,7 +788,7 @@ RkgDispIrqRearm (_Inout_ PGPU_DEVICE Dev)
     return STATUS_SUCCESS;                       // 没有显示上下文：不访问寄存器、不记日志
   }
   if (Setup == RKG_DISP_IRQ_SETUP_NOT_MAPPED) {
-    GpuLog('W', RKG_DISP_LOG_IRQ " re-arm: VOP2 not mapped: INT_EN not written (IrqEnable 0x%02x)", Disp->IrqEnable);
+    GpuLog('W', RKG_DISP_LOG_IRQ " re-arm: VOP2 not mapped: INT_EN not written (IrqEnable 0x%02x)", Disp->Irq.IrqEnable);
     return STATUS_DEVICE_NOT_READY;
   }
 
@@ -811,7 +796,7 @@ RkgDispIrqRearm (_Inout_ PGPU_DEVICE Dev)
   RkgDispIrqReset(Disp, Sys);
   // 周期帧通知：S3/S4 之后 VOP2 的寄存器可能被复位，行标志 1 的比较行按当前帧开始行重写一遍，再按镜像打开中断。
   RkgDispPfnRearmLines(Disp);
-  Mirror = Disp->IrqEnable;
+  Mirror = Disp->Irq.IrqEnable;
   Ports = RkgDispCalcIrqRearmPorts(Mirror);
   RkgDispIrqApply(Disp, 0u, Mirror, En);
   RkgLockRelease(&Disp->Lock);
@@ -820,8 +805,8 @@ RkgDispIrqRearm (_Inout_ PGPU_DEVICE Dev)
          "STATUS 0x%08x, SYS1 INT_EN 0x%08x STATUS 0x%08x before masking, then BUS_ERRPR enabled (bus errors %lu/%lu); "
          "IrqEnable 0x%02x kept; VP%u INT_EN 0x%08x, VP%u INT_EN 0x%08x, VP%u INT_EN 0x%08x: %s",
          RKG_DISP_VOP2_INT_KNOWN, Sys[0], Sys[1], Sys[2], Sys[3],
-         (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[0], 0, 0),
-         (ULONG)InterlockedCompareExchange(&Disp->BusErrCount[1], 0, 0), Mirror,
+         (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[0], 0, 0),
+         (ULONG)InterlockedCompareExchange(&Disp->Irq.BusErrCount[1], 0, 0), Mirror,
          RkgDispPortHw[RKG_DISP_PORT0].Vp, En[RKG_DISP_PORT0], RkgDispPortHw[RKG_DISP_PORT1].Vp, En[RKG_DISP_PORT1],
          RKG_DISP_VP0, En[RKG_DISP_TGT_DP],
          (Ports == 0u) ? "CRTC_VSYNC is off, every video port stays masked until ControlInterrupt enables it"
@@ -916,8 +901,8 @@ RkgDispDpcConfirmLog (_Inout_ PRKG_DISP Disp)
     Mask = Disp->Src[Source].TargetMask;
     Needed = RkgDispCalcFlipWriteTargets(Mask, Ready) & ~Off;
     Sig = ((Mask & 0xFu) << 12) | ((Ready & 0xFu) << 8) | ((Off & 0xFu) << 4) | (Needed & 0xFu);
-    if (Disp->FlipConfirmReported[Source] != Sig) {
-      Disp->FlipConfirmReported[Source] = Sig;
+    if (Disp->Irq.FlipConfirmReported[Source] != Sig) {
+      Disp->Irq.FlipConfirmReported[Source] = Sig;
       if (Mask != 0) {
         // 源不在拓扑里（位图 0）不写：没有翻页，也没有需要确认的口。
         GpuLog('I', RKG_DISP_LOG_FLIP " source %lu flip confirm: targets 0x%lx ready 0x%lx off 0x%lx confirm 0x%lx",
@@ -925,12 +910,12 @@ RkgDispDpcConfirmLog (_Inout_ PRKG_DISP Disp)
       }
     }
     if (Mask == 0u) {
-      Disp->SrcVsyncReported[Source] = 0u;
+      Disp->Port0.SrcVsyncReported[Source] = 0u;
       continue;
     }
     VsyncSig = 0x80000000u | ((Mask & 0xFu) << 8) | ((Needed & 0xFu) << 4) | ((ActiveScan != 0u) ? 1u : 0u);
-    if (Disp->SrcVsyncReported[Source] != VsyncSig) {
-      Disp->SrcVsyncReported[Source] = VsyncSig;
+    if (Disp->Port0.SrcVsyncReported[Source] != VsyncSig) {
+      Disp->Port0.SrcVsyncReported[Source] = VsyncSig;
       GpuLog('I', RKG_DISP_LOG_IRQ " source %lu vsync provider: %s (targets 0x%lx, ready 0x%lx, off 0x%lx)",
              Source, RkgDispSrcVsyncProviderName(Needed, ActiveScan), Mask, Ready, Off);
     }
@@ -970,7 +955,7 @@ RkgDispDpcReportTarget (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ UL
   }
   Mask = Disp->Src[Source].TargetMask;
   if ((Mask & RKG_DISP_PORT_BIT(Target)) == 0) {
-    Disp->VsyncReported[Target] = 0;             // 目标不在拓扑里：复位签名，回到拓扑时再记一行
+    Disp->Irq.VsyncReported[Target] = 0;             // 目标不在拓扑里：复位签名，回到拓扑时再记一行
     return;
   }
   Hdmi = (RkgDispCalcTgtIsHdmiPort(Target) != 0u) ? TRUE : FALSE;
@@ -981,7 +966,7 @@ RkgDispDpcReportTarget (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ UL
     RkgDispIrqAllTargetMasks(Disp, &Mask0, &Mask1);
     Off = RkgDispCalcVsyncOffTargets(RkgDispIrqPowerOffMask(Disp), Mask0, Mask1, RkgDispReadyMask(Disp));
     if ((Off & RKG_DISP_PORT_BIT(Target)) != 0) {
-      Disp->VsyncReported[Target] = 0;           // 关着的目标由 RkgDispDpcReportOff 代报（含目标 2）
+      Disp->Irq.VsyncReported[Target] = 0;           // 关着的目标由 RkgDispDpcReportOff 代报（含目标 2）
       return;
     }
   }
@@ -993,8 +978,8 @@ RkgDispDpcReportTarget (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ UL
   Sig = Source | (Port << 1) | ((Mask & (RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1) |
                                           RKG_DISP_TGT_BIT_DP))
                                 << 2);
-  if (Disp->VsyncReported[Target] != Sig) {
-    Disp->VsyncReported[Target] = Sig;
+  if (Disp->Irq.VsyncReported[Target] != Sig) {
+    Disp->Irq.VsyncReported[Target] = Sig;
     if (Hdmi) {
       GpuLog('I', RKG_DISP_LOG_IRQ " target %lu vsync from port %lu source %lu target mask 0x%lx", Target, Port, Source,
              Mask);
@@ -1008,7 +993,7 @@ RkgDispDpcReportTarget (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ UL
     RkgDispScanReadTornNote(Source, Target, "vsync");
     return;
   }
-  Kind = RkgDispCalcVsyncKindEx((uint32_t)Disp->MpoCapsOn, Scan.Id[0],
+  Kind = RkgDispCalcVsyncKindEx((uint32_t)Disp->Plane.MpoCapsOn, Scan.Id[0],
                               (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPa, 0, 0),
                               (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPresentId, 0, 0),
                               (RkgDispHwfqDeclared(Disp) != FALSE) ? 1u : 0u,
@@ -1033,7 +1018,7 @@ RkgDispDpcReportTarget (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ UL
   }
   // 一次上报记一条事件，目标数 1、扫描地址与这张 CRTC_VSYNC 一致。DPC 里只写事件，不做别的。
   RkgEtwFlipDone(Source, 1, ScanPa,
-                 (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->VsyncCount, 0, 0));
+                 (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Irq.VsyncCount, 0, 0));
 }
 
 // 关着或未扫描出帧的目标的完成上报，含两类原因：PortPowerOff 非 0（显示器电源关停）；或在某个源的 TargetMask 里而本口未在
@@ -1067,8 +1052,8 @@ RkgDispDpcReportOff (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ LONG 
 
   RkgDispIrqAllTargetMasks(Disp, &Mask0, &Mask1);
   Off = RkgDispCalcVsyncOffTargets(PowerOff, Mask0, Mask1, Ready);
-  if (Off != Disp->OffReported) {
-    Disp->OffReported = Off;
+  if (Off != Disp->Irq.OffReported) {
+    Disp->Irq.OffReported = Off;
     GpuLog('I', RKG_DISP_LOG_IRQ " vsync off-report targets 0x%lx: target 0 %s (source %lu), target 1 %s (source %lu); "
            "off reports 0 %lu, 1 %lu", Off,
            ((Off & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0) ?
@@ -1077,8 +1062,8 @@ RkgDispDpcReportOff (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ LONG 
            ((Off & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0) ?
              ((PowerOff & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0 ? "powered off" : "port not ready") : "-",
            Disp->Tgt[RKG_DISP_PORT1].Feed,
-           (ULONG)InterlockedCompareExchange(&Disp->OffReports[RKG_DISP_PORT0], 0, 0),
-           (ULONG)InterlockedCompareExchange(&Disp->OffReports[RKG_DISP_PORT1], 0, 0));
+           (ULONG)InterlockedCompareExchange(&Disp->Mon.OffReports[RKG_DISP_PORT0], 0, 0),
+           (ULONG)InterlockedCompareExchange(&Disp->Mon.OffReports[RKG_DISP_PORT1], 0, 0));
   }
   Count = RkgDispCalcVsyncTargets(Off, Targets, RKG_DISP_TGT_COUNT);
   for (i = 0; i < Count; i++) {
@@ -1098,7 +1083,7 @@ RkgDispDpcReportOff (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ LONG 
       continue;
     }
     ScanPa = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Src->ScanPa, 0, 0);
-    Kind = RkgDispCalcVsyncKindEx((uint32_t)Disp->MpoCapsOn, Scan.Id[0], 0u, 0u,
+    Kind = RkgDispCalcVsyncKindEx((uint32_t)Disp->Plane.MpoCapsOn, Scan.Id[0], 0u, 0u,
                                 (RkgDispHwfqDeclared(Disp) != FALSE) ? 1u : 0u,
                                 (RkgDispHwfqLogBufAny(Disp, Feed) != FALSE) ? 1u : 0u);
     if (RkgDispCalcOffTargetReportable(Kind, ScanPa,
@@ -1117,13 +1102,13 @@ RkgDispDpcReportOff (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ LONG 
     if (Notify != FALSE) {
       (VOID)RkgNotifyInterrupt(Dev, &Data);
     }
-    TotalOff = InterlockedIncrement(&Disp->OffReports[Target]);
+    TotalOff = InterlockedIncrement(&Disp->Mon.OffReports[Target]);
     if (Synth) {
-      TotalSynth = InterlockedIncrement(&Disp->OffSynthReports[Target]);
+      TotalSynth = InterlockedIncrement(&Disp->Port0.OffSynthReports[Target]);
     }
     // 按（原因：关停 / 未扫描出帧）×（方式：其他扫描口代报 / 无扫描口合成 DPC）分 4 位去重，每种组合首次输出一行，此后仅计数。
     SeenBit = (((PowerOff & RKG_DISP_PORT_BIT(Target)) != 0u) ? 1u : 0u) | (Synth ? 2u : 0u);
-    OldSeen = InterlockedOr(&Disp->OffReportSeen[Target], (LONG)(1u << SeenBit));
+    OldSeen = InterlockedOr(&Disp->Port0.OffReportSeen[Target], (LONG)(1u << SeenBit));
     if ((OldSeen & (LONG)(1u << SeenBit)) == 0) {
       PCSTR Via = Synth ? "synthetic dpc (no scanning port)"
                         : (((Pending & RKG_DISP_PEND_TARGET1) != 0) ? "port 1 vsync"
@@ -1172,12 +1157,12 @@ RkgDispDpc (_Inout_ PGPU_DEVICE Dev)
     // 走到，只有目标 2 一个源时由源 2 的第一次翻页打开（RkgDispIrqVp0OnDemand），两边结论相同。
     RkgDispIrqVp0OnDemand(Disp);
   }
-  Pending = InterlockedExchange((volatile LONG *)&Disp->IsrPending, 0);
+  Pending = InterlockedExchange((volatile LONG *)&Disp->Irq.IsrPending, 0);
   if ((Pending & (RKG_DISP_PEND_TARGET0 | RKG_DISP_PEND_TARGET1 | RKG_DISP_PEND_TARGET2 |
                   RKG_DISP_PEND_OFF_SYNTH)) == 0) {
     return;
   }
-  if (Disp->GpuDisplay == 0 || (Disp->IrqEnable & RKG_DISP_VOP2_INT_FS_FIELD) == 0) {
+  if (Disp->GpuDisplay == 0 || (Disp->Irq.IrqEnable & RKG_DISP_VOP2_INT_FS_FIELD) == 0) {
     return;
   }
 
@@ -1211,10 +1196,10 @@ RkgDispIrqVp0OnDemandSync (_In_ PVOID Ctx)
   PRKG_DISP Disp = (PRKG_DISP)Ctx;
 
   // 先改镜像：Want 只看改后的镜像，改与写之间进来的 DPC 与 ControlInterrupt 按同一个结论判。
-  if (Disp->DpAppliedValid != 0) {
-    (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_TGT_BIT_DP);
+  if (Disp->DpTgt.DpAppliedValid != 0) {
+    (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_TGT_BIT_DP);
   } else {
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(ULONG)RKG_DISP_TGT_BIT_DP);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(ULONG)RKG_DISP_TGT_BIT_DP);
   }
   RkgDispIrqVp0Reconcile(Disp);
   return TRUE;
@@ -1243,17 +1228,17 @@ RkgDispIrqPort1 (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN Enable)
     return;
   }
   RkgLockAcquire(&Disp->Lock);
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   if (Enable) {
-    (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_IRQ_PORT1);
+    (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_IRQ_PORT1);
   } else {
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_PORT1);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_PORT1);
   }
-  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   RkgDispIrqApply(Disp, Prev, New, En);
   if (!Enable) {
     // VP1 屏蔽之后把目标 1 还没报的待报位丢掉，DPC 不会用待机前的待报位再报目标 1。
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET1);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET1);
   }
   RkgLockRelease(&Disp->Lock);
 
@@ -1294,20 +1279,20 @@ RkgDispControlInterrupt (IN_CONST_HANDLE hAdapter, IN_CONST_DXGK_INTERRUPT_TYPE 
   }
 
   RkgLockAcquire(&Disp->Lock);
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   if (EnableInterrupt) {
-    (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_VOP2_INT_FS_FIELD);
+    (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_VOP2_INT_FS_FIELD);
     // 系统重新打开 CRTC_VSYNC：保持位不再需要（类型 18 的上报已由 FS_FIELD 控制），与清全局位一起撤掉。
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_HWFQ_HOLD);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(ULONG)RKG_DISP_IRQ_HWFQ_HOLD);
   } else {
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(ULONG)RKG_DISP_VOP2_INT_FS_FIELD);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(ULONG)RKG_DISP_VOP2_INT_FS_FIELD);
     // 关掉 CRTC_VSYNC 而队列还有待回放的项：帧开始（场）中断保持打开，ISR 继续按目标时刻回放，队列空了再由
     // RkgDispHwfqHoldSettle 排的工作项撤掉。队列的读只取原子 Count。
     if (RkgDispHwfqQueueNonEmpty(Disp) != FALSE) {
-      (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_IRQ_HWFQ_HOLD);
+      (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_IRQ_HWFQ_HOLD);
     }
   }
-  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   RkgDispIrqApply(Disp, Prev, New, En);
   RkgLockRelease(&Disp->Lock);
 

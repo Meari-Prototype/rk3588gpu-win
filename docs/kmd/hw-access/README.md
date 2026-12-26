@@ -56,7 +56,7 @@ paths: []
 
 | 规则 | 内容 |
 |---|---|
-| 加锁层次 | `CtlLock` 串行化上电、复位、拆除、固件操作；`HwGate` 在它之下，共享给读写寄存器的操作线程，独占给复位与停引擎 |
+| 加锁层次 | `CtlLock` 串行化上电、复位、拆除、固件操作；`HwGate` 在它之下，共享给读写寄存器的操作线程，独占给复位与停引擎；全序见 `driver/wddmif.h` 第 10 节；原型在头里的 `*Locked` 函数入口用 `RkgLockAssertHeld` 核调用方持锁 |
 | IRQL | 上电、复位、清缓存、L2 上下电、等待在 `PASSIVE`；ISR 在 `DIRQL` 只读状态、清源、记位；DPC 在 `DISPATCH` 分派 |
 | 不访问寄存器 | `HwOn` 为假或 `HwState` 为 `BROKEN` 时不读 GPU 窗口；PMU 与 CRU 是常开域，随时可读 |
 | 先清源再触发 | 触发硬件之前先清自己要等的位与 `IrqEvent`，否则 DPC 晚到的位会被当成这次的结果 |

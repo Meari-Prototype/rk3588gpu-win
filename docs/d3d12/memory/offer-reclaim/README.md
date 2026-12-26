@@ -8,10 +8,12 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_heap.h
   - mesa:src/panfrost/d3d12/d3d12_resource.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
   - mesa:src/panfrost/d3d12/d3d12_device_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_memory_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_memory.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_memory.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.h
   - mesa:src/panfrost/d3d12/tests/d3d12_residency_test.c
@@ -43,8 +45,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_memory_area.c` | 填表的 memory 一区：把两个入口装进设备核心表 |
 | mesa 的 `src/panfrost/d3d12/d3d12_heap.c`、`d3d12_heap.h` | 堆的映射计数与已让出标记；`pfnMapHeap` 对已让出的堆回 `E_INVALIDARG` |
 | mesa 的 `src/panfrost/d3d12/d3d12_resource.c`、`d3d12_resource.h` | 缓冲对象与所在堆（`d3d12_resource_heap`） |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h`、`d3d12_device_panvk.c`、`d3d12_memory_panvk.c` | 后端表的让出与收回两项及其 PanVK 实现 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12_memory.c`、`panvk_d3d12.h` | `panvk_d3d12_internal_memory_offer` 与 `..._reclaim`：把内存对象的 BO 状态转给 kmod |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h`、`d3d12_device_panvk.c`、`d3d12_memory_panvk.c` | 后端表的让出与收回两项（主表，分节头 `d3d12_device_backend.h` 由 `d3d12_device.h` 在原位置包含）及其 PanVK 实现 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_memory.c`、`panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_memory.h`） | `panvk_d3d12_internal_memory_offer` 与 `..._reclaim`：把内存对象的 BO 状态转给 kmod |
 | mesa 的 `src/panfrost/lib/kmod/pan_wddm_kmod.c`、`pan_wddm_kmod.h` | `pan_wddm_kmod_bo_mark_offered` 与 `pan_wddm_kmod_bo_mark_reclaimed`：只改 BO 状态，不调传输层 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_residency_test.c` | 两个入口的单测（`D12-MEM-RES (object)`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_rt.c`、`.h`、`d3d12_fake_backend.c`、`.h` | 假运行时的让出与收回回调、假后端的让出与收回记录 |

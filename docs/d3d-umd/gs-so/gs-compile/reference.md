@@ -10,10 +10,10 @@
 | `CreateGeometryShaderWithStreamOutput` | 同上，另外收下流输出声明。代码在 `Shader.cpp` |
 | `GsSetShader` | 绑定时只记 CSO；驱动没有几何着色器阶段时忽略。代码在 `Shader.cpp` |
 | `panfrost_create_gs_state` | 拆分、编译四段程序，判定失败。 |
-| `panfrost_gs_draw_vbo` | 有几何着色器的绘制的入口。代码在 `pan_cmdstream.c` |
+| `panfrost_gs_draw_vbo` | 有几何着色器的绘制的入口。代码在 `pan_cmdstream_gs.c` |
 | `pan_sidefx_route` | 纯函数：顶点阶段走硬件还是绑内部直通几何着色器。代码在 `pan_sidefx.h`，`panfrost_draw_vbo` 每次绘制调用 |
 | `panfrost_gs_passthrough_state` | 取（第一次用到时建）按（顶点着色器、分解后的图元）缓存的那份直通几何着色器。代码在 `pan_gs.c` |
-| `panfrost_gs_passthrough_draw` | 绑直通几何着色器、走 `panfrost_gs_draw_vbo`、解绑并恢复几何阶段的脏位。代码在 `pan_cmdstream.c` |
+| `panfrost_gs_passthrough_draw` | 绑直通几何着色器、走 `panfrost_gs_draw_vbo`（`pan_cmdstream_gs.c`）、解绑并恢复几何阶段的脏位。代码在 `pan_cmdstream.c` |
 
 ## 能力位
 

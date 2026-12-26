@@ -6,8 +6,9 @@
 //
 // 为什么要有它：重活挂住时，系统 5 s TDR 比驱动的 5 s 作业超时早到 20～56 ms（上板读数），submit.c 的
 // RkgSchedTimeoutDiagLocked 一次都没来得及写，卡在哪一条命令流、卡在哪一片在驱动侧没有记录。
-// 这里在系统 TDR 的入口（ddi.c 的 RkgDxgkResetEngine，受害组被终止之前）把每条在飞队列的簿记抄一遍：
-// 距上次进展多久、在槽时间怎么构成、在途 seqno 的范围与首笔作业在环里的区间、环的取出与写入点、CS 的阻塞原因。
+// 这里在系统 TDR 的入口（engreset.c 的 RkgEngineResetRun，ResetEngine 与 ResetHwEngine 共用；受害组被终止之前）
+// 把每条在飞队列的簿记抄一遍：距上次进展多久、在槽时间怎么构成、在途 seqno 的范围与首笔作业在环里的区间、环的取出与
+// 写入点、CS 的阻塞原因。
 //
 // "哪一片"怎么读：CS 号 + 首笔在途 seqno。深递归的派发按片提交（上板读数：一条队列交了 226 笔、完成 164 笔
 // 后不再前进），首笔在途 seqno 就是卡住的那一片，笔数差就是它后面还有几片没跑。
@@ -23,6 +24,6 @@
 #define RKG_JTDIAG_FULL_ROUNDS  4u    // 每次开机写全表的轮数（之后只计数）：一次上板最多几次 TDR
 #define RKG_JTDIAG_QUEUE_ROWS   24u   // 每轮写出的队列行上限（一个引擎 8 个槽 × 6 条队列也装得下）
 
-// 调用方持 SchedLock（ddi.c 的复位入口本来就持着），本函数不取锁、不等待；PASSIVE。
+// 调用方持 SchedLock（engreset.c 的复位核心本来就持着），本函数不取锁、不等待；PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL)
 VOID RkgJtDiagDumpLocked(_In_ PRKG_ENGINE Eng, _In_z_ PCSTR Why);

@@ -3,13 +3,14 @@ id: D11-PIPE-INDIR
 title: 间接绘制
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Draw.cpp
-  - mesa:src/gallium/frontends/d3d10umd/IndirectDrawPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/IndirectDrawPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/IndirectDrawPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/IndirectDrawPolicy_test.cpp
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_index_range.h
-  - mesa:src/gallium/frontends/d3d10umd/UavCounterPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavCounterPolicy.h
 ---
 # 间接绘制
 

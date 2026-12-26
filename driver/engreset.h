@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 编译约束同 logring.h：不引用 ntddk.h / rk3588gpu.h，内核（ddi.c）与主机单测（test/hosttest_core.c）编同一份；
+// 编译约束同 logring.h：不引用 ntddk.h / rk3588gpu.h，内核（engreset.c）与主机单测（test/hosttest_core.c）编同一份；
 // 定宽整数取 rk3588gpu_wddm.h 的双模式定义。
 // 输入是调用方在 SchedLock、RetireLock 下取的快照，这里只做判定：不访问锁、不读写寄存器、不解引用指针。
 #pragma once
@@ -99,7 +99,7 @@ typedef struct _RKG_ER_INPUT {
   // 引擎复位只看退役表会判成"没有未完成包"；这里由调用方按组把它补进 Entries（每组建一项）。
   uint32_t  HwInFlight;   // 补进 Entries 的硬件调度未完成组数（0 = 没有；非 0 时不能按"最后提交 = 最后完成"判无事）
   // 这一笔之前，同一节点已经连续答过几次"没有未完成包"（RKG_ER_OK_NOTHING），中间没有新提交、没有终止过组。
-  // 调用方从 ddi.c 的连续计数读（提交类 DDI 收下新作业时清 0）；到 RKG_ER_NOTHING_STREAK_MAX 之后判 RKG_ER_FAIL_STUCK。
+  // 调用方从 engreset.c 的连续计数读（提交类 DDI 收下新作业时清 0）；到 RKG_ER_NOTHING_STREAK_MAX 之后判 RKG_ER_FAIL_STUCK。
   uint32_t  NothingStreak;
   uint32_t  EntryCount;   // 退役表项在前、保留项与硬件调度未完成项在后
   const RKG_ER_ENTRY *Entries;

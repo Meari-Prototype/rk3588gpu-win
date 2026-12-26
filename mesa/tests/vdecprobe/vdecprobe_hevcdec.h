@@ -52,12 +52,12 @@
  * 照常提交；提交回 0xC01E0200（系统已把设备置为出错）时记下设备出错，下一段开始之前由
  * VpSegmentDevice 重建设备，解码缓冲与私有表跟着重建。
  *
- * 本文件不是纯逻辑：它调用 vdecprobe.c 与 vdecprobe_dec.h 里的公用函数与常量
+ * 本文件不是纯逻辑：它调用 vdecprobe.c（含原位包含的 vdecprobe_kmt.h）与 vdecprobe_dec.h 里的公用函数与常量
  * （VpdBlockCreate、VpdFenceWait、VpdJobLine、VpdStateOk、VpdCrcUpdate、
  * VpdAfterDeviceFailure、VpdGuardCheck、VpdGuardFill、VpdReservation、VpSegmentDevice、
  * VidSubmit、VideoState、StepRead、Info、Test、VP_CMD_BYTES 等），因此只能由 vdecprobe.c
  * 在 vdecprobe_dec.h、vdecprobe_hevc.h 与 VpSegmentDevice 之后包含；-hevc 组的参数解析与
- * 分派在 vdecprobe.c 里。-file 的解码循环在 vdecprobe.c 的 RunHevcFile，因为它要用
+ * 分派在 vdecprobe.c 里。-file 的解码循环在 vdecprobe_filedec.h 的 RunHevcFile，因为它要用
  * vdecprobe_conffile.h 的建段结果与 VcfHevcPrepare，而本文件在那一份之前包含。程序不开
  * 窗口，屏幕上不绘制任何内容。
  */

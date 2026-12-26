@@ -617,6 +617,7 @@ RkgHeapPfLog (RKG_VM *Vm, PCSTR Tag, ULONG Nth, ULONG64 FaultVa)
 {
   RKG_HEAP_POOL *Pool;
   ULONG          Heaps = 0;
+  ULONG          Limit = (Vm->Eng->PfHeapAll != 0) ? RKG_HEAP_PF_CHUNKS_ALL : RKG_HEAP_PF_CHUNKS_MAX;   // Parameters\PfHeapAll
   ULONG          i;
 
   if (!NT_SUCCESS(RkgVmGetHeapPool(Vm, FALSE, &Pool))) {
@@ -648,7 +649,7 @@ RkgHeapPfLog (RKG_VM *Vm, PCSTR Tag, ULONG Nth, ULONG64 FaultVa)
            Heap->TargetInFlight, W[0], W[1], W[2], W[3], W[4], W[5], W[6], W[7]);
     // 表头是最早分出的块：初始块挂表尾、依次链到下一块，增长出的块也挂表尾（RkgHeapAllocChunk），所以按表序写就是
     // 从旧到新。块头第一个字是 next 的编码（块地址 | 块大小 >> 12，jobseq.h 的 JsHeapChunkEncode），解开写在原文之前
-    for (E = Heap->Chunks.Flink; E != &Heap->Chunks && Shown < RKG_HEAP_PF_CHUNKS_MAX; E = E->Flink, Shown++) {
+    for (E = Heap->Chunks.Flink; E != &Heap->Chunks && Shown < Limit; E = E->Flink, Shown++) {
       RKG_HEAP_CHUNK   *Chunk = CONTAINING_RECORD(E, RKG_HEAP_CHUNK, Link);
       volatile ULONG64 *Hdr = (volatile ULONG64 *)Chunk->Kbo->Cpu;
 
@@ -661,7 +662,7 @@ RkgHeapPfLog (RKG_VM *Vm, PCSTR Tag, ULONG Nth, ULONG64 FaultVa)
     }
     if (Heap->ChunkCount > Shown) {
       GpuLog('W', "%s #%lu heap %lu: %lu more chunk(s) not shown (at most %u per heap, vm %u)", Tag, Nth, i,
-             Heap->ChunkCount - Shown, RKG_HEAP_PF_CHUNKS_MAX, Vm->Id);
+             Heap->ChunkCount - Shown, Limit, Vm->Id);
     }
   }
   RkgLockRelease(&Pool->Lock);
@@ -669,4 +670,71 @@ RkgHeapPfLog (RKG_VM *Vm, PCSTR Tag, ULONG Nth, ULONG64 FaultVa)
     GpuLog('W', "%s #%lu heap: vm %u has a tiler heap pool without heaps (fault va %llx)", Tag, Nth, Vm->Id, FaultVa);
   }
   RkgHeapPoolPut(Pool);
+}
+
+// Polygon List 所在块的头尾（Parameters\PfHeapAll，增量渲染页错误的一次性探针）：看出错值来自刚交还的块还是写指针以外。
+// 找块的办法同 RkgHeapPfFind，读法与锁同 RkgHeapPfLog：持池锁拷出头尾各 RKG_HEAP_PF_EDGE_BYTES 字节，放锁后写行。
+_Use_decl_annotations_
+ULONG
+RkgHeapPfChunkEdges (RKG_VM *Vm, ULONG64 Va, ULONG Nth, ULONG Cs)
+{
+  RKG_HEAP_POOL *Pool;
+  ULONG64        Head[RKG_HEAP_PF_EDGE_BYTES / sizeof(ULONG64)];
+  ULONG64        Tail[RKG_HEAP_PF_EDGE_BYTES / sizeof(ULONG64)];
+  ULONG64        Base = 0;
+  ULONG          Size = 0;
+  BOOLEAN        Found = FALSE;
+  ULONG          Lines = 0;
+  ULONG          i;
+  ULONG          w;
+
+  if (!NT_SUCCESS(RkgVmGetHeapPool(Vm, FALSE, &Pool))) {
+    GpuLog('W', "pfdump #%lu cs%lu polygon list %llx: vm %u has no tiler heap pool", Nth, Cs, Va, Vm->Id);
+    return 1u;
+  }
+  RkgLockAcquire(&Pool->Lock);
+  for (i = 0; i < JS_HEAP_MAX_PER_POOL && !Found; i++) {
+    RKG_HEAP   *Heap = Pool->Heaps[i];
+    LIST_ENTRY *E;
+
+    if (Heap == NULL || Heap->ChunkSize < RKG_HEAP_PF_EDGE_BYTES) {
+      continue;
+    }
+    for (E = Heap->Chunks.Flink; E != &Heap->Chunks; E = E->Flink) {
+      RKG_HEAP_CHUNK   *Chunk = CONTAINING_RECORD(E, RKG_HEAP_CHUNK, Link);
+      volatile ULONG64 *Cpu = (volatile ULONG64 *)Chunk->Kbo->Cpu;
+      ULONG             TailWord = (Heap->ChunkSize - RKG_HEAP_PF_EDGE_BYTES) / (ULONG)sizeof(ULONG64);
+
+      if (Va < Chunk->Kbo->GpuVa || Va - Chunk->Kbo->GpuVa >= Heap->ChunkSize) {
+        continue;
+      }
+      for (w = 0; w < RTL_NUMBER_OF(Head); w++) {
+        Head[w] = Cpu[w];
+        Tail[w] = Cpu[TailWord + w];
+      }
+      Base = Chunk->Kbo->GpuVa;
+      Size = Heap->ChunkSize;
+      Found = TRUE;
+      break;
+    }
+  }
+  RkgLockRelease(&Pool->Lock);
+  RkgHeapPoolPut(Pool);
+  if (!Found) {
+    GpuLog('W', "pfdump #%lu cs%lu polygon list %llx: not in a tiler heap chunk of vm %u", Nth, Cs, Va, Vm->Id);
+    return 1u;
+  }
+  for (w = 0; w < RTL_NUMBER_OF(Head); w += 8u) {
+    GpuLog('W', "pfdump #%lu cs%lu polygon list %llx chunk %llx head +%lx: %016llx %016llx %016llx %016llx %016llx %016llx %016llx "
+           "%016llx", Nth, Cs, Va, Base, w * 8u, Head[w], Head[w + 1], Head[w + 2], Head[w + 3], Head[w + 4], Head[w + 5],
+           Head[w + 6], Head[w + 7]);
+    Lines++;
+  }
+  for (w = 0; w < RTL_NUMBER_OF(Tail); w += 8u) {
+    GpuLog('W', "pfdump #%lu cs%lu polygon list %llx chunk %llx tail +%lx: %016llx %016llx %016llx %016llx %016llx %016llx %016llx "
+           "%016llx", Nth, Cs, Va, Base, Size - RKG_HEAP_PF_EDGE_BYTES + w * 8u, Tail[w], Tail[w + 1], Tail[w + 2], Tail[w + 3],
+           Tail[w + 4], Tail[w + 5], Tail[w + 6], Tail[w + 7]);
+    Lines++;
+  }
+  return Lines;
 }

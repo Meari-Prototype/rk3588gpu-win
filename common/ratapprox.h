@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 使用方：HDPTX 锁相环小数分频的两组分数（driver/dispout_pll.c）、HDMI 输入音频时钟的小数分频（hdmirx/hrx_calc.h）。
+// 使用方：HDPTX 锁相环小数分频的两组分数（driver/dispout_pll.c）、HDMI 输入音频时钟的小数分频（hdmirx/hrx_calc.h），
+//   以及主机单测 test/disp/test_vop.c。
+//
+// 为什么放在 common/：GPU 内核驱动与 HDMI 输入采集驱动是两个独立的驱动，共用这一份；放在任何一方的目录里，
+//   另一方就要跨目录包含对方的头。本目录的规矩：只放纯头，不包含内核头，也不包含 driver/、hdmirx/ 等驱动目录的头；
+//   定宽整数（uint32_t、uint64_t）由包含方先备好。包含方按相对路径写 "../common/ratapprox.h"，不给编译命令加包含目录。
 //
 // 做法：在 Stern–Brocot 树上有界下降 [参考: R. L. Graham, D. E. Knuth, O. Patashnik, Concrete Mathematics,
 // 2nd ed., §4.5 "Relative Primality"]。树上相邻的两个分数 a/b < c/d 满足 c×b − a×d = 1，夹在它们之间的分数都能写成

@@ -20,6 +20,7 @@
 - `CreateProcess` 建进程对象与 VM 簿记；非系统进程在 `DxgkCbReserveGpuVirtualAddressRange` 中预留 256 MiB，`AllowUserModeMapping = 0`，起点由 VidMm 选。时机与大小口径见[预留区](../../../external/dxgkrnl/paging-segments.md#预留区)。
 - 预留成功后一次分 128 张 KMD 叶表；任一张失败则已分的全还，进程照建但没有 CSF 内核对象。
 - `DestroyProcess` 标进程魔数失效、清预留区的链接位、放进程持有的 VM 引用。它不立即释放叶表；叶表随 `RkgProcessRelease` 在 VM 最后一个引用释放时归还。
+- `DestroyProcess` 的编排在 `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（L4）：`paging.c` 的前半 `RkgPgDestroyBegin`（查句柄、计数、魔数失效、虚拟机进程的退出清理、链接位全清）→ 持 `PagingLock`：摘出活进程表（`paging.c` 的 `RkgPgProcLiveRemove`）→ 清本进程的视频作业（`vid_reset.c` 的 `RkgVidJobPurge`）→ 还影子页表（`vmmu.c` 的 `RkgVidShadRelease`）→ 放锁 → 拆 VM（`vm.c` 的 `RkgVmProcessDestroy`）。两段原型在 `driver/pgproc.h`。编排放在 L4 是因为 `ddi_misc.c` 向下调 `vid_reset.c`、`vmmu.c`、`vm.c`、`paging.c` 不成环，`paging.c` 因此不点名调视频、不包含 `video.h` 与 `vmmu.h`；"进程销毁通知"不进 `RKG_PG_HOOKS`，由编排直接调。普通进程的组在 `DestroyProcess` 之前已随上下文销毁，要在这里终止组的只有虚拟机进程：`RkgPvVmWorkerCleanup`、`RkgPvVmGuestTeardown` 留在 `paging.c` 的前半里，组终止照旧经 `RKG_PG_HOOKS.GroupsTerm`——它们与来宾快照、工作者进程锁、`RkgPvVmLifeAction` 的动作位交织，拆开要对外暴露 4 个函数的协议，留在原处逐字保住次序。
 - `SetRootPageTable` 经 `hContext → 设备 → 进程 → VM` 记根表物理地址与项数；DDI 来源优先。`Address.SegmentId != 0`、地址不对齐或越过 40 位时记一行 'W'，仍照记。
 - 根级（Level 3）UPDATE 执行完后，把目标表物理地址记为观察值；DDI 没给过根表时，观察值经 `RkgVmSetRoot` 落到 VM。
 - `GetRootPageTableSize` 返回 `NumberOfPte × 8`；4 级根表通常 4 KiB。
@@ -44,7 +45,7 @@
 - 记录尾（v2）：UPDATE 记录在 PTE 之后带 `{目标表物理地址, 锁令牌}`（16 字节，`RKG_PG_TAIL_UPDATE_BYTES`），COPY 记录带 `{目的表 PA, 源表 PA, 目的令牌, 源令牌}`（32 字节，`RKG_PG_TAIL_COPY_BYTES`）。物理地址取在锁页之后（同一次观测），两个宏在 `driver/wddmif.h`，记录格式与执行端共用一份定义。尾计入 `DataBytes`，`Flags` 置私有位 `RKG_PG_RF_PT_PA`。用途见"记录执行时的页表访问"。
 - `COPY_PAGE_TABLE_ENTRIES`：`RkgPgBuildCopy` 每个 range 一条记录，附加数据只有记录尾。生成时不读源表；同一分页包里前面的更新能在执行时影响这次拷贝。
 - `FLUSH_TLB`：`RkgPgBuildFlushTlb` 写一条记录，与前面的页表写保持顺序。
-- `MAP_APERTURE_SEGMENT` / `UNMAP_APERTURE_SEGMENT`：`RkgPgBuildAperture` 应答光圈段的映射与撤下，当场写 `vop_mmu` 页表。
+- `MAP_APERTURE_SEGMENT` / `UNMAP_APERTURE_SEGMENT`：经 `RKG_PG_HOOKS.Aperture` 交 `driver/dispout_core.c` 的 `RkgDispPagingAperture` 应答光圈段的映射与撤下，当场写 `vop_mmu` 页表。
 - `pDmaBuffer == NULL` 时生成函数当场调执行函数，分页进程页表初始化采用这条路径。
 - 没有私有数据区时也当场执行并记 'E'，避免分页一直等待。
 - `InitialUpdate` 只记日志，不改变执行路径。
@@ -55,7 +56,7 @@
 
 1. dxgkrnl 调 `DxgkDdiBuildPagingBuffer`（`RkgDxgkBuildPagingBuffer`），操作是 `DXGK_OPERATION_UPDATE_PAGE_TABLE`。
 2. `RkgPgBuildUpdate` 校验后写记录（写之前先锁住目标页表页）；`pDmaBuffer == NULL` 时当场执行。
-3. 分页包提交后，在分页锁下按令牌数遍历私有数据，逐条调 `RkgPagingExecute`：软件调度时在 `DdiSubmitCommandVirtual` 里；硬件调度时由 `driver/submit.c` 的 `RkgHwqRunPagingTable` 执行系统上下文硬件队列的提交（调度线程执行暂存的副本，或 PASSIVE 提交时当场执行）。
+3. 分页包提交后，在分页锁下按令牌数遍历私有数据，逐条调 `RkgPagingExecute`：软件调度时在 `DdiSubmitCommandVirtual` 里；硬件调度时由 `driver/hwq_exec.c` 的 `RkgHwqRunPagingTable` 执行系统上下文硬件队列的提交（调度线程执行暂存的副本，或 PASSIVE 提交时当场执行）。
 4. `RkgPagingExecute` 先核对记录携带的附加数据长度，再按 `Op` 分派到与立即路径共用的执行函数。
 5. `RkgPgExecUpdate` 逐项翻译并写入 64 位描述符（见"PTE 翻译与缓存清理"），然后执行 `dsb`、DC 清理和可选的 AS 刷新。
 6. 记录执行失败只记日志并继续后续记录。分页包不能失败，重放要求记录幂等，见[分页包](../../../external/dxgkrnl/paging-segments.md#分页包)。
@@ -86,11 +87,11 @@
 - 结束锁的判据：**同一令牌的这条记录以后还可能被执行吗**。还可能 → 不结束；不会了 → 结束（`RkgPgPtUnlock`：按令牌查，查不到即视为已结束，幂等）。按这条判据，结束锁的路径是：
   - 执行完、作废、被拒；
   - 生成时写不下的那一条（`RkgPgBuildUpdate` / `RkgPgBuildCopy` 返回 `INSUFFICIENT_DMA_BUFFER` 时，只有它没写进缓冲；已写进的随缓冲提交，见"记录的格式与写入口"）；
-  - `driver/ddi.c` 的重提交跳过（`RkgRetirePagingResubmit` 为真：这份已执行过，副本不会再执行）；
+  - `driver/ddi_submit.c` 的重提交跳过（`RkgRetirePagingResubmit` 为真：这份已执行过，副本不会再执行）；
   - `driver/submit.c` 的 `RkgJobFree`（系统上下文的私有命令表在队列拆除与复位窗口被丢弃）：硬件队列没有以同一份私有数据重提交的语义：私有数据 "will be freed upon the return from DxgkDdiSubmitCommandToHwQueue" `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-_dxgkarg_submitcommandtohwqueue.md:73]`，`Flags.Resubmission` 的文档只写了 `DXGKARG_SUBMITCOMMAND` 与 `DxgkDdiSubmitCommandVirtual` `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-_dxgk_submitcommandflags.md:103]`；整卡复位之前系统经 `VidSchiSimulateProgressFenceCompletion` 替已交的提交写进度栅栏、按完成收尾，不重交（[挂起与复位](../../hw-scheduling/suspend-reset/design.md) 设计表"升级前的收尾"一行）；
   - 设备停止与卸载（`RkgPagingPtLocksDrain`）：先按分页缓冲的批次结束"系统建了这份缓冲、之后没提交"的记录（`RkgPgPtEndBuiltBuffers`，见下一条），剩下的（取锁时没有缓冲归属的不该存在）才交给 'E' 行的最后一次核对；
   - **系统建了分页缓冲、没提交**：一把锁从取锁活到"这条记录不会再执行"，可能跨好几次生成调用——一份分页缓冲里的记录要到系统提交之后才执行。系统会把建好的缓冲留在手里、之后不再提交（开发板实测：每次设备停止都剩几百把锁，`locked − unlocked` = 288～570，而 `pg counts` 的 `records − executed` 恰好是它的两倍：每份缓冲里一条更新（带一把锁）与一条 `FLUSH_TLB`），这种缓冲里的记录永远不会执行，系统也没有回调告诉驱动。因此每份缓冲有一个批次号（`Dev->PgPtBatch`，换缓冲时 +1，见 `RkgPgPtBufferEnter`），设备停止时批次号更早的锁按这一条结束（'I' 行带条数与批次），停止时还开着的那一份照旧结束但记 'W'（系统仍可能提交它）。
-- 不结束锁的路径：`ddi.c` 与 `submit.c` 的两处遍历中断（记录长度不自洽时停下）。`RkgPagingDropRecords` 会停在同一条长度检查上，调用它实际是无操作；剩下的令牌由设备停止时的 `RkgPagingPtLocksDrain` 收回。各调用点的审计写在 `driver/paging.c` 第 2.9 节节首。丢弃路径统一走 `RkgPagingDropRecords`，导出与 IRQL 见 [reference.md](reference.md)。顺序固定：先 `RkgPgPtClose` 解映射，再 `RkgPgPtUnlock` 解锁（反了会用到已释放的 MDL）。
+- 不结束锁的路径：`ddi_submit.c` 的分页包遍历与 `hwq_exec.c` 的 `RkgHwqRunPagingTable` 两处遍历中断（记录长度不自洽时停下）。`RkgPagingDropRecords` 会停在同一条长度检查上，调用它实际是无操作；剩下的令牌由设备停止时的 `RkgPagingPtLocksDrain` 收回。各调用点的审计写在 `driver/paging.c` 第 2.9 节节首。丢弃路径统一走 `RkgPagingDropRecords`，导出与 IRQL 见 [reference.md](reference.md)。顺序固定：先 `RkgPgPtClose` 解映射，再 `RkgPgPtUnlock` 解锁（反了会用到已释放的 MDL）。
 - 锁不住时的退路（`RkgPgBuildUpdate` / `RkgPgBuildCopy`）：进入 DDI 时先观测一次目标页的物理地址（`RkgPgVaPa`），锁失败后再观测一次（`RkgPgPaStill`），两次数值相同才按立即路径当场写这一段（`Queued = FALSE`、令牌 0、不锁页），不同则这一段一项不写。取舍：
   - 不返回失败码：`DxgkDdiBuildPagingBuffer` 只列 `STATUS_SUCCESS`、`STATUS_GRAPHICS_ALLOCATION_BUSY`、`STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER` 三个返回码，没列出的失败码等于让这次分页操作失败，而分页失败在 VidMm 里是致命的（`0x113`/`0x119` 一类），比一条记录走退化路径更糟；
   - 也不用 `INSUFFICIENT_DMA_BUFFER` 逼系统换缓冲重调：重调时还是锁不住，只会空转；
@@ -112,11 +113,33 @@ AS 命令的等待时限、超时之后判 MMU 无响应与跳过规则见[进�
 
 ### DDI 入口与分派
 
-- `RkgDxgkBuildPagingBuffer` 按操作分派：页表类操作交给生成函数；光圈段的 `MAP_APERTURE_SEGMENT` 与 `UNMAP_APERTURE_SEGMENT` 交给 `RkgPgBuildAperture` 当场写 `vop_mmu` 页表并清整表（`UNMAP` 同时调用 `RkgDispUnmapScanCheck` 核对撤下区间是否与仍在出帧扫描的窗口相交，相交时输出一行 `W` 级诊断日志，见[光圈段与 vop_mmu 映射的设计](../scanout-segment/design.md#关窗锁存先于撤下映射与-unmap-在扫核对)）。
+- `RkgDxgkBuildPagingBuffer` 按操作分派：页表类操作交给生成函数；光圈段的 `MAP_APERTURE_SEGMENT` 与 `UNMAP_APERTURE_SEGMENT` 经 `RKG_PG_HOOKS.Aperture` 交给 `driver/dispout_core.c` 的 `RkgDispPagingAperture` 当场写 `vop_mmu` 页表并清整表（`UNMAP` 同时在同一文件里调用 `RkgDispUnmapScanCheck` 核对撤下区间是否与仍在出帧扫描的窗口相交，相交时输出一行 `W` 级诊断日志，见[光圈段与 vop_mmu 映射的设计](../scanout-segment/design.md#关窗锁存先于撤下映射与-unmap-在扫核对)）。
 - `NOTIFY_RESIDENCY` 只更新分配的驻留簿记，无硬件动作。
 - 其它操作记日志、计数，按空操作返回 `SUCCESS`。
 - 入口只回 `SUCCESS` 或 `STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER`；`Dev` 或参数为空时也回 `SUCCESS`，不给 dxgkrnl 致命失败码。
 - 每次调用计 DDI 与操作计数，末尾写一条 ETW 分页事件。
+
+### 调上层的表
+
+`driver/vm.c` 与 `driver/paging.c` 对调度、视频、显示与分配簿记的调用只经 `GPU_DEVICE.PgHooks` 指向的表 `RKG_PG_HOOKS`（`driver/pg_hooks.h`），不点名调用这些模块的函数，内存簇因此不进驱动的调用大环。表有 9 项，提供方的签名不变：
+
+| 项 | 提供方 | 调用点 |
+|---|---|---|
+| `ResetRequest` | `driver/reset.c` 的 `RkgResetRequest` | `driver/vm.c`：AS 命令超时（`GpuDevAsSendCmd`）、清缓存超时（`RkgFlushCaches`、`RkgAsOffFlushCb`）、AS0 页错误 |
+| `VmUnlinked` | `driver/group.c` 的 `RkgGroupVmUnlinked` | `RkgPgEvictHook`（预留区脱链前、该 VM 有组在槽时） |
+| `GroupsTerm` | `driver/group.c` 的 `RkgGroupsOfVmTerminate` | `RkgPvVmGuestTeardown`、`RkgPvVmWorkerCleanup`（虚拟机进程的组终止） |
+| `FenceRecExec` | `driver/hwq.c` 的 `RkgHwqFenceRecExecute` | `RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支 |
+| `VidShadSync` | `driver/vmmu.c` 的 `RkgVidShadHook` | `RkgPgExecUpdate`、`RkgPgExecCopy` |
+| `AperturePa` | `driver/vopmmu.c` 的 `RkgVopMmuAperturePa`（包 `RkgVopMmuAperturePte` 与三条原因串） | `RkgPgPtePa` 的段 1 分支 |
+| `Aperture` | `driver/dispout_core.c` 的 `RkgDispPagingAperture` | `RkgDxgkBuildPagingBuffer` 的 `MAP` / `UNMAP_APERTURE_SEGMENT` |
+| `AllocQuery` | `driver/alloc.c` 的 `RkgAllocQuery` | `RkgPgBuildUpdate` |
+| `AllocResidency` | `driver/alloc.c` 的 `RkgAllocNoteResidency` | `RkgDxgkBuildPagingBuffer` 的 `NOTIFY_RESIDENCY` |
+
+- 登记：`driver/device.c` 的 AddDevice 登记一份静态常量表 `kRkgPgHooks`，早于 `RkgEngineInit` 与交出设备上下文，设备生命期内不变；调用方不判表指针与表项为空。写法与 `driver/hw.c` 的 `RKG_IRQ_SINKS`（`driver/irq_sink.h`，见[中断](../../hw-access/interrupts/design.md)的"回调上层的表"）相同。
+- 不按域在 StartDevice 时登记：表里每一项本来就能在对应的域没有起来时安全调用，固定表与原来的点名调用逐字等价；按域登记要另做发布与撤回的同步，回归面大。
+- 表的内容不只视频影子同步与光圈：`driver/vm.c` 的排复位、组挂起与组终止、写栅栏执行端、分配查询与驻留簿记一并收进表。只切对调度、视频、显示的边而留下 `driver/alloc.c` 两项时，`paging.c → alloc.c` 仍把内存簇留在大环里。
+- 光圈应答放在 `driver/dispout_core.c`（它调的在扫窗口核对 `RkgDispUnmapScanCheck` 本来就在这个文件，改成文件内静态），不放 `driver/vopmmu.c`：放后者会多出 `dispout_core.c` 与 `vopmmu.c` 的一对互调。原型仍在 `driver/vopmmu.h`（不含内核头，`Dev`、`Args` 用 `void *`）。
+- 主机单测：`test_kmd_mem` 的 `pg-hooks-table` 核登记的 9 项，`pg-hooks-route` 把表临时换成记录表，经真实入口核各调用点到了表里（见[测试](testing.md)）。
 
 ## KMD-MEM-PT-XLAT PTE 翻译与缓存清理
 
@@ -127,7 +150,7 @@ AS 命令的等待时限、超时之后判 MMU 无响应与跳过规则见[进�
 - `Level >= 1` 写表描述符：`MCUPT_DESC_TABLE | PA`。
 - `Zero`、`LargePage`、`PageTablePageSize != 0` 或层级越界时写无效项并计 `bad`。
 - 段号只认 0、1；光圈段（段号 1）的页表项经光圈页表换算成物理页。
-- 段 0 的 `PageAddress` 按页帧号左移 12 位；段 1（光圈段）的 `PageAddress` 是光圈里的页地址，在 `RkgPgPtePa` 中经 `RkgVopMmuCalcApPteIova` 与 `RkgVopMmuAperturePte` 查光圈页表换算成底层物理页地址，这是全驱动唯一的取值口。换算只看 `vop_mmu` 页表在不在、不看就绪位（显示引擎复位期间就绪为 0 而表还在）；表项无效、指向哑页或页表未建时写无效项并计错，不按页帧号左移（那样得到的是光圈内偏移，会让 GPU 读写低端的任意物理内存）。
+- 段 0 的 `PageAddress` 按页帧号左移 12 位；段 1（光圈段）的 `PageAddress` 是光圈里的页地址，在 `RkgPgPtePa` 中经 `RKG_PG_HOOKS.AperturePa`（`RkgVopMmuAperturePa` → `RkgVopMmuCalcApPteIova` 与 `RkgVopMmuAperturePte`）查光圈页表换算成底层物理页地址，这是全驱动唯一的取值口。换算只看 `vop_mmu` 页表在不在、不看就绪位（显示引擎复位期间就绪为 0 而表还在）；表项无效、指向哑页或页表未建时写无效项并计错，不按页帧号左移（那样得到的是光圈内偏移，会让 GPU 读写低端的任意物理内存）。
 - 只读位来自 `DXGK_PTE.ReadOnly` 或 `DriverProtection` 的 `RKG_PROT_READONLY`；不可执行位同理。
 - 缓存只看 `RKG_PROT_UNCACHED`：缺省 GPU 缓存，置位才非缓存。
 - dxgkrnl 自有的叶页（`hAllocation == NULL` 且本批首项有效）一律映成 GPU 非缓存：fence 的 GPU 地址要按 I/O 一致映射，本平台不保证一致，进缓存会留旧值。
@@ -154,12 +177,12 @@ AS 命令的等待时限、超时之后判 MMU 无响应与跳过规则见[进�
 - 本版能做什么：把每条叶级更新指向的页选出来；归本驱动所有的页（`RkgPgOwn*` 那块自留区）真做缓存写回，其余（VidMm 的用户分配）只计数并写日志 —— 后者判别不了 GPU 读到的旧内容是否来自 CPU 缓存里该物理页的旧脏行，因为本驱动没有能锁住、能建映射的地址（下一节）。
 - 旧脏行这个假说本身：同一物理页曾有写回映射（清零或上一个使用者），改作写合并映射之前没有清理时，旧脏行被逐出会覆盖 CPU 经写合并映射写下的内容。判读见 [CPU 与 GPU 之间的一致性](../../../external/cpu-gpu-coherency.md) 第 7.2 节。开关打开与否都改变不了这件事。
 - 开关：服务 `Parameters` 下的 `CohFlushOnMap`（`REG_DWORD`），缺省 0 关闭，非 0 打开，设备启动时读一次，写法与登记见[注册表参考](../../diagnostics/registry/reference.md)。只供上板取证，性能测量时不打开。
-- GPU 分配的页经 `UPDATE_PAGE_TABLE` 映射进 GPU 页表。`MAP_APERTURE_SEGMENT` 只写显示控制器的 `vop_mmu`（`RkgPgBuildAperture`），不写 GPU 页表。因此选页放在 `UPDATE_PAGE_TABLE` 的执行处，而不是光圈段映射处。
+- GPU 分配的页经 `UPDATE_PAGE_TABLE` 映射进 GPU 页表。`MAP_APERTURE_SEGMENT` 只写显示控制器的 `vop_mmu`（`RkgDispPagingAperture`），不写 GPU 页表。因此选页放在 `UPDATE_PAGE_TABLE` 的执行处，而不是光圈段映射处。
 - 选页：叶级（Level 0）、有效、不带 `Repeat` 的项入选（`driver/pgcoh.h` 的 `RkgPgCohFlushPick`）。上级表项指向页表页，`Repeat` 记录是同一项填满一段，无效项不指向页，三者都不入选。换算不出物理地址的项另计，写表时它们仍然写成无效项。
 - 做法（本版）：`RkgPgCohFlush` 把入选项选出来；`RkgPgOwnMap` 能按物理地址换出块内 VA 的页属于自留区，这一批里只要有一页属于自留区，就调一次 `KeFlushIoBuffers(自留区的 MDL, FALSE, TRUE)`（CPU 写 → 设备读）把这些页的脏行一次写回；不属于自留区的页只计数。**不建 MDL、不建映射**：用的那份 MDL 与映射是自留区建立时的那一份。
 - 为什么不属于自留区的页仍然清不了：缓存维护的两个入口都按虚拟地址取内存 —— `KeFlushIoBuffers` 描述的内存由 MDL 给出、MDL 必须是锁住的（原文 "flushes the memory region described by an MDL from caches of all processors" `[参考: ext-src/ms-learn-dma-cache/nf-wdm-keflushiobuffers.md]`），`KeInvalidateRangeAllCaches` 直接要一个 VA；而记录里只有 PTE 的物理地址。按物理地址也换不出可用的 VA：`MmProbeAndLockPages` 要这些页的内核 VA，`MmGetVirtualForPhysical` 在 ARM64 上给的是用户进程地址，`MmCopyMemory` 能按物理地址读、没有按物理地址写的入口。
 - 以前的做法（已删）：按 PFN 手工填 MDL、借 `MDL_PAGES_LOCKED` 映射到系统空间再调 `KeFlushIoBuffers`。这些页是 VidMm 的用户分配、不是本驱动分配的页，Driver Verifier 按 `0xC4` 参数 `0x85`（`MmMapLockedPages called to map, but the caller hasn't locked down the MDL pages`）判违例，页在换算物理地址与建映射之间被回收时还是写已释放的页。归本驱动所有的页走的是另一条：页由 `MmAllocatePagesForMdlEx` 分配（页已锁）、映射只建一次，因此既清得了也不触犯这条规则。
-- 执行点：`RkgPgExecUpdate` 写页表项之前，有三条路径，都不持自旋锁：记录路径在提交线程、持 `PagingLock`；系统上下文硬件队列的分页命令表由 `driver/submit.c` 的 `RkgHwqRunPagingTable` 执行（调度线程，或 PASSIVE 时在提交调用线程当场执行），持 `SysRunLock` 与 `PagingLock`；立即路径在 `BuildPagingBuffer` 的调用线程。两把锁都是 `KMUTEX`，持锁时 IRQL 仍为 PASSIVE。选执行时而不选生成时：执行时更靠近 GPU 的首次访问。
+- 执行点：`RkgPgExecUpdate` 写页表项之前，有三条路径，都不持自旋锁：记录路径在提交线程、持 `PagingLock`；系统上下文硬件队列的分页命令表由 `driver/hwq_exec.c` 的 `RkgHwqRunPagingTable` 执行（调度线程，或 PASSIVE 时在提交调用线程当场执行），持 `SysRunLock` 与 `PagingLock`；立即路径在 `BuildPagingBuffer` 的调用线程。两把锁都是 `KMUTEX`，持锁时 IRQL 仍为 PASSIVE。选执行时而不选生成时：执行时更靠近 GPU 的首次访问。
 - 关闭时不调用、不计数、不写日志，执行路径与没有这个开关时相同。
 - 日志：
 
@@ -170,7 +193,7 @@ AS 命令的等待时限、超时之后判 MMU 无响应与跳过规则见[进�
 
 ### 进度栅栏页的映射属性
 
-- 本驱动不进这张表：`RkgPagingFenceMap` 不再为栅栏页建映射，只回拒绝原因（保持原签名，两个调用方 `driver/hwq.c` 的建队列与 `driver/submit.c` 的 `RkgHwqSysFenceResolve` 本来就把"没建成"当常态处理）。
+- 本驱动不进这张表：`RkgPagingFenceMap` 不再为栅栏页建映射，只回拒绝原因（保持原签名，两个调用方 `driver/hwq.c` 的建队列与 `driver/hwq_exec.c` 的 `RkgHwqSysFenceResolve` 本来就把"没建成"当常态处理）。
 - 这份映射买不到：栅栏页由系统为 monitored fence 分配，本驱动只有分页进程页表里的物理地址 —— `MmProbeAndLockPages` 要一个这些页的内核 VA（`MmGetVirtualForPhysical` 在 ARM64 上给的是用户进程地址），`MmCopyMemory` 能按物理地址读、没有按物理地址写的入口，本仓库的参考集里也没有按物理地址给普通内存建映射的依据（`MmAllocateMdlForIoSpace`、`MmMapIoSpaceEx` 都不在其中）。于是只剩"手工填 PFN + 借 `MDL_PAGES_LOCKED`"，Driver Verifier 按 `0xC4`/`0x85` 判违例、页被回收时还写已释放的页，也删掉了。
 - 写地址的两个来源照旧：本次提交给的（`DXGKARG_SUBMITCOMMAND` 的 `HwQueueProgressFenceCpuVirtualAddress`，分页包栅栏的两个地址）与建队列给的 CPU 映射（`DXGKARG_CREATEHWQUEUE` 的 `HwQueueProgressFenceCpuVirtualAddress`）。两者都没有时那条提交按 `RKG_HWQ_SYS_R_FENCE_VA` 拒绝，日志写明原因；系统上下文上建队列不给 CPU 映射 `[SDK: shared/d3dkmddi.h]`。
 - 本驱动不报原生栅栏，进度栅栏是系统建的普通 monitored fence `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-dxgkarg_createhwqueue.md:81]`。monitored fence 的 CPU 映射，原文 "mapped WB (cacheable) from the point of view of the CPU on platforms supporting I/O coherency, UC (uncached) on other platforms" `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/context-monitoring.md:28]`；开发板上每个硬件队列的进度栅栏都带 CPU 映射（建队列那一行的 `cpu <地址>`），所以这条拒绝路径没有在板上走到过。
@@ -259,7 +282,7 @@ W tdr: ResetEngine node 0 engine 0 -> STATUS_UNSUCCESSFUL (…)
 - `CreateProcess`、`DestroyProcess`、`SetRootPageTable`、`BuildPagingBuffer` 都是 PASSIVE；`RkgPagingExecute` 要求 PASSIVE。
 - 分页包在 `PagingLock` 下同步执行，同一时刻只有一个分页包写页表。
 - 页表锁的四个函数（`RkgPgPtLock`、`RkgPgPtOpen`、`RkgPgPtClose`、`RkgPgPtUnlock`）都 ≤ DISPATCH：`IoAllocateMdl` 与 `MmProbeAndLockPages` 对不分页地址、`MmMapLockedPagesSpecifyCache` 与 `MmUnmapLockedPages` 对系统映射都是这个上限。旁表的字段（含打开期间的 `Map`）一律在 `Dev->PgPtLock` 下读写，持有它时只碰表本身；映射本身在锁外建、解（会分配系统 PTE）。
-- 同一条令牌不会一边被执行、一边被丢弃：执行侧都在 `PagingLock` 下（`driver/ddi.c` 的分页包遍历、`driver/submit.c` 的 `RkgHwqRunPagingTable`）；丢弃侧只有 `ddi.c` 的重提交跳过（就在同一条 `PagingLock` 之内）、`submit.c` 的 `RkgJobFree`（只碰系统上下文的私有命令表，执行与拆除都持 `SysRunLock`，那份副本只有持锁的这一条路径碰）与设备停止之后的 `RkgPagingPtLocksDrain`（此时没有提交在执行）。
+- 同一条令牌不会一边被执行、一边被丢弃：执行侧都在 `PagingLock` 下（`driver/ddi_submit.c` 的分页包遍历、`driver/hwq_exec.c` 的 `RkgHwqRunPagingTable`）；丢弃侧只有 `ddi_submit.c` 的重提交跳过（就在同一条 `PagingLock` 之内）、`submit.c` 的 `RkgJobFree`（只碰系统上下文的私有命令表，执行与拆除都持 `SysRunLock`，那份副本只有持锁的这一条路径碰）与设备停止之后的 `RkgPagingPtLocksDrain`（此时没有提交在执行）。
 - 设备停止（`GpuShutdownTeardown`）与卸载（`RkgDxgkRemoveDevice`）各调一次 `RkgPagingPtLocksDrain`：在途计数 `Dev->PgPtInFlight` 不为零说明有记录没走到结束路径，写一行 'E' 带三个计数，再把旁表里剩下的逐项解锁、释放；为零时什么都不做。正常路径上一条记录都不剩。
 - `RkgPgExecUpdate` 不拿 `RKG_LOCK`。叶表物理地址在 `CreateProcess` 后只读，链接位是原子量。
 - 预留区 VA 分配器和 KMD 叶表 PTE 的写由 `ProcessLock` 保护。

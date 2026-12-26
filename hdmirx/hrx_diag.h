@@ -7,7 +7,8 @@
 // 过滤器没有引脚的批次里它是过滤器注册的唯一类别（[HRX-CAP-AVS] 的"过滤器"与"私有诊断属性集"）。
 // 属性集 GUID 与诊断出参结构驱动与 hrxdiag（tools/hrxdiag.ps1）共用：结构有版本与大小字段，
 // hrxdiag 先核对再解码；加字段、改布局时对应结构的版本常量递增并同步更新 hrxdiag。
-// 本头文件不含内核头，主机单测 test/hosttest_hrx.c 直接包含（锁定结构与偏移）。
+// 本头文件不含内核头，主机单测的共用头 test/hrx/hosttest_hrx.h 直接包含，test/hrx/test_diag.c 锁定结构与
+// 偏移。
 //
 // GUID 的定义规则：包含 initguid.h 之后再包含本文件的编译单元得到 GUID 的定义，
 // 其余编译单元得到 extern 声明。定义只出现在 hrx_driver.c 一处，其余单元经链接取得。
@@ -92,7 +93,7 @@ static __inline uint32_t HrxDiagInputOffset(uint32_t InputLength, uint32_t Need)
 // 各出参结构的布局版本：驱动写入结构头的 Version，hrxdiag 与主机单测按它核对后解码。
 // 改变状态的属性把硬件操作的返回值放在出参的 Result 字段，属性请求本身成功；每个属性
 // 各有独立的版本。加字段在对应结构的尾部追加并递增对应的值，
-// 并同步更新 tools/hrxdiag.ps1 与主机单测（test/hosttest_hrx.c 的 diag layout 节）。
+// 并同步更新 tools/hrxdiag.ps1 与主机单测（test/hrx/test_diag.c 的 diag layout 节）。
 #define HRX_DIAG_STATE_VERSION 6u  // STATE：快照、两项判定与拒绝原因（Reject 之后的字段）
 #define HRX_DIAG_LOG_VERSION   1u  // LOG
 #define HRX_DIAG_POWER_VERSION 1u  // POWER
@@ -683,6 +684,6 @@ typedef struct {
 // PROBE 模式 0 判"下电后的快照与上电前相同"时排除这两项：SYS_GRF 0x384 与 GPIO2 0x070
 // 是实时输入状态，上电序列不写它们，两次读数可以不同（[HRX-CAP-CTRL] 的"开发板读数"
 // 记了实测的取值）。下标是 hrx_calc.h 的 HrxSnapRegs 的表顺序（20 与 28）；hrxdiag 与主机
-// 单测用同一组下标（test/hosttest_hrx.c 的快照比较用例核对它们指向的寄存器）。
+// 单测用同一组下标（test/hrx/test_diag.c 的快照比较用例核对它们指向的寄存器）。
 #define HRX_DIAG_SNAP_COMPARE_SKIP_COUNT 2
 static const uint32_t HrxDiagSnapCompareSkip[HRX_DIAG_SNAP_COMPARE_SKIP_COUNT] = { 20u, 28u };

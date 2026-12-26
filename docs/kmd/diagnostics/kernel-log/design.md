@@ -59,6 +59,7 @@
 |---|---|---|
 | 风险点 | 各模块调 `GpuLogPersist` | 每个风险点之前；文件没开会打开 |
 | 风险点，不新开文件 | 关机、拆除调 `GpuLogPersistIfOpen`；调度线程仅在落盘线程尚未建立时调 | 文件已开才写 |
+| 整卡运行时电源切换：只叫醒落盘线程 | 切换工作项在温断电、温重启前后调 `GpuLogDeferSyncEnter` / `GpuLogDeferSyncLeave`（`driver/gpu_rtpm.c` 的 `gpuRtpmDo`） | 期内本线程的 `GpuLogPersist`、`GpuLogPersistIfOpen` 在落盘入口改调 `GpuLogPersistAsync` 后返回，不拿 `mFileMutex`；落盘线程不在时什么都不做；逐步落盘打开时、别的线程、失败分支出期之后照常同步。理由与读数见[运行时电源的设计](../../power/runtime-pm/design.md)"温重启的耗时" |
 | 环快满 | `GpuLogWrite` 置位 `mPersistEvent` | 没落盘的内容到 128 KB（固定值，不随环大小变），且距前一次叫醒又新写 128 KB |
 | 每秒定时写入 | 落盘线程自己 | 每 1 s 醒一次，醒来调一次 `GpuLogPersistWorker(FALSE, TRUE)` |
 | 见 `W`/`E` 行 | 调度线程每轮 | 有 `W`/`E` 立即，否则每秒一次。落盘线程运行时，调度线程只调 `GpuLogPersistAsync` 置位 `mPersistEvent`，不访问文件；落盘线程尚未建立（驱动加载后约 10 s 内）时才同步调 `GpuLogPersistIfOpen`（判定 `RkgSchedPersistPlan`，`driver/hwq_calc.c`） |
@@ -67,7 +68,7 @@
 
 | 顺序 | 发生什么 |
 |---|---|
-| 1 | `LiveLog` 为 0、互斥量未初始化、IRQL 不是 PASSIVE 时直接返回 |
+| 1 | `LiveLog` 为 0、互斥量未初始化、IRQL 不是 PASSIVE 时直接返回；当前线程在推迟期内且逐步落盘没开时只叫醒落盘线程就返回（`GpuLogPersistDeferred`，不拿 `mFileMutex`） |
 | 2 | 落盘线程未创建、且距 `GpuLogInit` 已过 10 s 时建它 |
 | 3 | 文件没开且允许打开时打开（逐级打开，见下文"打开日志文件的路径核对"）；打不开时同一个失败码在同一级只记一次 `W`，之后只写环 |
 | 4 | 本次加载后第一次打开：从环里最老的内容开始写 |
@@ -129,7 +130,7 @@
 | 轮转的日志行 | 成功写一行 `I log: rotated at …`；改名失败写一行 `W log: rotation at … failed`，写清失败码、当前长度、下一次阈值 |
 | 失败只写第一次 | 同一个改名状态只写第一行，之后只累计次数；成功那一行带出累计次数 |
 
-轮转保留的份数固定，磁盘占用因此有上界：缺省 4 份、单份上限 64 MiB，共约 256 MiB；两个值都在范围内取最大时是 8 份 512 MiB，共 4 GiB。份数决定留下的证据跨度：开发板实测调试级日志约 2.7 MiB/分钟，一块 64 MiB 约 24 分钟写满，只留一份时上一次开机的日志约半小时就没了。判断在写一块之前做，一轮落盘最多转一次，文件因此最多超过阈值一轮落盘的量；块尾不是换行时最多等到当次结束，不会一轮一轮拖下去。
+轮转保留的份数固定，磁盘占用因此有上界：缺省 4 份、单份上限 64 MiB，共约 256 MiB；两个值都在范围内取最大时是 8 份 512 MiB，共 4 GiB。份数决定留下的证据跨度：开发板实测调试级日志约 2.7 MiB/分钟，一块 64 MiB 约 24 分钟写满，只留一份时上一次开机的日志约半小时就没了。游戏负载下量大得多：12-26 文明 6 一局，`.log.1` 加 `.log` 是 9.06 MiB/分钟（缺省 4×64 MiB 覆盖约 28 分钟），更早一段提交更密的 `.log.3` 加 `.log.2` 是 22.26 MiB/分钟（约 11.5 分钟）。按提交频率出现的 `D` 行限频之后（见 [reference.md](reference.md) 的“限频的行”），估算分别降到 3.64 MiB/分钟（40.2%，约 70 分钟）与 6.12 MiB/分钟（27.5%，约 42 分钟）。降不到 1/5：`alloc` 五类、`pg upd#` 与 `pte[…]` 这些按原频率照写的行本身就占 37.3% 的字节（GPU 地址占用的逐行重建靠它们）；再要降只能动这些行或调大 `LogFileMaxMB`、`LogFilesKeep`。判断在写一块之前做，一轮落盘最多转一次，文件因此最多超过阈值一轮落盘的量；块尾不是换行时最多等到当次结束，不会一轮一轮拖下去。
 
 改名失败时不换文件：接着写原文件，把阈值推到当前长度加 1 MiB。失败期间文件还在长，按当前长度起算才不会每轮都试一次改名。
 
@@ -147,7 +148,7 @@
 | `SavedLog` 内容 | 环尾不超过 16 KiB，类型 `REG_BINARY`，值名 `SavedLog` |
 | 写入方式 | `GpuLogSaveToRegistry` 经 `GpuRegWriteStateBinary` 打开持久状态键（`GpuRegOpenPersistentState` 调 `IoOpenDriverRegistryKey` 取 `DriverRegKeyPersistentState`），用 `ZwSetValueKey` 覆盖同名值，不强制刷盘；参数键按系统规定只读，不建键、不写 |
 
-服务键路径没存成时（`GpuLogInit` 之前或路径过长），读 `ImagePath` 的 `GpuRegQueryServiceString` 一律失败；开关与 `SavedLog` 不受影响，因为两个键都由系统按驱动对象给出。`LiveLog` 缺省取 0 是因为每写穿一次文件要 5～21 ms，一次温重启的路径上有 9 处，合计约 150 ms；开发板的安装脚本在设备启动之前显式写 1（`tools\install-gpu.ps1` 与 `tools\install-resident.ps1` 共用的 `Set-GpuLiveLogOn`）。
+服务键路径没存成时（`GpuLogInit` 之前或路径过长），读 `ImagePath` 的 `GpuRegQueryServiceString` 一律失败；开关与 `SavedLog` 不受影响，因为两个键都由系统按驱动对象给出。`LiveLog` 缺省取 0 是因为每写穿一次文件要 5～21 ms（SD 卡有写负载时到秒级），一次温重启的路径上有 9 处，`stop` 的同步唤醒与 D0 温重启合计约 150 ms（运行时切换期间这 9 处只叫醒落盘线程，见上面的落盘时机表）；开发板的安装脚本在设备启动之前显式写 1（`tools\install-gpu.ps1` 与 `tools\install-resident.ps1` 共用的 `Set-GpuLiveLogOn`）。
 
 `SavedLog` 不强制刷盘：开机早期注册表刷不了盘，强行刷会拖慢关键路径。
 
@@ -174,6 +175,7 @@
 | 环到 128 KB 就叫醒落盘 | 落盘由日志量驱动，不再等下一次风险点或下一秒 | 只靠风险点与调度线程 | 代码 |
 | 落盘用本文件自己的线程 | 调度线程会被 TDR、`HwGate`、VidMm 回调停住几秒，引擎没起时它根本不在 | 复用调度线程 | 代码 |
 | 调度线程不做文件 I/O，只叫醒落盘线程 | 写穿文件的一次写入加刷盘用时没有上限（开发板实测每次约 5 ms）；调度线程等待期间不能绑槽、不能处理抢占。调度线程停住的代价见开发板上一次原因未定的现场：调度线程停约 3.3 秒，看门狗 ping 晚 1.7 秒，抢占请求晚 1.2 秒才处理，系统按超时复位引擎；这一行报出来的是不是落盘：调度线程一轮超过 500 ms 时写一行慢轮行（`RKG_SCHED_STALL_MS`、`RkgSchedRoundEnd`、判定 `RkgSchedStallPlan`），行里指出最久的一步与醒来迟了多少，落在 `log persist at the end of the round` 就是落盘或落盘线程没建时的同步写，见[槽位调度的设计](../../scheduling/slot-scheduling/design.md)。再出现时据此判定，不再只靠推断 | 调度线程每轮同步调 `GpuLogPersistIfOpen` | `RkgSchedPersistPlan`；`GpuLogPersistAsync` |
+| 整卡运行时电源切换期间只叫醒落盘线程 | 切换持 `CtlLock`、提交方都在等，写穿在 SD 卡上没有上界：开发板读数（2026-12-24）写负载下 8 次上电里 7 次超过 311 ms、最长 4.92 s，过 2 s 的那次触发了整卡复位，多出来的时间 99.98% 以上在等 `mFileMutex`、写与刷盘里。推迟按线程记，判断放在落盘入口，各风险点的调用不改；失败分支、`stop`、D0、开机照常同步写穿。代价是成功路径上整机停止响应时文件可能缺最后不到 1 s 的行 | 切换路径照常同步写穿（为了停止响应时文件最后一行停在出事的那一步） | 开发板读数 |
 | 落盘线程不新开文件 | 开文件要等存储栈，D0 与休眠沿途会失败或阻塞；开文件留给风险点 | 线程也试开文件 | 代码 |
 | 线程推迟到加载后 10 秒建 | `DriverEntry` 失败时驱动被直接卸下，活线程就是蓝屏 | 在 `GpuLogInit` 里建 | 代码 |
 | 叫醒按 128 KB 限一次 | 文件打不开时“没落盘够多”一直成立，不加限就每行都叫一次；固定值也让文件落后环的量不随环变大 | 只看没落盘的量 | 代码 |

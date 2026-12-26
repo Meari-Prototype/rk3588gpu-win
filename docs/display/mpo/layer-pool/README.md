@@ -6,11 +6,17 @@ paths:
   - driver/dispout_mpo_calc.c
   - driver/dispout_mpo.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
   - driver/dispout_vop2.c
   - driver/dispout_cursor.c
   - driver/dispout_core.c
   - driver/dispout_post.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_pool.c
+  - test/disp/mpo_win.c
+  - test/disp/mpo_cluster.c
   - test/run-disp.ps1
   - driver/dispout_calc.c
 ---
@@ -91,12 +97,17 @@ paths:
 | `driver/dispout_mpo.h` | 入参 `RKG_DISP_MPO_POOL_IN`（含 `DeskCluster` 位掩码与桌面记录 `DeskWin`）、一项窗口 `RKG_DISP_MPO_WIN`、输出 `RKG_DISP_MPO_POOL`（桌面加两个叠加）、结论与原因码、`RkgDispCalcMpoWinIds` 与池的原型；启用的三条核对 `RKG_DISP_MPO_OPEN_IN`、Esmart 的三笔 `RKG_DISP_MPO_ENABLE_IN` 与 Cluster 的两笔 `RKG_DISP_MPO_ENABLE_CL_IN` 的入参、出参与原型；窗口类别与块内偏移的 `RkgDispCalcMpoWinIsCluster`、`RkgDispCalcMpoWinRegs` |
 | `driver/dispout_mpo_calc.c` | 每口按桌面布局的叠加表（层 1、层 2 自上而下，按 CLUSTER0 的归属分两组各两种配置，见 design.md）、窗口的总线与读通道号表（CLUSTER1 6/7、CLUSTER2 2/3、CLUSTER3 6/7）；一项窗口的填充；`RkgDispCalcMpoPool` 与原因名；层序计划 `RkgDispCalcMpoLayerOrder`；启用的三条核对 `RkgDispCalcMpoPoolOpen`、一次性写 `RkgDispCalcMpoPoolInit` |
 | `driver/dispout_mpo.c` | 启用 `RkgDispMpoPoolEnable`（两个叠加格、按窗口类别）、撤回 `RkgDispMpoPoolDisable` 与 `RkgDispMpoPoolDisableAll`、蓝屏的 `RkgDispMpoBsClose`，以及仅写一次的拒绝日志；`RkgDispMpoPoolOverlay` 给适配器信息查询本口有没有池与第一层叠加窗口（按窗口布局算、复制模式一项固定不算，答案不随拓扑变） |
-| `driver/dispout.h` | 两个口上字段（`MpoOverlayOn`、`MpoOverlayWin`）、每口"当前桌面窗口"记录 `DeskWin[]` 与开关 `DeskCluster`、拒绝计数与四个原型 |
+| `driver/dispout.h` | 开关 `DeskCluster` 的名字与缺省 |
+| `driver/dispout_state.h` | 两个口上字段（`Plane.MpoOverlayOn`、`Plane.MpoOverlayWin`）、每口"当前桌面窗口"记录 `Desk.DeskWin[]` 与开关值 `Desk.DeskCluster`、拒绝计数；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_scan_k.h` | 四个原型（`RkgDispMpoPoolEnable`、`RkgDispMpoPoolDisable`、`RkgDispMpoPoolDisableAll`、`RkgDispMpoPoolOverlay`，"图层池的启用与撤回"一节）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_vop2.c` | 第二个口的两个调用点：`RkgDispLayerBindCommon` 末尾与 `RkgDispLayerUnbind` 开头；按层序计划写 `OVL_LAYER_SEL` 与桌面混合器的两处：第一个口换窗 `RkgDispPort0DeskSwitchTo`（`RkgDispPort0OrderAppend`）、第二个口绑桌面 `RkgDispLayerBindCommon` |
 | `driver/dispout_cursor.c` | 第一个口的调用点：`RkgDispCursorStart`、`RkgDispCursorStop`、整组写回之后的 `RkgDispCursorAfterRestore`（都在 `HwCursor` = 0 时） |
 | `driver/dispout_core.c` | 停设备：`RkgDispStop` 的关表那一步之前调 `RkgDispMpoPoolDisableAll`；建立上下文时读 `DeskCluster` 并定每口的桌面窗口记录（`RkgDispCreate`） |
 | `driver/dispout_post.c` | 蓝屏：`RkgDispPostSystemDisplayEnable` 里调 `RkgDispMpoBsClose` |
-| `test/hosttest_mpo.c` | 主机单测 `DSP-MPO-POOL pool`（两组布局各两种配置的槽位表逐格核对、层序没写定时的拒绝、两组板上读数、几种改坏的布局）、`DSP-MPO-POOL order`（两个口的层序计划，只改本口字段）与 `DSP-MPO-POOL enable`（启用与撤回的整字取值、启用的三条核对） |
+| `test/hosttest_mpo.c`、`test/disp/hosttest_mpo.h` | `hosttest_mpo` 的骨架（`Check`、`Section`、影子寄存器夹具与 `main`）与共用头（用例原型、板上读数宏） |
+| `test/disp/mpo_pool.c` | 主机单测 `DSP-MPO-POOL pool`（两组布局各两种配置的槽位表逐格核对、层序没写定时的拒绝、两组板上读数、几种改坏的布局）、`DSP-MPO-POOL order`（两个口的层序计划，只改本口字段）、`DSP-MPO-POOL slots`、`DSP-MPO-POOL apply` 与 `DSP-MPO-POOL pool regs` |
+| `test/disp/mpo_win.c` | 主机单测 `DSP-MPO-POOL enable`（启用与撤回的整字取值、启用的三条核对） |
+| `test/disp/mpo_cluster.c` | 主机单测 `DSP-MPO-POOL cl0 window` |
 | `test/run-disp.ps1` | 第 4 段编译并运行 `hosttest_mpo`，与 `hosttest_disp` 共用 `driver/dispout_calc.c` |
 
 ## 日志行

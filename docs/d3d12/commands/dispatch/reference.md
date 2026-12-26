@@ -4,7 +4,7 @@
 
 ## 命令列表表的一项
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_dispatch.c`，声明在同目录 `d3d12_cmd_dispatch.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 4。入口没有返回值：参数不合法写一行原因、跳过（同一原因只写第一次），录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表的参考](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_dispatch_target`。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_dispatch.c`，声明在同目录 `d3d12_cmd_dispatch.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 4。入口没有返回值：参数不合法写一行原因、跳过（同一原因只写第一次），录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表的参考](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_dispatch_target`。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|
@@ -16,13 +16,13 @@
 
 | 接口 | 所在 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list.c` | 按转换表核对录制态，交出列表对象与设备、当前命令缓冲 |
+| `d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list_state.c` | 按转换表核对录制态，交出列表对象与设备、当前命令缓冲 |
 | `d3d12_cmd_list_pipeline` | 同上 | 读列表存下的管线状态（[命令列表的参考](../command-lists/reference.md)） |
 | `d3d12_cmd_list_root_heaps_rw`、`d3d12_cmd_list_root_state_rw` | 同上 | 两份根参数状态的可写指针（上传要写它们） |
 | `d3d12_cmd_list_compute_bound`、`d3d12_cmd_list_compute_bound_set` | 同上 | 读与记重绑的记账：当前命令缓冲里绑着的着色器所属的管线状态 |
 | `d3d12_pipeline_get_shader`、`d3d12_pipeline_get_root_signature` | `d3d12_pipeline.c` | 管线状态一方的两个只读查询（[计算管线状态的参考](../../shaders/compute-pso/reference.md)） |
 | `d3d12_root_apply_compute` | `d3d12_cmd_root.c` | 上传根参数（[根参数的参考](../../binding/root-arguments/reference.md)） |
-| 后端表 `cmd_bind_compute_shader`、`cmd_dispatch` | `d3d12_device.h`"命令"一节 | 绑一份管线状态的编译结果；录一次派发 |
+| 后端表 `cmd_bind_compute_shader`、`cmd_dispatch` | `d3d12_cmd_backend.h`（"命令"一节，总说明在主表 `d3d12_device_backend.h`） | 绑一份管线状态的编译结果；录一次派发 |
 
 ## 日志行
 

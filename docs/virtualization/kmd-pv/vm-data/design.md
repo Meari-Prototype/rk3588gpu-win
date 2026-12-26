@@ -6,12 +6,12 @@
 
 ## 概述
 
-虚拟机记录的归属靠"工作者进程对象"这个现成的锚点：一台虚拟机恰好对应一个工作者进程。记录的写入在 `driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData`，读取的唯一入口是 `driver/paging.c` 的 `RkgProcessVmRecord`，Escape 限制、故障归属与虚拟机退出清理都经它取 GUID 与安全位。拒绝计数放在 `driver/ddi.c` 的文件级 `static`，与虚拟机进程权限那两行日志的做法一致：驱动卸载时随映像清零，重启 GPU 设备不清零。
+虚拟机记录的归属靠"工作者进程对象"这个现成的锚点：一台虚拟机恰好对应一个工作者进程。记录的写入在 `driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData`，读取的唯一入口是 `driver/paging.c` 的 `RkgProcessVmRecord`，Escape 限制、故障归属与虚拟机退出清理都经它取 GUID 与安全位。拒绝计数放在 `driver/ddi_misc.c` 的文件级 `static`，与虚拟机进程权限那两行日志的做法一致：驱动卸载时随映像清零，重启 GPU 设备不清零。
 
 | 数据 | 类型 | 归属对象 | 谁写 | 谁读 |
 |---|---|---|---|---|
 | `VmRecorded`、`VmGuid`、`VmSecure`、`VmLinux` | `RKG_PROCESS` 的四个字段 | 工作者进程对象 | `RkgDxgkSetVirtualMachineData` | 经 `RkgProcessVmRecord` |
-| 拒绝原因的位图与计数 | `driver/ddi.c` 的文件级 `static` | 驱动映像 | `RkgDxgkSetVirtualMachineData` | 同一处 |
+| 拒绝原因的位图与计数 | `driver/ddi_misc.c` 的文件级 `static` | 驱动映像 | `RkgDxgkSetVirtualMachineData` | 同一处 |
 
 ## 为什么记录放在工作者进程对象上
 

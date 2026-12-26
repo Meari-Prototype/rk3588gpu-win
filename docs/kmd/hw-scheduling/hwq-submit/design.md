@@ -100,7 +100,7 @@
 1. 入参只核进度栅栏：写地址二选一（提交给的、驱动建的映射；建队列给的是只读映射，不参与，见[进度栅栏的内核映射](../hw-queues/design.md#KMD-HWS-HWQ-MAP%20进度栅栏的内核映射)）、非空且 8 字节对齐、栅栏号非 0。DMA 地址与长度沿用分页包的做法，不要求 64 字节对齐；长度不是 8 的倍数时按记录条数向下取整，长度 0 就是没有记录。
 2. 私有数据是分页命令表，不是 `RKG_SUB_PRIV`，因此不按它核对字段。`PASSIVE` 时当场执行；更高 IRQL 时把命令表拷进非分页内存（上限 64 KiB）、挂进该队列的待发表并叫醒调度线程，由调度线程在 `PASSIVE` 执行。超过上限拒绝并写出长度与上限，避免在 `DISPATCH` 下按任意长度分配。开发板实测：系统的分页包与 GDI 记录都从更高 IRQL 送来，两类提交都写成 `copied … staged`。
 3. 系统上下文的执行规则与分页包相同：记录条数是 `DmaBufferSize / 8`，记录头 64 字节，步进 `RKG_PAGING_REC_BYTES`，累计不超过 `DmaBufferPrivateDataSize`；每条调 `RkgPagingExecute`，失败只写日志并继续。
-4. GDI 空上下文只执行至多一条 blt/fill 记录与随后的写栅栏记录。执行端只有一份：`driver/ddi.c` 的 `RkgHwqExecGdiRecord`，GDI 队列与没有硬件调度时的空上下文提交（`RkgSubmitNull`）都调它，都在 `PagingLock` 下。私有数据头 4 字节是 `'DBLT'`、长度装得下记录、记录大小对得上时，才考虑执行；判定是纯函数 `RkgHwqGdiRecordPlan`，分"执行""长度不足""Size 不符""无操作"四档，两种不执行的原因按 `RkgObs` 限频写出原因、`PrivBytes`、`Size` 与记录长度 336。"执行"一档先把整条记录拷到栈上，与 `DxgkDdiPresent` 登记的记录逐字节比对（`RkgHwqGdiRecClaim`，规则见下文"`'DBLT'` 记录的登记"）：有相同的登记才用 `RkgDispBltExecute` 执行这份拷贝，否则不执行，写一行 `W`（来源、来源对象、提交号与记录的 `Kind`、`OpCount`、`SrcVa`、`DstVa`、`DstPa`、`hKmdProcess`、目的宽高与行距），只写第一次，之后计数。执行与否都清 magic，免得同一条记录在下一次提交里再来。随后从记录之后（没有 `'DBLT'` 记录时从头）执行 `SignalMonitoredFence` 写下的写栅栏记录，交写栅栏的执行端 `RkgHwqFenceRecExecute`（只按登记的地址与值写，见[内核提交的栅栏](#KMD-HWS-SUB-KFEN%20内核提交的栅栏)），执行后把记录的 `Op` 清成 NOP。读写私有数据套 `__try`：`SubmitCommandToHwQueue` 的私有数据是不是内核副本，头文件与文档都没有写明 `[SDK: shared/d3dkmddi.h:5255-5257]`。**GDI 队列绝不执行分页命令表**：GDI 进程的地址空间不属于分页进程，执行错了就是拿别的进程的页表写显存。
+4. GDI 空上下文只执行至多一条 blt/fill 记录与随后的写栅栏记录。执行端只有一份：`driver/hwq_exec.c` 的 `RkgHwqExecGdiRecord`，GDI 队列与没有硬件调度时的空上下文提交（`RkgSubmitNull`）都调它，都在 `PagingLock` 下。私有数据头 4 字节是 `'DBLT'`、长度装得下记录、记录大小对得上时，才考虑执行；判定是纯函数 `RkgHwqGdiRecordPlan`，分"执行""长度不足""Size 不符""无操作"四档，两种不执行的原因按本文件的计数 `RkgHwqGdiRecSkipObs` 限频（前 16 次逐条、之后每 256 次一条）写出原因、`PrivBytes`、`Size` 与记录长度 336。"执行"一档先把整条记录拷到栈上，与 `DxgkDdiPresent` 登记的记录逐字节比对（`RkgHwqGdiRecClaim`，规则见下文"`'DBLT'` 记录的登记"）：有相同的登记才用 `RkgDispBltExecute`（经 `RKG_CORE_HOOKS.DispBltExec` 调 `driver/dispout_blt.c` 的 `RkgDispBltExecute`）执行这份拷贝，否则不执行，写一行 `W`（来源、来源对象、提交号与记录的 `Kind`、`OpCount`、`SrcVa`、`DstVa`、`DstPa`、`hKmdProcess`、目的宽高与行距），只写第一次，之后计数。执行与否都清 magic，免得同一条记录在下一次提交里再来。随后从记录之后（没有 `'DBLT'` 记录时从头）执行 `SignalMonitoredFence` 写下的写栅栏记录，交写栅栏的执行端 `RkgHwqFenceRecExecute`（只按登记的地址与值写，见[内核提交的栅栏](#KMD-HWS-SUB-KFEN%20内核提交的栅栏)），执行后把记录的 `Op` 清成 NOP。读写私有数据套 `__try`：`SubmitCommandToHwQueue` 的私有数据是不是内核副本，头文件与文档都没有写明 `[SDK: shared/d3dkmddi.h:5255-5257]`。**GDI 队列绝不执行分页命令表**：GDI 进程的地址空间不属于分页进程，执行错了就是拿别的进程的页表写显存。
 5. 执行完把这一笔的进度值按"只前进"写到生效地址，再上报完成中断；值已经到位时不写也上报（见[进度栅栏与故障上报](#KMD-HWS-SUB-FENCE%20进度栅栏与故障上报)第 1 步）。内联执行先执行该队列上更早排队的提交，因此同一队列的完成顺序与提交顺序一致。
 6. 执行完那一处把 `RKG_HWQ.LastExecutedValue` 抬到这一笔的进度值（`RkgHwqRaise64` 的比较交换，只增不减），收下暂存的提交时不动；提交路径另把本笔生效的栅栏写地址记进 `RKG_HWQ.LastFenceCpuVa`（系统上下文分页队列建队列不给栅栏，地址随每笔提交来）。两个值只供 `ResetHwEngine` 的栅栏现场表写出。整卡 TDR 的清理期里这些提交照常执行；复位窗口里"复位之前已暂存、系统已替它写完栅栏"的提交除外——那一档丢弃、不执行分页记录（`RkgHwqSysStalePlan` 判定），见[上下文挂起恢复与引擎复位 › 整卡复位的清理期](../suspend-reset/design.md#整卡复位的清理期)。
 7. 拆队列、拆上下文或设备拆除时，未执行的提交按序推进度栅栏后释放；不执行记录，系统也不会一直等这个值。
@@ -114,7 +114,7 @@
 ### `'DBLT'` 记录的登记
 
 - 记录里有内核对象指针（`hKmdProcess`）、两个 GPU 地址与表面尺寸，`RkgDispBltExecute` 按它们走页表、映射物理页再写。私有数据在 `DxgkDdiPresent` 与执行之间经过系统转交，驱动无法证明执行时读到的就是自己写的那一条。因此执行端只执行驱动登记过的记录。
-- 登记：`DxgkDdiPresent` 在空上下文上调 `RkgDispBltPresent`（`driver/dispout_blt.c`），它在栈上写好、核完整条 336 字节的记录，拷进私有数据开头之后，当场把栈上这一份登记进驱动自己的表（`RkgHwqGdiRecRegister`），不从私有数据读回。表是全驱动一张 64 格的环，每格记下所属设备与"未执行"标志；满了覆盖最旧的一格，覆盖了未执行的登记时写一行 `W`，那条旧记录之后到达会被拒绝。
+- 登记：`DxgkDdiPresent` 在空上下文上调 `RkgDispBltPresent`（`driver/dispout_blt.c`），它在栈上写好、核完整条 336 字节的记录，拷进私有数据开头之后，当场把栈上这一份登记进驱动自己的表（经 `driver/host_gdi.h` 的 `RkgGpuGdiRecRegister` 转调 `driver/hwq.c` 的 `RkgHwqGdiRecRegister`），不从私有数据读回。表是全驱动一张 64 格的环，每格记下所属设备与"未执行"标志；满了覆盖最旧的一格，覆盖了未执行的登记时写一行 `W`，那条旧记录之后到达会被拒绝。
 - 认领：执行端拷出的记录与同一设备的未执行登记逐字节比对（纯函数 `RkgHwqGdiSealClaim`）。有相同的才执行，并把那一格放掉，一条登记只执行一次；执行的是栈上的拷贝，比对之后不再读私有数据。
 - 表由一把静态零值的 `EX_SPIN_LOCK` 保护，锁内只做拷贝与比较。
 
@@ -158,7 +158,7 @@
 
 **门控**
 
-1. 所有中断上报都经 `driver/ddi.c` 的 `RkgNotifyInterruptValue`（`RkgNotifyInterrupt` 是它不带值的形式）进同步例程，同步例程先调 `driver/hwq.c` 的 `RkgHwqWinGateSync`，判为上报才调 `DxgkCbNotifyInterrupt` 并排 DPC。门控只有这一处，调用点不另加判断。
+1. 所有中断上报都经 `driver/report.c` 的 `RkgNotifyInterruptValue`（`RkgNotifyInterrupt` 是它不带值的形式）进同步例程，同步例程先调 `driver/hwq.c` 的 `RkgHwqWinGateSync`，判为上报才调 `DxgkCbNotifyInterrupt` 并排 DPC。门控只有这一处，调用点不另加判断。
 2. `RkgHwqWinGateSync` 按类型从载荷取节点序与值（`DMA_COMPLETED` 取提交号，`DMA_PREEMPTED` 取抢占号，`DMA_PAGE_FAULTED` 与 `HWQUEUE_PAGE_FAULTED` 取肇事号；`MONITORED_FENCE_SIGNALED` 的载荷不带值，由 `RkgHwqProgressSignal` 把这一次写的进度值另行交来；`SUSPEND_CONTEXT_COMPLETED` 的载荷不带节点序，取节点 0），交纯函数 `RkgHwqWinPlan`（`driver/hwq_calc.c`）判定。判定次序：
    1. 载荷不属于有窗口的节点（显示中断等不带节点序的类型、节点序超出 4）→ 上报。
    2. 节点的窗口没开 → 上报。
@@ -196,7 +196,7 @@
 |---|---|---|---|
 | `RESET` | `ResetHwEngine` 的复位核心终止受害组，组带硬件上下文句柄、记进了作废用的受害表 | `group.c` 的 `RkgSchedTerminateVictimsLocked`，终止后处理前后 | `reset hw engine` |
 | `KILL` | 驱动杀组（作业超时、挂起超时、固件进展计时器、命令流致命错误等）并判定报 `GPU_ENGINE_TIMEOUT`（`RKG_KILL_REPORT_INVALIDATE`），组刚置上"待作废"标记 | `group.c` 的 `RkgGroupKillExLocked`，从收残留完成到终止后处理 | `group killed by the driver` |
-| `WAITCTX` | 带"待作废"标记的组在作废之前收到的提交，排空时带错退役（`RKG_HWQ_CANCEL_WAIT_CTX`） | `submit.c` 的 `RkgHwqDrainSubmitLocked`，每笔退役前后 | `submission to a group killed by the driver` |
+| `WAITCTX` | 带"待作废"标记的组在作废之前收到的提交，排空时带错退役（`RKG_HWQ_CANCEL_WAIT_CTX`） | `hwq_exec.c` 的 `RkgHwqDrainSubmitLocked`，每笔退役前后 | `submission to a group killed by the driver` |
 
 系统作废上下文时先置设备出错，再了结已交出的包：`VidSchiMarkDeviceAsError` 置错之后，`VidSchiRundownHardwareContext` 对已交出的包 `VidSchiSimulateProgressFenceCompletion`（只增不减），最后 `VidSchiSignalRegisteredSyncObjects` 把同步对象置为恒有信号（dxgmms2 反汇编，见 [TDR 与引擎复位 › 硬件调度下的复位窗口与整卡收尾](../../../external/dxgkrnl/tdr.md#硬件调度下的复位窗口与整卡收尾)）。暂扣时这批提交只经系统的了结完成，完成在置错之后。
 
@@ -243,7 +243,7 @@
 2. 判定：CPU 地址非空且 8 字节对齐、私有命令表剩得下 96 字节、DMA 缓冲剩得下 8 字节（`RkgHwqFencePlan`）。缓冲放不下时返回 `STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER`，一个字节都不写，系统换更大的缓冲重调；CPU 地址不合格返回 `STATUS_INVALID_PARAMETER`。两种原因分开限频。
 3. 记录序号逐条加一，32 位回绕（`0xFFFFFFFF` 之后回 0）；内核侧用比较交换推进，日志里的 `#n` 用于配对追加与执行。
 4. 写记录之前，把同一条载荷（序号、GPU 地址、CPU 地址、值）登记进驱动自己的登记表：全驱动 256 槽，槽位 = 序号 & 255，每槽记下所属设备与状态（空、未执行、已执行）（`RkgHwqFenceSlotPut`）。登记覆盖了一条未执行的旧登记时写一行 `W`；那条旧记录之后到达会被拒绝。
-5. 执行端只有一个：`RkgHwqFenceRecExecute`。分页命令表（`RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支，分页包与系统上下文队列都经它）与 GDI 执行端（`driver/ddi.c` 的 `RkgHwqExecGdiFences`）都调它。它先按 `RKG_HWQ_FENCE_REC` 解码；长度不足、保留位非 0、CPU 地址为空或不对齐时不执行。
+5. 执行端只有一个：`RkgHwqFenceRecExecute`。分页命令表（`RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支，分页包与系统上下文队列都经它）与 GDI 执行端（`driver/hwq_exec.c` 的 `RkgHwqExecGdiFences`）都调它。它先按 `RKG_HWQ_FENCE_REC` 解码；长度不足、保留位非 0、CPU 地址为空或不对齐时不执行。
 6. 解码后按序号查登记表（`RkgHwqFenceSlotClaim`）：
    - 槽空着、属于别的设备，或登记的是另一个序号：不是本驱动生成的记录，不写。
    - 序号对上，但 GPU 地址、CPU 地址或值与登记的不同：记录被改写或伪造，不写。
@@ -272,17 +272,17 @@
 |---|---|---|---|
 | 有组队列收私有数据 `Flags` 为 `RKG_SUB_F_PRESENT_BLT` 的提交，条件是入参带 Present 一类的位 | 硬件调度下运行时把 `DxgkDdiPresent` 写好的 DMA 缓冲交给应用的硬件队列，私有数据就是内核写的那份记录；只收 `Flags` 0 时这一帧被拒，进度栅栏到不了，系统反复复位引擎（开发板实测）。用户态的提交回调没有可置的标志，Present 一类的位只能来自运行时；用户态提交的规则因此不放宽 | 只收 `Flags` 0；或不看入参的位、凡带这一位都收（用户态可以伪造这一位） | [SDK: um/d3dumddi.h:4136-4164]、[SDK: shared/d3dkmddi.h:4305-4336]；开发板实测 |
 | 提交失败回 `STATUS_INVALID_PARAMETER`，不回 `STATUS_NOT_IMPLEMENTED` | 系统对 `STATUS_NOT_IMPLEMENTED` 不做处理，这笔提交的进度栅栏永远不到，引擎约每 3 s 复位一次停不下来（开发板实测）；其余失败让系统把设备标成出错并替已交出的提交写进度栅栏，应用收到设备移除 | 失败一律映射成 `STATUS_NOT_IMPLEMENTED`（只看包装函数的认可集合） | dxgkrnl.sys、dxgmms2.sys 10.0.26100.9444 的反汇编（`ADAPTER_RENDER_DdiSubmitCommandToHwQueue`、`SubmitRenderToHwQueue`、`VidSchiMarkDeviceAsError`、`VidSchiRundownHardwarePacket`）；`driver/hwq_calc.c` 的 `RkgHwqSubmitReturn` |
-| 给每个硬件队列加一条自旋锁待发表 | DDI 允许在 `DISPATCH` 调用，而 `SchedLock` 与退役表都是 `KMUTEX` 下的结构。因此提交只做自旋锁下的挂链，慢活交给调度线程 | 在提交路径里直接拿 `SchedLock` | `driver/submit.c` 的 `RkgHwqSubmitToQueue` |
+| 给每个硬件队列加一条自旋锁待发表 | DDI 允许在 `DISPATCH` 调用，而 `SchedLock` 与退役表都是 `KMUTEX` 下的结构。因此提交只做自旋锁下的挂链，慢活交给调度线程 | 在提交路径里直接拿 `SchedLock` | `driver/hwq_exec.c` 的 `RkgHwqSubmitToQueue` |
 | 有组队列的作业不进退役表 | 完成由进度栅栏表示，系统按它判完成；再经退役表会与软件调度的提交顺序互相牵制 | 复用退役表报 `DMA_COMPLETED` | `driver/submit.c` 的 `RkgJobRetire` |
 | 两条调度路径的作业写入后，"插入点 − 取出点所在作业的起点"都必须严格小于环长，否则留在待发链上 | 固件把取出点所在的整个作业计入占用，这个差值等于环长时报 `CS_CONFIG_FAULT`，该组被杀，其后的作业按失败收尾；留在待发链上的作业在取出点前进后按序写入，完成顺序不变。两条路径共用一个判定，软件调度在环未接近满时结果不变 | 只要求"插入点 − 取出点严格小于环长"（开发板实测仍出错）；软件调度沿用 `JsRingSpace`（剩余不小于作业长度即写，允许写满）；按取出点所在缓存行的起点算（能解释全部板上数据，但比按作业起点宽）；按 panthor 的额度记账、不读取出点 | 开发板实测；`driver/hwq_calc.c` 的 `RkgHwqRingPlan` |
 | 组不能收活或队列号已拆时当场作废并推进栅栏 | 不推进就是 TDR；作废的作业没有执行，系统照样要看到这次提交完成 | 留在待发表等组恢复 | `driver/hwq_calc.c` 的 `RkgHwqSubmitRoute` |
-| 系统上下文的队列由 CPU 执行分页命令表 | 本驱动的分页引擎在 CPU 上执行（分页包同一做法），系统上下文与分页进程是同一个地址空间 | 给系统上下文建组、在 GPU 上执行分页记录 | `driver/submit.c` 的 `RkgHwqRunSystemQueue` |
+| 系统上下文的队列由 CPU 执行分页命令表 | 本驱动的分页引擎在 CPU 上执行（分页包同一做法），系统上下文与分页进程是同一个地址空间 | 给系统上下文建组、在 GPU 上执行分页记录 | `driver/hwq_exec.c` 的 `RkgHwqRunSystemQueue` |
 | GDI 队列只执行一条 blt/fill 记录，不执行分页表 | GDI 进程的地址空间不属于分页进程，执行分页表会拿错页表写显存 | 两种无组队列共用一套执行函数 | `driver/hwq_calc.c` 的 `RkgHwqGdiRecordPlan` |
 | `'DBLT'` 记录只执行与 `DxgkDdiPresent` 登记逐字节相同的拷贝 | 记录里的进程指针与 GPU 地址决定写哪些物理页；只核 magic 与 Size 时，到达执行端的任何一段私有数据都能指定写入目标。整条比对不必改记录布局（布局在显示模块） | 只核 magic 与 Size；在记录里加序号字段按序号查表 | `driver/hwq_calc.c` 的 `RkgHwqGdiSealClaim` |
 | 高 IRQL 的提交把命令表拷进非分页内存 | `PagingLock` 是 `KMUTEX`，`DISPATCH` 下不能拿；不拷就无法延后执行 | 在 `DISPATCH` 下直接执行 | `driver/hwq_calc.c` 的 `RkgHwqSysSubmitRoute` |
 | 写地址按"提交给的 → 驱动映射"二选一，不写建队列给的地址 | 建队列给的是只读映射 `[SDK: shared/d3dkmddi.h:1655]`，提交给的才是"本次栅栏的内核地址" `[SDK: shared/d3dkmddi.h:5259]`；系统自建的分页队列建队列时不给栅栏，有的系统只给 GPU 地址，要用驱动映射补上 | 建队列给的地址作次选 | `driver/hwq_calc.c` 的 `RkgHwqSysSubmitPlanVa` |
 | 复位窗口里压住完成类中断，`ResumeHwEngine` 进入时按最大值补报一次 | 系统在 `ResetHwEngine` 成功返回到调 `ResumeHwEngine` 之间把节点的复位状态置 2，收到该节点的完成类中断就判 `0x119` 子类型 `0x10`（开发板实测）；WDK 约定这段时间里系统不允许该引擎的中断。栅栏值仍然写，补报让系统在恢复之后读到新值 | 调度线程在窗口里停住系统分页提交的执行（分页不经过被复位的引擎，没有必要）；窗口里直接丢掉完成中断、不补报（系统可能一直等这一次通知） | [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resethwengine.md:67]；dxgmms2.sys 10.0.26100.9444 的反汇编（`VidSchiResetHwEngine`、`VidSchDdiNotifyInterruptWorker`）；`driver/hwq_calc.c` 的 `RkgHwqWinPlan` |
-| 门控放在上报原语的同步例程里，不放在各调用点 | 上报的调用点分布在提交、退役、抢占、页错误、超时与视频节点各处，只有同步例程是唯一出口；判定与开关窗口都在中断锁内，不会交错 | 在 `RkgHwqProgressSignal` 等调用点各加判断 | `driver/ddi.c` 的 `RkgNotifyInterruptValue`、`driver/hwq.c` 的 `RkgHwqWinGateSync` |
+| 门控放在上报原语的同步例程里，不放在各调用点 | 上报的调用点分布在提交、退役、抢占、页错误、超时与视频节点各处，只有同步例程是唯一出口；判定与开关窗口都在中断锁内，不会交错 | 在 `RkgHwqProgressSignal` 等调用点各加判断 | `driver/report.c` 的 `RkgNotifyInterruptValue`、`driver/hwq.c` 的 `RkgHwqWinGateSync` |
 | 复位核心收尾随后要被作废的受害组时，作业带错退役不写进度栅栏，暂扣到 `DxgkCbInvalidateHwContext` 的结果出来：成功丢弃，失败或没有作废时在开复位窗口之前补写 | 照写时系统先按完成处理排在挂死提交之后的应用 `Signal`：应用的完成事件到达时栅栏读到 1，之后才读到设备移除。暂扣时这批提交只经系统作废上下文后的了结完成，完成事件到达那一刻栅栏已是 `UINT64_MAX`。开发板实测（硬件调度，`d3d12probe -hang` 的第一个适配器，两种写法各跑一次）：照写 `step=fence_wait … completed=0x1`、`step=fence_after_removed PASS … first=0x1`；暂扣 `completed=0xffffffffffffffff saturated=1`、`first=0xffffffffffffffff`。两种写法的 `breadcrumbs`、`recover` 都 PASS，内核日志的 `E` 行都是 2 行 | 退役时照写进度栅栏、上报 `MONITORED_FENCE_SIGNALED`，之后再作废上下文 | 开发板实测；dxgmms2.sys 10.0.26100.9444 的反汇编（`VidSchiMarkDeviceAsError`、`VidSchiRundownHardwareContext`）；`driver/hwq_calc.c` 的 `RkgHwqHoldRetire` |
 | 驱动杀组并报 `GPU_ENGINE_TIMEOUT` 时，杀组与之后到达的提交带错退役同样暂扣进度栅栏，等 `ResetHwEngine` 的作废结果；作废之前拆队列时补写，整卡复位与重新启动时丢弃 | 上一行只覆盖复位核心的受害组。驱动的作业超时（5000 ms）先到时，组由驱动杀掉，系统的 `ResetHwEngine` 在杀组之后才来（开发板实测约 151 ms），杀组时照写就是在作废之前报完成。开发板实测（驱动包 30.0.1206.1404，组 4111 CSG 4）：杀组当场写出栅栏 5、5、8 并报 `MONITORED_FENCE_SIGNALED`，两个适配器都是 `completed=0x1`、`first=0x1`，暂扣行 0 条。软件调度下同一挂死报 `DMA_PAGE_FAULTED`，读数本来就是 `first=0xffffffffffffffff` | 杀组时照写（上述读数）；杀组时直接调 `DxgkCbInvalidateHwContext`（WDK 只写了在 `ResetHwEngine` 里调，别处调的系统行为没有依据） | 开发板实测；`[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-dxgkarg_createhwqueue.md:77]`、`[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resethwengine.md:65]`；`driver/group.c` 的 `RkgGroupKillExLocked` |
 | 窗口里的 `GPU_ENGINE_TIMEOUT` 丢弃、不补报 | 系统在调 `ResumeHwEngine` 之前不允许该引擎的中断；引擎此时若又判死，`ResumeHwEngine` 返回失败、系统整卡复位，超时不丢 | 压住并补报（会让系统对刚复位的引擎再排一次复位） | [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resumehwengine.md:64] |

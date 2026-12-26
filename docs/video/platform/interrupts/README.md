@@ -5,6 +5,7 @@ paths:
   - driver/hw.c
   - driver/video_hw.c
   - driver/video_calc.h
+  - driver/video_life_calc.h
   - driver/device.c
 ---
 # 中断分派
@@ -26,10 +27,11 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/hw.c` | ISR 的视频分支：`RkgDxgkInterruptRoutine` 中显示分支之后、`HwOn` 判断之前的一行调用 `RkgVidIsr`，视频的认领与显示一样计入"已认领"的两处返回 `TRUE`。DPC 的视频分支：`RkgDxgkDpcRoutine` 中 `RkgDispDpc` 之后的一行调用 `RkgVidDpc` |
-| `driver/video_hw.c` | ISR 的七步 `RkgVidIsr`（读 `0x380` 与两组 `INT_STATUS`、清源、原子记位、排 DPC）、DPC 的六步 `RkgVidDpc`（取位、解码、按原因写日志与计数）、窗口读写 `vidWinRd` 与 `vidWinWr`；三个单元的"在运行"标志的置位与清零 `RkgVidUnitSetRunning`（vdec0 的读取 `RkgVidIsRunning`），按 `GpuSetHwOn` 的写法经 `RkgDxgkSynchronize` 修改；上电链第 9 步（`vidBringUp`）与下电链第 1 步（`RkgVidLifeDown`）的屏蔽写入，下电的 `I` 行带各计数 |
-| `driver/video_calc.h` | `0x380` 状态位的解码 `RkgVidVdec0StBits`、故障的计数项 `RkgVidIrqFaultKinds`、两组 `INT_MASK` 的开关表 `RkgVidSeqIrqOn` 与 `RkgVidSeqIrqOff` 及其执行 `RkgVidSeqIrqMaskOn`、`RkgVidSeqIrqMaskOff`、"屏蔽与标志的先后"的状态表 `RkgVidIrqOrderStep`、上电链第 9 步的失败阶段 `RKG_VID_UP_STAGE_IRQ`（纯代码，主机单测与驱动共用） |
-| `driver/device.c` | 两路中断的 GSIV 与触发方式记进视频的资源信息（`GpuParseResources`，不进 `Irq[]`），写一行 `I` 日志；资源表里没有这两路时行为与并入前相同 |
+| `driver/hw.c` | ISR 的视频分支：`RkgDxgkInterruptRoutine` 中显示分支之后、`HwOn` 判断之前经回调表 `RKG_IRQ_SINKS` 的视频一项（`Domain[1]`）调 `RkgVidIsrAll`，视频的认领与显示一样计入"已认领"的两处返回 `TRUE`。DPC 的视频分支：`RkgDxgkDpcRoutine` 中 `RkgDispDpc` 之后经同一项调 `RkgVidDpcAll`；表由 `driver/device.c` 的 AddDevice 登记（`driver/irq_sink.h`） |
+| `driver/video_hw.c` | 三张单元次序表 `RkgVidIsrOrder`、`RkgVidDpcOrder`、`RkgVidDownOrder`（表项是单元号，次序与理由逐项写在表旁）与两个分派入口：`RkgVidIsrAll` 按 `RkgVidIsrOrder` 依次调各单元描述的 `Isr`（每个都调、不短路），`RkgVidDpcAll` 先调 `RkgVidJobDpc`、再按 `RkgVidDpcOrder` 调各单元描述的 `Dpc`；ISR 的七步 `RkgVidIsr`（读 `0x380` 与两组 `INT_STATUS`、清源、原子记位、排 DPC）、DPC 的六步 `RkgVidDpc`（取位、解码、按原因写日志与计数）、窗口读写 `vidWinRd` 与 `vidWinWr`；三个单元的"在运行"标志的置位与清零 `RkgVidUnitSetRunning`（vdec0 的读取 `RkgVidIsRunning`），按 `GpuSetHwOn` 的写法经 `RkgDxgkSynchronize` 修改；上电链第 9 步（`vidBringUp`）与下电链第 1 步（`RkgVidLifeDown`）的屏蔽写入，下电的 `I` 行带各计数 |
+| `driver/video_life_calc.h`（经伞头 `driver/video_calc.h` 包含） | `0x380` 状态位的解码 `RkgVidVdec0StBits`、故障的计数项 `RkgVidIrqFaultKinds`、两组 `INT_MASK` 的开关表 `RkgVidSeqIrqOn` 与 `RkgVidSeqIrqOff` 及其执行 `RkgVidSeqIrqMaskOn`、`RkgVidSeqIrqMaskOff`、"屏蔽与标志的先后"的状态表 `RkgVidIrqOrderStep`、上电链第 9 步的失败阶段 `RKG_VID_UP_STAGE_IRQ`（纯代码，主机单测与驱动共用） |
+| `driver/device.c` | `GpuParseResources` 只做分派：视频中断逐路交 `driver/video_hw.c` 的 `RkgVidIrqResource`（不进 `Irq[]`）；资源表里没有这几路时行为与并入前相同 |
+| `driver/video_hw.c` | 视频中断的 GSIV、触发方式与翻译后向量记进视频的资源信息（`RkgVidIrqResource`），按路数写 `I` 登记行或 ACPI 表遗漏时的一行 `W`（`RkgVidIrqResReport`） |
 
 ## 依赖
 

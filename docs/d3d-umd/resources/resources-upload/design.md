@@ -223,7 +223,7 @@ panfrost 建资源时按格式与绑定选 modifier，入口是 `panfrost_best_m
 | 判忙条件与同步分支逐条对齐 | 两个分支对同一个资源要给出同一个答案，否则非阻塞映射会绕开同步分支该等的批 | 另写一套更宽松的条件 | `pan_resource.c` 的 `panfrost_ptr_map` |
 | 忙时返回 NULL 加 `DXGI_DDI_ERR_WASSTILLDRAWING` | 映射没成功就不能给出指针，否则应用会写到没准备好的内存 | 返回成功给一个旧指针 | `Resource.cpp` 的 `MapStillDrawing`；`[SDK: um/d3d10umddi.h:418-421]` |
 | 映射失败统一进 `MapFailed`，去掉 `assert(map)` | 设备移除时映射会失败。原来三处 `assert(map)` 在 dwm 里 abort，桌面跟着退出 | 保留断言 | `Resource.cpp` 的 `MapFailed` |
-| 失败报什么由 `UmdPolicy.h` 的纯函数定 | 能在电脑上单测全部组合，不用上板才发现报错码不对 | 写在调用点里 | `UmdPolicy.h` 与 `UmdPolicy_test.cpp` 第 14 组 |
+| 失败报什么由 `UmdPolicy.h` 的纯函数定 | 能在电脑上单测全部组合，不用上板才发现报错码不对 | 写在调用点里 | `UmdPolicy.h` 与 `UmdPolicyPresent_test.cpp` 第 14 组 |
 | `DISCARD` 映射换一块 BO，不等旧内容 | 旧 BO 还有人在用时，等它会把一帧拆成两段；丢弃语义允许不保留旧内容 | 一律等旧 BO 空出来 | `pan_resource.c` 的 `panfrost_ptr_map` |
 | 换 BO 时把属主抄到新 BO | 分配日志里这是一次资源重命名：旧映射报解除、新映射报建立 | 新 BO 属主留 0 | `pan_resource.c` 的 `panfrost_ptr_map` |
 | 建资源失败一律返回 `E_OUTOFMEMORY` | 与既有的两个失败分支同码，不新增码型。运行时只看 HRESULT 是否失败 | 按原因分别返回 `E_INVALIDARG` 等 | `Resource.cpp` 的 `CreateResource` |

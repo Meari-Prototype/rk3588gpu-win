@@ -43,25 +43,25 @@
 
 ### 流程
 
-1. 显示，在 `HwGate` 独占与 GPU 复位之前，按以下次序：
-   - 取 `Disp->Lock`，置复位期间的标记 `Disp->TdrDisplayHold`（`RkgDispTdrLockEnter`，写一行 `disp.tdr: display lock taken (tdr reset)`）。下面清队列、关叠加窗口、关扫描光圈的窗口与清帧长引擎四步都在锁里。原因与持有方见下面“显示一段持 `Disp->Lock`”一节。
+1. 显示，在 `HwGate` 独占与 GPU 复位之前，按以下次序。这一段收在 `driver/dispout_core.c` 的 `RkgDispTdrReset`（重启阶段的那段是 `RkgDispTdrRestart`），`ddi_tdr.c` 的两个 DDI 只各调一次门面：
+   - 取 `Disp->Lock`，置复位期间的标记 `Disp->Reset.TdrDisplayHold`（`RkgDispTdrLockEnter`，写一行 `disp.tdr: display lock taken (tdr reset)`）。下面清队列、关叠加窗口、关扫描光圈的窗口与清帧长引擎四步都在锁里。原因与持有方见下面“显示一段持 `Disp->Lock`”一节。
    - 清硬件翻转队列（`RkgDispHwfqFlush`，丢弃、不写日志）。硬件调度打开时，帧开始中断按目标时刻回放队列里的项，回放写窗口表、扫描地址与 `CFG_DONE`，可以重开已关的窗口，也可以在下面两步读完窗口状态之后把窗口换到光圈地址。队列在中断同步里清空，之后中断没有可回放的项；本 DDI 与其它 DDI 互斥，执行期间系统不交新的翻页 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:21]`。
    - 关两个口上还开着的叠加窗口、清多平面记录（`RkgDispMpoPlanesReset`）。
    - 读窗口之前，先在出帧的口上等未锁存的提交自清（预算与关窗的等待相同）。窗口寄存器在本口 `CFG_DONE` 自清之前读回的是生效的旧值；清空之前已回放、未锁存的一笔，或上一步关叠加窗口发的一笔，要先生效，读回的才是返回时的状态。有在等的提交时写一行 `disp.tdr: scanout stop (…): cfg_done pending on vp mask … before the window read`，等不到时这一行为 `W`。出帧的口按纯函数 `RkgDispCalcVp2Scanning` 判：第一个口要有可用的固件扫描地址（已接管）、不在不出帧态（`PortPowerOff`、`Port0LeftOff`、`Port0VpStandby` 三项都为 0，与 `RkgDispCalcPort0NotScanning` 同一判据）、并且 VP2 的 `DSP_CTRL` 读回不带待机位 bit31；第二个口看点亮记录、关停与 VP1 的待机位。`Port0VpStandby` 是 PHY0 不出像素时钟的软件标记（接管时按 PHY0 的快照置，复位 PHY0 时置），此时 VP2 不在帧起点取影子寄存器，本口提交位不会自清：这一支判为不出帧，不等，也不写上面那一行——否则白等满等待预算，并在硬件没有缺陷时写出 `NOT latched`。页错误注入的选口、平面全关的口就绪与平面全关等不等本口 `CFG_DONE` 都调同一个纯函数。
    - 关掉扫描地址在光圈之内的窗口（桌面与叠加，含色度地址与 AFBC 的 `AFBCD_HDR_PTR`），在出帧的口上等 `CFG_DONE` 自清（`RkgDispTdrScanStop`）。本 DDI 返回时 GPU 不得再读写任何内存，系统在返回之后立即撤下光圈段的映射；窗口还在扫描时 AFBC 解码器会读哑页、拼出越界地址，显示 IOMMU 组 0 停在页错误态。经恒等窗口的固件画面与驱动自管区的光标照旧扫描。等不到锁存只写一行 `W`，返回值不变。判定与等待见[光圈段 › 关窗锁存先于撤下映射与 UNMAP 在扫核对](../../memory/scanout-segment/design.md#关窗锁存先于撤下映射与-unmap-在扫核对)。
-   - 同一步在显示 IOMMU 就绪时给三个目标（两个 HDMI 口与目标 2）置整卡复位关窗标记（`Disp->TdrDeskHold`，按目标号每个目标一份，写一行 `disp.tdr: scanout stop (tdr reset): desktop windows held for the first flip after the reset (TdrDeskHold 1 on ports 0, 1 and target 2)`）。复位之后桌面窗口只由这个目标第一笔写本目标窗口的翻页在写新地址的同一笔里按可见状态打开；在那之前可见性打开、休眠恢复的重放（含推迟的点亮工作项）、口电源开的扫描一步、第二个口绑定与目标 2 提交时点亮 VP0 都不在旧地址上开窗。标记不由重启阶段清：重启时地址寄存器里仍是旧地址。规则见[翻页 › 整卡复位之后桌面窗口的重开](../../../display/scanout/flip/design.md#整卡复位之后桌面窗口的重开)。
+   - 同一步在显示 IOMMU 就绪时给三个目标（两个 HDMI 口与目标 2）置整卡复位关窗标记（`Disp->Reset.TdrDeskHold`，按目标号每个目标一份，写一行 `disp.tdr: scanout stop (tdr reset): desktop windows held for the first flip after the reset (TdrDeskHold 1 on ports 0, 1 and target 2)`）。复位之后桌面窗口只由这个目标第一笔写本目标窗口的翻页在写新地址的同一笔里按可见状态打开；在那之前可见性打开、休眠恢复的重放（含推迟的点亮工作项）、口电源开的扫描一步、第二个口绑定与目标 2 提交时点亮 VP0 都不在旧地址上开窗。标记不由重启阶段清：重启时地址寄存器里仍是旧地址。规则见[翻页 › 整卡复位之后桌面窗口的重开](../../../display/scanout/flip/design.md#整卡复位之后桌面窗口的重开)。
    - 可变刷新率的帧长引擎清成名义模式（`RkgDispVrrReset`，保留时序）：超时恢复不改显示时序，下一次帧开始把拉长的帧长写回名义值。它经中断同步写状态，不取 `Disp->Lock`，在锁内调用。规则见[可变刷新率 › 拉长前肩的引擎](../../../display/scanout/vrr/design.md#dsp-scan-vrr-eng-拉长前肩的引擎)。
    - 放 `Disp->Lock`（`RkgDispTdrLockLeave`）。标记留着，到重启阶段才清。
    - 全部输出都关时放显示组件的引用（`RkgDispPwrRelease`）。它取 `PwrLock`、调 `DxgkCbSetPowerComponentIdle`；持 `Disp->Lock` 时不调系统回调，这一步排在放锁之后。
 2. 清 `Tdr.Stage`、`Tdr.Failed`、`Tdr.HardReset` 与 `Tdr.Vm`。
 3. 定原因：引擎已判死时取 `FaultReason`，否则取 `RKGPU_RESET_TDR`。原因决定 ②③ 发不发 `TERMINATE`。
-4. 记 `Tdr.T0`，发 ETW 进入事件。引擎不在 `OFF` 时停看门狗（`RkgWatchdogStop`）。
+4. 记 `Tdr.T0`，发 ETW 进入事件。等运行时电源正在进行的切换（`RkgRtpmHubTdrQuiesce`：组件 0 与视频两段，共用从 `Tdr.T0` 起算的 3000 ms，按事件醒）。引擎不在 `OFF` 时停看门狗（`RkgWatchdogStop`）。
 5. ① 拿 `HwGate` 独占（`RkgHwGateExclusive`）。调度线程的内部复位若在途，它持门做完 ⑧ 才放，独占到手时引擎状态是它的终态。
 6. ①' 把引擎状态从 `READY` 换成 `RESETTING`，换之前读到的值记进 `Tdr.SavedState`。只有它是 `READY` 才继续。
 7. 硬件在 `FW_RUNNING` 时把 JOB 与 MMU 两个中断屏蔽写 0；不在运行态时记一行 `W`，硬件步骤按失败处理（只做簿记步骤）。
 8. ②～⑦ 调 `RkgResetSteps`，结果写进 `Tdr.Failed`。
 9. 写 `done` 行：耗时、停在哪一步、`failed`、`hard reset`，肇事组的虚拟机归属（宿主进程不加后缀）。
-10. 复位视频单元（`RkgVidTdrReset`），放 `HwGate`，落盘，发 ETW 退出事件。
+10. 复位视频单元（`RkgVidTdrReset`，只按引擎复位；视频的运行时电源切换已在第 4 步等过），放 `HwGate`，落盘，发 ETW 退出事件。
 
 - 进入时引擎不是 `READY`（`OFF`、`LOST`）时跳过 ②～⑦，记一行 `W`。`Tdr.Active` 仍是 1，`RestartFromTimeout` 按 `SavedState` 跳过 ⑧ 并补报。
 - 中断屏蔽、`READY` 与看门狗都留给 `RestartFromTimeout`：清理期间不调度 GPU 作业，也不需要固件事件。
@@ -97,7 +97,7 @@ WDK 对本 DDI 的要求原文："The DxgkDdiResetFromTimeout function resets th
 
 本 DDI 与其它 DDI 互斥，这是系统对它自己发起的调用的保证 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-third-level.md:13-30]`；驱动自己建的线程与工作项仍然运行 [推断]。其中热插拔线程的链路重建持 `Disp->Lock` 关第二个口，它是最后一个出帧的口时随帧关 Cluster 域（`RkgDispPwrPdOffBeforeStandby`），再点亮、重开桌面窗口。关窗先核电源域、再读写窗口块，两步之间可被它插入。显示一段因此整段持 `Disp->Lock`，并置复位期间的标记：
 
-- 标记 `Disp->TdrDisplayHold` 在 `ResetFromTimeout` 取锁之后置 1，在 `RestartFromTimeout` 的显示一段放锁之前清 0。系统在复位之后不调 `RestartFromTimeout`、直接停设备时，`RkgDispStop` 在停下热插拔线程之后清 0（写一行 `disp.tdr: TdrDisplayHold cleared by the device stop`）；`RkgDispStop` 是停设备 `RkgDispDestroy` 与停机交回两条路径的公共一步。
+- 标记 `Disp->Reset.TdrDisplayHold` 在 `ResetFromTimeout` 取锁之后置 1，在 `RestartFromTimeout` 的显示一段放锁之前清 0。系统在复位之后不调 `RestartFromTimeout`、直接停设备时，`RkgDispStop` 在停下热插拔线程之后清 0（写一行 `disp.tdr: TdrDisplayHold cleared by the device stop`）；`RkgDispStop` 是停设备 `RkgDispDestroy` 与停机交回两条路径的公共一步。
 - 标记置着时，链路重建延后到标记清掉之后，不计入重建次数（规则见[热插拔 › 整卡复位期间延后链路重建](../../../display/monitors/hotplug/design.md#整卡复位期间延后链路重建)）。两次 DDI 之间系统撤下光圈映射、逐出主表面 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:26-33]`，那时重建的图层一步会在旧地址上重开第二个口的桌面窗口 [推断]。
 - 取锁无限等待。前提是每个持有方在持锁期间都不等系统回调、GPU 或另一个 DDI，否则复位一直等待，直到系统判 DDI 超时。DDI 线程不在清单里：系统不在本 DDI 执行期间调它们。ISR 与 DPC 拿不了这把 `KMUTEX`。
 
@@ -119,7 +119,7 @@ GPU 一侧的线程（调度线程、DVFS 线程、日志落盘线程、CPU 事�
 
 ### 与整个 GPU 运行时电源切换的互斥
 
-整个 GPU 的运行时电源（组件 0）在切换工作项里温断电与温重启，第 2～4 步与温重启不持 `HwGate`。`ResetFromTimeout` 在置 `Tdr.Active` 之后、停看门狗与取 `HwGate` 独占之前调 `RkgGpuRtpmTdrWait`，每 1 ms 读一次 `GpuRtpm.Switching`，至多 3000 ms（`TdrDdiDelay` 5 s 减去下面"时间预算"一节复位自身的约 1.6 s，向下取整到 1 s），等满写一行 `E` 并继续：复位随后取 `HwGate` 独占，与切换中持 `HwGate` 独占的步骤串行，切换中不持 `HwGate` 的步骤期间引擎不是 `READY`，复位不访问硬件；切换工作项先写 `Switching`、后读 `Tdr.Active`，看到复位时拒绝下电、推迟上电，推迟的上电由 `RestartFromTimeout` 末尾的 `RkgGpuRtpmKick` 再排。整卡复位落在 GPU 断电期间（引擎 `SUSPENDED`、`RtpmOff` 为 1）时不访问寄存器，挂起保留的组不终止，只把断电期间到达的作业带错退役：先用 `RkgHwqDrainSubmitLocked` 把硬件队列待发表里的作业摘到各队列的待发链，再逐队列 `RkgQueueFailJobsLocked`（内核态提交的栅栏由 `RestartFromTimeout` 补报，硬件队列的进度栅栏当场推进）；组件仍在 F1。细节、组不终止的理由与切换全程超时的逐项求和（对照记录）见[运行时电源组件的设计](../../power/runtime-pm/design.md)的 `KMD-PWR-RTPM-GATE`。
+整个 GPU 的运行时电源（组件 0）在切换工作项里温断电与温重启，第 2～4 步与温重启不持 `HwGate`。`ResetFromTimeout` 在置 `Tdr.Active` 之后、停看门狗与取 `HwGate` 独占之前调 `driver/rtpm_hub.c` 的 `RkgRtpmHubTdrQuiesce`，一处等两段：先等组件 0 的切换（`RkgGpuRtpmTdrWait`），再等视频节点的切换（`RkgVidRtpmTdrWait`；视频的切换链不取 `HwGate`），两段共用从 `Tdr.T0` 起算的截止时刻（+ 3000 ms，`RKG_TDR_RTPM_QUIESCE_MS`：`TdrDdiDelay` 5 s 减去下面"时间预算"一节复位自身的约 1.6 s，向下取整到 1 s），各按本域的静默事件（`GPU_DEVICE.RtpmHub.Quiet[]`）醒，到时写一行 `E` 并继续：复位随后取 `HwGate` 独占，与切换中持 `HwGate` 独占的步骤串行，切换中不持 `HwGate` 的步骤期间引擎不是 `READY`，复位不访问硬件；切换工作项先写 `Switching`、后读 `Tdr.Active`，看到复位时拒绝下电、推迟上电，推迟的上电由 `RestartFromTimeout` 末尾的 `RkgGpuRtpmKick` 再排。整卡复位落在 GPU 断电期间（引擎 `SUSPENDED`、`RtpmOff` 为 1）时不访问寄存器，挂起保留的组不终止，只把断电期间到达的作业带错退役：先用 `RkgHwqDrainSubmitLocked` 把硬件队列待发表里的作业摘到各队列的待发链，再逐队列 `RkgQueueFailJobsLocked`（内核态提交的栅栏由 `RestartFromTimeout` 补报，硬件队列的进度栅栏当场推进）；组件仍在 F1。细节、组不终止的理由与切换全程超时的逐项求和（对照记录）见[运行时电源组件的设计](../../power/runtime-pm/design.md)的 `KMD-PWR-RTPM-GATE`。
 
 ## KMD-RCV-TDR-BOOT 重启阶段
 
@@ -197,6 +197,7 @@ GPU 一侧的线程（调度线程、DVFS 线程、日志落盘线程、CPU 事�
 
 - 系统给驱动的上限是 `TdrDdiDelay` 5 s，超时蓝屏 `0x116`，见 [TDR 与引擎复位 › 调用约束](../../../external/dxgkrnl/tdr.md#调用约束)。
 - `ResetFromTimeout` 的估算：② 的 `TERMINATE` 一批 ack 上限 100 ms，④ 软复位约 400 ms，⑥ 的 MCU 启动上限 1 s（开发板实测约 100 µs），合计不超过 1.6 s [推断]。
+- 两段等运行时电源切换（组件 0 与视频，都在取 `HwGate` 独占之前，`RkgRtpmHubTdrQuiesce`）共用一个从 `Tdr.T0` 起算、按 `GpuNowUs` 计的截止时刻，按事件醒，合计不超过 `RKG_TDR_RTPM_QUIESCE_MS`（3000 ms）；复位自身的步骤加两段等待约 4.6 s，落在 5 s 之内。
 
 ## 引擎复位 DDI 里的等待与上限
 
@@ -258,5 +259,5 @@ GPU 一侧的线程（调度线程、DVFS 线程、日志落盘线程、CPU 事�
 | 显示一段整段持 `Disp->Lock`，并置复位期间的标记延后链路重建 | 驱动自己的线程不受第三级同步约束；链路重建会关 Cluster 域，复位期间还会在旧地址上重开桌面窗口。持锁的驱动线程都不等系统回调与 GPU，无限等待安全 | 不持锁（关窗与链路重建可交错）；只持锁不延后（两次 DDI 之间仍会重建）；带超时取锁（超时之后无路可走，返回值不能改） | `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-third-level.md:13-30]`、代码 |
 | 显示一段先清硬件翻转队列，再关窗；关窗读窗口之前先等未锁存的提交 | 回放在中断里写窗口，清空之后中断不再写；清空之前写进影子寄存器的一笔要先生效，读回才是返回时的状态 | 先关窗后清队列（回放可在两步之间重开窗口）；按读回的旧值判定 | `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:21]`、代码 |
 | 关窗，不改为扫描固件帧缓冲 | 第二个口没有固件帧缓冲；第一个口改为扫描固件画面要另写一套窗口切换。复位期间屏幕本来就黑一下，关窗的代价最小；下一笔正常翻页重新打开桌面窗口 | 两个口都改为扫描固件帧缓冲 | 代码 |
-| 关窗等不到锁存时只写一行 `W`，返回值不变 | 本 DDI 返回失败即蓝屏 | 等待失败时返回失败 | `driver/ddi.c` |
+| 关窗等不到锁存时只写一行 `W`，返回值不变 | 本 DDI 返回失败即蓝屏 | 等待失败时返回失败 | `driver/ddi_tdr.c` |
 | 手动慢复位不补 CRU 硬复位 | 这条路径只用于诊断与故障注入后的逃生，固件不可信时应当走整卡复位 | 两条路径都补硬复位 | 代码 |

@@ -2,11 +2,11 @@
 id: D11-SM5-SAMP
 title: 采样、导数与插值
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
 ---
 # 采样、导数与插值
 
@@ -60,7 +60,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c` | 本组的 `case`；`emit_deriv`、`emit_gather4`、`emit_bufinfo`、`sm5_eval_input_operand`、`emit_eval_centroid`、`emit_eval_sample_index`、`emit_eval_snapped`、`sm5_gather_target_supported`、`sm5_shadow_texture_target` |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c` | 本组的 `case`；`emit_deriv`、`emit_gather4`、`emit_bufinfo`、`sm5_eval_input_operand`、`emit_eval_centroid`、`emit_eval_sample_index`、`emit_eval_snapped`、`sm5_gather_target_supported`、`sm5_shadow_texture_target` |
 | 同目录 `ShaderTGSI.c` | `get_sample_mask`、`is_depth_output_type`、`dcl_ps_input` 的覆盖输入分支、`DCL_OUTPUT` 的三种深度输出、`DCL_GLOBAL_FLAGS` 的提前深度属性、覆盖输入的取数 |
 | 同目录 `ShaderTGSI_priv.h` | `struct Shader_xlate` 的覆盖输入与深度输出状态、`SHADER_MAX_RESOURCES` |
 | `mesa/src/mesa-26.0.8/src/gallium/auxiliary/nir/tgsi_to_nir.c` | 三条 `INTERP_*` 的落法；带阴影目标的 `SAMPLE_C` 发 `nir_texop_tg4`；`GATHER4` 的分量选择与 `TexOffsets`；`SVIEWINFO` 的缓冲 `txs`；`SAMPLEMASK` 系统值；深度布局与提前深度两个属性 |

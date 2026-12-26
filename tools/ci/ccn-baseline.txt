@@ -9,32 +9,36 @@
 93 driver/dispout_mpo_calc.c RkgDispCalcMpoCheck3
 92 driver/dispout_mode.c RkgDispModeRestoreBody
 89 driver/alloc.c RkgDxgkCreateAllocation
-89 driver/dispout_resume.c RkgDispEngineReset
+88 driver/dispout_resume.c RkgDispEngineReset
 90 driver/dispout_mpo.c RkgDispMpoCheck3Body
 87 driver/dispout_vop2.c RkgDispPort0DeskSwitchTo
 85 driver/dispout_vidpn.c RkgDispIsSupportedVidPn
-85 driver/qai.c RkgVidNodesSet
-80 driver/device.c GpuParseResources
 80 driver/dispout_core.c RkgDispCreate
-78 driver/ddi.c RkgErRunReset
+74 driver/engreset.c RkgEngineResetRun
 78 driver/escape.c RkgDxgkEscape
 74 driver/escape.c RkgEscDiag
 73 driver/dispout_vop2.c RkgDispLayerBindCommon
+71 driver/vid_reset.c vidJobPurgeSel  # 存量：首版基线上已是这个数而漏登；改这张名单时主机测试量全部 driver 文件，不登记就判 FAIL
 69 driver/dispout_ddcci.c RkgDispDdcciXfer
-67 driver/dispout_pblt.c RkgDispPBltPresent
+63 driver/dispout_pblt.c RkgDispPBltPresent
 67 driver/dispout_vop2.c RkgDispDpLightUp
+66 driver/vdec.c RkgVidSubmit  # 存量：首版基线上已是这个数而漏登；改这张名单时主机测试量全部 driver 文件，不登记就判 FAIL
 66 driver/dispout_resume.c RkgDispResumeRun
 64 driver/dispout_calc.c RkgDispCalcSetTimingPaths
 64 driver/dispout_mpo_calc.c RkgDispCalcMpoYuvWrites
-62 driver/ddi.c RkgSubmitUser
+62 driver/ddi_submit.c RkgSubmitUser
 62 driver/dispout_vidpn.c RkgDispCommitPlanSource
+61 driver/vdec.c vidJobDpcRun  # 存量：首版基线上已是这个数而漏登；改这张名单时主机测试量全部 driver 文件，不登记就判 FAIL
 60 driver/video_iep2_hw.c vidIep2ProbeBody
+60 driver/ddi.c DriverEntry  # 存量：拆分前 lizard 量原 ddi.c 时从第 8 节起认不出函数而漏量；拆分只搬不改，函数体未变
+60 driver/ddi_disp.c RkgDxgkPresentStub  # 存量：拆分前 lizard 量原 ddi.c 时从第 8 节起认不出函数而漏量；拆分只搬不改，函数体未变
 59 driver/dispout_blt.c RkgDispBltPresent
 59 driver/group.c RkgSchedSuspendAllLocked
 58 driver/submit.c RkgSchedThreadMain
 57 driver/device.c GpuReadStartParams
 57 driver/dispout_vidpn.c RkgDispCommitPort0Mode
 57 driver/group.c RkgSchedTerminateAllLocked
+56 driver/ddi.c RkgDiagLogCounters  # 存量：拆分前 lizard 量原 ddi.c 时从第 8 节起认不出函数而漏量；拆分只搬不改，函数体未变
 55 driver/group.c RkgGroupRemoveHwQueue
 54 driver/dispout_hpd.c RkgDispHpdScdcWatch
 54 driver/hwq.c RkgDxgkCreateHwQueue
@@ -49,4 +53,4 @@
 52 driver/video_v121_hw.c RkgVidV121LifeUp
 51 driver/dispout_flip.c RkgDispFlipApplyPlan
 51 driver/dispout_mode.c RkgDispPowerProgram
-51 driver/submit.c RkgHwqDrainSubmitLocked
+51 driver/hwq_exec.c RkgHwqDrainSubmitLocked

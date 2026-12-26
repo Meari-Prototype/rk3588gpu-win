@@ -17,15 +17,18 @@
 //   4. SavedLog 经 GpuRegWriteStateBinary 落持久状态键；参数键里不出现它。
 //   5. 一次性开关的整个来回：开发板上上板运行器只改参数键——组首写 HwSch = 2、组末改回原值
 //      0，下一批再写 2。撤销值不过期的话，持久状态里那个写回的 0 一直压着参数键，第二次写 2 与之后写 1 都读成 0。
+//   10. HwFlipQueue（feature.c）：DriverEntry 只取值（RkgHwfqLoadValue(NULL, &Value)），与两个出参都给时读到的一样，
+//      挂表判定 RkgHwfqCalcHook 只在归一后为 1 时挂。
 //   6. StartDevice 读的 StartLeftoverHardReset（device.c GpuReadStartLeftoverSwitch）：键打不开、没有这个值都是 1
 //      （维护者 2026-12-07 批准的缺省），写 0 是 0，非 0 归一为 1；开着时写一行启动日志，关着时不记。
 //   7. StartFailAt（device.c GpuReadStartFailAt）与本次开机的标记：上一次开机留下的值在本次开机第一次 StartDevice 被
 //      忽略，同一次开机内再写值并重启 GPU 设备照常注入；换 BootId（下一次开机）后残留又被忽略。TdrSoftResetFail 用同一套
 //      开机标记（TdrSoftResetFailBoot）：读一次重新给一次`值 2 的那一次挂起确认丢失`的机会（TdrSoftResetFailUsed 清 0）。
 #include "kmd_test.h"
-#include "hwq.h"          // RkgHwSchReadSwitch / RkgHwSchLoadValue：DriverEntry 读 HwSch 的那一段（ddi.c）
-#include "dispout_vrr.h"  // RkgDispVrrSwitchValue：Parameters\Vrr 归一取值（ddi.c）
-#include "video.h"        // RkgVidRtpmSwitchRead：Parameters\VideoRtpm 缺省 2（video_hw.c）
+#include "hwq.h"          // RkgHwSchReadSwitch / RkgHwSchLoadValue：DriverEntry 读 HwSch 的那一段（feature.c）
+#include "dispout_vrr.h"  // RkgDispVrrSwitchValue：Parameters\Vrr 归一取值（feature.c）
+#include "dispout_hwfq.h" // RkgHwfqCalcHook：DriverEntry 按 HwFlipQueue 的取值挂五个 DDI 的判定
+#include "../../driver/video.h"  // RkgVidRtpmSwitchRead：Parameters\VideoRtpm 缺省 2（video_hw.c）；驱动的那一份：包含次序里 WDK 的 km\video.h 排在 driver\ 之前（run-kshim.ps1 的 $kshimInc），写 "video.h" 取到 WDK 的头
 extern KUSER_SHARED_DATA ki_user_shared_data;   // kshim_sched.c：wdm.h 的 SharedUserData 指向它，BootId 由用例改
 #include <stdio.h>
 #include <string.h>
@@ -687,16 +690,16 @@ static VOID TestVideoRtpmSwitch(VOID)
     if (Cases[i].Set) {
       KmdRegSetDword(KMD_REG_PARAMETERS, L"VideoRtpm", Cases[i].Val);
     }
-    Dev->Vid.Rtpm.Mode = Cases[i].Want ^ 1u;
-    Dev->Vid.RtpmSwShown = 0u;
+    Dev->Vid->RtpmMode = Cases[i].Want ^ 1u;
+    Dev->Vid->RtpmSwShown = 0u;
     Mark = KmdLogMark();
     RkgVidRtpmSwitchRead(Dev);
     RkgGpuRtpmSwitchRead(Dev);
-    KCHECK(Dev->Vid.Rtpm.Mode == Cases[i].Want &&
+    KCHECK(Dev->Vid->RtpmMode == Cases[i].Want &&
            Dev->GpuRtpm.Mode == RKG_GPU_RTPM_MODE_OFF &&
            KmdLogCount(Mark, "using default mode 2 (driver managed)") == Cases[i].WantWarn,
       "%s: {VideoRtpm, expected %lu / actual %u}, {GpuRtpm, expected 0 / actual %u}, warn %lu (want %lu)",
-      Cases[i].What, Cases[i].Want, Dev->Vid.Rtpm.Mode, Dev->GpuRtpm.Mode,
+      Cases[i].What, Cases[i].Want, Dev->Vid->RtpmMode, Dev->GpuRtpm.Mode,
       KmdLogCount(Mark, "using default mode 2 (driver managed)"), Cases[i].WantWarn);
   }
   // 非 REG_DWORD（类型不符）：回落缺省 2 并写一行 W
@@ -706,18 +709,76 @@ static VOID TestVideoRtpmSwitch(VOID)
     (VOID)ZwSetValueKey(Key, &ValName, 0, REG_SZ, BadStr, (ULONG)sizeof(BadStr));
     ZwClose(Key);
   }
-  Dev->Vid.RtpmSwShown = 0u;
+  Dev->Vid->RtpmSwShown = 0u;
   Mark = KmdLogMark();
   RkgVidRtpmSwitchRead(Dev);
-  KCHECK(Dev->Vid.Rtpm.Mode == RKG_VID_RTPM_MODE_DRIVER &&
+  KCHECK(Dev->Vid->RtpmMode == RKG_VID_RTPM_MODE_DRIVER &&
          KmdLogCount(Mark, "is not a readable REG_DWORD") == 1 &&
          KmdLogCount(Mark, "using default mode 2 (driver managed)") == 1,
     "Parameters non-DWORD: {VideoRtpm, expected 2 / actual %u}, warn %lu (want 1)",
-    Dev->Vid.Rtpm.Mode, KmdLogCount(Mark, "is not a readable REG_DWORD"));
+    Dev->Vid->RtpmMode, KmdLogCount(Mark, "is not a readable REG_DWORD"));
 
   KmdRegEnable(FALSE);
   KmdDevRemove(Dev);
   KmdCaseEnd();
+}
+
+// ---- 10. HwFlipQueue：DriverEntry 的取法（Present 传 NULL）与两个出参的取法一致 ------------------------------------
+// 读开关与状态在 feature.c，DriverEntry 不再直接读那个 static，而是经 RkgHwfqLoadValue(NULL, &Value) 取值再交给
+// RkgHwfqCalcHook。这里核对：两种取法的 Value 相同、只取 Present 的取法与两个都取的相同，挂表判定只在归一后为 1 时成立。
+static VOID TestHwfqSwitchLoad(VOID)
+{
+#if RKG_DDI_LEVEL >= 30
+  UNICODE_STRING Path;
+  ULONG          Mark;
+  static const struct {
+    BOOLEAN     Keys;
+    BOOLEAN     Set;
+    ULONG       Val;
+    BOOLEAN     WantPresent;
+    ULONG       WantValue;
+    ULONG       WantWarn;
+    const char *What;
+  } Cases[] = {
+    { FALSE, FALSE, 0, FALSE, 0, 0, "keys not openable (absent, 0)" },
+    { TRUE,  FALSE, 0, FALSE, 0, 0, "Parameters absent (0)" },
+    { TRUE,  TRUE,  1, TRUE,  1, 0, "Parameters 1" },
+    { TRUE,  TRUE,  0, TRUE,  0, 0, "Parameters 0" },
+    { TRUE,  TRUE,  2, TRUE,  0, 1, "Parameters 2 (invalid -> 0 + warning)" },
+  };
+
+  KmdCaseBegin("registry: HwFlipQueue value as DriverEntry loads it (Present NULL) matches the full load");
+  RtlInitUnicodeString(&Path, g_SvcPath);
+  for (ULONG i = 0; i < RTL_NUMBER_OF(Cases); i++) {
+    BOOLEAN Present = (BOOLEAN)!Cases[i].WantPresent;
+    BOOLEAN PresentOnly = (BOOLEAN)!Cases[i].WantPresent;
+    ULONG   Value = 0xDEADBEEFu;
+    ULONG   ValueOnly = 0xDEADBEEFu;
+
+    KmdRegEnable(Cases[i].Keys);
+    if (Cases[i].Set) {
+      KmdRegSetDword(KMD_REG_PARAMETERS, L"HwFlipQueue", Cases[i].Val);
+    }
+    Mark = KmdLogMark();
+    RkgHwfqReadSwitch(&Path);
+    RkgHwfqLoadValue(&Present, &Value);
+    RkgHwfqLoadValue(NULL, &ValueOnly);
+    RkgHwfqLoadValue(&PresentOnly, NULL);
+    KCHECK(Present == Cases[i].WantPresent && Value == Cases[i].WantValue && ValueOnly == Value &&
+           PresentOnly == Present &&
+           RkgHwfqCalcHook((uint32_t)RKG_DDI_LEVEL, (uint32_t)ValueOnly) == (Cases[i].WantValue == 1u ? 1u : 0u) &&
+           KmdLogCount(Mark, "is not 0 or 1 -> treated as 0") == Cases[i].WantWarn,
+      "%s: {Present, expected %d / actual %d}, {Value, expected %lu / actual %lu}, {Value with Present NULL, "
+      "expected %lu / actual %lu}, {Present with Value NULL, expected %d / actual %d}, hook %u, warn %lu (want %lu)",
+      Cases[i].What, (int)Cases[i].WantPresent, (int)Present, Cases[i].WantValue, Value, Value, ValueOnly,
+      (int)Present, (int)PresentOnly, RkgHwfqCalcHook((uint32_t)RKG_DDI_LEVEL, (uint32_t)ValueOnly),
+      KmdLogCount(Mark, "is not 0 or 1 -> treated as 0"), Cases[i].WantWarn);
+  }
+  // 恢复到缺省（键打不开 -> 没有这个值、0），避免残留影响后续用例
+  KmdRegEnable(FALSE);
+  RkgHwfqReadSwitch(&Path);
+  KmdCaseEnd();
+#endif
 }
 
 int main(int argc, char **argv)
@@ -743,5 +804,6 @@ int main(int argc, char **argv)
   TestVrrPfnSwitches();
   TestGpuPvSwitch();
   TestVideoRtpmSwitch();
+  TestHwfqSwitchLoad();
   return KmdFinish("test_kmd_reg");
 }

@@ -10,23 +10,17 @@
 //    与 submit.c 的 RkgSchedTimeoutDiagLocked／RkgSchedTimeoutKillLogLocked 同一口径、同一批字段，便于两边对账。
 //  - 判"卡住"用同一个式子：在槽时间 = Now − LastProgress − SuspSlept，能运行的时间 = 在槽时间 − SuspAckWait
 //    （jobtimeout.h 的 RkgJobTimeoutRunnable）。相减不下溢：为 0 或比 Now 还新的时刻都按 0 处理。
-//  - submit.c 的 RkgRbOut／RkgJobTimeout100ns 是那个文件的 static，这里照写一份（同一算式），不改 submit.c。
+//  - 取出点用 sched_int.h 的 RkgRbOut（与 submit.c、group.c、hwq_exec.c 同一份）。
 //
 // 只读：不写任何字段、不发固件请求、不取锁（调用方持 SchedLock）、不等待。日志行纯 ASCII，一行只放一组字段，
 // 留在 log.c 的 GPU_LOG_LINE_MAX（512 字节）之内（超了会被截断在半行处，读起来容易误判）。
 #include "rk3588gpu.h"
 #include "wddmif.h"     // render.h 与 rk3588gpu_wddm.h 经它进来（与 diagrep.c 同一写法）
 #include "jtdiag.h"
+#include "sched_int.h"  // RkgRbOut：环的取出点
 
 static LONG RkgJtDiagRounds;    // 进过复位入口的轮数（前 RKG_JTDIAG_FULL_ROUNDS 轮写全表）
 static LONG RkgJtDiagOverCap;   // 超过轮数上限之后又进来的次数（每 64 次写一行）
-
-// 环的取出点。与 submit.c 的 RkgRbOut 同一算式（那份是 static）；调用方保证 Q->Iface 非空。
-static volatile CSF_RINGBUF_OUTPUT *
-RkgJtDiagRbOut (RKG_QUEUE *Q)
-{
-  return (volatile CSF_RINGBUF_OUTPUT *)(Q->Iface->Cpu + CSF_RINGBUF_OUTPUT_OFFSET);
-}
 
 // 从 At 到 Now 过去了多少 100 ns；At 为 0（没有这个时刻）或比 Now 还新（时钟或记账不一致）时按 0，相减不下溢。
 static ULONG64
@@ -91,7 +85,7 @@ RkgJtDiagQueueLocked (PRKG_ENGINE Eng, RKG_GROUP *G, LONG Slot, ULONG Q, ULONG64
     DeadlineAhead = (Qe->Deadline > Now) ? (Qe->Deadline - Now) / 10000u : 0u;
   }
   if (Qe->Iface != NULL) {
-    Extract = RkgJtDiagRbOut(Qe)->Extract;
+    Extract = RkgRbOut(Qe)->Extract;
   }
   if (Slot >= 0) {
     Cs = Eng->Slots[Slot].CsOut[Q];
@@ -196,7 +190,7 @@ RkgJtDiagGroupLocked (PRKG_ENGINE Eng, RKG_GROUP *G, LONG Slot, ULONG64 Now, ULO
   }
 }
 
-// 系统 TDR 到达时调（ddi.c 的 RkgDxgkResetEngine，受害组还没有被终止）：把每条在飞队列的进展与位置写进日志。
+// 系统 TDR 到达时调（engreset.c 的 RkgEngineResetRun，ResetEngine 与 ResetHwEngine 共用；受害组还没有被终止）：把每条在飞队列的进展与位置写进日志。
 // 持 SchedLock、PASSIVE、不等待。每轮的上限见 jtdiag.h 的两个常量。
 _Use_decl_annotations_
 VOID
@@ -210,6 +204,7 @@ RkgJtDiagDumpLocked (PRKG_ENGINE Eng, PCSTR Why)
   if (Eng == NULL) {
     return;
   }
+  RkgLockAssertHeld(&Eng->SchedLock);
   Nth = InterlockedIncrement(&RkgJtDiagRounds);
   if (Nth > (LONG)RKG_JTDIAG_FULL_ROUNDS) {
     Over = InterlockedIncrement(&RkgJtDiagOverCap);

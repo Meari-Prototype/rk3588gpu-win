@@ -4,7 +4,7 @@
 
 ## 1. 判定函数
 
-这些函数放在 `driver/video_calc.h`，主机单测直接包含。
+这些函数放在 `driver/video_rst_calc.h`（经伞头 `driver/video_calc.h` 包含），主机单测直接包含。
 
 ```c
 /* 系统的 TDR 假设：dxgkrnl 的 TdrDelay 缺省 2 秒；每作业软件预算必须严格早于它 */
@@ -91,11 +91,11 @@ uint32_t RkgVidRstNoteAgain(uint32_t Queued, uint32_t Resetting);
 
 作业的结束方式由 [作业执行与完成的判定](../jobs/reference.md) 给出（`RkgVidJobJudge` 的 `RKG_VID_JOB_DONE` / `FAIL` / `TIMEOUT` / `FAULT`），本模块不另定一份：完成、错误位、硬件超时与页错误各一例都在那一组单测里。
 
-复位的动作清单（`RkgVidRstActions`；`RkgVidRstActionsEng` 对引擎 0、1、2 给同一张，`Steps` 恒为 6，顺序固定）。第 2、3 步做什么由 `driver/vdec.c` 的引擎描述给出（[design.md](design.md) 的"按引擎"一节）：
+复位的动作清单（`RkgVidRstActions`；`RkgVidRstActionsEng` 对引擎 0、1、2 给同一张，`Steps` 恒为 6，顺序固定）。第 2、3 步做什么由引擎描述给出（vdec0 的在 `driver/vdec.c`，其余在各单元文件）（[design.md](design.md) 的"按引擎"一节）：
 
 | 顺序 | 动作 | 做什么 | 何时跳过 |
 |---|---|---|---|
-| 1 | `RKG_VID_RST_ACT_QUEUE` | 停队列：超时的那一个先按超时收尾（写一行 `E`、按失败上报完成）；范围按 `RkgVidRstKeepQueued`：为 1 时只清正在执行或已判故障的队首（`driver/vdec.c` 的 `vidJobPurgeSel` 按 `RkgVidRstPurgeJob` 判），排着的作业留下；为 0 时整队清，队首起连续的那一段按失败上报完成；页错误的上报排在这些完成之后 | 从不跳过（队列为空时是空操作） |
+| 1 | `RKG_VID_RST_ACT_QUEUE` | 停队列：超时的那一个先按超时收尾（写一行 `E`、按失败上报完成）；范围按 `RkgVidRstKeepQueued`：为 1 时只清正在执行或已判故障的队首（`driver/vid_reset.c` 的 `vidJobPurgeSel` 按 `RkgVidRstPurgeJob` 判），排着的作业留下；为 0 时整队清，队首起连续的那一段按失败上报完成；页错误的上报排在这些完成之后 | 从不跳过（队列为空时是空操作） |
 | 2 | `RKG_VID_RST_ACT_UNIT` | 单元复位：引擎 0 是软复位加硬复位并重新打开两组分页（成败以硬复位为准），引擎 1 是 `RkgVidAv1Reset`，引擎 2 是 `RkgVidVencReset` | 从不跳过（窗口没映射或单元已失效时单元复位一笔寄存器都不写，只写原因行） |
 | 3 | `RKG_VID_RST_ACT_MASK` | 引擎 0：两组的 `INT_MASK` ← 页错误与总线错两位；引擎 1、2 是空操作 | 复位失败时 |
 | 4 | `RKG_VID_RST_ACT_SHAD` | 还回这个引擎扣住的影子页表（`RkgVidShadReleaseHeldEng`） | 复位失败时 |
@@ -129,7 +129,7 @@ uint32_t RkgVidRstNoteAgain(uint32_t Queued, uint32_t Resetting);
 
 ## 2. `ResetEngine`
 
-`driver/ddi.c` 的 `RkgErRunReset` 对节点表里有单元的节点按节点表取引擎，调 `RkgVidRecoverEngine`；节点 0 的路径逐字不变。写一行 `W`（`tdr: ResetEngine node <n> (video decode|encode, <单元名>): last aborted fence ...`：节点、最后被中止的栅栏号、已中止的作业数、该引擎的复位次数）并回 `STATUS_SUCCESS`。同一段也服务硬件调度的 `ResetHwEngine`。引擎 2 失败只把编码标为失效，vdec0 与 AV1 不受影响。
+`driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`（`RkgErResetVideoNode`）对节点表里有单元的节点按节点表取引擎，调 `RkgVidRecoverEngine`；节点 0 交 `driver/engreset.c` 的 `RkgEngineResetRun`，路径逐字不变。写一行 `W`（`tdr: ResetEngine node <n> (video decode|encode, <单元名>): last aborted fence ...`：节点、最后被中止的栅栏号、已中止的作业数、该引擎的复位次数）并回 `STATUS_SUCCESS`。硬件调度的 `ResetHwEngine` 恒为节点 0，只走 `RkgEngineResetRun`。引擎 2 失败只把编码标为失效，vdec0 与 AV1 不受影响。
 
 | 步 | 动作 | 返回 |
 |---|---|---|
@@ -184,7 +184,7 @@ uint32_t RkgVidRstNoteAgain(uint32_t Queued, uint32_t Resetting);
 |---|---|---|
 | TDR 的 `ResetFromTimeout` | `driver/ddi.c` 的 `RkgDxgkResetFromTimeout` | 第 ①～④ 步之后调 `RkgVidTdrReset`：对每个引擎停计时器，按 `RkgVidAdapterPlan` 走它的复位体或只清队列 |
 | TDR 的 `RestartFromTimeout` | `driver/ddi.c` 的 `RkgDxgkRestartFromTimeout` | 调 `RkgVidTdrRestart`：对每个引擎清"复位待处理"，按 `RkgVidRestartPlan` 报掉登记的延迟完成并推队列，或在失败时把单元标为失效 |
-| 慢复位（原因 7） | `driver/reset.c` 的 `RkgResetRun` | 第 ①～⑧ 步之后调 `RkgVidSlowReset`：对每个引擎按 `RkgVidAdapterPlan` 走它的复位体或只清队列 |
+| 慢复位（原因 7） | `driver/reset.c` 的 `RkgResetRun` | 第 ①～⑧ 步之后调 `RkgVidSlowReset`（经 `RKG_CORE_HOOKS.VidSlowReset`）：对每个引擎按 `RkgVidAdapterPlan` 走它的复位体或只清队列 |
 
 - 两条 TDR 入口与慢复位都不重新上电视频单元：电源域与时钟在上电链里已经打开，整卡复位只复位 GPU 的控制器与固件。
 - 整卡复位期间提交一律回 `STATUS_SUCCESS` 并登记延迟完成（`RkgVidSubmitPlan` 的第二个入参非 0 时回 `DEFER`，不论本引擎是否复位待处理）。

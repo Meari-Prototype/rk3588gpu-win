@@ -106,7 +106,7 @@ tiler heap 与组状态没有专用的系统调用，经 Escape：组状态按 `
 AV1 的上下文经 `pan_wddm_kmod_video_create_context_node` 建在节点 2（VDPU981），私有
 数据的单元号是 VDPU981（2）；节点序到单元号的对应是静态内联
 `pan_wddm_kmod_video_node_unit`（节点 1 → 单元 1、节点 2 → 单元 2，其余回 0 不建），与
-内核 `video_calc.h` 的 `RkgVidNodeUnit` 同一张表。节点 2 只在开关 `VideoAv1` 为 1 且 AV1
+内核 `video_node_calc.h` 的 `RkgVidNodeUnit` 同一张表。节点 2 只在开关 `VideoAv1` 为 1 且 AV1
 的上电链完成时存在。
 `EngineAffinity` 的重试与 3D 组同形（先 1，系统回参数无效时改 0 再试一次）。
 
@@ -137,8 +137,8 @@ GPU 地址的只有此后的视频提交，`Lock2` 是 CPU 访问，不经 GPU �
 best-effort。
 写法参照 `mesa/tests/vdecprobe` 的 `CmdSetup`。入口是
 `pan_wddm_kmod_video_cmdbuf_create`、`pan_wddm_kmod_video_cmdbuf_destroy`。命令缓冲的
-字节数随句柄交出（`pan_wddm_kmod_video_cmdbuf` 的 `size`，前端镜像 `vd_cmdbuf` 同一
-布局），提交时作 `CommandLength`，调用方不另记这个值。
+字节数随句柄交出（`pan_wddm_kmod_video_cmdbuf` 的 `size`，前端直接用这个类型），提交时作
+`CommandLength`，调用方不另记这个值。
 
 视频监视栅栏的建与拆只用[同步](../sync/design.md)的原语
 `pan_wddm_fence_create`、`pan_wddm_fence_destroy`，不另建同步对象；建时初值 0，真正的

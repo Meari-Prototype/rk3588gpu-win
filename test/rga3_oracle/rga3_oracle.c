@@ -1,5 +1,5 @@
 // rga3_oracle.c：RGA3 与 IEP2 的离线寄存器对照台。把本仓库驱动的写表描述（driver/video_wtab.h 的可写表、地址表与
-//   RkgVidValidSubmit，video_rga3_calc.h、video_iep2_calc.h 的作业描述与常量，video_calc.h 的第 2 版表项编码与影子页表）
+//   RkgVidValidSubmit，video_rga3_calc.h、video_iep2_calc.h 的作业描述与常量，rk_iommu_v2.h 的第 2 版表项编码与 video_calc.h 的影子页表）
 //   与 Linux 厂商内核、MPP 用户态、librga 的同一件事逐项比较。参照代码在运行时从 ext-src 抽取并编译（ref_*.c），
 //   本文件只经 ref_api.h 取它们的结果。
 //   五组用例：

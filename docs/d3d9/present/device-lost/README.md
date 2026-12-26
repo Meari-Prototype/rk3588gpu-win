@@ -2,9 +2,9 @@
 id: D9-PRES-LOST
 title: 设备丢失与移除
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Lost.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Lost_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Lost.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Lost_test.cpp
 ---
 # 设备丢失与移除
 

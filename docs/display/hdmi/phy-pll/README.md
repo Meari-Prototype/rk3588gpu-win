@@ -4,6 +4,7 @@ title: HDMI PHY 与锁相环
 paths:
   - driver/dispout_hdptx.h
   - driver/dispout_pll.c
+  - common/ratapprox.h
   - driver/dispout_hdptx.c
   - driver/dispout_regs.h
   - driver/rk3588gpu.h
@@ -30,7 +31,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 锁相环参数 | `DSP-HDMI-PHY-PLL` | 21 档表、按码率查表、算式作为最后的处理、上限与拒绝 | `driver/dispout_pll.c` 的 `RkgDispHdptxRopllTable`、`RkgDispHdptxRopllCalc`、`RkgDispHdptxRopllFromBitRate`、`RkgDispHdptxRopllFromPixelClock`；`driver/ratapprox.h` 的 `RkgRatApprox` |
+| 锁相环参数 | `DSP-HDMI-PHY-PLL` | 21 档表、按码率查表、算式作为最后的处理、上限与拒绝 | `driver/dispout_pll.c` 的 `RkgDispHdptxRopllTable`、`RkgDispHdptxRopllCalc`、`RkgDispHdptxRopllFromBitRate`、`RkgDispHdptxRopllFromPixelClock`；`common/ratapprox.h` 的 `RkgRatApprox` |
 | 锁相环相 | `DSP-HDMI-PHY-CMN` | CMN 固定块与表项值、BIAS/BGR 与复位、`PHY_CLK_RDY` 轮询；写入计划的构造 | `driver/dispout_hdptx.h` 的 `RkgDispHdptxPhyCmnPlan`、`RkgDispHdptxPut`、`RkgDispHdptxPortUsable`；`driver/dispout_hdptx.c` 的 `RkgDispHdptxCmnRun`、`RkgDispHdptxPhyCmnInit` |
 | lane 相 | `DSP-HDMI-PHY-LANE` | SB 与 LNTOP 块、4 条 lane、lane 复位与就绪轮询；时钟档与按口码率记录 | `driver/dispout_hdptx.h` 的 `RkgDispHdptxPhyLanePlan`、`RkgDispHdptxPhyLaneIs1_40`；`driver/dispout_hdptx.c` 的 `RkgDispHdptxLaneRun`、`RkgDispHdptxPhyLaneInit`、`RkgDispHdptxSetBitRate` |
 | 映射、轮询与失败收口 | `DSP-HDMI-PHY-EXEC` | 四个窗的映射、按计划写、轮询、关断计划、失败与停止清理、快照时钟的重走初始化 | `driver/dispout_hdptx.h` 的 `RkgDispHdptxDisablePlan`、`RkgDispHdptxPutApbPulse`；`driver/dispout_hdptx.c` 的 `RkgDispHdptxMapCru`、`RkgDispHdptxMap`、`RkgDispHdptxUnmap`、`RkgDispHdptxApply`、`RkgDispHdptxPoll`、`RkgDispHdptxDisable`、`RkgDispHdptxMapForDisable`、`RkgDispHdptxPort0Refuse`、`RkgDispHdptxBegin`、`RkgDispHdptxFailSet`、`RkgDispHdptxPhyCmnInit`、`RkgDispHdptxPhyLaneInit`、`RkgDispHdptxPhyRelock`、`RkgDispHdptxPhyAbort`、`RkgDispHdptxStopCleanup`、`RkgDispHdptxResetsReleased`、`RkgDispHdptxPhyPowerOff` |

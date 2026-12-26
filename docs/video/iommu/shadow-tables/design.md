@@ -146,7 +146,7 @@ IOMMU 的 TLB 在两处清除：
 
 ## 出错时的读回诊断
 
-作业上报 IOMMU 页错误时，复位工作项在清队列之前（`PASSIVE`）写一行 `E`，指出寄存器、影子与 GPU 页表三处在故障地址上的样子。实现在 `driver/vdec.c` 的 `vidPfWalk`，解码与判定是 `driver/video_calc.h` 的纯函数 `RkgVidPfWalkDecode` 与 `RkgVidPfWalkJudge`。
+作业上报 IOMMU 页错误时，复位工作项在清队列之前（`PASSIVE`）写一行 `E`，指出寄存器、影子与 GPU 页表三处在故障地址上的样子。实现在 `driver/vid_reset.c` 的 `vidPfWalk`，解码与判定是 `driver/video_rst_calc.h` 的纯函数 `RkgVidPfWalkDecode` 与 `RkgVidPfWalkJudge`。
 
 | 读什么 | 怎么读 | 何时 |
 |---|---|---|
@@ -170,7 +170,7 @@ IOMMU 的 TLB 在两处清除：
 | 7 | 影子页表项缺这次访问要的可读或可写位 | `shadow entry: the read or write bit for this access is clear` |
 | 8 | 以上都不成立 | `registers and tables agree: TLB, switch order or table visibility` |
 
-- 第 1 条按单元实有的组数判（`video_calc.h` 的 `RkgVidPfDteOk`）：vdec0、vdec1 与两个编码核有两组；VDPU121、rkjpegd、四个 JPEG 编码核、RGA3 两核与 IEP2 只有一组，快照把第二组的读数填成 `0xFFFFFFFF`，诊断行照样写出这个值，判定不计它。读回只比较硬件保存的 `[31:4]`。
+- 第 1 条按单元实有的组数判（`rk_iommu_v2.h` 的 `RkgVidPfDteOk`）：vdec0、vdec1 与两个编码核有两组；VDPU121、rkjpegd、四个 JPEG 编码核、RGA3 两核与 IEP2 只有一组，快照把第二组的读数填成 `0xFFFFFFFF`，诊断行照样写出这个值，判定不计它。读回只比较硬件保存的 `[31:4]`。
 - 故障地址在影子与 GPU 页表两边都没有映射时判第 3 条：地址落在本进程的所有映射之外，是单元自己计算的地址越界，不是影子同步的问题。
 
 - 第 8 条表示寄存器与内存里的表都对，单元用的却不是这份表：TLB 没有清掉、切换页目录的顺序不对，或表写入对 IOMMU 不可见。
@@ -178,7 +178,7 @@ IOMMU 的 TLB 在两处清除：
 
 ## 释放
 
-`driver/paging.c` 的 `RkgDxgkDestroyProcess` 在把进程标记为失效之后调用释放：
+`driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`）在把进程标记为失效之后调用释放：
 
 1. 取 `PagingLock`。
 2. 清掉这个进程在两个视频引擎上的作业（`RkgVidJobPurge`）。清掉的若是某个引擎正在执行的队首，清队列按引擎登记一项扣留，见下一节。
@@ -194,7 +194,7 @@ IOMMU 的 TLB 在两处清除：
 
 ## 扣留与归还
 
-清队列（`driver/vdec.c` 的 `vidJobPurgeRun`）清掉某个引擎正在执行的队首、而单元仍在运行时，单元可能还在按那一份影子访存（四个第 2 版的引擎 vdec0、编码核 0、vdec1 与编码核 1 按 `DTE_ADDR`，AV1 按 PTA）。这一份不能当场还回表页缓存：表页缓存同时供 KMD 叶表使用，还掉的页可能马上分给别的进程，单元再按它走表就会写到任意物理页。次序与厂商驱动相同：先停引擎、再复位、最后释放映射 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_common.c:2025-2031][参考: 同文件:2061-2071]`；主线驱动同样只在主设备挂起之后才关分页 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1168][参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1331-1338]`。系统不保证 `DestroyProcess` 到达时节点已经空闲（[dxgkrnl 的其他行为](../../../external/dxgkrnl/other.md)的"进程、上下文与销毁"一节），因此五个引擎都要扣留。
+清队列（`driver/vid_reset.c` 的 `vidJobPurgeRun`）清掉某个引擎正在执行的队首、而单元仍在运行时，单元可能还在按那一份影子访存（四个第 2 版的引擎 vdec0、编码核 0、vdec1 与编码核 1 按 `DTE_ADDR`，AV1 按 PTA）。这一份不能当场还回表页缓存：表页缓存同时供 KMD 叶表使用，还掉的页可能马上分给别的进程，单元再按它走表就会写到任意物理页。次序与厂商驱动相同：先停引擎、再复位、最后释放映射 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_common.c:2025-2031][参考: 同文件:2061-2071]`；主线驱动同样只在主设备挂起之后才关分页 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1168][参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1331-1338]`。系统不保证 `DestroyProcess` 到达时节点已经空闲（[dxgkrnl 的其他行为](../../../external/dxgkrnl/other.md)的"进程、上下文与销毁"一节），因此五个引擎都要扣留。
 
 | 引擎 | 访存用的影子 | 扣留项的格式 |
 |---|---|---|
@@ -228,7 +228,7 @@ IOMMU 的 TLB 在两处清除：
 
 ## 同步引擎的接口
 
-同步引擎全部在 `driver/video_calc.h`（静态内联，主机单测直接包含）。循环、分配与读表都经调用者给的回调，因此这一层只算：不写日志、不分配内存。签名见 [reference.md](reference.md) 第 1 节。
+同步引擎全部在 `driver/video_shad_calc.h`（经伞头 `driver/video_calc.h` 包含；静态内联，主机单测直接包含）。循环、分配与读表都经调用者给的回调，因此这一层只算：不写日志、不分配内存。签名见 [reference.md](reference.md) 第 1 节。
 
 | 函数 | 做什么 |
 |---|---|
@@ -259,7 +259,7 @@ IOMMU 的 TLB 在两处清除：
 | 首项地址与起始下标不一致时整条跳过 | 两种定位方式得到不同的表项，写任何一个都可能写错 | 按 `FirstPteVirtualAddress` 强行定位 | `driver/paging.c` 对预留区的同款防御 |
 | 写表之后只做 `dsb`，不做 DC 清理 | 表页是写合并映射，写入不经过数据缓存 | 每次同步后对整页做 `RkgDcCleanRange` | [GPU 页表与分页操作的设计](../../../kmd/memory/page-tables/design.md) |
 | TLB 在作业开始时整表清除，清掉已映射的表项时按 IOVA 逐行清 | 一次作业的写表分散在数十次同步上，每次写表之后清 TLB 会把读请求全部变慢；而系统在解除映射之后可以复用物理页，不清那一行就会让单元经旧 TLB 写到已回收的页 | 每次写表之后都清 TLB；或解除映射之后不清、只靠下一次作业开始时的整表清除 | [作业执行与完成](../../engine/jobs/design.md)、[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:366-371] |
-| 清 TLB 的判定与下电链共用 `VidJobLock` | 判定与写寄存器都在引擎锁内，下电链清队列的那一段取同一把锁、排在关闭分页与下电表之前：判为要清的那一次写一定在下电之前完成，下电之后 `VidJobBusy` 与"在运行"都已为假，不会再写 | 只靠"在运行"一位（它是无锁写的，赶不上断电窗口）；或每次清 TLB 都去问运行时电源引用（本驱动没有主线那一套 `pm_runtime_get_if_in_use`） | `driver/vmmu.c` 的 `RkgVidShadZapEng`、`driver/vdec.c` 的 `RkgVidEngPowerDownStop` 与 `vidJobPurgeSel`、`driver/video_hw.c` 的 `vidVdec0Down` 的次序 |
+| 清 TLB 的判定与下电链共用 `VidJobLock` | 判定与写寄存器都在引擎锁内，下电链清队列的那一段取同一把锁、排在关闭分页与下电表之前：判为要清的那一次写一定在下电之前完成，下电之后 `VidJobBusy` 与"在运行"都已为假，不会再写 | 只靠"在运行"一位（它是无锁写的，赶不上断电窗口）；或每次清 TLB 都去问运行时电源引用（本驱动没有主线那一套 `pm_runtime_get_if_in_use`） | `driver/vmmu.c` 的 `RkgVidShadZapEng`、`driver/vid_reset.c` 的 `RkgVidEngPowerDownStop` 与 `vidJobPurgeSel`、`driver/video_hw.c` 的 `vidVdec0Down` 的次序 |
 | 范围判定与作业校验共用同一个纯函数 | 同一地址在两处得出不同结论时，用户态无法理解失败的原因 | 两处各写一份判定 | [作业校验的设计](../../engine/validation/design.md) |
 | 页错误时按物理地址读回影子与 GPU 页表并判定层次 | 一次上板就能分清寄存器、影子同步、驻留与 TLB 四层；影子引擎状态私有在 `vmmu.c`，按物理地址读不需要新的接口 | 只写故障地址，层次留到下一轮上板加日志再查 | `driver/escape.c` 的 `RkgEscWalkGpuVa` |
 | 同步引擎带表格式字段，两种格式共用一份同步代码 | 两级下标与范围条件相同，只有表项编码不同；每进程第二份影子表（AV1 的 VSI）与 vdec0 的表现在走同一套首次填充、叶级与上级同步，第 2 版的结果逐项不变 | 为 VSI 另写一份同步引擎 | [Verisilicon IOMMU 1.2 的设计](../../iommu/vsi-iommu/design.md)的"表项编码" |
@@ -271,7 +271,7 @@ IOMMU 的 TLB 在两处清除：
 
 - 逐行清 TLB 与厂商树的差别：厂商给 rkvdec、rkvenc 的 IOMMU 节点加了 `rockchip,shootdown-entire` [参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4939-4950]，厂商驱动对这类节点不逐行写 `0x10`，直接返回（整表由别处清）[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:843-845]。本模块照主线逐行清，代价是清掉的页数多时写得多；好处是只作废这几页，同一次同步里没有动到的映射仍然有效。
 - 与主线判断"IOMMU 是否在用"的依据不同：主线只在 IOMMU 有运行时电源引用时写（`pm_runtime_get_if_in_use`）[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:704-710]；本驱动没有同样的引用，改用"单元在运行、组窗口已映射、在执行的作业用的就是这份影子"，三条都在引擎的 `VidJobLock` 内判（`driver/vmmu.c` 的 `RkgVidShadZapEng` 取锁之后才调 `RkgVidShadZapPick`，写寄存器也在锁内）。
-- 下电与清 TLB 之间没有窗口，靠的是同一把锁，不是"在运行"这一位：下电链在清"在运行"之后、关闭分页与下电表之前调 `RkgVidEngPowerDownStop`（`driver/video_hw.c` 的 `vidVdec0Down`，vdec1、AV1、两个编码核、VDPU121、rkjpegd、VEPU121、RGA3 与 IEP2 的链同一份次序），那一段经 `vidJobPurgeSel` 取**同一把** `VidJobLock` 清本引擎的整队并把 `VidJobBusy` 归 0（`driver/vdec.c`）。于是：
+- 下电与清 TLB 之间没有窗口，靠的是同一把锁，不是"在运行"这一位：下电链在清"在运行"之后、关闭分页与下电表之前调 `RkgVidEngPowerDownStop`（`driver/video_hw.c` 的 `vidVdec0Down`，vdec1、AV1、两个编码核、VDPU121、rkjpegd、VEPU121、RGA3 与 IEP2 的链同一份次序），那一段经 `vidJobPurgeSel` 取**同一把** `VidJobLock` 清本引擎的整队并把 `VidJobBusy` 归 0（`driver/vid_reset.c`）。于是：
   - 判为 `YES` 的那一次写一定在整段持锁之内完成；停单元那一段只能在那之后拿到锁，而关闭分页与下电表又排在它之后，写不会落到已经断电的单元上。
   - 停单元之后 `VidJobBusy` 为 0、"在运行"为假，之后的判定只会是 `IDLE` 或 `OFF`，不会再写一次。
   - "屏蔽写 0 失败"那一支把"在运行"留到关闭分页之后才清（那一步的第 3 子步补写屏蔽），这一支单元仍带电、分页在关掉之前仍然有效，判定照样写不进断电窗口。

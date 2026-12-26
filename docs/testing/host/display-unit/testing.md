@@ -165,8 +165,8 @@ pwsh -NoProfile -File test\run.ps1
 2. 在 `test/disp/hosttest_disp.h` 里声明它，在 `test/hosttest_disp.c` 的 `main` 里调用它，调用位置放在同题材的节之后；`main` 的调用顺序就是输出顺序。节名以被测模块的文档号开头。
 3. 两份以上源文件共用的常量、类型与辅助函数放进 `hosttest_disp.h`；只在一份源文件里用到的保持 `static`。
 4. 换成新的纯函数文件时，把该 `.c` 加进 `test/run-disp.ps1` 的 `$srcs`；头文件目录由 `/I` 给出，现在是 `driver`。
-5. 要用的常量或结构如果在 `driver/dispout.h` 里，测试文件不能包含它（那里要 `ntddk.h`）。照现在的做法在测试文件里按同值重写一份，并注明两处要同时改。
-6. 多平面叠加的用例加在 `test/hosttest_mpo.c`：同样用 `Section`，在它的 `main` 里调用，新增的纯函数文件加进 `test/run-disp.ps1` 的 `$mpoArgs`。色彩变换矩阵、DDC/CI、立体 3D、硬件翻转队列、可变刷新率的用例分别加在各自的测试源文件，编译参数在 `$ctmArgs`、`$ddcciArgs`、`$s3dArgs`、`$hwfqArgs`、`$vrrArgs`。新增节之前核对该程序的汇总表容量（见"分组方式"）。
+5. 要用的常量或结构如果在 `driver/dispout.h` 或只由它包含的 `dispout_state.h`、`dispout_scan_k.h`、`dispout_mode_k.h`、`dispout_diagout.h` 里，测试文件不能包含它（那里要 `ntddk.h`）。照现在的做法在测试文件里按同值重写一份，并注明两处要同时改。
+6. 多平面叠加的用例按主题加在 `test/disp/mpo_*.c` 里（新起一份也照 `mpo_<主题>.c` 命名，`run-disp.ps1` 按文件名收进来）：同样用 `Section`，入口原型写进 `test/disp/hosttest_mpo.h`，在骨架 `test/hosttest_mpo.c` 的 `main` 里调用；新增的纯函数文件加进 `test/run-disp.ps1` 的 `$mpoArgs`。色彩变换矩阵、DDC/CI、立体 3D、硬件翻转队列、可变刷新率的用例分别加在各自的测试源文件，编译参数在 `$ctmArgs`、`$ddcciArgs`、`$s3dArgs`、`$hwfqArgs`、`$vrrArgs`。新增节之前核对该程序的汇总表容量（见"分组方式"）。
 7. 输入要按驱动实际收到的值输入一遍：开发板上读到的寄存器值、显示器送来的 EDID 原始字节照原样输入；未上过板的，按 SDK 头文件把每个枚举的“未定”“未指定”取值都输入一遍。
 8. 运行 `test\run-disp.ps1`，再到被测模块的 `testing.md` 记这一节覆盖什么、依据是什么。
 

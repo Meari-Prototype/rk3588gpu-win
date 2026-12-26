@@ -59,7 +59,7 @@
 | 前半行 | 耗时、走到的步骤、是否失败、是否补过硬复位 |
 | 末尾 `%s` | 归属后缀：第一个肇事（`Innocent` = 0，含 fatal）组所属虚拟机的 GUID 与来宾进程名；恢复行不带计数 |
 
-日志级别 `'W'`，写在 `driver/ddi.c` 的 `RkgDxgkResetFromTimeout`。归属快照在 `driver/group.c` 的 `RkgSchedTerminateAllLocked`（`RkgSchedPreReset` 调用）逐组收尾时采集，本 DDI 入口清一次：内部复位留下的值不会带进下一次恢复。引擎不在 READY 时进入的恢复没有肇事组，后缀为空。
+日志级别 `'W'`，写在 `driver/ddi_tdr.c` 的 `RkgDxgkResetFromTimeout`。归属快照在 `driver/group.c` 的 `RkgSchedTerminateAllLocked`（`RkgSchedPreReset` 调用）逐组收尾时采集，本 DDI 入口清一次：内部复位留下的值不会带进下一次恢复。引擎不在 READY 时进入的恢复没有肇事组，后缀为空。
 
 ## 引擎复位判出肇事组的行
 

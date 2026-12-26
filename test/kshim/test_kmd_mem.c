@@ -4,13 +4,17 @@
 // 文档：TST-HOST-KMD
 #include "kmd_test.h"
 #include "hwq.h"          // RkgHwqRunPagingTable：系统上下文暂存提交的执行端（第 9 节）
-#include "video.h"
+#include "../../driver/video.h"  // 驱动的 GPU_VIDEO：包含次序里 WDK 的 km\video.h 排在 driver\ 之前（run-kshim.ps1 的 $kshimInc），写 "video.h" 取到 WDK 的头
 #include "heap.h"         // RKG_HEAP_POOL / RKG_HEAP 的布局：分块堆用例核对块表的次序
 #include "dispout.h"      // RkgAllocQueryOpen 与 RKG_DISP_BLT_ALLOC（第 11 节：分配外壳）
 #include "vopmmu.h"       // vop_mmu 外壳的状态与自释放断言（第 11 节）
 #include "video_calc.h"   // VID-MMU-SHAD 的编解码与匹配（第 14 节）
 #include "video_vsi_calc.h"   // AV1 VSI 的 PTA/DTE/PTE 编码（第 14 节）
 #include "vidshadhold.h"  // RKG_VID_HELD_FMT_V2 / _VSI
+#include "video_eng.h"    // RKG_VID_JOB：vid-shad-purge-before-release 在 vdec0 队首摆一个本进程正在执行的作业（第 14c 节）
+#include "pg_hooks.h"     // RKG_PG_HOOKS：vm.c / paging.c 调上层的表（第 17 节）
+#include "vmmu.h"         // RkgVidShadHook：分页钩子表 VidShadSync 一项的提供方（第 17 节）
+#include "vmfault.h"      // RkgSchedHandleMmuFaults：页错误的处置入口（vm-as-suspend-resume 第 4 步）
 #include <stdio.h>
 #include <string.h>
 
@@ -100,10 +104,13 @@ VOID RkgBoPut(RKG_BO *Bo)
 // 内核 BO：缺省报错。分块堆用例（第 8 节）打开 g_Kbo.On，按开发板实测的地址依次交出：GPU 地址取 Va[]，CPU 一侧是
 // 每个 BO 的前 8 KiB（heap context 128 × 64 B 正好 8 KiB；chunk 在 KboInit = 1 时只写块头 64 B），交出前填满 0xA5，
 // 用来核对驱动显式写零的范围。不建 RKG_BO（Bo = NULL）：KboInit = 2 的哨兵填充要用 Bo->Mdl，用例不开它。
-#define KBO_STUB_MAX   8u
+// Whole 置真时（超过 16 块的堆与读块尾的用例）每个 BO 的 CPU 一侧按 BO 的大小另行分配、覆盖整块，同样填满 0xA5，销毁时
+// 释放；块最小 128 KiB（jobseq.h 的 JS_HEAP_CHUNK_MIN），前 8 KiB 的 Mem[] 盖不住块尾。
+#define KBO_STUB_MAX   24u
 #define KBO_STUB_BYTES 8192u
 typedef struct {
   BOOLEAN  On;
+  BOOLEAN  Whole;                        // CPU 一侧覆盖整个 BO（Big[]）
   ULONG    Count;                        // Va[] 里可交出的个数
   ULONG    Next;                         // 下一个交出的下标
   ULONG    Live;                         // 交出后还没有销毁的个数
@@ -112,6 +119,7 @@ typedef struct {
   BOOLEAN  Freed[KBO_STUB_MAX];
   RKG_KBO  Kbo[KBO_STUB_MAX];
   ULONG64  Mem[KBO_STUB_MAX][KBO_STUB_BYTES / sizeof(ULONG64)];
+  UCHAR   *Big[KBO_STUB_MAX];             // Whole 时的 CPU 一侧（malloc，销毁时释放）
 } KBO_STUB;
 static KBO_STUB g_Kbo;
 
@@ -129,6 +137,12 @@ NTSTATUS RkgKboCreate(PRKG_ENGINE Eng, RKG_VM *Vm, ULONG Size, ULONG Flags, RKG_
   g_Kbo.Kbo[n].Vm = Vm;
   g_Kbo.Kbo[n].GpuVa = g_Kbo.Va[n];
   g_Kbo.Kbo[n].Cpu = (volatile UCHAR *)g_Kbo.Mem[n];
+  if (g_Kbo.Whole) {
+    g_Kbo.Big[n] = (UCHAR *)malloc(Size);
+    if (g_Kbo.Big[n] == NULL) kshim_fail("STUB", "RkgKboCreate: no host memory for a %lu-byte kernel BO", Size);
+    memset(g_Kbo.Big[n], 0xA5, Size);
+    g_Kbo.Kbo[n].Cpu = (volatile UCHAR *)g_Kbo.Big[n];
+  }
   g_Kbo.Kbo[n].Size = Size;
   g_Kbo.Kbo[n].Flags = Flags;
   g_Kbo.Flags[n] = Flags;
@@ -147,6 +161,8 @@ VOID RkgKboDestroy(RKG_KBO *Kbo)
       if (g_Kbo.Freed[n]) kshim_fail("STUB", "RkgKboDestroy: kernel BO at %llx destroyed twice", Kbo->GpuVa);
       g_Kbo.Freed[n] = TRUE;
       g_Kbo.Live--;
+      free(g_Kbo.Big[n]);
+      g_Kbo.Big[n] = NULL;
       return;
     }
   }
@@ -1253,9 +1269,110 @@ static VOID TestHeapCtxShare(VOID)
   KmdDevRemove(Dev);
   KmdCaseEnd();
 }
+// Parameters\PfHeapAll（增量渲染页错误的一次性探针）：超过 16 块的堆。开关关时页错误的堆行只写前 16 块并有
+// "more chunk(s) not shown"一行，与原来逐字节相同；开时写满（至多 64 块）。Polygon List 所在块的头尾各 256 字节
+// （RkgHeapPfChunkEdges）的取值等于块里的哨兵。块大小取最小的 128 KiB（JS_HEAP_CHUNK_MIN），20 块；地址与哨兵是设想值。
+#define HEAP_MANY_CHUNKS  20u
+#define HEAP_MANY_SZ      JS_HEAP_CHUNK_MIN
+static VOID TestHeapPfAllChunks(VOID)
+{
+  ULONG64        Va[HEAP_MANY_CHUNKS + 1u];
+  PGPU_DEVICE    Dev;
+  PRKG_ENGINE    Eng;
+  RKG_VM         Vm;
+  RKG_HEAP_POOL *Pool;
+  NTSTATUS       St = STATUS_SUCCESS;
+  ULONG64        New = 0;
+  ULONG          Mark;
+  ULONG          Lines;
+  ULONG          i;
+  CHAR           Want[160];
+  struct rkgpu_panthor_tiler_heap_create Args;
+
+  KmdCaseBegin("heap-pf-all-chunks");
+  Va[0] = HEAP_CTX_VA;
+  for (i = 1; i <= HEAP_MANY_CHUNKS; i++) Va[i] = 0x1000000ull + (ULONG64)(i - 1u) * HEAP_MANY_SZ;
+  Dev = MemDevAdd();
+  Eng = RkgEng(Dev);
+  Eng->GpuInfo.l2_features = HEAP_L2_FEAT;
+  Eng->KboInit = RKG_KBO_INIT_FLUSH;
+  Eng->HeapCtxShare = RKG_HEAP_CTX_SHARE_NONE;
+  HeapStubBegin(Va, RTL_NUMBER_OF(Va));
+  g_Kbo.Whole = TRUE;
+  HeapVmInit(&Vm, Eng, 21u);
+  RtlZeroMemory(&Args, sizeof(Args));
+  Args.initial_chunk_count = 2;
+  Args.chunk_size = HEAP_MANY_SZ;
+  Args.max_chunks = 64;
+  Args.target_in_flight = 65535;
+  St = RkgHeapEscCreate(&Vm, &Args);
+  Pool = Vm.HeapPool;
+  for (i = 2; i < HEAP_MANY_CHUNKS && NT_SUCCESS(St) && Pool != NULL; i++) {
+    St = RkgHeapGrow(Pool, HEAP_CTX_VA, 1, 0, &New);
+  }
+  KCHECK(NT_SUCCESS(St) && Pool != NULL && Pool->Heaps[0] != NULL && Pool->Heaps[0]->ChunkCount == HEAP_MANY_CHUNKS,
+    "heap-pf-all-chunks: %u chunks of 128 KiB (status 0x%08lx, %lu chunk(s))", HEAP_MANY_CHUNKS, St,
+    (Pool != NULL && Pool->Heaps[0] != NULL) ? Pool->Heaps[0]->ChunkCount : 0u);
+  // 块 5（0x1080000）的头尾填哨兵：头 256 字节第 i 个字 0x11110000_00000000 + i，尾 256 字节 0x22220000_00000000 + i
+  {
+    volatile ULONG64 *C = (volatile ULONG64 *)g_Kbo.Kbo[5].Cpu;
+    ULONG             T = HEAP_MANY_SZ / 8u - 32u;
+
+    for (i = 0; i < 32u; i++) {
+      C[i] = 0x1111000000000000ull + i;
+      C[T + i] = 0x2222000000000000ull + i;
+    }
+  }
+
+  // 关：只写 16 块，第 17 块起一行带过（与原来逐字节相同）
+  Eng->PfHeapAll = 0;
+  Mark = KmdLogMark();
+  RkgHeapPfLog(&Vm, "pfheap", 2u, 0x810430018100ull);
+  KCHECK(KmdLogCount(Mark, "pfheap #2 heap 0 chunk ") == 16u &&
+         KmdLogFind(Mark, "pfheap #2 heap 0 chunk 15 seq 16 at 11e0000 (vm 21)") != NULL &&
+         KmdLogFind(Mark, "pfheap #2 heap 0 chunk 16 ") == NULL &&
+         KmdLogFind(Mark, "pfheap #2 heap 0: 4 more chunk(s) not shown (at most 16 per heap, vm 21)") != NULL,
+    "heap-pf-all-chunks: PfHeapAll 0 writes 16 chunk lines (%lu) and one 'more chunk(s) not shown' line",
+    KmdLogCount(Mark, "pfheap #2 heap 0 chunk "));
+  // 开：写满 20 块，不再有带过的一行
+  Eng->PfHeapAll = 1;
+  Mark = KmdLogMark();
+  RkgHeapPfLog(&Vm, "pfheap", 3u, 0x810430018100ull);
+  KCHECK(KmdLogCount(Mark, "pfheap #3 heap 0 chunk ") == HEAP_MANY_CHUNKS &&
+         KmdLogFind(Mark, "pfheap #3 heap 0 chunk 19 seq 20 at 1260000 (vm 21)") != NULL &&
+         KmdLogFind(Mark, "more chunk(s) not shown") == NULL,
+    "heap-pf-all-chunks: PfHeapAll 1 writes all %u chunk lines (%lu) and no 'not shown' line", HEAP_MANY_CHUNKS,
+    KmdLogCount(Mark, "pfheap #3 heap 0 chunk "));
+
+  // 块的头尾：Polygon List 落在块 5 里（0x1080000 + 0x9f5480 的低 17 位）
+  Mark = KmdLogMark();
+  Lines = RkgHeapPfChunkEdges(&Vm, 0x1095480ull, 4u, 4u);
+  KCHECK(Lines == 8u && KmdLogCount(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 head +") == 4u &&
+         KmdLogCount(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 tail +") == 4u &&
+         KmdLogFind(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 head +0: 1111000000000000 1111000000000001 "
+                          "1111000000000002 1111000000000003 1111000000000004 1111000000000005 1111000000000006 1111000000000007") != NULL &&
+         KmdLogFind(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 head +c0: 1111000000000018 ") != NULL &&
+         KmdLogFind(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 tail +1ff00: 2222000000000000 2222000000000001 ") != NULL &&
+         KmdLogFind(Mark, "pfdump #4 cs4 polygon list 1095480 chunk 1080000 tail +1ffc0: 2222000000000018 2222000000000019 "
+                          "222200000000001a 222200000000001b 222200000000001c 222200000000001d 222200000000001e 222200000000001f") != NULL,
+    "heap-pf-all-chunks: the head and tail 256 bytes of chunk 1080000 are the sentinels (%lu line(s), want 8)", Lines);
+  Mark = KmdLogMark();
+  Lines = RkgHeapPfChunkEdges(&Vm, 0x10463000000ull, 4u, 4u);
+  (VOID)RtlStringCbPrintfA(Want, sizeof Want, "pfdump #4 cs4 polygon list 10463000000: not in a tiler heap chunk of vm 21");
+  KCHECK(Lines == 1u && KmdLogFind(Mark, Want) != NULL,
+    "heap-pf-all-chunks: an address outside every chunk writes one line (%lu): '%s'", Lines, Want);
+
+  Eng->PfHeapAll = 0;
+  RkgHeapPoolDestroy(&Vm);
+  KCHECK(g_Kbo.Live == 0, "heap-pf-all-chunks: every kernel BO freed (%lu left)", g_Kbo.Live);
+  g_Kbo.Whole = FALSE;
+  g_Kbo.On = FALSE;
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
 // ---- 9. 排队的分页记录晚于撤表 / 进程销毁执行 ----------------------------------------------------------------------------
 // 硬件调度下系统上下文的分页提交晚于 BuildPagingBuffer 执行：提交在 DISPATCH 到达时拷一份命令表暂存，调度线程随后经
-// RkgHwqRunPagingTable → RkgPagingExecute 执行（submit.c）。开发板上强杀进程后，调度线程执行暂存的叶级更新时进程对象
+// RkgHwqRunPagingTable → RkgPagingExecute 执行（hwq_exec.c）。开发板上强杀进程后，调度线程执行暂存的叶级更新时进程对象
 // 还在、页表的 CPU 映射已撤，按记录里保存的 CPU 地址写蓝屏 0x50（RkgPgExecUpdate）。这里按同一次序走真实代码：记录路径
 // 生成更新 → 按暂存路径拷一份命令表 → VidMm 释放页表（解除映射并还页）或 DestroyProcess → RkgHwqRunPagingTable。
 // 修法（paging.c 第 2 节）：记录生成时就把页表页锁住（IoAllocateMdl + MmProbeAndLockPages），记录尾带页表 PA 与锁令牌；
@@ -1275,7 +1392,7 @@ static VOID TestHeapCtxShare(VOID)
 #define PG_COPY_TAG    'QgpT'
 
 typedef struct {
-  PVOID Copy;       // 暂存的命令表副本（submit.c 的 SysPrivCopy）
+  PVOID Copy;       // 暂存的命令表副本（sched_int.h 的 RKG_JOB_X.SysPrivCopy）
   ULONG PrivBytes;  // 记录占用的私有数据字节数
   ULONG DmaBytes;   // DMA 令牌字节数（记录条数 × 8）
 } PG_QUEUED;
@@ -1385,6 +1502,41 @@ static VOID PgCaseEnd(PGPU_DEVICE Dev, const char *Name)
     "%s: removing the device writes no '%s' line (every record ended its page table lock)", Name, PG_DRAIN_LINE);
 }
 
+// 内核日志限频（KMD-DIAG-KLOG，rk3588gpu.h 的 GpuLogSampled）：系统上下文分页命令表的执行结果行（hwq_exec.c 的
+// RkgHwqRunPagingTable）正常执行时只在首次与每 1024 次写一行、行尾带 run #n；执行数不等于记录数的反常照常每次写。
+// 计数器是驱动里的文件级 static，在本进程里一直累加。本用例一口气执行 2049 次，必须登记在 main 的最后：排在前面会改掉
+// 后面各用例那次执行的累计数（pg-vapa-fallback-close 那次落在哪个数上，决定它的执行行写不写）。
+static VOID TestKlogSysRunSampled(VOID)
+{
+  KmdCaseBegin("klog-sys-run-sampled");
+  PGPU_DEVICE Dev = MemDevAdd();
+
+  // 1. 正常执行 2048 次：0 条记录，Done == N == 0。任意连续 2048 个累计数里恰有 2 个 1024 的倍数；只有本进程从没执行过
+  //    分页命令表时才多出 #1 那一行
+  ULONG mark = KmdLogMark();
+  ULONG done = 0;
+  for (ULONG i = 0; i < 2048u; i++) {
+    done += PgRunStaged(Dev, NULL, 0, 0);
+  }
+  ULONG lines = KmdLogCount(mark, "paging record(s) executed on the CPU");
+  KCHECK(done == 0u && (lines == 2u || lines == 3u) && KmdLogFind(mark, "; run #") != NULL,
+    "2048 normal runs of an empty paging table: %lu record(s) executed (want 0), %lu executed line(s) (want 2, or 3 when the "
+    "first run of the process is among them: first and every 1024th only), 'run #' tail %s", done, lines,
+    KmdLogFind(mark, "; run #") ? "present" : "missing");
+
+  // 2. 反常照写：1 条记录、私有数据 0 字节，记录头放不下（E 行 runs past the private data），Done 0 != N 1
+  ULONG mark2 = KmdLogMark();
+  done = PgRunStaged(Dev, NULL, 0, 8u);
+  KCHECK(done == 0u && KmdLogCount(mark2, "0/1 paging record(s) executed") == 1u &&
+         KmdLogFind(mark2, "runs past the private data") != NULL,
+    "a paging table whose record does not fit: %lu record(s) executed (want 0), '0/1 paging record(s) executed' line(s) %lu "
+    "(want 1: an anomaly is written every time), 'runs past the private data' line %s", done,
+    KmdLogCount(mark2, "0/1 paging record(s) executed"), KmdLogFind(mark2, "runs past the private data") ? "present" : "missing");
+
+  PgCaseEnd(Dev, "klog-sys-run-sampled");
+  KmdCaseEnd();
+}
+
 // 9.1 页表还在：记录路径锁住这一页，执行时经锁住的映射照常写入（对照组，证明测试走到了执行）
 static VOID TestQueuedUpdatePtLive(VOID)
 {
@@ -1410,6 +1562,7 @@ static VOID TestQueuedUpdatePtLive(VOID)
   ULONG dcCalls = kshim_mem_dc_clean_calls();
   ULONG mis = kshim_mem_cache_mismatch();
   ULONG mark = KmdLogMark();
+  LONG exec0 = RkgDiagReadPg(Dev, RKG_PGC_EXECUTED);
   ULONG done = PgRunQueued(Dev, &q);
   BOOLEAN ok = TRUE;
   for (ULONG i = 0; i < BOARD_PT_N; i++) {
@@ -1436,8 +1589,9 @@ static VOID TestQueuedUpdatePtLive(VOID)
   KCHECK(PgInFlight(Dev) == 0 && PgUnlocked(Dev) == unlocked0 + 1 && RkgDiagReadPg(Dev, RKG_PGC_BAD) == bad,
     "execution ends the lock: unlocked %lld -> %lld (want +1), in flight %lld (want 0), bad +%ld (want 0)", unlocked0,
     PgUnlocked(Dev), PgInFlight(Dev), RkgDiagReadPg(Dev, RKG_PGC_BAD) - bad);
-  KCHECK(KmdLogFind(mark, "dropped") == NULL && KmdLogFind(mark, "1/1 paging record(s) executed") != NULL,
-    "no 'dropped' line; the system-context line reports 1/1 record executed");
+  // 执行结果那一行限频（hwq_exec.c 的 RkgHwqRunPagingTable，KMD-DIAG-KLOG）：改读 executed 计数的增量，不靠逐次写的行
+  KCHECK(KmdLogFind(mark, "dropped") == NULL && RkgDiagReadPg(Dev, RKG_PGC_EXECUTED) == exec0 + 1,
+    "no 'dropped' line; the record was executed once: executed +%ld (want 1)", RkgDiagReadPg(Dev, RKG_PGC_EXECUTED) - exec0);
   RkgDxgkDestroyProcess(Dev, (HANDLE)P);
   PtFree(&t);
   PgCaseEnd(Dev, "pg-queued-update-pt-live");
@@ -2401,7 +2555,9 @@ static VOID TestMemVmFlushCaches(VOID)
   // 2. GpuDevFlushCachesLocked：同一序列（调用者持 FlushLock 的入口）
   kshim_mmio_poke32(RawPa, GPU_IRQ_CLEAN_CACHES_COMPLETED);
   kshim_mmio_trace_clear();
+  RkgLockAcquire(&Dev->FlushLock);                   // 入口的约定：调用方持 FlushLock
   st = GpuDevFlushCachesLocked(Dev);
+  RkgLockRelease(&Dev->FlushLock);
   Cmd = MmioFindWrite(CmdPa, 0);
   Clr = MmioFindWriteVal(ClrPa, GPU_IRQ_CLEAN_CACHES_COMPLETED, 0);
   Poll = MmioFindRead(RawPa, (Cmd != MAXULONG) ? Cmd : 0);
@@ -2808,6 +2964,7 @@ static VOID TestPgVaPaAndRecordClose(VOID)
   st = PgQueueLeafUpdate(Dev, P, &t2, &q);
   LONG written = RkgDiagReadPg(Dev, RKG_PGC_PTE_WRITTEN);
   mark = KmdLogMark();
+  LONG exec0 = RkgDiagReadPg(Dev, RKG_PGC_EXECUTED);
   ULONG done = PgRunQueued(Dev, &q);
   BOOLEAN ok = TRUE;
   for (ULONG i = 0; i < BOARD_PT_N; i++) {
@@ -2815,11 +2972,12 @@ static VOID TestPgVaPaAndRecordClose(VOID)
   }
   KCHECK(st == STATUS_SUCCESS && done == 1u && ok && RkgDiagReadPg(Dev, RKG_PGC_PTE_WRITTEN) == written + (LONG)BOARD_PT_N &&
          PgInFlight(Dev) == 0 && PgLocked(Dev) == PgUnlocked(Dev) &&
-         KmdLogFind(mark, "open without close") == NULL && KmdLogFind(mark, "1/1 paging record(s) executed") != NULL,
+         KmdLogFind(mark, "open without close") == NULL && RkgDiagReadPg(Dev, RKG_PGC_EXECUTED) == exec0 + 1,
     "queued record execution closes its page-table mapping before ending the lock: status 0x%08lx, %lu record(s), entries ok %u, "
-    "pte_written +%ld (want +%u), in flight %lld (want 0), locked/unlocked %lld/%lld, 'open without close' line %s",
+    "pte_written +%ld (want +%u), in flight %lld (want 0), locked/unlocked %lld/%lld, 'open without close' line %s; the record "
+    "was executed once: executed +%ld (want 1; the executed line itself is sampled, KMD-DIAG-KLOG)",
     st, done, ok, RkgDiagReadPg(Dev, RKG_PGC_PTE_WRITTEN) - written, BOARD_PT_N, PgInFlight(Dev), PgLocked(Dev),
-    PgUnlocked(Dev), KmdLogFind(mark, "open without close") ? "present" : "absent");
+    PgUnlocked(Dev), KmdLogFind(mark, "open without close") ? "present" : "absent", RkgDiagReadPg(Dev, RKG_PGC_EXECUTED) - exec0);
   PtFree(&t2);
   RkgDxgkDestroyProcess(Dev, (HANDLE)P);
   PgCaseEnd(Dev, "pg-vapa-fallback-close");
@@ -3013,6 +3171,43 @@ static VOID TestPgProcessVmAttr(VOID)
   RkgDxgkDestroyProcess(Dev, (HANDLE)Unlinked);
   RkgDxgkDestroyProcess(Dev, (HANDLE)Worker);
   RkgDxgkDestroyProcess(Dev, (HANDLE)Host);
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
+// RkgProcessFromHandle（render.h 的内联）：只认 RKG_PROCESS_MAGIC。假对象核 NULL、活值、DEAD 与 0 四种取值；
+// 真进程核 CreateProcess 交回的句柄认得出。DestroyProcess 之后对象可能已释放，DEAD 只用假对象核。
+static VOID TestPgProcessFromHandle(VOID)
+{
+  KmdCaseBegin("pg-process-from-handle");
+  PGPU_DEVICE Dev = MemDevAdd();
+  static RKG_PROCESS Fake;
+  PRKG_PROCESS R;
+
+  RtlZeroMemory(&Fake, sizeof Fake);
+  R = RkgProcessFromHandle(NULL);
+  KCHECK(R == NULL, "RkgProcessFromHandle(NULL): %p (want NULL)", R);
+
+  Fake.Magic = RKG_PROCESS_MAGIC;
+  R = RkgProcessFromHandle((HANDLE)&Fake);
+  KCHECK(R == &Fake, "RkgProcessFromHandle(magic RKG_PROCESS_MAGIC 0x%08lx): %p (want %p)", (ULONG)Fake.Magic, R, &Fake);
+
+  Fake.Magic = RKG_PROCESS_MAGIC_DEAD;
+  R = RkgProcessFromHandle((HANDLE)&Fake);
+  KCHECK(R == NULL, "RkgProcessFromHandle(magic RKG_PROCESS_MAGIC_DEAD 0x%08lx): %p (want NULL: destroyed process)",
+    (ULONG)Fake.Magic, R);
+
+  Fake.Magic = 0;
+  R = RkgProcessFromHandle((HANDLE)&Fake);
+  KCHECK(R == NULL, "RkgProcessFromHandle(magic 0): %p (want NULL: not an object of this driver)", R);
+
+  PRKG_PROCESS P = ProcCreate(Dev, (HANDLE)(ULONG_PTR)0x6D00);
+  R = RkgProcessFromHandle((HANDLE)P);
+  KCHECK(P != NULL && R == P, "RkgProcessFromHandle(CreateProcess handle %p): %p (want the same pointer), magic 0x%08lx", P, R,
+    (P != NULL) ? (ULONG)P->Magic : 0u);
+  if (P != NULL) {
+    RkgDxgkDestroyProcess(Dev, (HANDLE)P);
+  }
   KmdDevRemove(Dev);
   KmdCaseEnd();
 }
@@ -4129,8 +4324,8 @@ static VOID TestVidShadTable(VOID)
   RkgVmSetRoot(P->Vm, rootPa, 512, TRUE, &upd);
 
   // 1. 建第 2 版的影子：按根表首次填充，目录与页表页都从表页缓存里取
-  ULONG sync0 = Dev->Vid.ShadSync;
-  ULONG walk0 = Dev->Vid.ShadWalk;
+  ULONG sync0 = Dev->Vid->ShadSync;
+  ULONG walk0 = Dev->Vid->ShadWalk;
   NTSTATUS st = RkgVidShadCreate(Dev, P);
   PUCHAR v2DirCpu = NULL;
   BOOLEAN v2DirOk = TpPage(P->VidShadPa, &v2DirCpu);
@@ -4140,13 +4335,13 @@ static VOID TestVidShadTable(VOID)
   PUCHAR v2PtCpu = NULL;
   BOOLEAN v2PtOk = TpPage(v2PtPa, &v2PtCpu);
   volatile ULONG *v2Pt = (volatile ULONG *)v2PtCpu;
-  KCHECK(st == STATUS_SUCCESS && P->VidShad != NULL && P->VidShadPa != 0u && Dev->Vid.ShadCreate == 1u &&
-         Dev->Vid.VidShadAll == (PVOID)P->VidShad && Dev->Vid.ShadWalk == walk0 + 512u && Dev->Vid.ShadSync == sync0 + 512u &&
+  KCHECK(st == STATUS_SUCCESS && P->VidShad != NULL && P->VidShadPa != 0u && Dev->Vid->ShadCreate == 1u &&
+         Dev->Vid->VidShadAll == (PVOID)P->VidShad && Dev->Vid->ShadWalk == walk0 + 512u && Dev->Vid->ShadSync == sync0 + 512u &&
          v2DirOk && v2PtOk && v2Dir[div] != 0u && v2Pt[LeafIdx] == RkgVidMmuEnt(dataPa, RKG_VID_MMU_ENT_VALID | RKG_VID_MMU_ENT_READ | RKG_VID_MMU_ENT_WRITE),
     "RkgVidShadCreate: status 0x%08lx, VidShad %p dir 0x%llx (page in cache %u, linked %u), walked +%lu (want 512: the root's "
     "single leaf table is walked in full), synced +%lu (want 512: the one mapped page plus the 511 entries written as zero in "
     "that leaf table); dir[%u] 0x%x -> pt 0x%llx (in cache %u), pte %u 0x%x (want 0x%x)", st, P->VidShad, P->VidShadPa, v2DirOk,
-    Dev->Vid.VidShadAll == (PVOID)P->VidShad, Dev->Vid.ShadWalk - walk0, Dev->Vid.ShadSync - sync0, div,
+    Dev->Vid->VidShadAll == (PVOID)P->VidShad, Dev->Vid->ShadWalk - walk0, Dev->Vid->ShadSync - sync0, div,
     (v2Dir != NULL) ? v2Dir[div] : 0u, v2PtPa, v2PtOk, LeafIdx, (v2Pt != NULL) ? v2Pt[LeafIdx] : 0u,
     RkgVidMmuEnt(dataPa, RKG_VID_MMU_ENT_VALID | RKG_VID_MMU_ENT_READ | RKG_VID_MMU_ENT_WRITE));
 
@@ -4169,11 +4364,11 @@ static VOID TestVidShadTable(VOID)
   uint32_t ptaCalc = RkgVidVsiPta(vsiDirPa, &ptaWant);
   KCHECK(st == STATUS_SUCCESS && P->VidShadVsi != NULL && vsiPtaOk && pta0 != 0u && ptaCalc == 1u && ptaWant == pta0 && vsiDirOk &&
          vsiDir[div] != 0u && vsiPtOk &&
-         vsiPt[LeafIdx] == RkgVidVsiPte(dataPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE) && Dev->Vid.ShadCreate == 2u,
+         vsiPt[LeafIdx] == RkgVidVsiPte(dataPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE) && Dev->Vid->ShadCreate == 2u,
     "RkgVidShadCreateVsi: status 0x%08lx, VidShadVsi %p, PTA pa 0x%llx (in cache %u) entry 0x%x, dir 0x%llx (in cache %u), "
     "pt 0x%llx, pte 0x%x (want 0x%x), creates %lu (want 2)", st, P->VidShadVsi, vsiPtaPa, vsiPtaOk, pta0, vsiDirPa,
     vsiDirOk, vsiPtPa, (vsiPt != NULL) ? vsiPt[LeafIdx] : 0u,
-    RkgVidVsiPte(dataPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE), Dev->Vid.ShadCreate);
+    RkgVidVsiPte(dataPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE), Dev->Vid->ShadCreate);
 
   // 3. 叶级同步（走真实的 BuildPagingBuffer 立即路径）：两份影子都写上刚改的项
   const ULONG64 Va2 = 0x0000000000110000ull;
@@ -4185,15 +4380,15 @@ static VOID TestVidShadTable(VOID)
   RtlZeroMemory(&pte, sizeof pte);
   pte.Valid = 1u;
   pte.PageAddress = newPa >> PAGE_SHIFT;
-  sync0 = Dev->Vid.ShadSync;
+  sync0 = Dev->Vid->ShadSync;
   st = PgUpdateRepeat(Dev, P, &ups, 0, Va2, pti2, 1, &pte);
   KCHECK(st == STATUS_SUCCESS && ups.Va[pti2] != 0u && v2DirOk && v2PtOk && vsiPtOk &&
          v2Pt[pti2] == RkgVidMmuEnt(newPa, RKG_VID_MMU_ENT_VALID | RKG_VID_MMU_ENT_READ | RKG_VID_MMU_ENT_WRITE) &&
-         vsiPt[pti2] == RkgVidVsiPte(newPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE) && Dev->Vid.ShadSync == sync0 + 2u,
+         vsiPt[pti2] == RkgVidVsiPte(newPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE) && Dev->Vid->ShadSync == sync0 + 2u,
     "leaf update 0x%llx: status 0x%08lx, table entry 0x%llx, shadow v2 0x%x vsi 0x%x (want 0x%x/0x%x), synced +%lu (want 2)",
     Va2, st, ups.Va[pti2], (v2Pt != NULL) ? v2Pt[pti2] : 0u, (vsiPt != NULL) ? vsiPt[pti2] : 0u,
     RkgVidMmuEnt(newPa, RKG_VID_MMU_ENT_VALID | RKG_VID_MMU_ENT_READ | RKG_VID_MMU_ENT_WRITE),
-    RkgVidVsiPte(newPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE), Dev->Vid.ShadSync - sync0);
+    RkgVidVsiPte(newPa, RKG_VID_VSI_PTE_VALID | RKG_VID_VSI_PTE_WRITE), Dev->Vid->ShadSync - sync0);
 
   // 4. RkgVidShadUnmappedOf：表单里标了地址、影子里没有映射的项找出来；有映射、或格式没有影子时回 0
   RKG_VID_SUB_PRIV Priv;
@@ -4224,20 +4419,20 @@ static VOID TestVidShadTable(VOID)
     hitUnmapped, i2, r2, v2out, hitVsi, i3, r3, v3out, hitVsiMapped);
 
   // 5. 清一项：同一项写成无效 → 两份影子都清 0，各清一批 TLB（没有在执行的作业：判为 idle）
-  ULONG clr0 = Dev->Vid.ShadClear;
-  ULONG bat0 = Dev->Vid.ShadZapBatch;
-  ULONG idle0 = Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE];
+  ULONG clr0 = Dev->Vid->ShadClear;
+  ULONG bat0 = Dev->Vid->ShadZapBatch;
+  ULONG idle0 = Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE];
   DXGK_PTE inval;
   RtlZeroMemory(&inval, sizeof inval);
   st = PgUpdateRepeat(Dev, P, &dwn, 0, Va2, pti2, 1, &inval);
   KCHECK(st == STATUS_SUCCESS && dwn.Va[pti2] == 0u && v2PtOk && vsiPtOk && v2Pt[pti2] == 0u && vsiPt[pti2] == 0u &&
-         Dev->Vid.ShadClear == clr0 + 2u && Dev->Vid.ShadZapBatch == bat0 + 1u &&
-         Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] == idle0 + 13u && Dev->Vid.ShadZapIova == 0u,
+         Dev->Vid->ShadClear == clr0 + 2u && Dev->Vid->ShadZapBatch == bat0 + 1u &&
+         Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] == idle0 + 13u && Dev->Vid->ShadZapIova == 0u,
     "invalidating one entry: status 0x%08lx, table 0x%llx, shadow v2/vsi 0x%x/0x%x (want 0), cleared +%lu (want 2), zap batches "
     "+%lu (want 1: only the v2 shadow batches; VSI flushes the whole table on a ZAP verdict), idle picks +%lu (want 13 "
     "engines + the VSI pick), zapped iovas %lu (want 0: no engine runs)", st, dwn.Va[pti2],
-    (v2Pt != NULL) ? v2Pt[pti2] : 0u, (vsiPt != NULL) ? vsiPt[pti2] : 0u, Dev->Vid.ShadClear - clr0,
-    Dev->Vid.ShadZapBatch - bat0, Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] - idle0, Dev->Vid.ShadZapIova);
+    (v2Pt != NULL) ? v2Pt[pti2] : 0u, (vsiPt != NULL) ? vsiPt[pti2] : 0u, Dev->Vid->ShadClear - clr0,
+    Dev->Vid->ShadZapBatch - bat0, Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] - idle0, Dev->Vid->ShadZapIova);
 
   // 6. COPY_PAGE_TABLE_ENTRIES（没有进程）：立即路径真拷两项，钩子把本设备全部影子清空（此项此前还有 0x100000 一条）
   csrc.Va[0] = MCUPT_DESC_TABLE | (dataPa & MCUPT_PA_MASK);
@@ -4254,37 +4449,37 @@ static VOID TestVidShadTable(VOID)
   ca.Operation = DXGK_OPERATION_COPY_PAGE_TABLE_ENTRIES;
   ca.CopyPageTableEntries.NumRanges = 1u;
   ca.CopyPageTableEntries.pRanges = &cr;
-  clr0 = Dev->Vid.ShadClear;
-  bat0 = Dev->Vid.ShadZapBatch;
-  idle0 = Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE];
-  ULONG cpy0 = Dev->Vid.ShadCopyClear;
+  clr0 = Dev->Vid->ShadClear;
+  bat0 = Dev->Vid->ShadZapBatch;
+  idle0 = Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE];
+  ULONG cpy0 = Dev->Vid->ShadCopyClear;
   st = RkgDxgkBuildPagingBuffer(Dev, &ca);
   KCHECK(st == STATUS_SUCCESS && cdst.Va[8] == csrc.Va[0] && cdst.Va[9] == csrc.Va[1] && v2PtOk && vsiPtOk &&
-         v2Pt[LeafIdx] == 0u && vsiPt[LeafIdx] == 0u && Dev->Vid.ShadClear == clr0 + 2u &&
-         Dev->Vid.ShadCopyClear == cpy0 + 2u && Dev->Vid.ShadZapBatch == bat0 + 1u &&
-         Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] == idle0 + 13u,
+         v2Pt[LeafIdx] == 0u && vsiPt[LeafIdx] == 0u && Dev->Vid->ShadClear == clr0 + 2u &&
+         Dev->Vid->ShadCopyClear == cpy0 + 2u && Dev->Vid->ShadZapBatch == bat0 + 1u &&
+         Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] == idle0 + 13u,
     "copy page table entries: status 0x%08lx, copied 0x%llx/0x%llx (want 0x%llx/0x%llx), both shadows cleared at 0x%llx "
     "(0x%x/0x%x), cleared +%lu (want 2), copy-clear +%lu (want 2), zap batches +%lu (want 1), idle picks +%lu (want 13)", st,
     cdst.Va[8], cdst.Va[9], csrc.Va[0], csrc.Va[1], Va, (v2Pt != NULL) ? v2Pt[LeafIdx] : 0u,
-    (vsiPt != NULL) ? vsiPt[LeafIdx] : 0u, Dev->Vid.ShadClear - clr0, Dev->Vid.ShadCopyClear - cpy0,
-    Dev->Vid.ShadZapBatch - bat0, Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] - idle0);
+    (vsiPt != NULL) ? vsiPt[LeafIdx] : 0u, Dev->Vid->ShadClear - clr0, Dev->Vid->ShadCopyClear - cpy0,
+    Dev->Vid->ShadZapBatch - bat0, Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE] - idle0);
 
   // 7. RkgVidShadRoot：根表两个来源都没有（没有 SetRootPageTable、也没观察到 lvl-3）→ 照样建目录、跳过首次填充
   PRKG_PROCESS P2 = ProcCreate(Dev, (HANDLE)(ULONG_PTR)0x6901);
-  ULONG nor0 = Dev->Vid.ShadNoRoot;
+  ULONG nor0 = Dev->Vid->ShadNoRoot;
   st = RkgVidShadCreate(Dev, P2);
   PUCHAR p2DirCpu = NULL;
   BOOLEAN p2DirOk = TpPage(P2->VidShadPa, &p2DirCpu);
   volatile ULONG *p2Dir = (volatile ULONG *)p2DirCpu;
-  KCHECK(st == STATUS_SUCCESS && P2->VidShad != NULL && Dev->Vid.ShadNoRoot == nor0 + 1u && p2DirOk && p2Dir[0] == 0u,
+  KCHECK(st == STATUS_SUCCESS && P2->VidShad != NULL && Dev->Vid->ShadNoRoot == nor0 + 1u && p2DirOk && p2Dir[0] == 0u,
     "RkgVidShadCreate with no root at all: status 0x%08lx, VidShad %p, no-root count +%lu (want 1), dir page %u, dir[0] 0x%x "
-    "(want 0: the first fill was skipped)", st, P2->VidShad, Dev->Vid.ShadNoRoot - nor0, p2DirOk,
+    "(want 0: the first fill was skipped)", st, P2->VidShad, Dev->Vid->ShadNoRoot - nor0, p2DirOk,
     (p2Dir != NULL) ? p2Dir[0] : 0u);
 
   // 8. RkgVidShadRoot 的第二个来源：SetRootPageTable 没给，但执行路径观察到了根表
   PRKG_PROCESS P3 = ProcCreate(Dev, (HANDLE)(ULONG_PTR)0x6902);
   P3->RootPaSeen = rootPa;
-  sync0 = Dev->Vid.ShadSync;
+  sync0 = Dev->Vid->ShadSync;
   st = RkgVidShadCreate(Dev, P3);
   PUCHAR p3DirCpu = NULL;
   BOOLEAN p3DirOk = TpPage(P3->VidShadPa, &p3DirCpu);
@@ -4293,23 +4488,23 @@ static VOID TestVidShadTable(VOID)
   PUCHAR p3PtCpu = NULL;
   BOOLEAN p3PtOk = TpPage(p3PtPa, &p3PtCpu);
   volatile ULONG *p3Pt = (volatile ULONG *)p3PtCpu;
-  KCHECK(st == STATUS_SUCCESS && P3->VidShad != NULL && Dev->Vid.ShadSync == sync0 + 512u && p3DirOk && p3PtOk &&
+  KCHECK(st == STATUS_SUCCESS && P3->VidShad != NULL && Dev->Vid->ShadSync == sync0 + 512u && p3DirOk && p3PtOk &&
          p3Pt[LeafIdx] != 0u,
     "RkgVidShadCreate with only RootPaSeen: status 0x%08lx, VidShad %p, synced +%lu (want 512: the same full leaf table), dir "
-    "%u pt %u, pte 0x%x (want non-zero)", st, P3->VidShad, Dev->Vid.ShadSync - sync0, p3DirOk, p3PtOk,
+    "%u pt %u, pte 0x%x (want non-zero)", st, P3->VidShad, Dev->Vid->ShadSync - sync0, p3DirOk, p3PtOk,
     (p3Pt != NULL) ? p3Pt[LeafIdx] : 0u);
 
   // 9. 释放：每份影子按各自的格式还页（VSI 多一张 PTA 页）并摘下设备链；全部进程销毁之后表页缓存归零
   RkgDxgkDestroyProcess(Dev, (HANDLE)P2);
   RkgDxgkDestroyProcess(Dev, (HANDLE)P3);
-  KCHECK(Dev->Vid.VidShadAll == (PVOID)P->VidShadVsi && P->VidShad != NULL && P->VidShadVsi != NULL && Dev->Vid.ShadCreate == 4u,
+  KCHECK(Dev->Vid->VidShadAll == (PVOID)P->VidShadVsi && P->VidShad != NULL && P->VidShadVsi != NULL && Dev->Vid->ShadCreate == 4u,
     "destroying the no-root and observed-root processes unlinks their shadows and leaves the first process' two on the device "
-    "chain: chain %p (want the VSI shadow %p, published last), creates %lu (want 4)", Dev->Vid.VidShadAll, P->VidShadVsi,
-    Dev->Vid.ShadCreate);
+    "chain: chain %p (want the VSI shadow %p, published last), creates %lu (want 4)", Dev->Vid->VidShadAll, P->VidShadVsi,
+    Dev->Vid->ShadCreate);
   RkgDxgkDestroyProcess(Dev, (HANDLE)P);
-  KCHECK(Dev->Vid.VidShadAll == NULL && g_TpLive == tp0,
+  KCHECK(Dev->Vid->VidShadAll == NULL && g_TpLive == tp0,
     "destroying the process with both shadows: device shadow chain %p (want NULL), %lu table page(s) in use (want %lu)",
-    Dev->Vid.VidShadAll, g_TpLive, tp0);
+    Dev->Vid->VidShadAll, g_TpLive, tp0);
 
   PtFree(&root);
   PtFree(&t2);
@@ -4329,7 +4524,7 @@ static VOID TestVidShadTable(VOID)
 // =====================================================================================================================
 // 14b. vmmu.c：进程销毁时的扣留链交出（RkgVidShadHandOver）——影子页不还、登记项取得那一份，引擎停下之后才还
 // =====================================================================================================================
-// 构造顺序：先建一份第 2 版影子（没有根表时只建目录页），再按 vdec.c 清队列的同一组字段登记一项扣留（引擎 0 = vdec0，
+// 构造顺序：先建一份第 2 版影子（没有根表时只建目录页），再按 vid_reset.c 清队列的同一组字段登记一项扣留（引擎 0 = vdec0，
 //   格式 V2，归属键 = 本进程 VM 的 RKG_VM.Seq），然后走真实的进程销毁入口 RkgDxgkDestroyProcess——它清队列之后调
 //   RkgVidShadRelease，后者经 RkgVidShadHandOver 把这一份交给扣留项。断言只看公开的可观察状态：表页存活计数、设备
 //   影子链、扣留链的项数与引擎归属、释放计数；不按 GpuLogWrite 的日志文本判定。
@@ -4354,35 +4549,105 @@ static VOID TestVidShadHoldHandOver(VOID)
     "RkgVidShadCreate: status 0x%08lx, VidShad %p, %lu table page(s) for the shadow (want 1: the directory page, no root walked)",
     st, Shad, ShadPages);
 
-  // 扣留项：引擎 0（vdec0）用第 2 版，归属键取本进程 VM 的序号（vdec.c 清队列时登记的同一组字段）
+  // 扣留项：引擎 0（vdec0）用第 2 版，归属键取本进程 VM 的序号（vid_reset.c 清队列时登记的同一组字段）
   PVOID Rec = RkgVidShadHoldAlloc();
   KCHECK(Rec != NULL, "RkgVidShadHoldAlloc: %p (want non-NULL)", Rec);
   LONG put = (Rec != NULL) ? RkgVidShadHoldPut(Dev, Rec, 0u, RKG_VID_HELD_FMT_V2, VmSeq, (ULONG)(ULONG_PTR)P->Pid, 7u) : 0;
-  KCHECK(put == 1 && Dev->Vid.VidShadHold == 1 && RkgVidShadHeldOn(Dev, 0u) && !RkgVidShadHeldOn(Dev, 1u),
+  KCHECK(put == 1 && Dev->Vid->VidShadHold == 1 && RkgVidShadHeldOn(Dev, 0u) && !RkgVidShadHeldOn(Dev, 1u),
     "RkgVidShadHoldPut(engine 0, V2, seq 0x%llx): chain %ld (want 1), VidShadHold %ld (want 1), held on engine 0 %u (want 1), "
-    "engine 1 %u (want 0)", VmSeq, put, Dev->Vid.VidShadHold, RkgVidShadHeldOn(Dev, 0u), RkgVidShadHeldOn(Dev, 1u));
+    "engine 1 %u (want 0)", VmSeq, put, Dev->Vid->VidShadHold, RkgVidShadHeldOn(Dev, 0u), RkgVidShadHeldOn(Dev, 1u));
 
   // 真实的销毁入口：RkgDxgkDestroyProcess → RkgVidJobPurge → RkgVidShadRelease → RkgVidShadHandOver。
   //   进程自己的 KMD 叶表照常在销毁时归还，唯独被扣留的影子页（ShadPages 张）留在表页缓存之外
-  ULONG rel0 = Dev->Vid.ShadRelease;
+  ULONG rel0 = Dev->Vid->ShadRelease;
   RkgDxgkDestroyProcess(Dev, (HANDLE)P);
-  KCHECK(Dev->Vid.VidShadAll == NULL && g_TpLive == tpCase0 + ShadPages && Dev->Vid.ShadRelease == rel0 &&
-         Dev->Vid.VidShadHold == 1 && RkgVidShadHeldOn(Dev, 0u) && Rec != NULL && ((RKG_VID_SHAD_HELD *)Rec)->Shad == Shad,
+  KCHECK(Dev->Vid->VidShadAll == NULL && g_TpLive == tpCase0 + ShadPages && Dev->Vid->ShadRelease == rel0 &&
+         Dev->Vid->VidShadHold == 1 && RkgVidShadHeldOn(Dev, 0u) && Rec != NULL && ((RKG_VID_SHAD_HELD *)Rec)->Shad == Shad,
     "destroy with a hold on engine 0: device shadow chain %p (want NULL), %lu table page(s) alive (want %lu = %lu + %lu shadow "
     "page(s): the process' KMD tables are back but the held shadow is not), releases %lu (want unchanged %lu), hold count %ld "
-    "(want 1), held on engine 0 %u (want 1), record shad %p (want %p)", Dev->Vid.VidShadAll, g_TpLive, tpCase0 + ShadPages,
-    tpCase0, ShadPages, Dev->Vid.ShadRelease, rel0, Dev->Vid.VidShadHold, RkgVidShadHeldOn(Dev, 0u),
+    "(want 1), held on engine 0 %u (want 1), record shad %p (want %p)", Dev->Vid->VidShadAll, g_TpLive, tpCase0 + ShadPages,
+    tpCase0, ShadPages, Dev->Vid->ShadRelease, rel0, Dev->Vid->VidShadHold, RkgVidShadHeldOn(Dev, 0u),
     (Rec != NULL) ? ((RKG_VID_SHAD_HELD *)Rec)->Shad : NULL, Shad);
 
   // 引擎停下之后（复位成功、下电关闭分页之后）才还：同一入口摘项、把影子页与外壳还回去
-  ULONG rel1 = Dev->Vid.ShadRelease;
+  ULONG rel1 = Dev->Vid->ShadRelease;
   RkgVidShadReleaseHeldEng(Dev, 0u);
-  KCHECK(g_TpLive == tpCase0 && Dev->Vid.ShadRelease == rel1 + 1u && Dev->Vid.VidShadHold == 0 &&
+  KCHECK(g_TpLive == tpCase0 && Dev->Vid->ShadRelease == rel1 + 1u && Dev->Vid->VidShadHold == 0 &&
          !RkgVidShadHeldOn(Dev, RKG_VID_SHAD_ENG_ALL),
     "RkgVidShadReleaseHeldEng(engine 0): %lu table page(s) alive (want %lu: the held dir page is back), releases %lu (want +1 "
-    "from %lu), hold count %ld (want 0), any engine still holding %u (want 0)", g_TpLive, tpCase0, Dev->Vid.ShadRelease, rel1,
-    Dev->Vid.VidShadHold, RkgVidShadHeldOn(Dev, RKG_VID_SHAD_ENG_ALL));
+    "from %lu), hold count %ld (want 0), any engine still holding %u (want 0)", g_TpLive, tpCase0, Dev->Vid->ShadRelease, rel1,
+    Dev->Vid->VidShadHold, RkgVidShadHeldOn(Dev, RKG_VID_SHAD_ENG_ALL));
 
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
+// =====================================================================================================================
+// 14c. 进程销毁的两步次序：先清视频作业、后还影子页表（ddi.c 的 RkgDxgkDestroyProcess，持 PagingLock）
+// =====================================================================================================================
+// 本进程的作业正在 vdec0 上执行（队首、VidJobBusy = 1）时销毁进程：RkgVidJobPurge 清掉这个队首、按"单元可能还在按这份
+//   影子访存"登记一项扣留，随后 RkgVidShadRelease 把这一份交给扣留项，影子页不还。两步次序反过来时，还影子在先，
+//   那时扣留链还是空的，影子页直接还回表页缓存，单元却还在按它访存；之后清队列登记的扣留项拿不到影子。
+//   vid-shad-hold-handover 的扣留是用例自己先登记的，两种次序都过；本用例的扣留只由清队列登记，能区分次序。
+static VOID TestVidShadPurgeBeforeRelease(VOID)
+{
+  KmdCaseBegin("vid-shad-purge-before-release");
+  PGPU_DEVICE Dev = MemDevAdd();
+  KmdIfaceInstall(Dev);                               // 清掉的队首补报完成（RkgReportCompleted → 回调表的上报中断）
+  RkgVidJobInit(Dev);
+  const ULONG tpCase0 = g_TpLive;
+  PRKG_PROCESS P = ProcCreate(Dev, (HANDLE)(ULONG_PTR)0x6904);
+  const ULONG tpProc = g_TpLive;
+  const ULONG64 VmSeq = (P->Vm != NULL) ? P->Vm->Seq : 0ull;
+  NTSTATUS st = RkgVidShadCreate(Dev, P);
+  PVOID Shad = P->VidShad;
+  const ULONG ShadPages = g_TpLive - tpProc;
+  KCHECK(VmSeq != 0ull && st == STATUS_SUCCESS && Shad != NULL && ShadPages == 1u,
+    "process %p (VM seq 0x%llx) with a version 2 shadow: status 0x%08lx, VidShad %p, %lu table page(s) (want 1)", P, VmSeq, st,
+    Shad, ShadPages);
+
+  // vdec0 的队首：本进程的作业，已经启动（T0 非 0、VidJobBusy = 1），单引擎节点（不登记上报表）
+  RKG_VID_JOB_ENG *E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  RKG_VID_JOB *J = (RKG_VID_JOB *)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*J), RKG_POOL_TAG);
+  KCHECK(J != NULL && E->VidJobReady != 0, "vdec0 queue ready %ld (want non-zero), job %p (want allocated)", E->VidJobReady,
+    (VOID *)J);
+  if (J == NULL || E->VidJobReady == 0) {
+    if (J != NULL) {
+      ExFreePoolWithTag(J, RKG_POOL_TAG);
+    }
+    RkgDxgkDestroyProcess(Dev, (HANDLE)P);
+    KmdDevRemove(Dev);
+    KmdCaseEnd();
+    return;
+  }
+  RtlZeroMemory(J, sizeof(*J));
+  J->FenceId = 5u;
+  J->Pid = (ULONG)(ULONG_PTR)P->Pid;
+  J->VmSeq = VmSeq;
+  J->T0 = 1ull;
+  InsertTailList(&E->VidJobs, &J->Link);
+  InterlockedExchange(&E->VidQueueDepth, 1);
+  InterlockedExchange(&E->VidJobBusy, 1);
+
+  ULONG rel0 = Dev->Vid->ShadRelease;
+  RkgDxgkDestroyProcess(Dev, (HANDLE)P);
+  KCHECK(IsListEmpty(&E->VidJobs) && E->VidJobBusy == 0 && E->VidJobBlocked == 1,
+    "the purge drops the running head: queue empty %u (want 1), VidJobBusy %ld (want 0), VidJobBlocked %ld (want 1: wait for "
+    "the reset)", (UINT)IsListEmpty(&E->VidJobs), E->VidJobBusy, E->VidJobBlocked);
+  KCHECK(Dev->Vid->VidShadHold == 1 && RkgVidShadHeldOn(Dev, (ULONG)RKG_VID_ENGINE_VDEC0) && Dev->Vid->VidShadHeldList != NULL &&
+         ((RKG_VID_SHAD_HELD *)Dev->Vid->VidShadHeldList)->Shad == Shad && Dev->Vid->ShadRelease == rel0 &&
+         g_TpLive == tpCase0 + ShadPages && Dev->Vid->VidShadAll == NULL,
+    "purge before release: the hold registered by the purge takes the shadow: hold count %ld (want 1), held on vdec0 %u "
+    "(want 1), record shad %p (want %p), releases %lu (want unchanged %lu), %lu table page(s) alive (want %lu = %lu + %lu "
+    "held shadow page(s)), device chain %p (want NULL)", Dev->Vid->VidShadHold, RkgVidShadHeldOn(Dev, (ULONG)RKG_VID_ENGINE_VDEC0),
+    (Dev->Vid->VidShadHeldList != NULL) ? ((RKG_VID_SHAD_HELD *)Dev->Vid->VidShadHeldList)->Shad : NULL, Shad,
+    Dev->Vid->ShadRelease, rel0, g_TpLive, tpCase0 + ShadPages, tpCase0, ShadPages, Dev->Vid->VidShadAll);
+
+  // 引擎复位成功之后由复位体还（这里直接调同一入口）
+  RkgVidShadReleaseHeldEng(Dev, (ULONG)RKG_VID_ENGINE_VDEC0);
+  KCHECK(g_TpLive == tpCase0 && Dev->Vid->VidShadHold == 0, "after RkgVidShadReleaseHeldEng(vdec0): %lu table page(s) alive "
+    "(want %lu), hold count %ld (want 0)", g_TpLive, tpCase0, Dev->Vid->VidShadHold);
+  InterlockedExchange(&E->VidJobBlocked, 0);
   KmdDevRemove(Dev);
   KmdCaseEnd();
 }
@@ -4815,7 +5080,7 @@ static VOID TestVmAsSuspendResume(VOID)
     "(want UPDATE)", st, P[1]->Vm->AsId, kshim_mmio_peek32(GPU_MMIO_PHYS + AS_TRANSTAB(1)), rootPa[1],
     kshim_mmio_peek32(GPU_MMIO_PHYS + AS_COMMAND(1)));
 
-  // 4. RkgVmHandleFaults：用户 AS 页错误写进出参、置 VM 的故障字段并停用该 AS；收 AS 时 RkgVmAsOff 跳过第二次停用
+  // 4. RkgSchedHandleMmuFaults：用户 AS 页错误写进出参、置 VM 的故障字段并停用该 AS；收 AS 时 RkgVmAsOff 跳过第二次停用
   kshim_mmio_poke32(GPU_MMIO_PHYS + AS_FAULTSTATUS(1), 0x047002C2u);
   MmioPoke64(GPU_MMIO_PHYS + AS_FAULTADDRESS(1), 0x0000000012345000ull);
   kshim_mmio_poke32(RawPa, GPU_IRQ_CLEAN_CACHES_COMPLETED);
@@ -4823,13 +5088,13 @@ static VOID TestVmAsSuspendResume(VOID)
   RKG_FAULT_INFO F[GPU_AS_COUNT];
   RtlZeroMemory(F, sizeof F);
   ULONG n = 0u;
-  RkgVmHandleFaults(Eng, 1u << 1, F, &n);
+  RkgSchedHandleMmuFaults(Eng, 1u << 1, F, &n);
   ULONG updW = MmioFindWriteVal(GPU_MMIO_PHYS + AS_COMMAND(1), 1u, 0u);
   KCHECK(n == 1u && F[0].As == 1u && F[0].Status == 0x047002C2u && F[0].Addr == 0x0000000012345000ull &&
          F[0].VmId == P[1]->Vm->Id && F[0].hDxgkProcess == (HANDLE)(ULONG_PTR)0x6C01 &&
          P[1]->Vm->UnhandledFault == TRUE && P[1]->Vm->PfFaultVa == 0x0000000012345000ull &&
          GpuRegIs64(AS_TRANSTAB(1), 0ull) && GpuRegIs64(AS_TRANSCFG(1), MCUPT_TRANSCFG_UNMAPPED) && updW != MAXULONG,
-    "RkgVmHandleFaults(AS1): %lu fault(s), As %lu status 0x%08x addr 0x%llx (want 1/1/0x047002c2/0x12345000), vm id %lu (want "
+    "RkgSchedHandleMmuFaults(AS1): %lu fault(s), As %lu status 0x%08x addr 0x%llx (want 1/1/0x047002c2/0x12345000), vm id %lu (want "
     "%lu), hDxgkProcess %p (want %p), VM unhandled %u pf va 0x%llx, AS TRANSTAB 0x%llx TRANSCFG 0x%x, UPDATE #%ld", n, F[0].As,
     F[0].Status, F[0].Addr, F[0].VmId, P[1]->Vm->Id, F[0].hDxgkProcess, (HANDLE)(ULONG_PTR)0x6C01, P[1]->Vm->UnhandledFault,
     P[1]->Vm->PfFaultVa, kshim_mmio_peek32(GPU_MMIO_PHYS + AS_TRANSTAB(1)), kshim_mmio_peek32(GPU_MMIO_PHYS + AS_TRANSCFG(1)),
@@ -4858,18 +5123,295 @@ static VOID TestVmAsSuspendResume(VOID)
   KmdCaseEnd();
 }
 
+// =====================================================================================================================
+// 17. pg_hooks.h：分页钩子表 RKG_PG_HOOKS（vm.c / paging.c 调上层只经 AddDevice 登记的表）
+// =====================================================================================================================
+// 表由 device.c 的 AddDevice 登记一份静态常量表（pg_hooks.h），vm.c 与 paging.c 不再点名调用调度、视频、显示与分配簿记。
+// 函数指针按整数转成 %p 的实参（函数指针与数据指针之间直接转换是编译器扩展，/W4 报 C4152）
+#define PG_FNP(f) ((VOID *)(ULONG_PTR)(f))
+
+// pg-hooks-table 核登记：经 KmdDevAdd 建的设备上表指针非空、9 项逐个就是原来点名调用的那个函数。
+static VOID TestPgHooksTable(VOID)
+{
+  KmdCaseBegin("pg-hooks-table");
+  PGPU_DEVICE Dev = KmdDevAdd();
+  const RKG_PG_HOOKS *H = Dev->PgHooks;
+  KCHECK(H != NULL, "AddDevice registers the paging hook table: Dev->PgHooks = %p (want non-NULL)", (const VOID *)H);
+  if (H != NULL) {
+    KCHECK(H->ResetRequest == &RkgResetRequest && H->ResetRequest != NULL,
+      "PgHooks->ResetRequest = %p (want reset.c RkgResetRequest %p)", PG_FNP(H->ResetRequest), PG_FNP(&RkgResetRequest));
+    KCHECK(H->VmUnlinked == &RkgGroupVmUnlinked && H->VmUnlinked != NULL,
+      "PgHooks->VmUnlinked = %p (want group.c RkgGroupVmUnlinked %p)", PG_FNP(H->VmUnlinked), PG_FNP(&RkgGroupVmUnlinked));
+    KCHECK(H->GroupsTerm == &RkgGroupsOfVmTerminate && H->GroupsTerm != NULL,
+      "PgHooks->GroupsTerm = %p (want group.c RkgGroupsOfVmTerminate %p)", PG_FNP(H->GroupsTerm),
+      PG_FNP(&RkgGroupsOfVmTerminate));
+    KCHECK(H->FenceRecExec == &RkgHwqFenceRecExecute && H->FenceRecExec != NULL,
+      "PgHooks->FenceRecExec = %p (want hwq.c RkgHwqFenceRecExecute %p)", PG_FNP(H->FenceRecExec),
+      PG_FNP(&RkgHwqFenceRecExecute));
+    KCHECK(H->VidShadSync == &RkgVidShadHook && H->VidShadSync != NULL,
+      "PgHooks->VidShadSync = %p (want vmmu.c RkgVidShadHook %p)", PG_FNP(H->VidShadSync), PG_FNP(&RkgVidShadHook));
+    KCHECK(H->AperturePa == &RkgVopMmuAperturePa && H->AperturePa != NULL,
+      "PgHooks->AperturePa = %p (want vopmmu.c RkgVopMmuAperturePa %p)", PG_FNP(H->AperturePa), PG_FNP(&RkgVopMmuAperturePa));
+    KCHECK(H->Aperture == &RkgDispPagingAperture && H->Aperture != NULL,
+      "PgHooks->Aperture = %p (want dispout_core.c RkgDispPagingAperture %p)", PG_FNP(H->Aperture),
+      PG_FNP(&RkgDispPagingAperture));
+    KCHECK(H->AllocQuery == &RkgAllocQuery && H->AllocQuery != NULL,
+      "PgHooks->AllocQuery = %p (want alloc.c RkgAllocQuery %p)", PG_FNP(H->AllocQuery), PG_FNP(&RkgAllocQuery));
+    KCHECK(H->AllocResidency == &RkgAllocNoteResidency && H->AllocResidency != NULL,
+      "PgHooks->AllocResidency = %p (want alloc.c RkgAllocNoteResidency %p)", PG_FNP(H->AllocResidency),
+      PG_FNP(&RkgAllocNoteResidency));
+  }
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
+// pg-hooks-route 核分派：把 Dev->PgHooks 临时换成记录表（记次数与实参；排复位、写栅栏记录与驻留簿记只记不转，其余转调原表），
+// 走真实入口——清缓存超时（RkgFlushCaches）、分页命令表里的一条写栅栏记录（RkgPagingExecute）、NOTIFY_RESIDENCY 与
+// MAP_APERTURE_SEGMENT（RkgDxgkBuildPagingBuffer）、段 1 页表项的叶级 UPDATE（RkgPgPtePa 的光圈换算）、PV 虚拟机进程的
+// 工作者先销毁、来宾后销毁（RkgPvVmWorkerCleanup / RkgPvVmGuestTeardown 的组终止）——逐项核到了表里。组终止本身（真有组时
+// 收组）由 test_kmd_sched 的 sched-group-held-vm-close 直接调 RkgGroupsOfVmTerminate 核，登记是否指向它由 pg-hooks-table 核。
+typedef struct {
+  const RKG_PG_HOOKS *Orig;
+  ULONG       Reset;        PRKG_ENGINE ResetEng;   ULONG ResetReason;
+  ULONG       Fence;        PGPU_DEVICE FenceDev;   PCSTR FenceKind;  const VOID *FenceSrc; ULONG64 FenceId;
+  const VOID *FencePayload; ULONG FenceBytes;
+  ULONG       Res;          PGPU_DEVICE ResDev;     HANDLE ResAlloc;  BOOLEAN ResResident;  ULONG ResSeg;  ULONG64 ResAddr;
+  ULONG       Ap;           VOID *ApDev;            VOID *ApArgs;     int32_t ApSeq;        uint32_t ApIsMap;
+  ULONG       ApPa;         uint64_t ApPaPage;      uint32_t ApPaRet;
+  ULONG       Query;
+  ULONG       Shad;
+  ULONG       Term;         PRKG_ENGINE TermEng;    RKG_VM *TermVm;
+} PG_HOOK_REC;
+static PG_HOOK_REC g_PgRec;
+
+static VOID RecResetRequest(PRKG_ENGINE Eng, ULONG Reason)
+{
+  g_PgRec.Reset++;
+  g_PgRec.ResetEng = Eng;
+  g_PgRec.ResetReason = Reason;
+}
+
+static VOID RecVmUnlinked(struct _RKG_ENGINE *Eng, RKG_VM *Vm, PULONG Suspended, PULONG KeptBusy, PULONG KeptOther)
+{
+  g_PgRec.Orig->VmUnlinked(Eng, Vm, Suspended, KeptBusy, KeptOther);
+}
+
+static VOID RecGroupsTerm(struct _RKG_ENGINE *Eng, RKG_VM *Vm)
+{
+  g_PgRec.Term++;
+  g_PgRec.TermEng = Eng;
+  g_PgRec.TermVm = Vm;
+  g_PgRec.Orig->GroupsTerm(Eng, Vm);
+}
+
+static NTSTATUS RecFenceRecExec(PGPU_DEVICE Dev, PCSTR SrcKind, const VOID *Src, ULONG64 SubmitId, const VOID *Payload,
+                                ULONG Bytes)
+{
+  g_PgRec.Fence++;
+  g_PgRec.FenceDev = Dev;
+  g_PgRec.FenceKind = SrcKind;
+  g_PgRec.FenceSrc = Src;
+  g_PgRec.FenceId = SubmitId;
+  g_PgRec.FencePayload = Payload;
+  g_PgRec.FenceBytes = Bytes;
+  return STATUS_SUCCESS;
+}
+
+static VOID RecVidShadSync(PGPU_DEVICE Dev, PRKG_PROCESS P, UINT32 Op, ULONG64 FirstVa, UINT32 Count, UINT32 Level,
+                           const volatile ULONG64 *Tab, UINT32 StartIndex, const VOID *Src, const VOID *Dst)
+{
+  g_PgRec.Shad++;
+  g_PgRec.Orig->VidShadSync(Dev, P, Op, FirstVa, Count, Level, Tab, StartIndex, Src, Dst);
+}
+
+static uint32_t RecAperturePa(uint64_t PageAddress, uint64_t *Pa, const char **Why)
+{
+  g_PgRec.ApPa++;
+  g_PgRec.ApPaPage = PageAddress;
+  g_PgRec.ApPaRet = g_PgRec.Orig->AperturePa(PageAddress, Pa, Why);
+  return g_PgRec.ApPaRet;
+}
+
+static void RecAperture(void *Dev, void *Args, int32_t OpSeq, uint32_t IsMap)
+{
+  g_PgRec.Ap++;
+  g_PgRec.ApDev = Dev;
+  g_PgRec.ApArgs = Args;
+  g_PgRec.ApSeq = OpSeq;
+  g_PgRec.ApIsMap = IsMap;
+  g_PgRec.Orig->Aperture(Dev, Args, OpSeq, IsMap);
+}
+
+static BOOLEAN RecAllocQuery(PGPU_DEVICE Dev, HANDLE hAllocation, struct _RKG_ALLOC_INFO *Info)
+{
+  g_PgRec.Query++;
+  return g_PgRec.Orig->AllocQuery(Dev, hAllocation, Info);
+}
+
+static BOOLEAN RecAllocResidency(PGPU_DEVICE Dev, HANDLE hAllocation, BOOLEAN Resident, ULONG SegmentId, ULONG64 PhysicalAddress)
+{
+  g_PgRec.Res++;
+  g_PgRec.ResDev = Dev;
+  g_PgRec.ResAlloc = hAllocation;
+  g_PgRec.ResResident = Resident;
+  g_PgRec.ResSeg = SegmentId;
+  g_PgRec.ResAddr = PhysicalAddress;
+  return FALSE;
+}
+
+static const RKG_PG_HOOKS kPgRecHooks = {
+  RecResetRequest, RecVmUnlinked, RecGroupsTerm, RecFenceRecExec, RecVidShadSync, RecAperturePa, RecAperture, RecAllocQuery,
+  RecAllocResidency,
+};
+
+static VOID TestPgHooksRoute(VOID)
+{
+  KmdCaseBegin("pg-hooks-route");
+  PGPU_DEVICE Dev = MemDevAdd();
+  PRKG_ENGINE Eng = RkgEng(Dev);
+  (VOID)GpuWinAdd(Dev);
+  RtlZeroMemory(&g_PgRec, sizeof g_PgRec);
+  g_PgRec.Orig = Dev->PgHooks;
+  Dev->PgHooks = &kPgRecHooks;
+
+  // 1. 清缓存超时（RawPa 写 0，完成位始终不出现）：RkgFlushCaches 经 ResetRequest 排一次复位，原因 FLUSH_TIMEOUT
+  kshim_mmio_poke32(GPU_MMIO_PHYS + GPU_INT_BASE + INT_RAWSTAT, 0);
+  NTSTATUS st = RkgFlushCaches(Eng);
+  KCHECK(st == STATUS_DEVICE_HARDWARE_ERROR && g_PgRec.Reset == 1u && g_PgRec.ResetEng == Eng &&
+         g_PgRec.ResetReason == RKGPU_RESET_FLUSH_TIMEOUT,
+    "RkgFlushCaches timeout: status 0x%08lx (want STATUS_DEVICE_HARDWARE_ERROR), PgHooks->ResetRequest called %lu time(s) "
+    "(want 1) with engine %p (want %p) reason %lu (want %u = RKGPU_RESET_FLUSH_TIMEOUT)", st, g_PgRec.Reset,
+    (VOID *)g_PgRec.ResetEng, (VOID *)Eng, g_PgRec.ResetReason, (ULONG)RKGPU_RESET_FLUSH_TIMEOUT);
+
+  // 2. 分页命令表的写栅栏记录：RkgPagingExecute 经 FenceRecExec 交给执行端，来源 "paging command table"、来源对象 NULL、
+  //    提交号 0，载荷就是记录头后面的附加数据
+  union {
+    RKG_PAGING_REC Rec;
+    UCHAR          Bytes[sizeof(RKG_PAGING_REC) + 64u];
+  } fr;
+  RtlZeroMemory(&fr, sizeof fr);
+  fr.Rec.Op = RKG_POP_SIGNAL_MONITORED_FENCE;
+  fr.Rec.DataBytes = 32u;
+  st = RkgPagingExecute(Dev, &fr.Rec);
+  KCHECK(st == STATUS_SUCCESS && g_PgRec.Fence == 1u && g_PgRec.FenceDev == Dev && g_PgRec.FenceKind != NULL &&
+         strcmp(g_PgRec.FenceKind, "paging command table") == 0 && g_PgRec.FenceSrc == NULL && g_PgRec.FenceId == 0ull &&
+         g_PgRec.FencePayload == (const VOID *)fr.Rec.Pte && g_PgRec.FenceBytes == fr.Rec.DataBytes,
+    "SIGNAL_MONITORED_FENCE record: status 0x%08lx, PgHooks->FenceRecExec called %lu time(s) (want 1), dev %p (want %p), "
+    "kind '%s' (want 'paging command table'), src %p (want NULL), submit id %llu (want 0), payload %p (want Rec->Pte %p), "
+    "bytes %lu (want %u)", st, g_PgRec.Fence, (VOID *)g_PgRec.FenceDev, (VOID *)Dev,
+    g_PgRec.FenceKind != NULL ? g_PgRec.FenceKind : "(null)", g_PgRec.FenceSrc, g_PgRec.FenceId, g_PgRec.FencePayload,
+    (const VOID *)fr.Rec.Pte, g_PgRec.FenceBytes, fr.Rec.DataBytes);
+
+  // 3. NOTIFY_RESIDENCY：BuildPagingBuffer 经 AllocResidency 簿记，实参与 DDI 字段一致；记录表回 FALSE（外来分配），
+  //    DDI 照样回 SUCCESS
+  DXGKARG_BUILDPAGINGBUFFER a;
+  RtlZeroMemory(&a, sizeof a);
+  a.Operation = DXGK_OPERATION_NOTIFY_RESIDENCY;
+  a.NotifyResidency.hAllocation = (HANDLE)(ULONG_PTR)0x7A10;
+  a.NotifyResidency.Resident = 1;
+  a.NotifyResidency.PhysicalAddress.SegmentId = 2;
+  a.NotifyResidency.PhysicalAddress.SegmentOffset = 0x5000ull;
+  st = RkgDxgkBuildPagingBuffer(Dev, &a);
+  KCHECK(st == STATUS_SUCCESS && g_PgRec.Res == 1u && g_PgRec.ResDev == Dev && g_PgRec.ResAlloc == (HANDLE)(ULONG_PTR)0x7A10 &&
+         g_PgRec.ResResident == TRUE && g_PgRec.ResSeg == 2u && g_PgRec.ResAddr == 0x5000ull,
+    "NOTIFY_RESIDENCY: status 0x%08lx, PgHooks->AllocResidency called %lu time(s) (want 1), dev %p (want %p), alloc %p "
+    "(want 0x7a10), resident %u (want 1), segment %lu (want 2), address 0x%llx (want 0x5000)", st, g_PgRec.Res,
+    (VOID *)g_PgRec.ResDev, (VOID *)Dev, g_PgRec.ResAlloc, g_PgRec.ResResident, g_PgRec.ResSeg, g_PgRec.ResAddr);
+
+  // 4. MAP_APERTURE_SEGMENT（真实的 vop_mmu 表，输入同第 2 节的开发板实测）：BuildPagingBuffer 经 Aperture 交给
+  //    dispout_core.c 的应答，Args 就是传进来的那份、IsMap = 1；转调原表后这一段照常进表（map 行、换算出 MDL 第 0 页）
+  uint32_t b = RkgVopMmuTableBuild(Eng, BOARD_FW_SCAN_PA, BOARD_FW_SCAN_LEN);
+  PHYSICAL_ADDRESS lo, hi, skip;
+  lo.QuadPart = 0;
+  hi.QuadPart = (LONGLONG)((1ull << 32) - 1);
+  skip.QuadPart = 0;
+  PMDL mdl = MmAllocatePagesForMdlEx(lo, hi, skip, (SIZE_T)BOARD_AP_PAGES * PAGE_SIZE, MmWriteCombined, MM_ALLOCATE_FULLY_REQUIRED);
+  RtlZeroMemory(&a, sizeof a);
+  a.Operation = DXGK_OPERATION_MAP_APERTURE_SEGMENT;
+  a.MapApertureSegment.SegmentId = RKG_VOPMMU_SEG_APERTURE;
+  a.MapApertureSegment.OffsetInPages = (SIZE_T)((BOARD_AP_IOVA - 0x40000000ull) >> PAGE_SHIFT);
+  a.MapApertureSegment.NumberOfPages = BOARD_AP_PAGES;
+  a.MapApertureSegment.pMdl = mdl;
+  ULONG mark = KmdLogMark();
+  st = RkgDxgkBuildPagingBuffer(Dev, &a);
+  ULONG64 pa0 = (mdl != NULL) ? ((ULONG64)MmGetMdlPfnArray(mdl)[0] << PAGE_SHIFT) : 0ull;
+  KCHECK(b == RKG_VOPMMU_BUILD_OK && mdl != NULL && st == STATUS_SUCCESS && g_PgRec.Ap == 1u && g_PgRec.ApDev == (VOID *)Dev &&
+         g_PgRec.ApArgs == (VOID *)&a && g_PgRec.ApIsMap == 1u && g_PgRec.ApSeq > 0 &&
+         KmdLogFind(mark, "pg map_aperture #") != NULL,
+    "MAP_APERTURE_SEGMENT (table build %u, mdl %p): status 0x%08lx, PgHooks->Aperture called %lu time(s) (want 1), dev %p "
+    "(want %p), args %p (want %p), IsMap %u (want 1), op seq %ld (want > 0), 'pg map_aperture #' line logged %u", b,
+    (VOID *)mdl, st, g_PgRec.Ap, g_PgRec.ApDev, (VOID *)Dev, g_PgRec.ApArgs, (VOID *)&a, g_PgRec.ApIsMap, (LONG)g_PgRec.ApSeq,
+    KmdLogFind(mark, "pg map_aperture #") != NULL);
+
+  // 5. 段 1 页表项的叶级 UPDATE（立即路径）：RkgPgPtePa 经 AperturePa 换算，叶表项写成光圈这一页背后的物理页（MDL 第 0
+  //    页）；生成时的分配查询经 AllocQuery，写完的影子同步经 VidShadSync
+  PRKG_PROCESS P = ProcCreate(Dev, (HANDLE)(ULONG_PTR)0x7A00);
+  VM_PT t;
+  PtAlloc(&t);
+  const ULONG64 Va = 0x0000000000120000ull;
+  ULONG idx = (ULONG)((Va >> PAGE_SHIFT) & 511u);
+  DXGK_PTE pte;
+  RtlZeroMemory(&pte, sizeof pte);
+  pte.Valid = 1u;
+  pte.Segment = RKG_SEG_APERTURE;
+  pte.PageAddress = (BOARD_AP_IOVA - 0x40000000ull) >> PAGE_SHIFT;
+  ULONG query0 = g_PgRec.Query;
+  ULONG shad0 = g_PgRec.Shad;
+  st = PgUpdateRepeat(Dev, P, &t, 0, Va, idx, 1, &pte);
+  KCHECK(st == STATUS_SUCCESS && g_PgRec.ApPa >= 1u && g_PgRec.ApPaPage == pte.PageAddress && g_PgRec.ApPaRet == 1u &&
+         pa0 != 0ull && (t.Va[idx] & MCUPT_PA_MASK) == pa0 && (t.Va[idx] & MCUPT_DESC_TYPE_MASK) == MCUPT_DESC_TABLE &&
+         g_PgRec.Query == query0 + 1u && g_PgRec.Shad == shad0 + 1u,
+    "segment-1 leaf update at va 0x%llx: status 0x%08lx, PgHooks->AperturePa called %lu time(s) (want >= 1) for page 0x%llx "
+    "(want 0x%llx) returning %u (want 1), leaf entry %lu = 0x%llx (want pa 0x%llx, page descriptor), AllocQuery +%lu (want 1), "
+    "VidShadSync +%lu (want 1)", Va, st, g_PgRec.ApPa, g_PgRec.ApPaPage, (ULONG64)pte.PageAddress, g_PgRec.ApPaRet, idx,
+    t.Va[idx], pa0, g_PgRec.Query - query0, g_PgRec.Shad - shad0);
+
+  // 6. PV 虚拟机进程（同第 15 节的登记）：工作者先销毁时按快照对来宾 VM 经 GroupsTerm 终止一次；来宾随后销毁时对自己的
+  //    VM 再经 GroupsTerm 终止一次（这台 VM 没有组，转调原表是空操作）
+  static const WCHAR GuestName[] = L"guest";
+  PRKG_PROCESS Worker = ProcCreateEx(Dev, (HANDLE)(ULONG_PTR)0x7A01, FALSE, TRUE, TRUE, NULL, NULL, 0u);
+  PRKG_PROCESS Guest = ProcCreateEx(Dev, (HANDLE)(ULONG_PTR)0x7A02, TRUE, FALSE, TRUE, (HANDLE)Worker, GuestName,
+                                    RTL_NUMBER_OF(GuestName));
+  RKG_VM *GuestVm = (Guest != NULL) ? Guest->Vm : NULL;
+  ULONG term0 = g_PgRec.Term;
+  RkgDxgkDestroyProcess(Dev, (HANDLE)Worker);
+  ULONG termW = g_PgRec.Term - term0;
+  BOOLEAN wOk = (g_PgRec.TermVm == GuestVm && GuestVm != NULL && g_PgRec.TermEng == Eng);
+  RkgDxgkDestroyProcess(Dev, (HANDLE)Guest);
+  ULONG termG = g_PgRec.Term - term0 - termW;
+  KCHECK(termW == 1u && wOk && termG == 1u && g_PgRec.TermVm == GuestVm && g_PgRec.TermEng == Eng,
+    "PV VM cleanup: worker destroy -> PgHooks->GroupsTerm %lu time(s) (want 1) for the guest VM (vm/engine match %u), guest "
+    "destroy -> %lu more (want 1) for vm %p (want %p) engine %p (want %p)", termW, wOk, termG, (VOID *)g_PgRec.TermVm,
+    (VOID *)GuestVm, (VOID *)g_PgRec.TermEng, (VOID *)Eng);
+
+  Dev->PgHooks = g_PgRec.Orig;
+  RkgDxgkDestroyProcess(Dev, (HANDLE)P);
+  PtFree(&t);
+  RkgVopMmuTableTearDown(Eng);
+  if (mdl != NULL) {
+    MmFreePagesFromMdl(mdl);
+    ExFreePool(mdl);
+  }
+  GpuWinDrop(Dev);
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
 int main(int argc, char **argv)
 {
   if (!KmdInit(argc, argv)) return 2;
   TestResvLinkOtherL2();
   TestVopMmuTeardownReaders();
   TestVopMmuTeardownWaitsReader();
+  TestPgHooksTable();                 // 第 17 节；排在前面：pg-hooks-route 要建 vop_mmu 表，后面的用例会故意留表（漏表计数）
+  TestPgHooksRoute();
   TestBstorViewVsDestroy();
   TestStdAllocPrivSize();
   TestMcuReadWaitsMcuWin();
   TestBstorWriteLocksPages();
   TestHeapChainBoard();
   TestHeapCtxShare();
+  TestHeapPfAllChunks();                              // Parameters\PfHeapAll：超过 16 块的堆行与块的头尾
   TestQueuedUpdatePtLive();
   TestQueuedUpdatePtReleased();
   TestQueuedUpdateProcessDestroyed();
@@ -4892,6 +5434,7 @@ int main(int argc, char **argv)
   TestPgVaPaAndRecordClose();
   TestPgResvLinkedCount();
   TestPgProcessVmAttr();
+  TestPgProcessFromHandle();
   TestPgFenceUnmapAndGpuRead();
   TestAllocAcctAndQuery();
   TestVopMmuShellState();
@@ -4900,7 +5443,9 @@ int main(int argc, char **argv)
   TestVmAsSuspendResume();
   TestVidShadTable();
   TestVidShadHoldHandOver();
+  TestVidShadPurgeBeforeRelease();
   TestMmuAs0Lifecycle();
   TestVopMmuIrqAndDrain();
+  TestKlogSysRunSampled();            // 必须排在最后：它执行 2049 次分页命令表，会改掉之后用例那次执行的限频累计数
   return KmdFinish("test_kmd_mem");
 }

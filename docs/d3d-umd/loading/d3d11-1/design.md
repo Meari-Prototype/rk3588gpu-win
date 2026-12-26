@@ -243,7 +243,7 @@
 
 dwm 在尝试直接翻转前、每次模式切换后、以及重建自己的交换链后，经 11.1 表的 `pfnCheckDirectFlipSupport` 向驱动查询：应用交换链的缓冲能不能不经拷贝直接翻到屏幕上。`hResource1` 是应用的交换链资源，`hResource2` 是 dwm 的交换链资源，`pSupported` 回 `TRUE` 表示可以 `[网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3d10umddi/nc-d3d10umddi-pfnd3d11_1ddi_checkdirectflipsupport]`。微软页还写明：带 `D3D11_1DDI_CHECK_DIRECT_FLIP_IMMEDIATE`（0x1）时，翻页要立即发生、不跟垂直同步对齐。
 
-判定是纯函数 `CheckDirectFlipSupportFor`，`Resource.cpp` 的 `CheckDirectFlipSupport11_1` 用 `DirectFlipSnapshot` 从两个 `Resource` 取字段、调它、按结果设 `*pSupported`、写日志。条件、次序与原因串只写在 mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h` 的 `pan_wddm_dflip_check` 一处，`CheckDirectFlipSupportFor` 是它在 `UmdPolicy.h` 名字空间里的包装；D3D12 用户态驱动判交换链缓冲能不能作直接翻转的候选时调同一个函数（[D3D12 的直接翻转](../../../d3d12/present/direct-flip/design.md)）。条件按下表次序判，第一个不满足的项就是日志写出的原因。
+判定是纯函数 `CheckDirectFlipSupportFor`，`Resource.cpp` 的 `CheckDirectFlipSupport11_1` 用 `DirectFlipSnapshot` 从两个 `Resource` 取字段、调它、按结果设 `*pSupported`、写日志。条件、次序与原因串只写在 mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h` 的 `pan_wddm_dflip_check` 一处，`CheckDirectFlipSupportFor` 是它在 `UmdPolicy.h` 名字空间里的包装；D3D12 用户态驱动判交换链缓冲能不能作直接翻转的候选时调同一个函数（[D3D12 的直接翻转](../../../d3d12/present/direct-flip/design.md)）。条件按下表次序判，第一个不满足的项就是日志写出的原因。
 
 | 次序 | 条件 | 取值来源 |
 |---|---|---|

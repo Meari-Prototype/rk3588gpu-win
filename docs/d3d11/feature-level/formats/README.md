@@ -2,10 +2,14 @@
 id: D11-FL-FMT
 title: 新格式
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/FormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/FormatCaps.h
   - mesa:src/gallium/frontends/d3d10umd/Format.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/FormatCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/FormatCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/PanFormatBridge.h
+  - mesa:src/gallium/frontends/d3d10umd/common/PanFormatBridge.c
+  - mesa:src/gallium/frontends/d3d10umd/common/PanFormatBridgeNone.c
+  - mesa:src/gallium/frontends/d3d10umd/common/PanFormatBridge_test.c
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 新格式
@@ -77,7 +81,7 @@ D3D11 接口的设备（`pDevice->d3d11`）在这个基础上再加 11.1 位（`
 
 - 三种 16 位格式按等级不报的位在查询屏之后统一去掉，仿真屏与真屏同口径。
 - 判定收在 `FormatCaps.h` 的 `PanFormatRowSupported`，与 `panfrost_is_format_supported` 同规则：采样数上限、v10 不收 2 采样、压缩格式看纹理特性位、`hw` 的格式索引与绑定。
-- 仿真屏与真表不是两套行：`SimPan10Supported` 直接读 `pan_pipe_format_v10` 的行，只换纹理特性位掩码。
+- 仿真屏与真表不是两套行：`SimPan10Supported` 经 C 桥 `d3d10umd_pan10_format_row`（`PanFormatBridge.c`，直接包含 `pan_format.h`，按真结构读表）取 `pan_pipe_format_v10` 的行，只换纹理特性位掩码；前端不抄 `struct pan_format` 的布局，绑定位 `D3D10UMD_PAN_BIND_*` 与 `PAN_BIND_*` 的数值由桥文件的 `static_assert` 锁住。
 
 ## 日志
 
@@ -124,11 +128,12 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 内容 | 文件与函数 |
 |---|---|
-| 六个格式的映射与仿真屏判定 | `src/gallium/frontends/d3d10umd/FormatCaps.h` 的 `BptcPipeFormat`、`PanFormatRowSupported`、`Pan10KnownTexFeatMask` |
-| `B4G4R4A4` 的映射与三种 16 位格式按等级不报的位 | `src/gallium/frontends/d3d10umd/FormatCaps.h` 的 `B4G4R4A4PipeFormat`、`Bpp16ExcludedBits`、`Bpp16MultisampleAnswered` |
+| 六个格式的映射与仿真屏判定 | `src/gallium/frontends/d3d10umd/d3d11/FormatCaps.h` 的 `BptcPipeFormat`、`PanFormatRowSupported`、`Pan10KnownTexFeatMask` |
+| `B4G4R4A4` 的映射与三种 16 位格式按等级不报的位 | `src/gallium/frontends/d3d10umd/d3d11/FormatCaps.h` 的 `B4G4R4A4PipeFormat`、`Bpp16ExcludedBits`、`Bpp16MultisampleAnswered` |
 | 翻译入口 | `src/gallium/frontends/d3d10umd/Format.cpp` 的 `FormatTranslate` |
 | 能力问答与仿真屏 | `src/gallium/frontends/d3d10umd/Device.cpp` 的 `CheckFormatSupportCaps`、`CheckMultisampleQualityLevelsAnswer`、`SimPan10Supported` |
-| 单元测试 | `src/gallium/frontends/d3d10umd/FormatCaps_test.cpp`，注册在 `src/panfrost/lib/kmod/meson.build` |
+| 读 v10 格式表的 C 桥 | `src/gallium/frontends/d3d10umd/common/PanFormatBridge.h`、`PanFormatBridge.c` 的 `d3d10umd_pan10_format_row`（没有 panfrost 的档编 `PanFormatBridgeNone.c`，恒返回 false；`meson.build` 按 `with_gallium_panfrost and with_panthor_win` 二选一，并在同一条件下定义 `D3D10UMD_HAVE_PANFROST`） |
+| 单元测试 | `src/gallium/frontends/d3d10umd/d3d11/FormatCaps_test.cpp`、桥的逐格式对照 `PanFormatBridge_test.c`，注册在 `src/panfrost/lib/kmod/meson.build` |
 
 ## 依赖
 

@@ -107,7 +107,7 @@ D3D9 的 DXVA2 解码：设备函数表里 `pfnCreateDecodeDevice` 起的 7 个�
 
 ### 结束帧：库输入、提交与栅栏
 
-结束帧与 D3D11 一侧是同一份代码：`DecodeEndFrame` 把本帧收下的缓冲与解码设备的公共层对象交给解码器公共层的 `VideoCoreDecEndFrame`（`src/rockchip/vcore/vcore_decode.h`），四种格式的骨架、库输入、写表、提交、两向等待与日志行都在那里；公共层要用的 gallium 与 kmod 入口是建解码设备时定下的接点表 `VideoCoreOps`（实现与 D3D11 侧共用一份，在 `src/gallium/frontends/d3d10umd/VideoCoreDecodeOps.cpp`，这里填的 `ctx` 是本设备的 3D 上下文），本文件只给 `VideoCoreFrameSink` 的三个回调（输出目标取 `SetDecodeRenderTarget` 设的资源与子资源号，在节点 1 的上下文上映射；P010 转换经 `D3D9VideoResourceB10Convert`；目标表面记栅栏值经 `D3D9VideoResourceRecordFence`）与设备丢失的上报口，结果按 D3D9 现行的出错处理换成返回码（拒绝回 `E_FAIL`，等待与提交失败、设备丢失经 `D3D9DeviceFailureResult`）。进入 `DecodeEndFrame` 时本帧先收尾（帧计数加一），不论后面哪一步失败帧都算结束。结束帧日志行的入口名是 `DecodeEndFrame`、对象名是 `decode device`，同一原因每个解码设备只写第一次。下面各步的判定与 D3D11 一侧相同，列出 D3D9 的入参从哪里来：
+结束帧与 D3D11 一侧是同一份代码：`DecodeEndFrame` 把本帧收下的缓冲与解码设备的公共层对象交给解码器公共层的 `VideoCoreDecEndFrame`（`src/rockchip/vcore/vcore_decode.h`），四种格式的骨架、库输入、写表、提交、两向等待与日志行都在那里；公共层要用的 gallium 与 kmod 入口是建解码设备时定下的接点表 `VideoCoreOps`（实现与 D3D11 侧共用一份，在 `src/gallium/frontends/d3d10umd/video/VideoCoreDecodeOps.cpp`，这里填的 `ctx` 是本设备的 3D 上下文），本文件只给 `VideoCoreFrameSink` 的三个回调（输出目标取 `SetDecodeRenderTarget` 设的资源与子资源号，在节点 1 的上下文上映射；P010 转换经 `D3D9VideoResourceB10Convert`；目标表面记栅栏值经 `D3D9VideoResourceRecordFence`）与设备丢失的上报口，结果按 D3D9 现行的出错处理换成返回码（拒绝回 `E_FAIL`，等待与提交失败、设备丢失经 `D3D9DeviceFailureResult`）。进入 `DecodeEndFrame` 时本帧先收尾（帧计数加一），不论后面哪一步失败帧都算结束。结束帧日志行的入口名是 `DecodeEndFrame`、对象名是 `decode device`，同一原因每个解码设备只写第一次。下面各步的判定与 D3D11 一侧相同，列出 D3D9 的入参从哪里来：
 
 1. 编码尺寸不超过解码器级块的界（`CheckCodedSize`，与 D3D11 一侧同一入口）：编码宽高是图像参数的宏块数乘 16，界是解码器的样本宽高按 64 取整（行缓冲与每号 colmv 块按它建），编码宽或高超过界时解码单元会写出块的末尾；场编码与 MBAFF（`frame_mbs_only_flag` 为 0）的 colmv 不压缩，另比字节数（按编码尺寸用 `vcodec_layout_colmv_size` 算一份，与建块时两种布局取大的那一份比）。拒绝时写字段（`coded width`、`coded height`、`colmv bytes`）、取值、界、解码器尺寸与 `frame_mbs_only_flag`。这一步在取 colmv 块之前，与 HEVC、VP9 同一次序。
 2. 当前帧的表面号取 `CurrPic.Index7Bits`：DXVA 用这个号指代表面，参考表 `RefFrameList` 里的每一项也是同号制的引用，与 D3D11 一侧的表面号表同一语义。地址取 `SetDecodeRenderTarget` 设的资源与子资源号；号与子资源号相等是程序按数组顺序编号时的情形，不一致时仍按号查表、地址取本帧解进的那一层，并写一行读数。
@@ -319,6 +319,6 @@ VDPU121 的六种旧格式（MPEG-2、MPEG-1、MPEG-2 与 1、MPEG-4 Part 2 两�
 | 配置 | `D3D11_1DDI_VIDEO_DECODER_CONFIG` 的四项 | `DXVADDI_CONFIGPICTUREDECODE` 的十五项，其余项必须为 0 |
 | 帧 | `BeginFrame`、`Decode`、`EndFrame` 三个入口，缓冲是 D3D11 资源视图 | 同一组入口，缓冲是压缩缓冲资源的 D3D9 句柄与偏移 |
 | 解码目标的地址 | 建输出视图时映射整份分配，按层与平面偏移折算 | 第一次解码这一层时映射，层号即子资源号 |
-| 库输入与写表 | 解码器公共层的结束帧（`src/rockchip/vcore/vcore_decode.cpp`） | 同一份公共层结束帧 |
+| 库输入与写表 | 解码器公共层的结束帧（`src/rockchip/vcore/vcore_decode_endframe.cpp` 分派到各格式的 `vcore_decode_<格式>.cpp`） | 同一份公共层结束帧 |
 
 单测的组、覆盖项与真实输入见 [测试](testing.md)。

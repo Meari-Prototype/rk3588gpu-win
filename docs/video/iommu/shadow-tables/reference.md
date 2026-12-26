@@ -4,7 +4,7 @@
 
 ## 1. 纯函数
 
-接口全部放在 `driver/video_calc.h`（静态内联），主机单测直接包含。分两层：判定与计划只算数，同步引擎经三个回调访问表页与 GPU 页表。
+接口全部放在 `driver/video_shad_calc.h`（经伞头 `driver/video_calc.h` 包含；静态内联），主机单测直接包含。分两层：判定与计划只算数，同步引擎经三个回调访问表页与 GPU 页表。
 
 ### 1.1 范围判定、槽号与计划
 
@@ -229,11 +229,11 @@ RKG_VID_SHAD_ZAP_WR RkgVidShadZapWrite(const RKG_VID_MMU_BANK *Bank, const uint3
 
 | 入口 | 位置 | 时机 | `Op` |
 |---|---|---|---|
-| `RkgVidShadHook` | `RkgPgExecUpdate` 末尾 | 每条 `UPDATE_PAGE_TABLE` 记录执行完之后（表已写、`dsb` 与 DC 清理也做过） | `RKG_POP_UPDATE_PAGE_TABLE` |
-| `RkgVidShadHook` | `RkgPgExecCopy` 返回之前 | 每条 `COPY_PAGE_TABLE_ENTRIES` 记录执行完之后 | `RKG_POP_COPY_PAGE_TABLE_ENTRIES` |
-| `RkgVidShadRelease` | `RkgDxgkDestroyProcess` | 进程标记失效、清掉本进程的视频作业之后，`RkgVmProcessDestroy` 之前，持 `PagingLock`；被扣留的那一份交给扣留项 | — |
+| `RkgVidShadHook`（经 `RKG_PG_HOOKS.VidShadSync`） | `RkgPgExecUpdate` 末尾 | 每条 `UPDATE_PAGE_TABLE` 记录执行完之后（表已写、`dsb` 与 DC 清理也做过） | `RKG_POP_UPDATE_PAGE_TABLE` |
+| `RkgVidShadHook`（经 `RKG_PG_HOOKS.VidShadSync`） | `RkgPgExecCopy` 返回之前 | 每条 `COPY_PAGE_TABLE_ENTRIES` 记录执行完之后 | `RKG_POP_COPY_PAGE_TABLE_ENTRIES` |
+| `RkgVidShadRelease` | `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`） | 进程标记失效、清掉本进程的视频作业之后，`RkgVmProcessDestroy` 之前，持 `PagingLock`；被扣留的那一份交给扣留项 | — |
 
-钩子只有一个入口。原型写在两处（`driver/vmmu.c` 的实现与 `driver/paging.c` 的调用点），**两份必须同步改**：形参只改一处时链接期没有诊断。
+钩子只有一个入口。两个入口的原型只有一份，在 `driver/vmmu.h`：实现 `driver/vmmu.c`、登记方 `driver/device.c`（`RKG_PG_HOOKS.VidShadSync`）、`driver/ddi_misc.c`（进程销毁的编排调 `RkgVidShadRelease`）与主机单测 `test/kshim/test_kmd_video.c`、`test/kshim/test_kmd_mem.c` 都包含它，形参只改一处时编译报错；`driver/paging.c` 经表调钩子，不点名调用 `RkgVidShadHook`，也不再包含它。
 
 ```c
 VOID RkgVidShadHook(PGPU_DEVICE Dev, PRKG_PROCESS P, UINT32 Op, ULONG64 FirstVa, UINT32 Count, UINT32 Level,
@@ -307,13 +307,13 @@ VOID RkgVidShadHook(PGPU_DEVICE Dev, PRKG_PROCESS P, UINT32 Op, ULONG64 FirstVa,
 | 复制页表项清空影子 | `W` | 进程指针、进程号、项数、源表地址、目标表地址、清掉的项数、累计清掉的项数、目录的物理地址 |
 | 释放 | `I` | 进程号、目录的物理地址、还回去的页表页数、累计的建立与同步数字；VSI 的行另写 PTA 页的物理地址，并带 `av1` 前缀 |
 | 清项之后清 TLB | `I`（每种判定结果只写第一次） | `vdec: <对象> table of process <进程指针> (pid <进程号>): cleared <n> iova(s) of the TLB on <n> engine(s), <n> register write(s) in <n> batch(es) (dir <目录物理地址>); zap <n>, idle <n>, other job <n>, unit off <n>, no window <n>`。分号之前是这一次清 TLB 的数字：清过 TLB 的 IOVA 个数、清过 TLB 的引擎台数、寄存器写的笔数、攒批次数与影子目录的物理地址。分号之后是累计的判定次数：`zap`、`idle`、`other job`、`unit off`、`no window` 五项各自从开机以来的累计值，与这一次的数字无关（判定次序见第 1.3 节）。 |
-| 登记扣留（`driver/vdec.c` 清队列之后） | `W` | `vdec: <原因>: the shadow page table of pid <进程号> is held on engine <引擎> (node <节点>, fence <栅栏号>): the unit may still read it; it is returned after this engine is reset or powered off (<链上项数> held now, n=<累计登记数>)` |
+| 登记扣留（`driver/vid_reset.c` 清队列之后） | `W` | `vdec: <原因>: the shadow page table of pid <进程号> is held on engine <引擎> (node <节点>, fence <栅栏号>): the unit may still read it; it is returned after this engine is reset or powered off (<链上项数> held now, n=<累计登记数>)` |
 | 登记扣留时分配失败 | `E` | 原因、进程号、引擎、栅栏号、累计失败次数（`VidShadHoldFail`）；这一份没有登记 |
 | 进程销毁时交给扣留项 | `W` | `vdec: process <进程指针> (pid <进程号>) destroyed: its shadow|av1 shadow table (dir <目录物理地址>) is held for engine <引擎> instead of being returned ...` |
 | 扣留的那一份归还 | `I` | `vdec: the held shadow table is returned after the reset: pid <进程号>, engine <引擎>, fence <栅栏号>, dir <目录物理地址>, <n> page table(s) (n=<累计释放数>)`；复位后这一行的条数应等于登记且交出的份数 |
 | 扣留项撤销（进程尚未交出） | `D` | 进程号、引擎、栅栏号；进程销毁时正常归还 |
 | 清队列时的扣留状态 | `W` | `vdec: <原因>: the shadow page tables held on engine <引擎> are returned to the table page cache ...`（单元已停）或 `... stay held ...`（单元可能还在用） |
-| 页错误的读回诊断（`driver/vdec.c`） | `E`（前 16 次），之后只计数 | 见下 |
+| 页错误的读回诊断（`driver/vid_reset.c`） | `E`（前 16 次），之后只计数 | 见下 |
 
 叶级同步正常完成时不写行。
 

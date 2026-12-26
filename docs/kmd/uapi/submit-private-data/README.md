@@ -3,9 +3,13 @@ id: KMD-UAPI-SPRIV
 title: 上下文与提交私有数据
 paths:
   - driver/rk3588gpu_wddm.h
-  - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_submit.c
   - driver/dispout_calc.c
-  - driver/dispout.h
+  - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
+  - driver/dispout_scan_k.h
+  - driver/dispout_state.h
   - driver/group.c
   - driver/submit.c
   - driver/jobseq.c
@@ -42,9 +46,11 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/rk3588gpu_wddm.h` 第 9、10 节 | 两个结构的定义、魔数、版本、标志位与优先级常量，共 6 个编译期断言 |
-| `driver/ddi.c` | `RkgCreateUserContext` 的上下文私有数据校验；`RkgSubmitUser` 的包分类、提交私有数据校验与空包分流；`RkgCreateNullContext` 与系统上下文分支（不用私有数据） |
+| `driver/ddi_ctx.c`、`driver/ddi_submit.c` | `RkgCreateUserContext` 的上下文私有数据校验、`RkgCreateNullContext` 与系统上下文分支（`ddi_ctx.c`）；`RkgSubmitUser` 的包分类、提交私有数据校验与空包分流（`ddi_submit.c`） |
 | `driver/dispout_calc.c` | `RkgDispCalcSubmitClass` 的四类分包与两个原因串函数（纯函数） |
-| `driver/dispout.h` | 分类的输入结构 `RKG_DISP_SUB_PACKET`、四类与原因码；提交侧的四个计数（`RKG_DISP` 的 `PBlt*` 字段） |
+| `driver/dispout_calc.h`、`driver/dispout_calc_decls.h` | 分类的输入结构 `RKG_DISP_SUB_PACKET`、四类与原因码在 `dispout_calc.h`；`RkgDispCalcSubmitClass` 与两个原因串函数的原型在生成的 `dispout_calc_decls.h` |
+| `driver/dispout_scan_k.h` | `RKG_DISP_SUB_PACKET` 的大小、四类与原因码个数的编译期断言（只由 `driver/dispout.h` 包含） |
+| `driver/dispout_state.h` | 提交侧的四个计数：`RKG_DISP_PRESENT_ST` 的 `PBltSubmits`、`PBltNullPkts`、`PBltBadPkts`、`PBltPktRejects`（即 `RKG_DISP.Present.PBlt*`，只由 `driver/dispout.h` 包含） |
 | `driver/group.c` | `RkgGroupCreateWddmEx` 把 `RKG_CTX_PRIV` 转成组参数；`RkgGroupCheckParams` 核优先级、掩码、队列数与环长 |
 | `driver/submit.c` | `RkgWddmSubmit` 按子队列建作业；`RkgSubSig` 算私有数据散列 |
 | `driver/jobseq.c`、`driver/jobseq.h` | 环长合法区间（4 KiB～64 KiB、2 的幂） |

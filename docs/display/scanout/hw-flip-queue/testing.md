@@ -7,10 +7,10 @@
 | 项 | 内容 |
 |---|---|
 | 组名 | `hosttest_hwfq` |
-| 源文件 | `test/hosttest_hwfq.c` 与 `driver/dispout_hwfq_calc.c`；`tdr display order` 一节运行时读 `driver/ddi.c` 与 `driver/dispout_core.c` 的源文本 |
+| 源文件 | `test/hosttest_hwfq.c` 与 `driver/dispout_hwfq_calc.c`；`tdr display order` 一节运行时读 `driver/ddi_tdr.c` 与 `driver/dispout_core.c` 的源文本 |
 | 命令 | `pwsh -NoProfile -File test\run-disp.ps1` |
 | 通过时的末行 | `SELFTEST-DISP: PASS` |
-| 本组的小计行 | `hosttest_hwfq: 184 ok, 0 FAIL, exit 0` |
+| 本组的小计行 | `hosttest_hwfq: 190 ok, 0 FAIL, exit 0` |
 
 单测把驱动同一份纯函数编进 x64 用户态程序，逐条打印 `ok` 或 `FAIL`。覆盖范围按微模块分节：
 
@@ -20,10 +20,10 @@
 | `DSP-SCAN-HWFQ-SUB` | 48 | 下一次帧起点与回绕；到时；简单与复杂的逐项比较；提交判定的六步；快照的收进、重建与配置；池满 |
 | `DSP-SCAN-HWFQ-EXEC` | 19 | 冻结与未生效时的保留；队首复杂项的三条分支；每层取最后一项；取消与回放的组合；节拍口的选择 |
 | `DSP-SCAN-HWFQ-LOG` | 41 | 环形下标；日志缓冲的接受、释放与拒绝；编号为 0 不写；已显示与已取消；没有缓冲时按"从没给过"与"已释放"两种丢弃，含开发板实测的两次停显示（源 0 编号 25、168，源 1 编号 53、160）与清空丢弃一支之后 |
-| `DSP-SCAN-HWFQ-LATE` | 13 | 驱动侧晚与系统交来晚：开发板实测的五笔都是系统交来晚、驱动侧不晚；按时与半帧的边界；晚一帧确认时两项都记；目标正好在写入之后第一次帧开始的前一次帧开始；帧长为 0、超出名义帧长的 ±1% 或名义帧长未知时两项都不记，±1% 的两端可用；没有目标时刻、目标为 `UINT64_MAX`、没有写入之后的帧开始或已取消时都不记；相加回绕 |
+| `DSP-SCAN-HWFQ-LATE` | 17 | 驱动侧晚与系统交来晚：开发板实测的五笔都是系统交来晚、驱动侧不晚；按时与半帧的边界；晚一帧确认时两项都记；目标正好在写入之后第一次帧开始的前一次帧开始；帧长为 0、超出名义帧长的 ±1% 或名义帧长未知时两项都不记，±1% 的两端可用；没有目标时刻、目标为 `UINT64_MAX`、没有写入之后的帧开始或已取消时都不记；相加回绕；节拍口取它自己的帧开始戳（没有节拍口或它还没计数时取全局戳，口号越界时回退），开发板实测第 4 笔用节拍口自己的帧开始只算系统交来晚、用另一个口的才算驱动侧晚 |
 | `DSP-SCAN-HWFQ-RPT` | 10 | 类型 18 的上报判定：`FS_FIELD` 开着且有一层的中断目标不是 `UINT64_MAX` 时每次帧开始都报（中断目标 0、开发板实测的编号 53、只有层 1 有目标）；各层都是 `UINT64_MAX`、`FS_FIELD` 关着、没有目标数组时不报；只读前三层；开发板实测段 2 的 95 笔（间隔 2）经过的 190 次帧开始全部上报 |
 | `DSP-SCAN-HWFQ-CAN` | 24 | 每层的取消范围；成组复杂项的整组与屏障；两个 DDI 的参数核对；限频 8 与 256 |
-| `tdr display order` | 14 | 整卡复位显示一段的调用次序：复位 DDI 里清队列先于关叠加窗口、关叠加窗口先于关扫描光圈的窗口、再放显示组件的引用，都在 GPU 复位之前；重启 DDI 里清队列先于关叠加窗口；关扫描光圈的窗口时等未锁存的提交先于读窗口。次序只体现在调用顺序里，没有可抽出的纯函数；这一节去掉注释后在函数体里比各调用第一次出现的位置 |
+| `tdr display order` | 16 | 整卡复位显示一段的调用次序：两个门面里，复位门面清队列先于关叠加窗口、关叠加窗口先于关扫描光圈的窗口、再放显示组件的引用，重启门面清队列先于关叠加窗口；`ddi_tdr.c` 的两个 DDI 各只调一次门面，复位门面在 `HwGate` 独占之前；关扫描光圈的窗口时等未锁存的提交先于读窗口。次序只体现在调用顺序里，没有可抽出的纯函数；这一节去掉注释后在函数体里比各调用第一次出现的位置 |
 
 单测使用的真实输入：
 
@@ -92,7 +92,7 @@
 
 本表列出本模块的源码范围、本机单测（`L2`）与开发板判据切片（`切片`）：`L2` 可直接在本机运行表中命令，`切片` 可用 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module DSP-SCAN-HWFQ[:<切片名>]` 在开发板上单独运行，详见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)。
 
-`源码` 行只列本模块自己的四个文件：纯函数、纯函数的头、内核侧实体与跨文件原型。`README.md` 代码位置表里的其余文件（`dispout_flip.c`、`dispout_irq.c`、`dispout_mpo.c`、`dispout_calc.c`、`dispout_core.c`、`dispout_post.c`、`dispout_vidpn.c`、`qai.c`、`device.c`、`ddi.c`、`feature.c`、`feature_calc.c`）只有本模块的挂载点与调用点，主体归别的模块；`dispout.h` 是显示各模块共用的头，`test/` 下的单测，都不写进来。
+`源码` 行只列本模块自己的四个文件：纯函数、纯函数的头、内核侧实体与跨文件原型。`README.md` 代码位置表里的其余文件（`dispout_flip.c`、`dispout_irq.c`、`dispout_mpo.c`、`dispout_calc.c`、`dispout_core.c`、`dispout_post.c`、`dispout_vidpn.c`、`qai.c`、`device.c`、`ddi.c`、`feature.c`、`feature_calc.c`）只有本模块的挂载点与调用点，主体归别的模块；`dispout.h` 与它包含的 `dispout_state.h`、`dispout_scan_k.h` 是显示各模块共用的头，`test/` 下的单测，都不写进来。
 
 `unit` 跑"主机单测"一节的 `hosttest_hwfq`，`unit-kshim` 跑"内核状态机测试"一节的两个 kshim 用例（`hwfq-flush-once`、`tdr-reset-display-order`；同一程序还含别的显示用例）。切片对应"开发板判据"一节的 8 条：`off` 是第 1、7 条，`declare` 是第 2 条，`queue-late` 是第 3 条，`cancel` 是第 4 条，`mpo-layer1` 是第 5 条，`tdr-flush` 是第 6 条，`tdr-order` 是第 8 条；除 `off` 以外都要 3.2 档的变体包（`Package = 'wddm32'`）。切片都不带 `Attended`，自动批次收它们。
 

@@ -8,12 +8,12 @@
 
 | 组名 | 覆盖内容 | 命令 |
 |---|---|---|
-| `wsi_win32_pwait` | 键比较、呈现环、延迟记账、最大延迟、停滞、一轮判定、截止时刻、一轮毫秒数、帧统计的返回值 | `meson test -C <构建目录> wsi_win32_pwait -v` |
+| `wsi_win32_pwait` | 键比较、呈现环、延迟记账、最大延迟、合成链的限流与来源、停滞、一轮判定、截止时刻、一轮毫秒数、帧统计的返回值 | `meson test -C <构建目录> wsi_win32_pwait -v` |
 | `wsi_win32_route` | 选路判定与原因枚举 | `meson test -C <构建目录> wsi_win32_route -v` |
 | `wsi_win32_present` | 呈现模式到同步间隔、客户区尺寸到返回码、`Present1` 返回值到 `VkResult` | `meson test -C <构建目录> wsi_win32_present -v` |
 | `wsi_win32_copy_wait` | 等拷贝完成时每轮的处理与让出方式 | `meson test -C <构建目录> wsi_win32_copy_wait -v` |
 
-四个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册，在 `src/panfrost/vulkan/meson.build` 里登记。通过时退出码 0，末行是 `<组名>: all checks passed`。加 `-v` 才看得到这一行。
+四个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册，在 `src/panfrost/vulkan/tests/meson.build` 里登记。通过时退出码 0，末行是 `<组名>: all checks passed`。加 `-v` 才看得到这一行。
 
 `wsi_win32_pwait` 覆盖的输入：
 
@@ -21,6 +21,7 @@
 - 呈现环：容量 16；入列与按退回；标识 0 不入列；第 17 次入列挤掉最旧的一项，被挤掉的标识在下一项完成时并入返回值；一项也没有退回时被挤掉的标识仍留着。
 - 延迟记账：九个记账序列的每一步（呈现、置位、退回、停滞放行、多余置位），以及开发板读数 L2 的四组呈现与置位总数。
 - 最大延迟：缓冲数 0、1、2、3、8，得到 1、1、2、3、3。
+- 合成链的限流与来源：`wsi_win32_comp_pacing_for` 的四种组合（启用呈现等待与否 × 等待对象建成与否），只有等待对象建成的链限流，只有启用呈现等待且建成的链来源是 `LATENCY`；只限流、不开呈现等待的链的记账序列（4 个缓冲、最大延迟 3：连续 3 次登记后要等、1 次置位放行、`Present1` 失败退回 `presented`、呈现环一直为空），以及等待入口在这种链上停滞那一条轮不到（截止未到继续等，截止已到 `VK_TIMEOUT`）。
 - 停滞：2 s 的前一毫秒、恰好 2 s、没有未完成帧、时刻相同。
 - 一轮判定：八个出口各一例，以及几对次序用例（已完成的标识在窗口销毁之后返回成功、`FRAME_STATS` 的遮挡在停滞之前命中、链状态优先于其它条件）。
 - 截止时刻：应用给的超时是 0、1 ns、10 s，以及 `UINT64_MAX` 与 2^63（都判为不限时）。

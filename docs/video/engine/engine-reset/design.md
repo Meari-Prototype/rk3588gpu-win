@@ -9,7 +9,7 @@
 | 作业超过 1.2 秒未完成（每作业软件预算 1.2 s，严格早于 TDR 假设 2 s） | 发出这个作业的那个引擎（单个解码作业超时只复位本引擎、报 Status=3） | 本模块的工作项 |
 | 作业带错误位或硬件超时位（解码核 `0x380` 的 bit3、4、5、7；编码核 `0x02C` 的 bit4～bit9；VEPU121 四核 `0x1B4` 的 bit4 总线错与 bit6 硬件超时，bit5 输出缓冲满不触发复位） | 同上 | 本模块的工作项（DPC 判定之后立即排，原因：解码单元 `decoder error`，编码核与 VEPU121 四核 `encoder error`，RGA3 两核与 IEP2 `unit error`）；两个编码核先在 DPC 里同步软复位，成功时不排工作项（见"失败作业的同步软复位"） |
 | 作业遇到 IOMMU 页错误或总线错 | 同上（编码核先等作业结束，见"编码核的页错误"） | 本模块的工作项（原因 `page fault`） |
-| 系统要求某个视频节点的 `ResetEngine` | 那个节点的全部引擎（引擎 0、1、2、5，以及节点 1 的 vdec1） | `ResetEngine` 的调用线程（`RkgErRunReset` 按单元号分流） |
+| 系统要求某个视频节点的 `ResetEngine` | 那个节点的全部引擎（引擎 0、1、2、5，以及节点 1 的 vdec1） | `ResetEngine` 的调用线程（`RkgDxgkResetEngine` 按单元号分流） |
 | 整卡复位 | 四个引擎的队列与视频单元、3D | 现有的 TDR 流程，本模块加一处 |
 
 任何一种情况都只动视频：3D 节点的作业、组、状态与排队不受影响。这与依赖引擎组的划分一致：每个视频节点自成一组，见[节点与上下文](../nodes/design.md)。
@@ -30,7 +30,7 @@
 | 写表补写的限次 | 是 | 引擎 0、1 前 16 个失败作业，引擎 2 前 2 个（一张编码写表 1351 笔、169 行） |
 | 影子页表的扣留 | 是 | 每个引擎清掉自己正在执行的队首时登记自己的项，停下之后摘自己的项；第 2 版的影子（vdec0、编码核 0 与 vdec1 共用）由拿着它的最后一项还，见[影子页表](../../iommu/shadow-tables/design.md)的"扣留与归还" |
 
-十四个引擎都有单元级复位，由同一份复位体 `vidRecoverRun` 执行（`vidRecoverGated` 做互斥之后调它），动作清单是纯函数 `RkgVidRstActionsEng` 给出的同一张六步清单（[reference.md](reference.md) 第 1 节）。按引擎不同的部分都在 `driver/vdec.c` 的引擎描述表里：
+十四个引擎都有单元级复位，由同一份复位体 `vidRecoverRun` 执行（`vidRecoverGated` 做互斥之后调它），动作清单是纯函数 `RkgVidRstActionsEng` 给出的同一张六步清单（[reference.md](reference.md) 第 1 节）。按引擎不同的部分都在 `driver/vid_reset.c` 的引擎描述表里：
 
 | 描述项 | 引擎 0（vdec0） | 引擎 1（AV1） | 引擎 2（编码核 0） | 引擎 3（vdec1） | 引擎 5（VDPU121） | 引擎 6（rkjpegd） | 引擎 7～10（VEPU121 四核） | 引擎 11、12（RGA3 两核） | 引擎 13（IEP2） |
 |---|---|---|---|---|---|---|---|---|---|
@@ -145,7 +145,7 @@
 | 5 | 清"等复位"（本引擎的 `VidJobBlocked`） | 队列不干净或复位失败时 |
 | 6 | 推队列：第 1 步留下的作业与复位期间到达的作业按序开始执行 | 复位失败时（不论原因，队列里剩下的作业——第 1 步留下的与复位期间入队的——改为整队清、按失败上报完成，纯函数 `RkgVidRstFailPurgeRest`） |
 
-这六步写在纯函数 `RkgVidRstActions` 里，`RkgVidRstActionsEng` 对四个引擎都给这一张；引擎 0 的硬复位做不做由 `RkgVidResetPlan` 给出（允许硬复位时恒做），`driver/vdec.c` 只按它们给的顺序执行；每一笔寄存器写仍来自各步骤表。复位原因只改第 1 步里的"要不要上报页错误"：页错误那一次是"先报完成（第 1 步清队列时）、再报页错误"。本引擎还有一份页错误现场等着上报时（`VidPfPending`，例如编码核故障之后作业由看门狗结束、复位原因是超时）同样上报（纯函数 `RkgVidRstPf`）。
+这六步写在纯函数 `RkgVidRstActions` 里，`RkgVidRstActionsEng` 对四个引擎都给这一张；引擎 0 的硬复位做不做由 `RkgVidResetPlan` 给出（允许硬复位时恒做），`driver/vid_reset.c` 只按它们给的顺序执行；每一笔寄存器写仍来自各步骤表。复位原因只改第 1 步里的"要不要上报页错误"：页错误那一次是"先报完成（第 1 步清队列时）、再报页错误"。本引擎还有一份页错误现场等着上报时（`VidPfPending`，例如编码核故障之后作业由看门狗结束、复位原因是超时）同样上报（纯函数 `RkgVidRstPf`）。
 
 引擎 0、引擎 2 与引擎 3 的复位开始与完成两行各带两组 IOMMU 的读数（复位之前与之后的 `STATUS`、`INT_RAWSTAT`、`INT_MASK`，开始一行另带 `PAGE_FAULT_ADDR`），完成一行另带中断分派的累计计数（ISR 认领次数、两组的页错误读与写次数）：对照两行可知复位有没有把页错误或停顿状态清掉，以及两次复位之间 IOMMU 上报页错误的次数。页错误计数按本单元实有的 IOMMU 组数读（引擎描述的 `MmuGroups`）：只有一组的单元（VDPU121、rkjpegd、VEPU121 四核、RGA3 两核与 IEP2）的计数数组只有一组的三格，完成一行因此只写 `page fault read/write group 0 <读>/<写>`，不写 group 1，也不读数组之外相邻成员的值。引擎 1 没有两组 IOMMU，完成一行只带 ISR 认领次数。复位成功之后四个引擎各输出一次 `VideoEngineReset` 事件（引擎 1 的两组 `STATUS` 填 `0xFFFFFFFF`）。
 
@@ -162,7 +162,7 @@
 | 中断屏蔽 | 硬复位之后两组 `INT_MASK` 回到 0；重新打开分页时由打开分页的第 6 步写 0，页错误与总线错两位由下一次上电链的末步写 3。视频在运行期间发生复位时，复位之后补写一次 3，否则页错误不再上报 |
 | 中断使能与 cache | 下一次启动作业时按[作业执行与完成](../jobs/README.md)的启动序列重新写 |
 | 队列 | 复位期间到达的作业仍然校验、入队（纯函数 `RkgVidSubmitPlan` 的 `HOLD`）；推队列在本引擎"复位待处理"为真时不启动作业、不写拒绝行（此刻启动会把寄存器写进正在复位的单元），复位成功之后第 6 步推队列，作业按序执行、按真实结果报完成。整卡复位进行中时仍登记延迟完成（`DEFER`）：作业按不执行入队、不推队列，由 `RestartFromTimeout` 按序报掉。"复位待处理"由 `vidRecoverGated` 统一置位，四条入口都经过它 |
-| 影子页表 | **复位之前不得还影子页表**：清队列清掉某个引擎正在执行的队首时，在摘下队首的同一段 `VidJobLock` 里登记一项扣留 {引擎、影子格式、归属键、进程号、栅栏号}（`RkgVidShadHoldPut`，`Dev->Vid.VidShadHeldList`，链不设上限）——进程销毁、复位（单元仍在运行）、下电三条路都是如此。进程销毁时它的每一份影子各自判断：第 2 版交给 vdec0、编码核 0 与 vdec1 登记的项，VSI 交给 AV1 登记的项，凡是本进程、未交出的项都取得这一份（`RkgVidShadHandOver`，不还页），一项都没有才还。**复位成功、单元已经停下之后调用 `RkgVidShadReleaseHeldEng(Dev, 引擎)`**：只摘这个引擎的项，已交出、又没有别的引擎的项拿着的那一份还回表页缓存并释放外壳对象，别的引擎还拿着的由它停下之后还，未交出的只撤掉登记。这是复位动作清单里的一步：少了它，扣留的那一份就再也不回收。下电链同样要还：vdec0、AV1、编码核 0 与 vdec1 的下电链各还自己引擎的项（清队列在关闭分页之前，那时 `DTE_ADDR`（AV1 是 PTA）还指着这张目录，因此还页排在关闭分页成功之后；清掉了已经启动的队首时先复位单元再关分页，`RkgVidEngPowerDownStop`，见[电源与时钟的设计](../../platform/power-clock/design.md)的下电链）。规则的纯函数在 `driver/vidshadhold.h` |
+| 影子页表 | **复位之前不得还影子页表**：清队列清掉某个引擎正在执行的队首时，在摘下队首的同一段 `VidJobLock` 里登记一项扣留 {引擎、影子格式、归属键、进程号、栅栏号}（`RkgVidShadHoldPut`，`Dev->Vid->VidShadHeldList`，链不设上限）——进程销毁、复位（单元仍在运行）、下电三条路都是如此。进程销毁时它的每一份影子各自判断：第 2 版交给 vdec0、编码核 0 与 vdec1 登记的项，VSI 交给 AV1 登记的项，凡是本进程、未交出的项都取得这一份（`RkgVidShadHandOver`，不还页），一项都没有才还。**复位成功、单元已经停下之后调用 `RkgVidShadReleaseHeldEng(Dev, 引擎)`**：只摘这个引擎的项，已交出、又没有别的引擎的项拿着的那一份还回表页缓存并释放外壳对象，别的引擎还拿着的由它停下之后还，未交出的只撤掉登记。这是复位动作清单里的一步：少了它，扣留的那一份就再也不回收。下电链同样要还：vdec0、AV1、编码核 0 与 vdec1 的下电链各还自己引擎的项（清队列在关闭分页之前，那时 `DTE_ADDR`（AV1 是 PTA）还指着这张目录，因此还页排在关闭分页成功之后；清掉了已经启动的队首时先复位单元再关分页，`RkgVidEngPowerDownStop`，见[电源与时钟的设计](../../platform/power-clock/design.md)的下电链）。规则的纯函数在 `driver/vidshadhold.h` |
 | 清掉的作业 | 驱动自己因一个作业排的复位（超时、错误位、页错误、进程销毁）只清正在执行或已判故障的队首，排着的作业按原顺序留下，复位成功之后执行；系统的单引擎复位、整卡复位与慢复位整队清，正在执行的队首与队首起连续的那一段补报完成，其余不报。单元复位失败时不论原因都把本引擎队列整队清一次，剩下的作业（第 1 步留下的，以及复位期间留队的，整队清的复位也会有后者）按失败补报完成：复位失败之后引擎不可用，这些作业不再有启动的机会，必须带错完成。复位这条路**不清"等复位"、不还扣住的影子页表**——两者都要等到复位成功之后（第 4、5 步），否则 `vidJobPump` 会把已经执行过的作业按 `DTE_ADDR` 再启动一遍 |
 | 清掉的作业（两引擎节点） | 补报之前先判"已被应答的抢占撤回"：应答抢占（`DMA_PREEMPTED`）之后，系统把该节点上栅栏号不小于应答的抢占号、还没有报出完成的提交撤回，等它重新提交（新的、更大的栅栏号）。被撤回的提交不再是"系统已受理"——再报它的完成，系统一侧没有这个栅栏号的待处理记录，蓝屏 `0x119`（子类型 1）。因此恢复与清队列对被撤回的作业不报完成：从上报表摘出、写一行原因、直接释放；判据是 `RkgVidMcPreemptFence`（`driver/video_mcore_calc.h`），应答在节点的上报表锁内记下撤回区间（`vidMcPreemptNoteLocked`），上报与清队列的判定在同一把锁里读，两边有全序 |
 | 引擎状态 | `QueryEngineStatus` 在复位期间报告 `Responsive` = `FALSE` |
@@ -177,9 +177,9 @@
 
 ## 系统要求的单引擎复位
 
-`driver/ddi.c` 的 `RkgErRunReset` 对节点表里有单元的节点按节点表取主引擎，调 `RkgVidRecoverEngine`，返回成功并写一行 `W`（节点、单元名、最后被中止的栅栏号、已中止的作业数、该引擎的复位次数）；节点 0 的路径逐字不变。这个函数同时是 `ResetEngine` 与硬件调度的 `ResetHwEngine` 的实现。引擎 2 的入口是 `RkgVidRecoverEngine(…, RKG_VID_ENGINE_VENC0, RKG_VID_RST_WHY_SYSTEM, …)`，与超时、错误位、页错误三条路径同一个复位体（`vidRecoverRun`，单元复位是 `RkgVidVencReset`）：`RkgVidVencReset` 失败只把编码标为失效，vdec0 与 AV1 的队列、标志与单元都不动。单引擎节点的 `LastAbortedFenceId` 取被复位那个引擎的 `VidAbortLast`；没有中止的作业时（不在运行、正在下电、整卡复位进行中、并进了正在进行的复位、队列已空）取该节点最后上报完成的栅栏号 `VidLastFence`：小于该节点最后完成值时系统判 0x119，没有中止的作业时应回最后完成值 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/tdr-changes-in-windows-8.md:70-74]`。为此 `RkgVidRecoverEngine` 在入口先把节点各引擎的 `VidAbortLast` 清 0：上一次复位、进程销毁或下电的清队列留下的栅栏号不算，这一次没有执行复位体的引擎不会把旧值带进返回值。
+`driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`（`RkgErResetVideoNode`）对节点表里有单元的节点按节点表取主引擎，调 `RkgVidRecoverEngine`，返回成功并写一行 `W`（节点、单元名、最后被中止的栅栏号、已中止的作业数、该引擎的复位次数）；节点 0 交 `driver/engreset.c` 的 `RkgEngineResetRun`，那个函数同时是硬件调度的 `ResetHwEngine` 的实现（恒为节点 0）。引擎 2 的入口是 `RkgVidRecoverEngine(…, RKG_VID_ENGINE_VENC0, RKG_VID_RST_WHY_SYSTEM, …)`，与超时、错误位、页错误三条路径同一个复位体（`vidRecoverRun`，单元复位是 `RkgVidVencReset`）：`RkgVidVencReset` 失败只把编码标为失效，vdec0 与 AV1 的队列、标志与单元都不动。单引擎节点的 `LastAbortedFenceId` 取被复位那个引擎的 `VidAbortLast`；没有中止的作业时（不在运行、正在下电、整卡复位进行中、并进了正在进行的复位、队列已空）取该节点最后上报完成的栅栏号 `VidLastFence`：小于该节点最后完成值时系统判 0x119，没有中止的作业时应回最后完成值 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/tdr-changes-in-windows-8.md:70-74]`。为此 `RkgVidRecoverEngine` 在入口先把节点各引擎的 `VidAbortLast` 清 0：上一次复位、进程销毁或下电的清队列留下的栅栏号不算，这一次没有执行复位体的引擎不会把旧值带进返回值。
 
-两引擎节点（节点 1 的 vdec1 在运行）按节点复位它的全部引擎：视频节点在系统看来是一个节点（引擎序 0），它的两个核各有队列，只复位主引擎会让第二引擎的作业留在一个系统认为已经复位过的节点上。两个引擎按引擎号小的先依次复位（各自的窗口、复位线与 IOMMU 互不依赖，依次执行便于在日志里分开两段），每个引擎的复位体与单引擎相同；不在运行的那个只清队列、按失败上报（单元写不了寄存器）。`LastAbortedFenceId` 取两个引擎各自最后中止的栅栏号与节点最后上报完成值的最大（`RkgVidMcAbortFence`，`driver/video_calc.h`；按 32 位栅栏号的回绕比较 `(int32_t)(A - B) > 0` 取最大，取值 0 表示"没有"、不参与；单引擎节点同一取法）：只取被中止的作业中最大的一个时，另一个引擎已经完成、暂存着、在这次复位里跟着上报的完成会让节点最后完成值超过它，系统判 0x119（子类型 0xA：小于最后完成值或大于最后提交值）`[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/tdr-changes-in-windows-8.md:88-96]`。最大值一定不小于最后完成值、不大于最后提交值（中止的栅栏号都提交过）；没有中止的作业时就是最后完成值。节点最后完成值存在主引擎的 `VidLastFence`，每节点上报器按节点表取主引擎。
+两引擎节点（节点 1 的 vdec1 在运行）按节点复位它的全部引擎：视频节点在系统看来是一个节点（引擎序 0），它的两个核各有队列，只复位主引擎会让第二引擎的作业留在一个系统认为已经复位过的节点上。两个引擎按引擎号小的先依次复位（各自的窗口、复位线与 IOMMU 互不依赖，依次执行便于在日志里分开两段），每个引擎的复位体与单引擎相同；不在运行的那个只清队列、按失败上报（单元写不了寄存器）。`LastAbortedFenceId` 取两个引擎各自最后中止的栅栏号与节点最后上报完成值的最大（`RkgVidMcAbortFence`，`driver/video_rst_calc.h`；按 32 位栅栏号的回绕比较 `(int32_t)(A - B) > 0` 取最大，取值 0 表示"没有"、不参与；单引擎节点同一取法）：只取被中止的作业中最大的一个时，另一个引擎已经完成、暂存着、在这次复位里跟着上报的完成会让节点最后完成值超过它，系统判 0x119（子类型 0xA：小于最后完成值或大于最后提交值）`[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/tdr-changes-in-windows-8.md:88-96]`。最大值一定不小于最后完成值、不大于最后提交值（中止的栅栏号都提交过）；没有中止的作业时就是最后完成值。节点最后完成值存在主引擎的 `VidLastFence`，每节点上报器按节点表取主引擎。
 
 限制：编码节点的单元复位失败时只把编码标为失效，系统侧的这次复位仍按成功回答（返回失败会让系统做整卡恢复）；vdec0 与 AV1 的复位与队列不受影响。
 
@@ -203,7 +203,7 @@
 - 整卡复位不重新上电视频单元：电源域与时钟在上电链里已经打开，整卡复位只复位 GPU 的控制器与固件。
 - 视频在整卡复位期间不接受作业，规则同上（判据是 `Eng->Tdr.Active`），四个引擎的提交都如此。
 - 两条 TDR 入口与慢复位都**不取 `CtlLock`**：整卡复位已经持有 `HwGate` 独占，而慢复位的次序是 `CtlLock` → `HwGate`，再取 `CtlLock` 就是反序。整卡复位期间独占视频单元靠两道门：复位工作项在取得 `CtlLock` 之前看到 `Tdr.Active` 就退出，`ResetEngine` 的分流看到 `Tdr.Active` 也直接返回成功；三条路再各自共用一个 `VidResetRun` 互斥标记（每个引擎一个）。
-- 运行时电源的节点切换与整卡复位另有一对标志（`RtpmSwitching` 与 `Tdr.Active`）：工作项在动单元之前先写"切换中"、再读 `Tdr.Active`，整卡复位在入口已写 `Tdr.Active`，随后在 `RkgVidTdrReset` 开头每 1 ms 读一次"切换中"，至多 1000 次，等到 0 再复位。链只取 `CtlLock`、不取 `HwGate`，两边不会互相等；等满 1 s 仍不归零时写一行 `E` 并继续。推迟的 F0 请求由 `RestartFromTimeout` 末尾的 `RkgVidRtpmKick` 再排一次工作项。
+- 运行时电源的节点切换与整卡复位另有一对标志（`RtpmSwitching` 与 `Tdr.Active`）：工作项在动单元之前先写"切换中"、再读 `Tdr.Active`，整卡复位在入口已写 `Tdr.Active`，随后在取 `HwGate` 独占之前经 `driver/rtpm_hub.c` 的 `RkgRtpmHubTdrQuiesce` 等"切换中"归 0（按静默事件醒，与组件 0 一段共用从 `Tdr.T0` 起算的 3000 ms），`RkgVidTdrReset` 只按引擎复位、不再等。链只取 `CtlLock`、不取 `HwGate`，两边不会互相等；到截止时刻仍不归零时写一行 `E` 并继续。推迟的 F0 请求由 `RestartFromTimeout` 末尾的 `RkgVidRtpmKick` 再排一次工作项。
 - 整卡复位失败、引擎判死时在运行的视频单元同样标为失效。
 
 ## 解码器的错误位

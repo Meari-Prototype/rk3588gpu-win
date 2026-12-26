@@ -104,10 +104,10 @@
 ### 板上运行器
 
 - 预热之前一行 `  stable power: enabled (luid <LUID>, AllowDevelopmentWithoutDevLicense=<值>); node 0 at <f> of <max> MHz after <n> ms`；打不开或打开后 2 s 内没有到最大频率时改为 `  note: stable power: …`，写出 NTSTATUS 与开发者模式的取值。全部组运行完后一行 `  stable power: disabled`。
-- 每组之前一行 `=== <组> (<命令>, <次数> run(s))`，之后一行 `  [PASS] <组> — <读数项>=<读数> <单位> spread=<离散度> check=pass, freq=<开始>-><结束> MHz`；组前、组后的频率不都等于最大频率时，`MHz` 之后再写 `, freq not at max (<较低的一次> of <max> MHz)`。失败时为 `  [FAIL] <组> — … (<原因>)`，原因写全部命中的项。
+- 每组之前一行 `=== <组> (<命令>, <次数> run(s))`，之后一行 `  [PASS] <组> - <读数项>=<读数> <单位> spread=<离散度> check=pass, freq=<开始>-><结束> MHz`（组名之后的分隔符是 ASCII 的 ` - `：运行器的步骤脚本按控制台代码页转写输出，破折号在 OEM 代码页上读成 `ΓÇö`，在 936 一类双字节代码页上变成 `??` 并吞掉空格）；组前、组后的频率不都等于最大频率时，`MHz` 之后再写 `, freq not at max (<较低的一次> of <max> MHz)`。失败时为 `  [FAIL] <组> - … (<原因>)`，原因写全部命中的项。
 - 程序的输出逐行加 `    | ` 前缀，标准错误加 `    ! ` 前缀。
 - 取样失败与其它只出现一次的原因写 `  note: <原因>`；重复出现的原因在末尾的 `=== notes` 段按次数汇总。
-- 内核日志段以 `=== kernel log` 开头，通过时一行 `  [PASS] klog — …`，失败时每项一行 `  [FAIL] klog …`。
+- 内核日志段以 `=== kernel log` 开头，通过时一行 `  [PASS] klog - …`，失败时每项一行 `  [FAIL] klog …`。
 - 末行 `PERF-BENCH: done groups=<n> pass=<n> fail=<n> workdir=<目录>`。
 
 | 退出码 | 含义 |

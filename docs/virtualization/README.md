@@ -42,7 +42,7 @@ paths: []
 | 宿主 · 用户态 | D3D 用户态驱动、Vulkan 驱动 | 给宿主的进程用，不参与来宾的调用 | 来宾的调用经 VMBus 进入宿主内核，不回到宿主的用户态 `[推断]` |
 | 宿主 · 内核 | 虚拟机工作进程 `vmmem` | 来宾的渲染都在这个进程的上下文里执行 | `[网页: https://learn.microsoft.com/windows-hardware/drivers/display/gpu-paravirtualization]` |
 | 宿主 · 内核 | dxgkrnl | 在 `vmmem` 上下文里调 GPU 内核驱动，带上虚拟机标志 | `[SDK: shared/d3dkmddi.h:5150-5194、:3663-3675、:4322]` |
-| 宿主 · 内核 | GPU 内核驱动 `rk3588gpu.sys` | 正常驱动 GPU；另按标志记日志、收紧权限 | `RkgQaiDriverCaps`（`driver/qai.c`）；`RkgDxgkCreateDevice`（`driver/ddi.c`） |
+| 宿主 · 内核 | GPU 内核驱动 `rk3588gpu.sys` | 正常驱动 GPU；另按标志记日志、收紧权限 | `RkgQaiDriverCaps`（`driver/qai.c`）；`RkgDxgkCreateDevice`（`driver/ddi_ctx.c`） |
 | 宿主 · 硬件 | Mali-G610 | 板上只有一块，由 ACPI 枚举 | `driver/rk3588gpu.inf` 的硬件 ID `ACPI\RKCP3005` |
 | 两侧之间 | VMBus 通道 | 把来宾的请求与完成值来回送 | `[网页: 同上]` |
 | 来宾 · 内核 | 来宾的 dxgkrnl 与 VRD | 收下用户态驱动的调用，经 VMBus 转给宿主 | `[网页: 同上]` |
@@ -70,8 +70,8 @@ paths: []
 | 宿主开虚拟机监控程序 | 能做，已上板验证 | 开发板串口实测：固件在 EL2 把控制交给系统，虚拟机监控程序可以在 EL2 运行。开发板实测：普通启动时系统报"没有虚拟机监控程序支持"，`AvailableSecurityProperties` 为 {5, 7}，缺值 1；在一次性启动项里开监控程序后，该值为 {1, 5, 7}，监控程序正常运行 |
 | 来宾里只有用户态驱动 | 能做，已上板验证 | 来宾的用户态驱动已能认出半虚拟化适配器，能在来宾里写日志，并读四处来源的开关。kmod 送出的私有数据不含进程相关的值，INF 不写拷进虚拟机的子键，见[用户态的来宾适配](umd-guest/README.md)。上板判据见[用户态的来宾适配的测试](umd-guest/testing.md)。微软规定内核驱动由 VRD 代替，来宾的 dxgkrnl 把调用经 VMBus 转给宿主 `[网页: https://learn.microsoft.com/windows-hardware/drivers/display/gpu-paravirtualization]` |
 | 声明可半虚拟化的适配器 | 能做，已实现 | 置 `DXGK_VIDMMCAPS` 的 `ParavirtualizationSupported` 即可，驱动由开关 `GpuPv` 控制，缺省开（写 0 关闭） `[SDK: shared/d3dkmddi.h:2275]`；`RkgQaiDriverCaps`（`driver/qai.c`）、`GpuReadGpuPvSwitch`（`driver/device.c`） |
-| 虚拟机进程不给管理员权限 | 能做，已实现 | 来宾的调用在宿主的 `vmmem` 上下文里执行，令牌是宿主的 `[推断]`；驱动对带虚拟机标志的进程一律不给管理员位（`RkgDxgkCreateDevice`，`driver/ddi.c`） |
-| 虚拟机数据 | 能做，已上板验证，验证记录见[虚拟机数据的测试](kmd-pv/vm-data/testing.md) | `SetVirtualMachineData` 收下虚拟机工作者进程，记下虚拟机 GUID 与安全、Linux 两个标志，返回成功（`RkgDxgkSetVirtualMachineData`，`driver/ddi.c`） |
+| 虚拟机进程不给管理员权限 | 能做，已实现 | 来宾的调用在宿主的 `vmmem` 上下文里执行，令牌是宿主的 `[推断]`；驱动对带虚拟机标志的进程一律不给管理员位（`RkgDxgkCreateDevice`，`driver/ddi_ctx.c`） |
+| 虚拟机数据 | 能做，已上板验证，验证记录见[虚拟机数据的测试](kmd-pv/vm-data/testing.md) | `SetVirtualMachineData` 收下虚拟机工作者进程，记下虚拟机 GUID 与安全、Linux 两个标志，返回成功（`RkgDxgkSetVirtualMachineData`，`driver/ddi_misc.c`） |
 | Escape 限制 | 能做，已上板验证（非安全虚拟机；安全虚拟机部分仅由单元测试覆盖），验证记录见[Escape 限制的测试](kmd-pv/escape-policy/testing.md) | 虚拟机进程只放行用户态驱动要的渲染类 Escape；安全虚拟机再放行已知 Escape（`RkgEscVmAllowed`，`driver/escape.c`） |
 | 故障清理 | 能做，已上板验证，验证记录见[故障清理的测试](kmd-pv/fault-cleanup/testing.md) | 页错误与超时复位记到对应的虚拟机进程（`RkgSchedReportFaults`，`driver/submit.c`）；虚拟机强关时整组终止并清理（`RkgPvVmGuestTeardown`、`RkgPvVmWorkerCleanup`，`driver/paging.c`） |
 | 软件 GPU 分区接口 | 能做 | 开发板实测：系统每次启动都来要这个接口，驱动回 `STATUS_NOT_SUPPORTED` `[SDK: dispmprt.h:3489]`。接口的 DDI 全在 PASSIVE 层 `[SDK: dispmprt.h:3512-3790]` |

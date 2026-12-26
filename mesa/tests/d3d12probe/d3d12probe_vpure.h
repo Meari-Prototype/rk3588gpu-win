@@ -49,8 +49,8 @@
 #endif
 #undef VDECPROBE_VP_PURE
 /* 一致性码流的建段、逐帧准备与共用的帧循环（-via d3d12，d3d12probe_vconf.h）：包含次序照 vdecprobe_test.c。
- * vdecprobe_conffile.h 只取定义 VDECPROBE_CONFFILE_PURE 后的纯逻辑段（建段、结论与两种输出行），过库的一段
- * 不展开；它的旧格式与 JPEG 建段要用 vdecprobe_vp8.h、vdecprobe_jpeg.h 的纯逻辑段，两头要先包含（写法与
+ * vdecprobe_conffile.h 只取定义 VDECPROBE_CONFFILE_PURE 后的纯逻辑段（建段、结论与两种输出行；四种格式的建段在伞头
+ * 原处包含的 vdecprobe_confbuild.h），过库的一段（伞头在 PURE 之外包含的 vdecprobe_confscan.h）不展开；它的旧格式与 JPEG 建段要用 vdecprobe_vp8.h、vdecprobe_jpeg.h 的纯逻辑段，两头要先包含（写法与
  * d3d12probe_vleg.h 相同，那里再包含时由包含保护跳过）。这几个头的
  * 函数大多只有 -via d3d12 一处用到，其余（扫描、旧格式与 JPEG 的建段）在本程序里不调用，clang 的未用函数
  * 警告在这一处关掉。 */

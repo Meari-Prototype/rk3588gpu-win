@@ -5,7 +5,7 @@
 //   与失败之后要关什么，0x02C 的解码表与认领、看门狗屏蔽、"编码在运行"标志与屏蔽的先后，作业的启动步骤（两段：两组
 //   切换页目录之后的固定 8 笔、用户条目、屏障与启动位）、完成判定与失败作业的写表补写。四块的基址与最小长度
 //   登记在 video_calc.h 的已知视频窗口表
-//   （RKG_VID_WIN_VENC*），device.c 的 GpuParseResources 调用本文件的识别、按结果建映射（只建映射、不访问寄存器：
+//   （RKG_VID_WIN_VENC*），video_hw.c 的 RkgVidWinMapFromRes 调用本文件的识别、按结果建映射（只建映射、不访问寄存器：
 //   编码单元的电源域可能断电，断电时读写寄存器会阻塞总线）。只计算、不访问硬件：输入是 ACPI 翻译后的资源表、
 //   寄存器快照里的值与执行器回调读到的值，输出识别结果、判定结果与要写的寄存器内容；test\hosttest_core.c 直接
 //   包含本文件做单测（run-core.ps1 只链接固定的几份 .c，所以纯函数一律放头文件）。基址、长度、位与写值的依据见
@@ -15,7 +15,7 @@
 // Copyright (c) 2026 Meari
 #pragma once
 
-#include "video_calc.h"   // RKG_DISP_RES / RKG_DISP_RES_MEMORY：与显示、vdec0、AV1 的窗口判定共用同一份描述符数组
+#include "video_calc.h"   // 窗口表 RKG_VID_WIN_VENC*、执行器与第 2 版的表经它带入；RKG_DISP_RES / RKG_DISP_RES_MEMORY 来自它包含的 rk_res_desc.h
 
 // 识别的输出。序号按资源描述符顺序从 1 起，与显示窗口日志里的 "resource %u" 同一计法。
 typedef struct _RKG_VID_VENC_WIN_RES {
@@ -529,7 +529,7 @@ RkgVidVencCanPowerOff0 (const RKG_VID_VENC_SNAP *Snap, RKG_VID_CHK *Fail)
 
 // ---- 两核的上电与下电表 ----------------------------------------------------------------------------------------------
 // 表按 docs\video\platform\power-clock\design.md 的编码核一节与 docs\video\encode\kernel\platform.md 逐值生成，
-//   是纯代码，执行器 RkgVidSeqRun 原样复用（video_calc.h）：经 RKG_VID_SEQ_CB 的四个回调访问寄存器，主机单测用
+//   是纯代码，执行器 RkgVidSeqRun 原样复用（video_seq_calc.h）：经 RKG_VID_SEQ_CB 的四个回调访问寄存器，主机单测用
 //   模拟寄存器运行同一份代码。每笔写都是整字直写，不读改写，不写表外的位。调用前提：核 0 的
 //   "能否为编码单元上电"判定已通过；核 1 另要"能否为编码核 1 上电"（核 0 已上电）通过。两核的表都不写另一核的
 //   窗口、不写 PMU 的 pwr 以外的域。
@@ -901,7 +901,7 @@ RkgVidVencSeqSoftReset (const RKG_VID_SEQ_CB *Cb, void *Ctx, RKG_VID_SEQ_FAIL *F
 }
 
 // 编码核的两组 IOMMU：组 0 在它的 IOMMU 组窗口 +0x00、组 1 在 +0x40（每组 0x40 字节），寄存器组
-//   RKG_VID_SP_VENC_MMU。打开、关闭分页的表与 vdec0 的同一份（video_calc.h 的 RkgVidMmu*Table），按这一份基址执行
+//   RKG_VID_SP_VENC_MMU。打开、关闭分页的表与 vdec0 的同一份（rk_iommu_v2.h 的 RkgVidMmu*Table），按这一份基址执行
 static const uint16_t RkgVidVencMmuBase[RKG_VID_MMU_GROUPS] = { RKG_VID_VENC_MMU_GROUP0, RKG_VID_VENC_MMU_GROUP1 };
 // 两组、不发强制复位：编码核的 IOMMU 节点带 rockchip,disable-mmu-reset
 //   [参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4916-4992]
@@ -909,8 +909,8 @@ static const RKG_VID_MMU_BANK RkgVidVencMmuBank = { RkgVidVencMmuBase, RKG_VID_S
 
 // ---- 编码核的中断：0x02C 的解码表、认领判据、看门狗屏蔽与标志的先后 ------------------------------------------------
 // 编码核 0 的三路电平中断（编码核 SPI 101、它的 IOMMU 组 0/1 SPI 99/100）与 vdec0、AV1 的四路进同一个 ISR：
-//   hw.c 在 AV1 的分支（RkgVidAv1Isr）之后调用编码核 0 的分支（RkgVidVencIsr），DPC 里在 RkgVidAv1Dpc 之后调用
-//   RkgVidVencDpc（各一行调用）。编码核 1 的三路（SPI 104、它的两组 SPI 102/103）在核 0 之后另立同样的分支
+//   由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述调用编码核 0 的分支（RkgVidVencIsr），排在 AV1 的分支
+//   （RkgVidAv1Isr）之后；RkgVidDpcAll 按 RkgVidDpcOrder 调用 RkgVidVencDpc，排在 RkgVidAv1Dpc 之后。编码核 1 的三路（SPI 104、它的两组 SPI 102/103）在核 0 之后另立同样的分支
 //   （video_venc_hw.c 的 RkgVidVenc1Isr / RkgVidVenc1Dpc）：两个核的寄存器偏移相同、位义相同，本节的一张表两核共用。
 // 厂商的 ISR：读 0x02C，为 0 不认领；写 0x028 ← 读数清源；bit8（看门狗）置起时写 0x024 ← bit8，注释写"防止看门狗
 //   中断风暴"——看门狗触发之后编码核仍在计时、会反复置起这一位。位表与十项的名称取自同一份寄存器定义，做法与
@@ -1581,7 +1581,7 @@ RkgVidVenc1UpFailPlan (uint32_t Stage, RKG_VID_VENC_UP_FAIL *Out)
 
 // ---- 复位入口：软复位 → 等不到 bit2 时 CRU 复位 → 读 0x000 核对 → 两组重新打开分页 ----------------------------------
 // 按 docs\video\platform\reset\design.md 的编码核"复位入口"一节生成，硬件侧在 video_venc_hw.c 的 RkgVidVencReset；
-//   调用点是 vdec.c 的引擎 2 复位体（单引擎复位、整卡复位与慢复位都经由它）。本段的函数只写编码核 0 的窗口与它的两组 IOMMU 组窗口（SOFTRST_CON(47) 由 CRU
+//   调用点是 vid_reset.c 的复位体，经引擎 2 的描述（单引擎复位、整卡复位与慢复位都经由它）。本段的函数只写编码核 0 的窗口与它的两组 IOMMU 组窗口（SOFTRST_CON(47) 由 CRU
 //   复位表写），不碰 vdec0、AV1 与 PMU 的电源位：编码的失败只把编码自己标为失效。
 // 软复位只把该核带回可编程的初始状态（不动电源域、门控与两组分页）。等不到 0x02C 的 bit2（约 5 µs）不算失败：软复位
 //   的八个子步照样写完，再照厂商的做法拉 A、H、CORE 三根复位线。厂商在拉复位线前后各调一次 mpp_pmu_idle_request，
@@ -1720,8 +1720,8 @@ RkgVidVencRstRun (uint32_t Dte, const RKG_VID_SEQ_CB *Cb, void *Ctx, RKG_VID_VEN
 //   一次作业就是一张寄存器写表，由内核直接写寄存器启动。启动前的五道判定共用 RkgVidJobStartCheck（本引擎"在运行"
 //   取编码单元的 Running、失效取编码单元的 State、影子目录取本进程第 2 版目录的物理地址 VidShadPa）：编码核的两组 IOMMU 也是第 2 版，
 //   与 vdec0 共用每进程那一份影子页表。
-//   第一段是两组切换页目录：与 vdec0 同一张表（video_calc.h 的 RkgVidMmuSwitchTable），组基址换成编码核的 IOMMU 组窗口
-//   +0x00 与 +0x40（RkgVidVencMmuBank），执行体在 vdec.c 的 vidEngVencSwitch。失败时第二段一笔都不写，作业按失败完成。
+//   第一段是两组切换页目录：与 vdec0 同一张表（rk_iommu_v2.h 的 RkgVidMmuSwitchTable），组基址换成编码核的 IOMMU 组窗口
+//   +0x00 与 +0x40（RkgVidVencMmuBank），执行体在 video_venc_hw.c 的 vidEngVencSwitch。失败时第二段一笔都不写，作业按失败完成。
 //   第二段：0x014 ← 2 → 延时 5 µs → 0x014 ← 0 → 0x5300 ← 2 → 0x020 ← 0x1F7、0x024 ← 0、0x028 ← 0xFFFFFFFF →
 //   0x304 ← 0 → 用户条目 → 内存屏障 → 0x010 ← 0x100。启动位永远是最后一笔，它之前必有一笔屏障。0x014 的两笔是厂商的
 //   "避免页错误"准备（1 = 安全清除、2 = 启动前的准备、0 = 空闲），0x5300 是硬件计数器的清除，0x020 打开十路中断中的
@@ -1817,7 +1817,7 @@ RkgVidVencWinWhy (uint32_t HaveVenc0, uint32_t HaveVenc0Mmu)
 
 // 编码作业的执行核：节点内引擎序 0（主引擎）是编码核 0，1（第二引擎）是编码核 1。编码节点只有这两个引擎
 //   （video_calc.h 的主引擎表：编码核 1 的主引擎是编码核 0），单引擎节点与单引擎路径的作业恒为 0。结果读回按它选
-//   编码核窗口与"在运行"标志（vdec.c 的 vidEngVencResultPut、video_venc_hw.c 的结果读回入口）
+//   编码核窗口与"在运行"标志（video_venc_hw.c 的 vidEngVencResultPut 与结果读回入口）
 static __inline uint32_t
 RkgVidVencCoreOfOrd (uint32_t McEng)
 {
@@ -1825,8 +1825,8 @@ RkgVidVencCoreOfOrd (uint32_t McEng)
 }
 
 // ---- 作业路径的入口（定义在 video_venc_hw.c 与 vdec.c） --------------------------------------------------------------
-//   编码核 1 不是 video.h 的引擎描述接口的对象：它的结果读回与完成判定入口只由 vdec.c 的引擎描述
-//   vidEngDesc[RKG_VID_ENGINE_VENC1] 使用，因此声明在本单元自己的头里，与核 0 的 RkgVidVencResultSnap（video.h）分开。
+//   编码核 1 不是 video.h 的引擎描述接口的对象：它的结果读回与完成判定入口只由编码核 1 的引擎描述
+//   RkgVidEngDescVenc1（video_venc_hw.c 末尾）与 vdec.c 的 DPC 使用，因此声明在本单元自己的头里，与核 0 的 RkgVidVencResultSnap（video.h）分开。
 //   两者与核 0 的同一份实现：RkgVidVenc1ResultSnap 读核 1 的窗口与它自己的"在运行"标志，读的寄存器与填法同核 0
 //   （状态段与 0x4100～0x411C 共十七个读数，出参版本 3，见共享头的编码结果段），RkgVidVenc1JobDpc 把核 1 的待处理读数交给
 //   vidJobDpcRun 的引擎 4

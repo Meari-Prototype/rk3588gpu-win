@@ -2,9 +2,9 @@
 id: D11-FL-REP
 title: 功能等级上报
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/FlLimitCheck_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/FlLimitCheck_test.cpp
 ---
 # 功能等级上报
 
@@ -88,15 +88,15 @@ CreateDevice: device pipeline level 11_1 (3, Flags=0x00000006, source env RK_UMD
 
 | 项 | 文件与位置 |
 |---|---|
-| `3DPIPELINESUPPORT` 的值 | `d3d10umd/UmdPolicy.h` 的 `PipelineSupportCaps` |
-| 两个关闭开关的判定 | `d3d10umd/UmdPolicy.h` 的 `FlLevelCapFor`、`FlLevelCapSourceName`；`X3Smoke.cpp` 的 `d3d10umd_fllevel_cap` |
-| 测试开关判定 | `d3d10umd/UmdPolicy.h` 的 `Fl11SwitchIsOn`；`X3Smoke.cpp` 的 `d3d10umd_fl11_enabled` |
-| 最高档与自查模式 | `d3d10umd/FlLimitCheck.h` 的 `ModeFor`、`HighestReportedFor`、`DecideLevels`（一处求值，结论 `LevelDecision`）；调用点 `Adapter.cpp` 的 `AdapterDecideLevels` |
-| 等级取出与日志名（纯函数） | `d3d10umd/UmdPolicy.h` 的 `Extract3DPipelineLevel`、`Fl3DPipelineLevelName` |
-| 129 的计算位 | `d3d10umd/UmdPolicy.h` 的 `D3D11CapsAnswer` 与 `CAPS_SHADER_COMPUTE_4X` |
+| `3DPIPELINESUPPORT` 的值 | `d3d10umd/common/UmdPolicy.h` 的 `PipelineSupportCaps` |
+| 两个关闭开关的判定 | `d3d10umd/common/UmdPolicy.h` 的 `FlLevelCapFor`、`FlLevelCapSourceName`；`d3d10umd/common/X3Smoke.cpp` 的 `d3d10umd_fllevel_cap` |
+| 测试开关判定 | `d3d10umd/common/UmdPolicy.h` 的 `Fl11SwitchIsOn`；`d3d10umd/common/X3Smoke.cpp` 的 `d3d10umd_fl11_enabled` |
+| 最高档与自查模式 | `d3d10umd/common/FlLimitCheck.h` 的 `ModeFor`、`HighestReportedFor`、`DecideLevels`（一处求值，结论 `LevelDecision`）；调用点 `Adapter.cpp` 的 `AdapterDecideLevels` |
+| 等级取出与日志名（纯函数） | `d3d10umd/common/UmdPolicy.h` 的 `Extract3DPipelineLevel`、`Fl3DPipelineLevelName` |
+| 129 的计算位 | `d3d10umd/common/UmdPolicy.h` 的 `D3D11CapsAnswer` 与 `CAPS_SHADER_COMPUTE_4X` |
 | 能力应答 | `d3d10umd/Adapter.cpp` 的 `GetCaps`，类型 130 与 129 |
 | 等级存设备与等级行 | `d3d10umd/Device.cpp` 的 `CreateDevice`；对齐 WDK 宏的 `static_assert` |
-| 单元测试 | `d3d10umd/UmdPolicy_test.cpp`（测名 `d3d10umd_umd_policy`）、`FlLimitCheck_test.cpp`（测名 `d3d10umd_fl_limit`） |
+| 单元测试 | `d3d10umd/common/UmdPolicy_test.cpp`（测名 `d3d10umd_umd_policy`）、`d3d10umd/common/FlLimitCheck_test.cpp`（测名 `d3d10umd_fl_limit`） |
 
 以上相对路径都在 `mesa/src/mesa-26.0.8/src/gallium/frontends/` 下。
 

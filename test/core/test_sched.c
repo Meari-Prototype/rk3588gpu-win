@@ -2964,7 +2964,7 @@ TestHwqContextQueues (void)
         "each GDI submission supplies the fence write address; without one it is rejected or the queue has none");
 
   // GDI 提交执行私有数据里的至多一条 'DBLT' 记录（RkgSubmitNull 的判定）：合格执行、残缺跳过、别的内容无操作。
-  // 记录长度取 sizeof(RKG_DISP_BLT_REC) = 336（RKG_HWQ_GDI_REC_BYTES，ddi.c 的 C_ASSERT 锁住）。不执行分两种原因：
+  // 记录长度取 sizeof(RKG_DISP_BLT_REC) = 336（RKG_HWQ_GDI_REC_BYTES，hwq_exec.c 的 C_ASSERT 锁住）。不执行分两种原因：
   // 私有数据放不下一条记录（长度不足），记录的 Size 不等于记录大小（Size 不符）。
   Check(RkgHwqGdiRecordPlan(RKG_HWQ_GDI_REC_BYTES, 0x544C4244u, RKG_HWQ_GDI_REC_BYTES, RKG_HWQ_GDI_REC_BYTES) == RKG_HWQ_GDI_EXEC &&
         RkgHwqGdiRecordPlan(RKG_HWQ_GDI_REC_BYTES + 96u, 0x544C4244u, RKG_HWQ_GDI_REC_BYTES, RKG_HWQ_GDI_REC_BYTES) == RKG_HWQ_GDI_EXEC &&
@@ -3775,7 +3775,7 @@ TestFenceReportOrder (void)
   Check(RkgFenceReportFaulted(7u, 8u, NULL, NULL) == RKG_FENCE_REPORT_RAISED,
         "no out parameter: a page fault below the last reported value is still raised");
 
-  // 9. 每节点一份最后上报值（ddi.c 的每节点上报器）：节点 0 用开发板实测的那一轮，节点 1、2 各走各的序列。
+  // 9. 每节点一份最后上报值（report.c 的每节点上报器）：节点 0 用开发板实测的那一轮，节点 1、2 各走各的序列。
   //    节点 0 已报到 1874775 之后，节点 1 报 3、节点 2 报 1 仍然照报；同一节点里的倒退照样拦下。
   {
     uint32_t L[3] = { 1874707u, 0u, 0u };

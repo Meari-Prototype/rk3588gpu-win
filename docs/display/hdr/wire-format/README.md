@@ -11,6 +11,7 @@ paths:
   - driver/dispout_core.c
   - driver/dispout.h
   - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - test/hosttest_disp.c
 ---
 # YCbCr 线路格式
@@ -36,12 +37,12 @@ paths:
 |---|---|
 | `driver/dispout_calc.c` | 纯函数 `RkgDispCalcWireCharKhz`、`RkgDispCalcWireY420PhyRateKhz`、`RkgDispCalcWirePhyRateKhz` 与 `RkgDispCalcWireFormat`：按位深策略、EDID 能力与链路上限算各编码的字符率、4:2:0 的 PHY 码率与位深位；`RkgDispCalcYuvEncoding`、`RkgDispCalcYuvCsc`、VP 级与窗口的写清单（`RkgDispCalcYuvVpWrites`、`RkgDispCalcYuvWinWrite`）与把窗口那一笔并进整张窗口写表（`RkgDispCalcWinTableYuv`）：本口出什么编码与每一笔写什么；`RkgDispCalcLinkPlanWire`：按实际编码算链路计划 |
 | `driver/dispout_vidpn.c` | 目标模式集与推荐模式集按它填 `WireFormatAndPreference`；两个建表函数的模式表日志写编码位；开关 `SetTimings` 的取值在建表时读一次 |
-| `driver/dispout_mode.c` | `RkgDispModeWireSame`：提交比较时要出的编码与位深是否与 `Disp->Wire.Port[]` 相同，不同按换模式整次重做；点亮序列 `RkgDispModeProgram` 按同一个编码与码率写 PHY、VP、控制器与链路；第一个口的快照写回按快照值还原 VO1_GRF `CON3 [7:0]` |
+| `driver/dispout_mode.c` | `RkgDispModeWireSame`：提交比较时要出的编码与位深是否与 `Disp->Output.Wire.Port[]` 相同，不同按换模式整次重做；点亮序列 `RkgDispModeProgram` 按同一个编码与码率写 PHY、VP、控制器与链路；第一个口的快照写回按快照值还原 VO1_GRF `CON3 [7:0]` |
 | `driver/dispout_vop2.c` | VP 级四笔（点亮时随时序整字写、换编码时补写）；桌面整张表、第二个口桌面绑定与两个口光标绑定的写表把窗口转换位并在 `CTRL0` 那一笔里、随写表读回 |
 | `driver/dispout_hdmiqp.c` / `.h` | VO GRF 的编码字段（控制器配置与只改编码的入口）、AVI 的 Y 字段 |
 | `driver/dispout_edid.c` | Y420CMDB、Y420VDB 与论坛块 4:2:0 深色位的解析（归 EDID 模块） |
 | `driver/dispout_core.c` | 显示上下文建立时读开关 `WireFormat` 并写一行启动日志 |
-| `driver/dispout.h` | 位深标志、字段偏移与开关取值；纯函数原型在 `driver/dispout_calc.h` |
+| `driver/dispout.h` | 位深标志、字段偏移与开关取值；纯函数原型在生成的 `driver/dispout_calc_decls.h`（由 `driver/dispout_calc.h` 包含） |
 | `test/hosttest_disp.c` | `DSP-HDR-WIRE` 组 |
 
 ## 依赖

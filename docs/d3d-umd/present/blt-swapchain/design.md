@@ -143,7 +143,7 @@
 
 传统窗口程序的帧要由 GPU 拷到窗口的重定向表面。内核只在呈现的 DMA 缓冲里写 `MOV`、`CALL` 与一块参数块，因此着色器由用户态预先写成 NIR，再编译成机器码。本节写三个变体的 NIR 怎么构造、参数块怎么读、边界怎么裁；编译、核对、排布与上载见下一节。被内核 `CALL` 的三段模板流与登记见"D3D-PRES-BLT-TPL 模板流与登记"一节。
 
-- 变体编号、参数块读取助手与 NIR 构造函数在 `src/panfrost/lib/kmod/pan_present_kit_nir.h`；两个前端共用的 `pan_present_kit.c` 的 `pan_present_kit_compile` 取计算阶段的 NIR 选项后逐个变体调用 `PresentKitBuildNir`。
+- 变体编号、参数块读取助手与 NIR 构造函数在 `src/panfrost/present_kit/pan_present_kit_nir.h`；两个前端共用的 `pan_present_kit.c` 的 `pan_present_kit_compile` 取计算阶段的 NIR 选项后逐个变体调用 `PresentKitBuildNir`。
 - 三个变体：普通拷贝；逐像素交换红蓝字节的拷贝（给内存序为 RGBA 的源缓冲用）；10 位色深缩 8 位的转换拷贝（给 `R10G10B10A2_UNORM` 的源缓冲用，按参数块偏移 48 的目的字节序写 BGRA 或 RGBA）。变体编号 0、1、2 与 `pan_present_kit_nir.h` 的 `PRESENT_KIT_VARIANT_*` 一致。
 
 ### 着色器怎么建
@@ -161,7 +161,7 @@
 
 本节写上一节的 NIR 怎样编译成机器码、核对参数块是否整块落进推入常量，三个变体与三段模板流怎样排进同一段设备分配，怎样上载、释放，以及哪几种情形放弃建。参数块契约与显存用量也在这里。
 
-- 编译、排版与登记载荷在两个前端共用的 `src/panfrost/lib/kmod/pan_present_kit.c`（接口 `pan_present_kit.h`），D3D12 用户态驱动的 Blt 呈现用同一份（[D3D12 的 Blt 呈现](../../../d3d12/present/flip-present/design.md#blt-呈现)）。本前端一侧的设备分配、上载与登记在 `PresentKit.cpp`，接口在同目录的 `PresentKit.h`。
+- 编译、排版与登记载荷在两个前端共用的 `src/panfrost/present_kit/pan_present_kit.c`（接口 `pan_present_kit.h`），D3D12 用户态驱动的 Blt 呈现用同一份（[D3D12 的 Blt 呈现](../../../d3d12/present/flip-present/design.md#blt-呈现)）。本前端一侧的设备分配、上载与登记在 `PresentKit.cpp`，接口在同目录的 `PresentKit.h`。
 - 这两份文件只在 panfrost 档进 `libd3d10umd`。软件档（softpipe）不编它们，DLL 的组成与没有拷贝程序时相同。
 
 ### 编译
@@ -250,7 +250,7 @@
 7. 等端点记分板槽 2。
 8. 把拷出的像素从 GPU 缓存写回内存：`JOB_SIZE_X` 写 0 当 `flush_id`（0 表示无条件），`FLUSH_CACHE2` 的 L2 与 LS 缓存都 `CLEAN`、其它缓存不动，在装载槽 0 上发信号；等槽 0，回到内核 `CALL` 之后。
 
-- 指令序列放在 `src/panfrost/lib/kmod/pan_present_kit_cs.h`，`pan_present_kit.c` 的 `pan_present_kit_layout` 只填参数、调 `PresentKitCsBuild`，单测与两个前端用同一份代码。每段模板流 18 条指令、144 字节，三段只差 `SPD_0`、`TSD_0` 两条。
+- 指令序列放在 `src/panfrost/present_kit/pan_present_kit_cs.h`，`pan_present_kit.c` 的 `pan_present_kit_layout` 只填参数、调 `PresentKitCsBuild`，单测与两个前端用同一份代码。每段模板流 18 条指令、144 字节，三段只差 `SPD_0`、`TSD_0` 两条。
 
 三段模板流各写什么：
 
@@ -345,18 +345,18 @@
 | 转换变体连参数块偏移 32～44 的工作组数字段一起读 | FAU 从参数块地址起整块载入，编译器只推读过的字；不读中间的字会留空档，偏移 48 映到错的 FAU 槽。组号同时再判一次，防硬件多起组 | 只读偏移 48 的字节序 | `pan_present_kit_nir.h` |
 | 三个变体仍放同一段分配，一页扩成四页 | 三个变体的地址只差固定偏移；板上实测两段代码 1024+1152 B、转换变体 3328 B，加描述符与三段模板流约 6.3 KB，一页放不下 | 保持一页（放不下，整套建不成）；每个变体各申请一段 | `pan_present_kit.h` 的 `PAN_PRESENT_KIT_ALLOC_BYTES` |
 | 登记用第 2 版，转换流只登长度 | 载荷钉在 48 字节，地址由内核按 `SwapVa + align64(SwapSize)` 派生，与用户态排版一致；老内核拒第 2 版时整进程退回，不出错画面 | 保持第 1 版（收不了 10 位源）；按源格式复用交换流字段（一个上下文服务不了两种窗口） | `pan_present_kit.c` 的 `pan_present_kit_fill_reg`、`driver/rk3588gpu_uapi.h` |
-| 拷贝程序的编译、排版与登记载荷放在两个前端共用的 C 文件里 | D3D12 用户态驱动的 Blt 呈现要同一套程序；一份代码两处用，不各写一份；C 文件直接调 panfrost 的 C 接口，不必另声明符号 | 在 D3D12 一侧再写一份；保留 C++ 里的 asm 标签声明 | `src/panfrost/lib/kmod/pan_present_kit.c` |
+| 拷贝程序的编译、排版与登记载荷放在两个前端共用的 C 文件里 | D3D12 用户态驱动的 Blt 呈现要同一套程序；一份代码两处用，不各写一份；C 文件直接调 panfrost 的 C 接口，不必另声明符号 | 在 D3D12 一侧再写一份；保留 C++ 里的 asm 标签声明 | `src/panfrost/present_kit/pan_present_kit.c` |
 | 模板流结尾写回 GPU 缓存再返回 | 目的是系统要用 CPU 读的暂存表面，内核报完成时像素必须已在内存里；写回放在用户态的模板流里，同 panfrost、panvk 每批末尾的做法，内核与登记格式不变 | 内核在 `CALL` 之后补一条写回（要改内核写的命令流）；环序言在每个作业末尾写回（所有作业多一次写回） | `pan_present_kit_cs.h`、`driver/jobseq.c` |
 
 ## 没实现
 
 | 项 | 现状 | 依据 |
 |---|---|---|
-| 没登记的普通上下文上的 Blt | 回 `STATUS_NOT_SUPPORTED`，原因记为 `blt/fill on a non-null context`；已登记的上下文采用 GPU 拷贝，空上下文（开机与 GDI 路径）由 CPU 在之后的空提交里完成 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 没登记的普通上下文上的 Blt | 回 `STATUS_NOT_SUPPORTED`，原因记为 `blt/fill on a non-null context`；已登记的上下文采用 GPU 拷贝，空上下文（开机与 GDI 路径）由 CPU 在之后的空提交里完成 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 10 位源走转换模板的板上验证 | 8 位两族已在板上通过（256 与 1080p 各 120 帧）；10 位源走转换模板的那条未上板 | `[推断]` |
 | 多采样解析 | `_Blt` 对多采样的源或目的返回不支持。上游注释写着要解析，实现里没有 | `DxgiFns.cpp` 的 `_Blt` |
-| 旋转 | 非恒等旋转返回不支持；屏幕旋转由系统合成完成 | `DxgiFns.cpp` 的 `_Blt`、`driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 旋转 | 非恒等旋转返回不支持；屏幕旋转由系统合成完成 | `DxgiFns.cpp` 的 `_Blt`、`driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 深度、模板与压缩格式的 blit | 返回不支持 | `DxgiFns.cpp` 的 `_Blt` |
-| 没有窗口的 Blt 帧 | 没窗口又不是共享面时回 `DXGI_DDI_ERR_UNSUPPORTED`，帧不显示。上下文不透明、BitBlt 模型帧的 GPU 交帧条件不满足（关闭开关关着、格式不接、拷贝程序没建好）时同样回这个错，不改交 `pfnPresentCb`：没有登记的上下文上，内核对 Blt 类呈现回 `STATUS_NOT_SUPPORTED`。多重采样的后备缓冲不再落这里，改走解析路线（"D3D-PRES-BLT-MSAA 多重采样的后备缓冲"一节） | `UmdPolicy.h` 的 `DecideGdiMiss`、`driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 没有窗口的 Blt 帧 | 没窗口又不是共享面时回 `DXGI_DDI_ERR_UNSUPPORTED`，帧不显示。上下文不透明、BitBlt 模型帧的 GPU 交帧条件不满足（关闭开关关着、格式不接、拷贝程序没建好）时同样回这个错，不改交 `pfnPresentCb`：没有登记的上下文上，内核对 Blt 类呈现回 `STATUS_NOT_SUPPORTED`。多重采样的后备缓冲不再落这里，改走解析路线（"D3D-PRES-BLT-MSAA 多重采样的后备缓冲"一节） | `UmdPolicy.h` 的 `DecideGdiMiss`、`driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 有目的资源的帧交帧 | `hDst` 非零时 GPU 拷到目的后不交 `pfnPresentCb`，与上下文形态无关；2.6 档下 dwm 日志里的 `Present` 帧都是 `hDst=0`（开发板实测） | `DxgiFns.cpp` 的 `_Present` |
 | 软件档的 GPU 拷贝 | 软件档不编拷贝程序，Blt 帧照旧由 CPU 读回后用 GDI 画 | `meson.build` |

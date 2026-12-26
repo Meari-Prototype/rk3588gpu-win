@@ -3,10 +3,14 @@ id: VK-GTS-TESS
 title: 细分模拟
 paths:
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
   - mesa:src/panfrost/vulkan/panvk_cmd_tess_params.h
   - mesa:src/panfrost/vulkan/panvk_cmd_tess_indirect.h
   - mesa:src/panfrost/vulkan/panvk_tess.h
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/libpan/tessellation.cl
   - mesa/tests/vkgeom/vkgeom.c
 ---

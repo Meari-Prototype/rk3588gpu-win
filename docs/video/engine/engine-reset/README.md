@@ -3,10 +3,14 @@ id: VID-ENG-RST
 title: 超时与单引擎复位
 paths:
   - driver/video_calc.h
+  - driver/video_rst_calc.h
   - driver/vdec.c
+  - driver/vid_reset.c
   - driver/video_hw.c
   - driver/video_venc_hw.c
   - driver/ddi.c
+  - driver/ddi_tdr.c
+  - driver/report.c
   - driver/reset.c
   - driver/video.h
 ---
@@ -36,13 +40,13 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 超时判定、复位计划、动作清单与"复位期间不收作业" | `driver/video_calc.h`，纯函数 |
-| 定时器、DPC 与工作项的初始化与释放 | `driver/vdec.c` 的 `RkgVidRstInit`、`RkgVidRstDone`；调用点在上电链的末步与下电链的第 1 步之前（`driver/video_hw.c`） |
-| 复位的执行 | `driver/vdec.c` 的 `RkgVidRecoverEngine`、`RkgVidTdrReset`、`RkgVidTdrRestart`、`RkgVidSlowReset` |
-| 编码核失败作业的同步软复位 | 判定 `driver/video_calc.h` 的 `RkgVidFailSoftRst`，收尾动作 `RkgVidFailEnd`；调用 `driver/vdec.c` 的 `vidJobDpcRun`；入口 `driver/video_venc_hw.c` 的 `RkgVidVencFailSoftReset`、`RkgVidVenc1FailSoftReset`，残留状态位的丢弃 `RkgVidVencFailPendDrop`、`RkgVidVenc1FailPendDrop` |
+| 超时判定、复位计划、动作清单与"复位期间不收作业" | `driver/video_rst_calc.h`（经伞头 `driver/video_calc.h` 包含），纯函数 |
+| 定时器、DPC 与工作项的初始化与释放 | `driver/vid_reset.c` 的 `RkgVidRstInit`、`RkgVidRstDone`；调用点在上电链的末步与下电链的第 1 步之前（`driver/video_hw.c`） |
+| 复位的执行 | `driver/vid_reset.c` 的 `RkgVidRecoverEngine`、`RkgVidTdrReset`、`RkgVidTdrRestart`、`RkgVidSlowReset` |
+| 编码核失败作业的同步软复位 | 判定 `driver/video_rst_calc.h` 的 `RkgVidFailSoftRst`，收尾动作 `RkgVidFailEnd`；调用 `driver/vdec.c` 的 `vidJobDpcRun`；入口 `driver/video_venc_hw.c` 的 `RkgVidVencFailSoftReset`、`RkgVidVenc1FailSoftReset`，残留状态位的丢弃 `RkgVidVencFailPendDrop`、`RkgVidVenc1FailPendDrop` |
 | 复位之后补写两组的 `INT_MASK` | `driver/video_hw.c` 的 `RkgVidIrqMaskOn` |
-| 页错误的上报 | `driver/vdec.c` 的 `vidPfReport`（载荷交给 `driver/ddi.c` 的每节点上报器 `RkgReportPageFaulted`） |
-| `ResetEngine` 的分流 | `driver/ddi.c` 的 `RkgErRunReset`，加一处调用 |
+| 页错误的上报 | `driver/vid_reset.c` 的 `vidPfReport`（载荷交给 `driver/report.c` 的每节点上报器 `RkgReportPageFaulted`） |
+| `ResetEngine` 的分流 | `driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`（`RkgErResetVideoNode`），加一处调用 |
 | 整卡复位时清队列 | `driver/ddi.c` 的 `RkgDxgkResetFromTimeout`、`RkgDxgkRestartFromTimeout`；慢复位的 `driver/reset.c` 的 `RkgResetRun` |
 | `QueryEngineStatus` 的回答 | `driver/ddi.c`，取值见[节点与上下文的接口](../nodes/reference.md) |
 | 定时器、DPC、工作项与计数 | `GPU_VIDEO`（`driver/video.h`） |

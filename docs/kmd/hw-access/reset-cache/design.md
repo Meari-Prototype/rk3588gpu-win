@@ -89,7 +89,7 @@ GPU 内部硬复位与软复位走同一个函数，只换命令字。`GpuOpRese
 - 命令字的三个字段是 L2、LSC、其它缓存：前两者做 clean+invalidate，其它缓存（只读的 L1 缓存）不动。
 - 不失效其它缓存与 panthor 主线相同。上游的理由：失效其它缓存会扰乱硬件按刷新号省去重复刷新的逻辑；TLB 失效已防止读到别的上下文的数据，只读缓存也不会把脏数据写回已还给系统的页，失效它没有必要 [参考: ext-src/zink-fault-upstream-20261130/linux-b1bbfb6c0245.patch] [参考: ext-src/linux-mainline-panthor/drivers/gpu/drm/panthor/panthor_mmu.c:651、1837]。
 - 释放固件段之前必须先清缓存：AS0 还指着驱动内存，L2 里可能有 MCU 写过的脏行。
-- 清缓存只有一份实现：`driver/vm.c` 的 `GpuDevFlushCaches`，持 `Dev->FlushLock`，与 panthor 用 `cache_flush_lock` 串行化相同 [参考: linux/panthor/panthor_gpu.c:329-375]。超时写一行 `E`，返回 `STATUS_DEVICE_HARDWARE_ERROR`。
+- 清缓存只有一份实现：`driver/hw.c` 的 `GpuDevFlushCaches`，持 `Dev->FlushLock`，与 panthor 用 `cache_flush_lock` 串行化相同 [参考: linux/panthor/panthor_gpu.c:329-375]。超时写一行 `E`，返回 `STATUS_DEVICE_HARDWARE_ERROR`。
 - 两个包装决定失败后的处理：`GpuFlushCaches`（固件启停与拆除）成功时另写一行 `I`，失败只返回；`RkgFlushCaches`（引擎运行时，AS 停用与区域解锁）失败时请求一次复位。
 - 软复位 `GpuGpuReset` 持同一把 `Dev->FlushLock`：复位不在清缓存的等待中途发出，二者不互相清掉完成位。IRQ_TEST 的 GPU 路取这把锁后改屏蔽、调同一份序列 `GpuDevFlushCachesLocked`、恢复屏蔽，再放锁，不在锁外动这一位。
 - 软复位成功后清除 MMU 无响应的标记（见[地址空间 › AS0 启停](../../firmware/address-space/design.md#KMD-FW-AS-AS0%20AS0%20启停与查询)）。

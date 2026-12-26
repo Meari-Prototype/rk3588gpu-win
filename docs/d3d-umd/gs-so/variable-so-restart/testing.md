@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-离线编译测试 `d3d10umd_shader_test`（`src/gallium/frontends/d3d10umd/ShaderTGSI_test.c`）默认把几何着色器送进 poly 拆分并编译各段，覆盖 count 着色器与 rast。14 个真实几何着色器与 11 个探针几何着色器全部编译通过，输出行是 `replay gs14: ok=14 bad=0 total=14` 与 `replay gsprobe: ok=11 bad=0 total=11`。顶点着色器的软件变体由 `--vs-sw` 覆盖，见[带索引、实例化与 DrawAuto](../indexed-instanced/testing.md)（`D3D-GSSO-INST`）。
+离线编译测试 `d3d10umd_shader_test`（`src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c`）默认把几何着色器送进 poly 拆分并编译各段，覆盖 count 着色器与 rast。14 个真实几何着色器与 11 个探针几何着色器全部编译通过，输出行是 `replay gs14: ok=14 bad=0 total=14` 与 `replay gsprobe: ok=11 bad=0 total=11`。顶点着色器的软件变体由 `--vs-sw` 覆盖，见[带索引、实例化与 DrawAuto](../indexed-instanced/testing.md)（`D3D-GSSO-INST`）。
 
 ## 开发板测试
 

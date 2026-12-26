@@ -15,7 +15,7 @@
     # 固件已经确认也当没确认（group.c 的 RkgSuspAckDropArmed），请求到中途抢占的 900 ms 上限后升级成终止，先写
     # “suspend stuck”的现场（停设备时那一类现场），再走整卡复位里的软复位失败（同一个开关值 1 的那一条）。
     # EngineReset = 0 让挂死升级整卡复位，HwSch = 0 强制软件调度、挂死走 ResetEngine 这一路（硬件调度的 ResetHwEngine
-    # 与它共用复位核心 ddi.c 的 RkgErRunReset，同样读 EngineReset、为 0 时回失败升级整卡复位）。
+    # 与它共用复位核心 engreset.c 的 RkgEngineResetRun，同样读 EngineReset、为 0 时回失败升级整卡复位）。
     # 组首写三个开关并重启 GPU 设备，组末由运行器恢复原值并重启；切片末尾另有一整板重启：升级与复位若在总线空闲闸门
     # 不过时进了 BROKEN，这一次开机不再跑同批其它切片，重启把开发板交回干净状态。
     # 开关只对「设定之后的那一次设备启动」生效（一次失败变成每次开机都蓝屏的由来）：本次开机的第一次 StartDevice 读到残留值

@@ -2,9 +2,9 @@
 id: D11-UAV-VIEW
 title: 视图对象
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavViewPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavViewPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavViewPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavViewPolicy_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
 ---
 # 视图对象
@@ -89,9 +89,9 @@ CreateUnorderedAccessView #1: REJECT fmt=UNKNOWN(0) dim=TEXTURE2D(3) mip=0 first
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Uav.cpp` | 三个入口：私有区大小、建、删；计数缓冲分配；拒绝日志 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UavViewPolicy.h` | 纯逻辑：维度、缓冲标志、元素范围、切片判定 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UavViewPolicy_test.cpp` | 上者的 PC 单测 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Uav.cpp` | 三个入口：私有区大小、建、删；计数缓冲分配；拒绝日志 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/UavViewPolicy.h` | 纯逻辑：维度、缓冲标志、元素范围、切片判定 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/UavViewPolicy_test.cpp` | 上者的 PC 单测 |
 | `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/State.h` | `UnorderedAccessView` 结构与 `CastUnorderedAccessView` |
 
 ## 测试

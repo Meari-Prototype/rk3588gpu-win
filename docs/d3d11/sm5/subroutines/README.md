@@ -3,7 +3,7 @@ id: D11-SM5-SUBR
 title: 子程序
 paths:
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
 ---
 # 子程序
@@ -71,7 +71,7 @@ D3D 的子程序与主程序体共用同一份寄存器：`r#`、`o#` 与 `aL` �
 | 文件 | 内容 |
 |---|---|
 | `mesa/src/mesa-26.0.8/src/gallium/auxiliary/nir/tgsi_to_nir.c` | 标号与调用的预扫描（`ttn_scan_subroutines`）、查环（`ttn_subs_recursive`）、进出的构建器切换、`CAL` 的 `nir_call`、寄存器变量的声明与读写、内联 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderSM5_test.c` | 本模块的用例：手写的 `label`、`call`、`callc`（两种条件）与嵌套调用字节码，子程序里写 `r#` 与 `o#`，递归，未定义标号 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c` | 本模块的用例：手写的 `label`、`call`、`callc`（两种条件）与嵌套调用字节码，子程序里写 `r#` 与 `o#`，递归，未定义标号 |
 | `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI.c` | `label`、`call`、`callc` 的 TGSI 生成，末尾把 `CAL` 的 Label 修补到 `BGNSUB` 的指令号（已有） |
 
 ## 依赖

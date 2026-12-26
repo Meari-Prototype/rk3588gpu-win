@@ -5,8 +5,8 @@ paths:
   - mesa:src/rockchip/vcore/VideoDecoderState.h
   - mesa:src/rockchip/vcore/VideoAv1State.h
   - mesa:src/rockchip/vcore/VideoDecoderState_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoDecoder.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoSubmit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoDecoder.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoSubmit.cpp
   - mesa:src/rockchip/vcore/VideoVp9State.h
   - mesa:src/rockchip/vcore/VideoVp9State_test.cpp
   - mesa:src/rockchip/vcore/VideoHevcState.h
@@ -14,6 +14,11 @@ paths:
   - mesa:src/rockchip/vcore/VideoAv1State_test.cpp
   - mesa:src/rockchip/vcore/vcore_decode.h
   - mesa:src/rockchip/vcore/vcore_decode.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_endframe.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_h264.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_hevc.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_vp9.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_av1.cpp
 ---
 # 解码器与输出视图
 

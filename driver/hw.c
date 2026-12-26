@@ -1,25 +1,26 @@
-// hw.c：PMU/CRU 常开域映射、P0 快照、前置检查、驱动侧上/下电序列，单入口 ISR/DPC，等待与轮询，RESET/L2/IRQ_TEST。
-// 文档：KMD-HW-IRQ、KMD-HW-PWR、KMD-PWR-CLK、KMD-PWR-DVFS、KMD-PWR-THERM
+// hw.c：PMU/CRU 常开域映射、P0 快照、前置检查、驱动侧上/下电序列与 BROKEN 态（GpuEnterBroken），单入口 ISR/DPC，等待与轮询，
+//   清缓存（GpuDevFlushCaches）/L2/IRQ_TEST。
+// 文档：KMD-HW-IRQ、KMD-HW-PWR、KMD-PWR-CLK、KMD-PWR-DVFS、KMD-PWR-THERM、KMD-LC-START
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
 // PMU/CRU 是常开域，任何时候可读。
 // 规则：任何读 GPU 寄存器（0xFB000000 起）的路径都先过 HwOn（ISR）或由持 CtlLock 的操作在 HwOn 期间执行。
 // 中断走 WDDM 的单入口：RkgDxgkInterruptRoutine 固定读 3 个 INT_STAT、用 Interlocked 合并 Pending 后调 DxgkCbQueueDpc；
-// RkgDxgkDpcRoutine 逐路取走 Pending 并调 GpuIrqDpcLine（每路的原有处理），末尾必调 DxgkCbNotifyDpc。DPC 还把引擎态的
-// JOB/MMU 位转给调度线程（RkgEngineOnIrq），因此本文件包含 render.h（它带 rk3588gpu.h）。改 HwOn 经 RkgDxgkSynchronize
+// RkgDxgkDpcRoutine 逐路取走 Pending 并调 GpuIrqDpcLine（每路的原有处理），末尾必调 DxgkCbNotifyDpc。DPC 把引擎态的
+// JOB/MMU 位经回调表（irq_sink.h 的 RKG_IRQ_SINKS，device.c 登记）转给调度线程；回调显示、视频、调度、固件接口与
+// vop_mmu 一律经这张表，本文件不点名调上层（引擎态经 wddmif.h 带的 render.h 读）。改 HwOn 经 RkgDxgkSynchronize
 // （DxgkCbSynchronizeExecution 的包装）与 ISR 互斥；GpuArmWait 与 GpuSeen 用 Interlocked，DPC 取位不依赖同步例程。
-// 中断资源：GpuIrqInitLines 在 AddDevice 定死三路基址，GpuIrqRecordResource 在 StartDevice 只登记翻译后的资源信息。
+// 中断资源：GpuIrqInitLines 在 AddDevice 定死三路基址并登记回调表，GpuIrqRecordResource 在 StartDevice 只登记翻译后的资源信息。
 // P1 按 Parameters\GpuClockMHz 选频（gpuclk.h，缺省 GPLL/2 = 594 MHz）：先关门再改源与分频，750 档启用前核对 CPLL。
 // GpuClockSelect 在 StartDevice 选频，GpuClockLogActual 按 CRU 读返回值记实际频率。
 // GpuOpIrqTest 在 FW_RUNNING 与引擎运行时三路都可用，判据是该路 IsrCount 的增量；MMU 一路触发 AS0 的命令完成位，
 // 不是故障位；三路改屏蔽都在 HwGate 共享下各做一次短的先读后写。
 #include "wddmif.h"                                 // render.h + RKG_DDI_*/RkgDiagCount*/RkgDxgkSynchronize 原型
+#include "irq_sink.h"                               // RKG_IRQ_SINKS：回调显示、视频、调度、固件接口与 vop_mmu 的表（device.c 登记）
 #include "gpuclk.h"                                 // GpuClockMHz 选频表、PLL 解码、CPLL 核对、源/分频写入顺序（纯逻辑）
-#include "dispout.h"                                // RkgDispIsr/RkgDispDpc（显示中断分支）
 #include "etw.h"                                    // MMU 故障事件（RkgEtwMmuFault，DPC 里调）
 #include "pfscene.h"                                // 页错误状态字的解码（RkgPfsFaultDecode，纯函数，DPC 里可调）
-#include "vopmmu.h"                                 // RkgVopMmuNoteGpuPower：GPU 断电/上电那一刻两组 vop_mmu 的读数（只读）
 
 static const char *GpuIrqName[RK3588GPU_IRQ_COUNT] = { "job", "mmu", "gpu" };
 
@@ -547,7 +548,7 @@ GpuPowerSeqOff (PGPU_DEVICE Dev)
   if ((GpuPmuRd(Dev, PMU_BISR_STATUS4) & PMU_GPU_REPAIR_BIT) != 0) {
     // 诊断（只读）：电源域还开着时记下两组 vop_mmu 的 STATUS 与出错 IOVA，交回记录据此写出
     //   "交回之前 GPU 断电时有没有组带着页错误"。不改下面的序列。
-    RkgVopMmuNoteGpuPower(0u);
+    Dev->IrqSinks->GpuPowerNote(0u);
     GpuPmuWr(Dev, PMU_BUS_IDLE_SFTCON0, PMU_IDLE_REQUEST);
     St = GpuPollReg(&Dev->Pmu[PMU_BUS_IDLE_ACK0 / 4], PMU_GPU_BIT, PMU_GPU_BIT, PMU_TIMEOUT_US, FALSE, &Last, &Polls);
     GpuLog(NT_SUCCESS(St) ? 'I' : 'E', "power off: idle request 10c<-%08x, ack 118=%08x after %u polls %s",
@@ -708,17 +709,18 @@ GpuPowerSeqOn (PGPU_DEVICE Dev)
     (VOID)GpuPowerSeqOff(Dev);
     return STATUS_IO_TIMEOUT;
   }
-  RkgVopMmuNoteGpuPower(1u);                         // 诊断（只读）：GPU 总线接回那一刻两组 vop_mmu 的读数
+  Dev->IrqSinks->GpuPowerNote(1u);                   // 诊断（只读）：GPU 总线接回那一刻两组 vop_mmu 的读数
   return STATUS_SUCCESS;
 }
 
 // ---- 中断资源与单入口 ISR ----------------------------------------------------------------------------------------------
 
 // AddDevice 就把三路基址定死（job、mmu、gpu）：
-// 单入口 ISR 固定按这个顺序读，不依赖 dxgkrnl 连上几路、按什么顺序连
+// 单入口 ISR 固定按这个顺序读，不依赖 dxgkrnl 连上几路、按什么顺序连。同时登记回调上层的表（device.c 的 kRkgIrqSinks），
+// 早于设备上下文交给 dxgkrnl，设备生命期内不变
 _Use_decl_annotations_
 VOID
-GpuIrqInitLines (PGPU_DEVICE Dev)
+GpuIrqInitLines (PGPU_DEVICE Dev, const RKG_IRQ_SINKS *Sinks)
 {
   static const ULONG Base[RK3588GPU_IRQ_COUNT] = { JOB_INT_BASE, MMU_INT_BASE, GPU_INT_BASE };   // job、mmu、gpu
   ULONG              i;
@@ -729,6 +731,7 @@ GpuIrqInitLines (PGPU_DEVICE Dev)
     Dev->Irq[i].Seen = 0;
     Dev->Irq[i].Info.Mask = 0;
   }
+  Dev->IrqSinks = Sinks;
 }
 
 // StartDevice 解析翻译后资源表时按 _CRS 顺序（job、mmu、gpu）登记。WDDM 下中断由
@@ -761,52 +764,24 @@ RkgDxgkInterruptRoutine (IN_CONST_PVOID MiniportDeviceContext, IN_ULONG MessageN
   ULONG       Any = 0;
   ULONG       i;
   ULONG64     Qpc;
-  BOOLEAN     DispIrq;
-  BOOLEAN     VidIrq;
-  BOOLEAN     Av1Irq;
-  BOOLEAN     VencIrq;
-  BOOLEAN     Venc1Irq;
-  BOOLEAN     Dec1Irq;
-  BOOLEAN     V121Irq;
-  BOOLEAN     JpgdIrq;
-  BOOLEAN     JpegeIrq;
-  BOOLEAN     Rga0Irq;
-  BOOLEAN     Rga1Irq;
-  BOOLEAN     IepIrq;
-  BOOLEAN     OtherIrq;                              // 显示或视频的任一分支已认领本次中断
+  const RKG_IRQ_SINKS *S = Dev->IrqSinks;            // AddDevice 登记，之后不变：无锁读
+  BOOLEAN     OtherIrq;                              // 显示或视频的任一域已认领本次中断
 
   RkgDiagCountDdi(Dev, RKG_DDI_INTERRUPT_ROUTINE);
-  // 显示中断必须在 HwOn 判断之前认领。VOP2 与 GPU 不同电源域，GPU 断电时 VOP2 中断仍会来；
-  // 放到 HwOn 之后会被当成"断电时的中断"丢掉。RkgDispIsr 只读 STATUS、清自己的源、计数、QueueDpc；
-  // 没有显示上下文时立即返回 FALSE，缺省路径与起点相同。
-  DispIrq = RkgDispIsr(Dev);
-  // 视频的二十七路中断（vdec0 与它的 IOMMU 两路、AV1 解码器与它的 VSI 两路、编码核 0 与它的两组 IOMMU 三路、编码核 1
-  // 与它的两组 IOMMU 三路、vdec1 与它的 IOMMU 两路、VDPU121 与它的 IOMMU 两路、rkjpegd 与它的 IOMMU 两路、VEPU121
-  // 四核各一路与各自 IOMMU 一路的八路、RGA3 两核各一路的两路、IEP2 与它的 IOMMU 共用的一路）与显示分支
-  // 同一位置：视频与 GPU 也不在同一个电源域。
-  // RkgVidIsr 在"视频在运行"为假时立即返回 FALSE、不读视频寄存器；随后 RkgVidAv1Isr 在"AV1 在运行"为假时同样立即
-  // 返回 FALSE、不读 AV1 与 VSI 的寄存器；RkgVidVencIsr 在"编码在运行"为假时同样立即返回 FALSE、不读编码核 0 与
-  // 它的 IOMMU 组窗口；RkgVidVenc1Isr 在"编码核 1 在运行"为假时同样立即返回 FALSE、不读核 1 的两块窗口；随后
-  // RkgVidVdec1Isr 在"vdec1 在运行"为假时同样立即返回 FALSE、不读 vdec1 窗口，RkgVidV121Isr 在"VDPU121 在运行"
-  // 为假时、RkgVidJpgdIsr 在"rkjpegd 在运行"为假时同样立即返回 FALSE、不读各自的窗口；RkgVidJpegeIsr 按核循环，
-  // 只读"在运行"为真的那一核的窗口；RkgVidRga3Isr 按中断索引 24、25 各调一次（核 0、核 1），本核"在运行"为假时
-  // 同样立即返回 FALSE、不读它的窗口；RkgVidIep2Isr 在"IEP2 在运行"为假时同样立即返回 FALSE、不读 IEP2 的窗口与它的
-  // IOMMU。认领的分支
-  // 已经清源、记位并排了 DPC。理由见 docs\video\platform\interrupts\design.md。
-  VidIrq = RkgVidIsr(Dev);
-  Av1Irq = RkgVidAv1Isr(Dev);
-  VencIrq = RkgVidVencIsr(Dev);
-  Venc1Irq = RkgVidVenc1Isr(Dev);
-  Dec1Irq = RkgVidVdec1Isr(Dev);
-  V121Irq = RkgVidV121Isr(Dev);
-  JpgdIrq = RkgVidJpgdIsr(Dev);
-  JpegeIrq = RkgVidJpegeIsr(Dev);
-  Rga0Irq = RkgVidRga3Isr(Dev, 0u);     // 索引 24：核 0 与它的 IOMMU
-  Rga1Irq = RkgVidRga3Isr(Dev, 1u);     // 索引 25：核 1 与它的 IOMMU
-  IepIrq = RkgVidIep2Isr(Dev);          // 索引 26：IEP2 与它的 IOMMU（一路两个来源）
-  // 上面各分支的认领合成一个量，下面两处"GPU 三路没有位"的返回用同一个判断：新增分支只改这一行，两处不会不一致。
-  OtherIrq = (BOOLEAN)(DispIrq || VidIrq || Av1Irq || VencIrq || Venc1Irq || Dec1Irq || V121Irq || JpgdIrq || JpegeIrq ||
-                       Rga0Irq || Rga1Irq || IepIrq);
+  // 显示与视频两个域（与 GPU 不同电源域）按回调表 Domain[] 的次序（irq_sink.h，device.c 的 kRkgIrqSinks：显示排第一、
+  // 视频第二）在 HwOn 判断之前认领。VOP2 与 GPU 不同电源域，GPU 断电时 VOP2 中断仍会来；放到 HwOn 之后会被当成
+  // "断电时的中断"丢掉。显示一项（dispout_irq.c 的 RkgDispIsr）只读 STATUS、清自己的源、计数、QueueDpc，没有显示
+  // 上下文时立即返回 FALSE。视频的二十七路中断与显示同一位置：视频与 GPU 也不在同一个电源域，视频一项（video_hw.c 的
+  // RkgVidIsrAll）按 RkgVidIsrOrder 依次调各单元，每个都调、不短路，"在运行"为假的单元不读自己的窗口；次序与理由
+  // 写在那张表旁边（docs\video\platform\interrupts\design.md）。认领的域已经清源、记位并排了 DPC。
+  // 每个域都先调完再合成一个量，下面两处"GPU 三路没有位"的返回用同一个判断，两处不会不一致。新增与 GPU 不同电源域
+  // 的域只改 device.c 的表，新增视频单元只改 video_hw.c 的次序表与该单元的描述，本函数不动。
+  OtherIrq = FALSE;
+  for (i = 0; i < RKG_IRQ_SINK_COUNT; i++) {         // 表的次序 = 认领次序；每个域都调、不短路（各自清自己的电平源）
+    if (S->Domain[i].Isr(Dev)) {
+      OtherIrq = TRUE;
+    }
+  }
   // 断电（或 BROKEN）时绝不读 GPU 寄存器：会挂总线 / SError
   if (!Dev->HwOn) {
     if (OtherIrq) {
@@ -908,10 +883,10 @@ GpuIrqDpcLine (PGPU_DEVICE Dev, ULONG Index, ULONG Bits)
 {
   BOOLEAN     Eng;
 
-  // 合并 Seen 之后把引擎态的 JOB 位（CSG + GLOBAL）、MMU 的 AS 故障位转给调度线程
-  // （engine.c RkgEngineOnIrq：只在 EvtLock 下记位 + KeSetEvent，DISPATCH 可调；引擎 OFF 时返回 FALSE、什么都不做）。
+  // 合并 Seen 之后把引擎态的 JOB 位（CSG + GLOBAL）、MMU 的 AS 故障位转给调度线程（表的 EngineLine，即 engine.c
+  // RkgEngineOnIrq：只在 EvtLock 下记位 + KeSetEvent，DISPATCH 可调；引擎 OFF 时返回 FALSE、什么都不做）。
   // GLB_IDLE 应答、GPU_FAULT 等日志仍由下面第 0 段原样处理。
-  Eng = RkgEngineOnIrq(Dev, Index, Bits);
+  Eng = Dev->IrqSinks->EngineLine(Dev, Index, Bits);
   if (RkgEng(Dev)->State == RKGPU_ENGINE_OFF || GpuIrqLogAllow()) {
     GpuLog('D', "irq %s 0x%08x", GpuIrqName[Index], Bits);
   }
@@ -930,7 +905,7 @@ GpuIrqDpcLine (PGPU_DEVICE Dev, ULONG Index, ULONG Bits)
       break;
     case RK3588GPU_IRQ_JOB:
       if (Bits & JOB_INT_GLOBAL_IF) {
-        GpuIfaceGlbEvents(Dev);                      // GLB_IDLE 应答
+        Dev->IrqSinks->GlbEvents(Dev);               // GLB_IDLE 应答（表的 GlbEvents：iface.c GpuIfaceGlbEvents）
       }
       if ((Bits & ~JOB_INT_GLOBAL_IF) && !Eng) {   // 引擎已接收的 CSG 位是正常事件，不报"第 0 段不该有"
         // 引擎不在 READY（!Eng 即 OFF），而且本次加载里启动过（Generation 不为 0）
@@ -978,32 +953,12 @@ RkgDxgkDpcRoutine (IN_CONST_PVOID MiniportDeviceContext)
   if (Any != 0) {
     KeSetEvent(&Dev->IrqEvent, IO_NO_INCREMENT, FALSE);
   }
-  // 显示源待报的垂直同步并入本次 DPC；RkgDispDpc 只上报、不写日志（每个 VSYNC 都走）。
-  RkgDispDpc(Dev);
-  // 视频的两路中断：解码并按原因写日志与计数（同一原因只写第一次，之后只计数）。
-  // 作业的完成判定与下一个作业的启动在 vdec.c 的 RkgVidJobDpc 里，排在前面：它取走 0x380 的待处理位、判定作业，
-  // 并把读数放进 VidJobTakeVdec0；下面这一行只计那个字段（一份位只判一次、只计一次）。
-  RkgVidJobDpc(Dev);
-  RkgVidDpc(Dev);
-  // AV1 的两路中断：解码并按原因写日志与计数（同一原因只写第一次，之后只计数），再把同一份位交给引擎 1 的判定
-  // （RkgVidAv1JobDpc：完成判定、上报与下一个作业的启动）；vdec0 的两个分支不动。
-  RkgVidAv1Dpc(Dev);
-  // 编码核 0 的三路中断：解码 0x02C 与两组 INT_STATUS 并按原因写日志与计数（同一原因只写第一次，之后只计数），
-  // 再把同一份读数交给引擎 2 的完成判定（vdec.c 的 RkgVidVencJobDpc）
-  RkgVidVencDpc(Dev);
-  // 编码核 1 的三路中断：解码 0x02C 与两组 INT_STATUS 并按原因写日志与计数（同一原因只写第一次，之后只计数），
-  //   再把同一份读数交给引擎 4 的完成判定（vdec.c 的 RkgVidVenc1JobDpc）
-  RkgVidVenc1Dpc(Dev);
-  // vdec1 的两路中断没有单独的一行：上面的 RkgVidJobDpc 是它们待处理位唯一的取走者（判定、计数与日志都在那里）
-  // VDPU121 的两路中断：解码 0x4DC 与一组 INT_STATUS 并按原因写日志与计数（同一原因只写第一次）。VDPU121 还没有
-  //   接入引擎，这一份位只计数；接入之后由引擎的完成判定先取走
-  RkgVidV121Dpc(Dev);
-  // rkjpegd 的两路中断：0x004 与一组 INT_STATUS 的待处理位由上面的 RkgVidJobDpc 末尾（vidJpgdJobDpc）取走、交引擎 6
-  //   的完成判定并交接计数；这一行只计交接过来的那一份（同一原因只写第一次）
-  RkgVidJpgdDpc(Dev);
-  // VEPU121 四核的八路中断：每核 0x1B4 与一组 INT_STATUS 的待处理位由上面的 RkgVidJobDpc 末尾（vidJpegeJobDpc）取走、
-  //   交引擎 7～10 各自的完成判定并交接计数；这一行只计交接过来的那一份（同一原因只写第一次）
-  RkgVidJpegeDpc(Dev);
+  // 两个域按回调表 Domain[] 的次序（与 ISR 同序）处理：显示源待报的垂直同步并入本次 DPC（dispout_irq.c 的 RkgDispDpc
+  // 只上报、不写日志，每个 VSYNC 都走）；视频的作业判定（RkgVidJobDpc 排第一）与各单元的 DPC（video_hw.c 的
+  // RkgVidDpcAll，次序见 RkgVidDpcOrder）。
+  for (i = 0; i < RKG_IRQ_SINK_COUNT; i++) {
+    Dev->IrqSinks->Domain[i].Dpc(Dev);
+  }
   Dev->Iface.DxgkCbNotifyDpc(Dev->DxgkDeviceHandle);
 }
 
@@ -1051,6 +1006,28 @@ GpuSetMasks (PGPU_DEVICE Dev, ULONG GpuMask, ULONG MmuMask, ULONG JobMask)
   GpuSetMask(Dev, RK3588GPU_IRQ_GPU, GpuMask);
   GpuSetMask(Dev, RK3588GPU_IRQ_MMU, MmuMask);
   GpuSetMask(Dev, RK3588GPU_IRQ_JOB, JobMask);
+}
+
+// 拆除失败：内存故意不释放，不再访问 GPU 寄存器，电源域不动；只能重启
+_Use_decl_annotations_
+VOID
+GpuEnterBroken (PGPU_DEVICE Dev, PCSTR Why)
+{
+  GpuLog('E', "BROKEN: %s. Pool kept (cpu=%p pa=%016llx used 0x%x), GPU registers no longer touched, power left as is: "
+         "reboot required", Why, Dev->Pool.Va, Dev->Pool.Pa, Dev->Pool.Used);
+  if (Dev->HwOn) {
+    GpuSetMasks(Dev, 0, 0, 0);                       // 先把三组屏蔽清零，免得 HwOn = FALSE 后电平线没人清
+    GpuWr(Dev, GPU_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
+    GpuWr(Dev, MMU_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
+    GpuWr(Dev, JOB_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
+    GpuSetHwOn(Dev, FALSE);
+  }
+  Dev->IrqSinks->GlbStop(Dev);                       // 表的 GlbStop（iface.c GpuIfaceStop）：之后 DPC 不再访问共享段
+  if (Dev->Pool.Va != NULL) {
+    Dev->Leaked = TRUE;
+  }
+  Dev->HwState = RK3588GPU_HW_BROKEN;
+  GpuLogPersist();
 }
 
 _Use_decl_annotations_
@@ -1379,7 +1356,43 @@ GpuGpuReset (PGPU_DEVICE Dev, ULONG Cmd, ULONG TimeoutMs, BOOLEAN Poll, PULONG B
   return St;
 }
 
-// 清缓存（panthor_gpu.c panthor_gpu_flush_caches()）：实现在 vm.c 的 GpuDevFlushCaches（持 FlushLock，
+// 清缓存的寄存器序列：清掉完成位 → 写 GPU_CMD → 等 CLEAN_CACHES_COMPLETED。调用者持 Dev->FlushLock，持锁期间
+// 不写日志。超时返回 STATUS_IO_TIMEOUT。
+_Use_decl_annotations_
+NTSTATUS
+GpuDevFlushCachesLocked (PGPU_DEVICE Dev)
+{
+  ULONG ByIrq = 0;
+  RkgLockAssertHeld(&Dev->FlushLock);
+
+  GpuArmWait(Dev, RK3588GPU_IRQ_GPU, GPU_IRQ_CLEAN_CACHES_COMPLETED);
+  GpuWr(Dev, GPU_INT_BASE + INT_CLEAR, GPU_IRQ_CLEAN_CACHES_COMPLETED);
+  GpuWr(Dev, GPU_CMD, GPU_FLUSH_CLEAN_INV);
+  return GpuWaitIrq(Dev, RK3588GPU_IRQ_GPU, GPU_IRQ_CLEAN_CACHES_COMPLETED, GPU_TIMEOUT_FLUSH_MS, &ByIrq);
+}
+
+// 清缓存（panthor_gpu.c panthor_gpu_flush_caches(CLEAN|INV, CLEAN|INV, INV)，100 ms）。驱动里唯一的一份：AS0 与
+// 用户 AS 的路径、固件启停与拆除都经它。FlushLock 串行化（panthor 的 cache_flush_lock），软复位 GpuGpuReset 也持同一把锁，
+// 所以清缓存与软复位不会互相清掉对方的完成位。超时写一行 'E'（Who = 调用的模块名），是否请求复位由调用者决定。
+// 调用者保证寄存器可访问（HwOn）；PASSIVE。
+_Use_decl_annotations_
+NTSTATUS
+GpuDevFlushCaches (PGPU_DEVICE Dev, PCSTR Who)
+{
+  NTSTATUS St;
+
+  RkgLockAcquire(&Dev->FlushLock);
+  St = GpuDevFlushCachesLocked(Dev);
+  RkgLockRelease(&Dev->FlushLock);
+  if (!NT_SUCCESS(St)) {
+    GpuLog('E', "%s: flush caches (GPU_CMD %08x) TIMEOUT after %u ms, rawstat %08x status %08x", Who, GPU_FLUSH_CLEAN_INV,
+           GPU_TIMEOUT_FLUSH_MS, GpuRd(Dev, GPU_INT_BASE + INT_RAWSTAT), GpuRd(Dev, GPU_STATUS));
+    return STATUS_DEVICE_HARDWARE_ERROR;             // EIO
+  }
+  return STATUS_SUCCESS;
+}
+
+// 清缓存（panthor_gpu.c panthor_gpu_flush_caches()）：实现就在上面的 GpuDevFlushCaches（持 FlushLock，
 // 超时写 'E'）；固件启停与拆除的调用点在成功时另写一行 'I'。
 _Use_decl_annotations_
 NTSTATUS
@@ -1498,53 +1511,7 @@ GpuDumpState (PGPU_DEVICE Dev, PCSTR Why)
   }
 }
 
-// ---- 操作：RESET / L2_POWER / IRQ_TEST ----------------------------------------------------------------------------------
-
-// RESET：软复位或硬复位整颗 GPU。调用条件：HwState 为 ON 或 FW_LOADED，Type 为 SOFT/HARD，TimeoutMs ≤ 60000
-//   （0 取 GPU_TIMEOUT_RESET_MS）。FW_LOADED 时先清缓存再复位，成功后释放固件内存返回 ON。结果与失败步骤写在
-//   Out->Result（超时 STATUS_IO_TIMEOUT、STEP_RESET），复位后的读数也写回 Out。
-_Use_decl_annotations_
-VOID
-GpuOpReset (PGPU_DEVICE Dev, const RK3588GPU_RESET_IN *In, RK3588GPU_RESET_OUT *Out)
-{
-  ULONG    Timeout = In->TimeoutMs ? In->TimeoutMs : GPU_TIMEOUT_RESET_MS;
-  ULONG    ByIrq = 0;
-  NTSTATUS St;
-
-  if (Dev->HwState != RK3588GPU_HW_ON && Dev->HwState != RK3588GPU_HW_FW_LOADED) {
-    Out->Result.Status = STATUS_INVALID_DEVICE_STATE;
-    Out->Result.Step = RK3588GPU_STEP_STATE;
-    return;
-  }
-  if ((In->Type != RK3588GPU_RESET_SOFT && In->Type != RK3588GPU_RESET_HARD) || Timeout > 60000) {
-    Out->Result.Status = STATUS_INVALID_PARAMETER;
-    Out->Result.Step = RK3588GPU_STEP_STATE;
-    return;
-  }
-
-  if (Dev->HwState == RK3588GPU_HW_FW_LOADED) {
-    // AS0 还指着我们的内存、GPU L2 里可能有 MCU 写过的脏行：先清缓存（复位后才释放内存）
-    (VOID)GpuFlushCaches(Dev);
-  }
-  GpuLogPersist();
-  St = GpuGpuReset(Dev, (In->Type == RK3588GPU_RESET_HARD) ? GPU_HARD_RESET : GPU_SOFT_RESET, Timeout,
-                   (In->Flags & RK3588GPU_F_POLL) ? TRUE : FALSE, &ByIrq);
-  Out->ByIrq      = ByIrq;
-  Out->GpuRawStat = GpuRd(Dev, GPU_INT_BASE + INT_RAWSTAT);
-  Out->GpuStatus  = GpuRd(Dev, GPU_STATUS);
-  if (!NT_SUCCESS(St)) {
-    GpuDumpState(Dev, "reset timeout");
-    Out->Result.Status = STATUS_IO_TIMEOUT;     // 超时即失败，不自动硬复位
-    Out->Result.Step = RK3588GPU_STEP_RESET;
-    return;
-  }
-  if (Dev->HwState == RK3588GPU_HW_FW_LOADED) {
-    // 复位清掉了 AS0 和 MCU：段内存随之释放，返回 ON
-    Dev->Mmu.As0Enabled = FALSE;
-    GpuFwRelease(Dev);
-    Dev->HwState = RK3588GPU_HW_ON;
-  }
-}
+// ---- 操作：L2_POWER / IRQ_TEST（RESET 在 fw.c） --------------------------------------------------------------------------
 
 // L2_POWER：按 On 打开或关闭 GPU 的 L2 电源域。调用条件：HwState == ON、On 为 0/1、TimeoutMs ≤ 10000
 //   （0 取 GPU_TIMEOUT_L2_US）。结果写 Out->Result（超时 STATUS_IO_TIMEOUT、STEP_L2），并回四个电源状态读数。
@@ -1585,7 +1552,7 @@ GpuOpL2Power (PGPU_DEVICE Dev, const RK3588GPU_L2_IN *In, RK3588GPU_L2_OUT *Out)
 //   * MMU 路触发 bit16，即 AS0 的命令完成位（REQ_COMPLETE），引擎运行与否都一样：MMU_INT 的第 0～15 位是 AS n 的
 //     页错误，第 16～31 位是 AS n 的命令完成，不是故障
 //     [参考: ext-src/linux-mainline-panthor/drivers/gpu/drm/panthor/panthor_mmu.c:655-659 panthor_mmu_fault_mask()]。
-//     DPC（GpuLogAsFaults）与调度线程（RkgEngineOnIrq、RkgVmHandleFaults）只取 MMU_INT_FAULT_MASK 的位，触发这一位
+//     DPC（GpuLogAsFaults）与调度线程（RkgEngineOnIrq、RkgSchedHandleMmuFaults）只取 MMU_INT_FAULT_MASK 的位，触发这一位
 //     不会被当成故障；驱动按 AS_STATUS 轮询等 AS 命令完成（vm.c GpuDevAsSendCmd 与 mmuwait.h），不等这一位，ISR 清掉
 //     它也不影响别的路径。窗口期间其它路径的 AS0 命令同样置这一位，ISR 认领哪一次都证明 MMU 中断线是通的。
 //   * 屏蔽的加锁，三路同一条规则。三路屏蔽都另有写入方：引擎运行时调度线程在 HwGate 共享 + AsLock 下经 vm.c
@@ -1603,7 +1570,7 @@ GpuOpL2Power (PGPU_DEVICE Dev, const RK3588GPU_L2_IN *In, RK3588GPU_L2_OUT *Out)
 //     线程 [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-third-level.md:13-15、30]
 //     [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-second-level.md:13-19、29]。
 //   * job、mmu 两路的锁不跨中断等待：加位与去位各取一次锁，中间等 ISR 时不持 HwGate 与内层锁。
-//   * gpu 路的触发就是一次清缓存，用 vm.c 的同一份序列 GpuDevFlushCachesLocked：加位、清缓存、去位在同一次持 HwGate
+//   * gpu 路的触发就是一次清缓存，用本文件的同一份序列 GpuDevFlushCachesLocked：加位、清缓存、去位在同一次持 HwGate
 //     共享 + FlushLock 里做，等待上限是清缓存的 GPU_TIMEOUT_FLUSH_MS（与 vm.c RkgFlushCaches 持 HwGate 共享清缓存相同）。
 //     别的线程的清缓存与软复位也持 FlushLock，并在进锁时按屏蔽里有没有这一位选择等中断还是轮询 RAWSTAT；锁外改屏蔽
 //     或清位，会让 ISR 先认领、清掉对方在轮询的完成位，对方判超时并请求一次不该有的复位。持 FlushLock 时不写日志，

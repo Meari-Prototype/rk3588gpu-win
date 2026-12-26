@@ -5,6 +5,7 @@ paths:
   - driver/dispout_post.c
   - driver/dispout_core.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_calc.c
   - driver/dispout_vidpn.c
 ---
@@ -31,7 +32,8 @@ paths:
 |---|---|
 | `driver/dispout_post.c` | `RkgDispPostAcquire` 取回执；`RkgDispPostTakeoverMode` 选回执或回退，填源 0 初值并写日志 |
 | `driver/dispout_core.c` | `RkgDispStart` 在读完接管寄存器之前调 Acquire，填好 `FwScanPa` 与 `Timing` 之后调 TakeoverMode |
-| `driver/dispout.h` | 两个函数的原型；`RKG_DISP` 的 `AcquireStatus`、`AcquireInfo` 字段 |
+| `driver/dispout.h` | 两个函数的原型 |
+| `driver/dispout_state.h` | `RKG_DISP` 的 `Post.AcquireStatus`、`Post.AcquireInfo` 字段（子结构 `RKG_DISP_POST_ST`）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_calc.c` | `RkgDispCalcSignalFromTiming` 从 VP2 时序换算出回退宽高；读回不合理时返回 CEA-861 1920x1080 |
 | `driver/dispout_vidpn.c` | `CommitVidPn` 之后按提交的模式改写 `Src[0].Mode` |
 

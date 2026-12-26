@@ -8,18 +8,20 @@
 //   VideoEnable 为 0 时的这一支。探测体自己做入口判定、上电与下电，不夹在 vdec0 的上下电之间。
 //   上电链与下电链同样经公共段与低速段，次序见本文件"上电链与下电链"一段；VDPU121 的链完成之后它有"在运行"标志与两路
 //   中断，上电链末尾为引擎 5 建立超时定时器与复位工作项（RkgVidRstInit），下电链开头停掉（RkgVidRstDone）；作业的启动、
-//   完成判定与复位在 vdec.c 的引擎描述表与作业描述（video_v121_calc.h 的 RkgVidJobV121 / RkgVidJobV121NoClr）。
+//   完成判定与复位按本文件末尾的引擎描述 RkgVidEngDescV121 与作业描述（video_v121_calc.h 的 RkgVidJobV121 / RkgVidJobV121NoClr）。
 //   模式 0 不访问窗口；模式 1 只读固定段（0x4DC、0x4E8、0x500）、强制复位之前的 IOMMU 四个寄存器与清缓存寄存器
 //   0xC10（读 0xC10 之前写一行 D 并落盘）；模式 2 先读通路核对表，再强制复位并打开一组分页指向设备级空页目录，
 //   记下强制复位完成的长轮询读次数，读打开分页之后的 IOMMU 四个寄存器、软复位前后的 DTE_ADDR 与
 //   0x4E8 ← 1 之后每 1 µs 一次的 10 次读，关闭分页再下电。
 //   视频单元任一在运行时按 STATUS_DEVICE_BUSY 拒绝（VDPU121 的上电链已上电，或 vdec0、vdec1 在运行），VDPU121
 //   已失效时按 STATUS_INVALID_DEVICE_STATE 拒绝。日志行见 docs\video\platform\diagnostics\reference.md。
+//   文件末尾是本单元的引擎适配段（从 vdec.c 迁来）：作业路径上按引擎不同的读数、日志行与引擎描述 RkgVidEngDescV121。
 // 文档：VID-PLAT-PWR
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
 #include "video.h"
+#include "video_eng.h"     // 引擎描述 RKG_VID_ENG_DESC、作业结构与日志表的类型，vdec 一族给适配函数的入口（文件末尾的适配段用）
 #include "video_v121_calc.h"  // RKG_VID_SP_VDPU121、五张步骤表、快照表、两项判定、序列名与一组 IOMMU 的 Bank
 
 // 软复位的轮询读次数（0x4E8 ← 1 之后每 1 µs 读一次）
@@ -75,6 +77,7 @@ const RKG_VID_UNIT_DESC RkgVidUnitDescVdpu121 = {
   .CanPowerOn = vidV121CanPowerOn, .CanAccess = vidV121CanAccess,
   .SeqPowerOn = vidV121SeqUp, .SeqPowerOff = vidV121SeqDown,
   .ChainUp = vidV121ChainUp, .ChainDown = vidV121ChainDown,
+  .Isr = RkgVidV121Isr, .Dpc = RkgVidV121Dpc, .LifeDown = RkgVidV121LifeDown, .ReadCores = NULL,
   .SwName = L"VideoLegacy", .SwNameA = "VideoLegacy", .SwUnit = "the vdp121 unit",
   // 缺省开：值不存在时按 1 处理，节点照报、第一次用到时上电。VideoLegacy 为 1 不代表这一次一定上电：VDPU121 的
   //   窗口没有映射或单元已失效时整条链不执行
@@ -108,7 +111,7 @@ vidV121FillCru (const RKG_VID_V121_SNAP *S, uint32_t *Clksel98, uint32_t *Clksel
 static VOID
 vidV121MmuRead (PGPU_DEVICE Dev, uint32_t *Dte, uint32_t *Status, uint32_t *IntMask, uint32_t *Gating)
 {
-  volatile UCHAR *Win = Dev->Vid.Vdpu121;
+  volatile UCHAR *Win = Dev->Vid->Vdpu121;
   uint32_t        Base = RKG_VID_V121_MMU_BASE + RKG_VID_V121_MMU_GROUP * 0x40u;
 
   *Dte = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_DTE_ADDR));
@@ -199,20 +202,20 @@ vidV121ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     return FALSE;
   }
   // 模式 1 与 2 要读写 VDPU121 的窗口：资源表里没有时不为一次必然失败的读写上电，不执行任何阶段
-  if (In->mode != RKG_VID_PROBE_MODE_OFF && Dev->Vid.HaveVdpu121 == FALSE) {
+  if (In->mode != RKG_VID_PROBE_MODE_OFF && Dev->Vid->HaveVdpu121 == FALSE) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_NOWIN_VDPU121, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_NOT_READY;
     return FALSE;
   }
   // VDPU121 已失效（上一次的回退、下电或复位失败）时按状态拒绝，不执行任何阶段
-  if (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].State == RKG_VID_ST_BROKEN) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].State == RKG_VID_ST_BROKEN) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BROKEN_VDPU121, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_INVALID_DEVICE_STATE;
     return FALSE;
   }
   // 视频单元任一在运行时三种模式都按"设备忙"拒绝：三种模式的前提都是 PD_VDPU 已断电，运行中的单元不能再上电一次
-  if (RkgVidIsRunning(Dev) || Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running) {
+  if (RkgVidIsRunning(Dev) || Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BUSY_VDPU121, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_BUSY;
     return FALSE;
@@ -294,15 +297,15 @@ vidV121ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
       // 模式 1 只读：固定段（0x4DC、0x4E8、0x500）的三个寄存器与强制复位之前的 IOMMU 四个寄存器。第一笔读之前落盘
       GpuLog('I', "video: probe unit %lu mode %lu: reading the vdp121 registers", (ULONG)In->unit, (ULONG)In->mode);
       GpuLogPersist();
-      Out->V121IntStatus = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_INT));
-      Out->V121SoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_SOFT));
-      Out->V121StrmBase = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_STRM));
+      Out->V121IntStatus = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_INT));
+      Out->V121SoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_SOFT));
+      Out->V121StrmBase = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_STRM));
       vidV121MmuRead(Dev, &Out->V121MmuPreFrDte, &Out->V121MmuPreFrStatus, &Out->V121MmuPreFrIntMask,
                      &Out->V121MmuPreFrAutoGating);
       // 清缓存寄存器 0xC10 的含义不明（读它若挂死总线，最后一行 D 能指出是这一步）：由探测体自己写一行 D 并落盘
       GpuLog('D', "video: v121 probe: reading 0xc10");
       GpuLogPersist();
-      Out->V121ClrCache = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_CLR_CACHE));
+      Out->V121ClrCache = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_CLR_CACHE));
       GpuLog('I', "video: probe unit %lu mode %lu readings: int 0x%08x soft 0x%08x strm 0x%08x mmu dte 0x%08x status "
              "0x%08x int_mask 0x%08x gating 0x%08x clr_cache 0x%08x", (ULONG)In->unit, (ULONG)In->mode,
              Out->V121IntStatus, Out->V121SoftRst, Out->V121StrmBase, Out->V121MmuPreFrDte, Out->V121MmuPreFrStatus,
@@ -356,7 +359,7 @@ vidV121ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     Out->V121DtePreSoftRst = Out->V121MmuPostOnDte;
     RkgVidSeqCbCru.Wr(&Ctx, RKG_VID_SP_VDPU121, RKG_VID_V121_SOFT, 1u);
     for (I = 0u; I < VID_V121_SOFT_READS; I++) {
-      Soft[I] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_SOFT));
+      Soft[I] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_SOFT));
       if (I + 1u < VID_V121_SOFT_READS) {
         RkgVidSeqCbCru.DelayUs(&Ctx, 1u);
       }
@@ -371,7 +374,7 @@ vidV121ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     Out->V121SoftRstRead7 = Soft[7];
     Out->V121SoftRstRead8 = Soft[8];
     Out->V121SoftRstRead9 = Soft[9];
-    Out->V121DtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_MMU_BASE +
+    Out->V121DtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE +
                                                                   RKG_VID_V121_MMU_GROUP * 0x40u +
                                                                   RKG_VID_MMU_DTE_ADDR));
     RtlZeroMemory(&MmuRun, sizeof(MmuRun));
@@ -519,7 +522,7 @@ vidV121MmuOpen (PGPU_DEVICE Dev, uint32_t Dte, RKG_VID_MMU_RUN *Run)
 static uint32_t
 vidV121MmuCloseIfOpen (PGPU_DEVICE Dev, RKG_VID_MMU_RUN *Run)
 {
-  volatile UCHAR *Win = Dev->Vid.Vdpu121;
+  volatile UCHAR *Win = Dev->Vid->Vdpu121;
 
   if ((READ_REGISTER_ULONG((volatile ULONG *)(Win + RKG_VID_V121_MMU_BASE + RKG_VID_V121_MMU_GROUP * 0x40u +
                                                RKG_VID_MMU_STATUS)) & RKG_VID_MMU_ST_PAGING) == 0u) {
@@ -535,7 +538,7 @@ vidV121MmuCloseIfOpen (PGPU_DEVICE Dev, RKG_VID_MMU_RUN *Run)
 static VOID
 vidV121ClrCacheRead (PGPU_DEVICE Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_VDPU121];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_VDPU121];
   HANDLE           Key = NULL;
   ULONG            Value = 0ul;
   ULONG            Have = 0ul;
@@ -558,7 +561,7 @@ vidV121ClrCacheRead (PGPU_DEVICE Dev)
 VOID
 RkgVidV121LifeUp (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_VDPU121];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_VDPU121];
   RKG_VID_USNAP    Snap;
   RKG_VID_CHK      Chk;
   RKG_VID_SEQ_FAIL Fail;
@@ -586,21 +589,21 @@ RkgVidV121LifeUp (struct _GPU_DEVICE *Dev)
   vidV121ClrCacheRead(Dev);
   // 资源表的视频中断少于 RKG_VID_IRQ_RES_VDPU121 路（旧的十二路表没有 VDPU121 的一对）时整条不执行：认领与清除它的两路
   //   中断做不到，上电并打开屏蔽之后中断无人认领、电平线保持。原因行只在第一次写，之后只计数（与 vdec1 的同一做法）
-  if (Dev->Vid.IrqResCount < RKG_VID_IRQ_RES_VDPU121) {
-    Dev->Vid.V121IrqRefused++;
-    if (Dev->Vid.V121IrqRefused == 1u) {
+  if (Dev->Vid->IrqResCount < RKG_VID_IRQ_RES_VDPU121) {
+    Dev->Vid->V121IrqRefused++;
+    if (Dev->Vid->V121IrqRefused == 1u) {
       GpuLog('W', "video: v121 power-on chain skipped: the resource table has no vdp121 interrupt pair (irq lines %lu, "
-             "need %lu); the vdp121 unit stays off", Dev->Vid.IrqResCount, (ULONG)RKG_VID_IRQ_RES_VDPU121);
+             "need %lu); the vdp121 unit stays off", Dev->Vid->IrqResCount, (ULONG)RKG_VID_IRQ_RES_VDPU121);
     }
     return;
   }
   // 窗口没有映射与状态为失效两项各写一行 W（同一原因只在第一次写，之后只计数）；已在运行（重复的 D0）静默返回、
   //   不写日志（与 vdec1 相同）
-  if (Dev->Vid.HaveVdpu121 == FALSE || Dev->Vid.Vdpu121 == NULL) {
+  if (Dev->Vid->HaveVdpu121 == FALSE || Dev->Vid->Vdpu121 == NULL) {
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: v121 power-on chain skipped: the vdp121 window is not mapped (window 0x%08llx, mapped %p); "
-             "the vdp121 unit stays off", (unsigned long long)Dev->Vid.Vdpu121Phys.QuadPart, Dev->Vid.Vdpu121);
+             "the vdp121 unit stays off", (unsigned long long)Dev->Vid->Vdpu121Phys.QuadPart, Dev->Vid->Vdpu121);
     }
     return;
   }
@@ -653,13 +656,15 @@ RkgVidV121LifeUp (struct _GPU_DEVICE *Dev)
     Stage = VID_V121_UP_ACCCHK;
     goto Unwind;
   }
-  // 6：通路核对表（VDPU121 没有可读的产品号）。这是第一笔读 VDPU121 窗口的寄存器，读之前落盘一次
+  // 6：通路核对表（VDPU121 没有可读的产品号）。这是第一笔读 VDPU121 窗口的寄存器，读之前落盘一次：判据与别的单元
+  //    同一份（RkgVidPersistForSeq）。本链只由运行时电源的 RkgVidRtpmNodeUp 经 vidV121ChainUp 调用，那时只叫醒
+  //    落盘线程，不同步写穿（每次按需 F1→F0 不再多等一次磁盘）
   Ctx.Seq = "v121-guard";
   Rec[0] = 0u;
   Rec[RKG_VID_REC_VDPU] = 0u;
   Rec[RKG_VID_REC_RKVDEC0] = 0u;
   RtlZeroMemory(&Fail, sizeof(Fail));
-  GpuLogPersist();
+  RkgVidPersistForSeq(Dev);
   if (RkgVidSeqRun(RkgVidV121SeqRstGuard, RKG_VID_V121_ACCESS_STEPS, &RkgVidSeqCbCru, &Ctx, Rec, &Fail) == 0u) {
     RkgVidSeqLogFail("v121-guard", &Fail);
     St = STATUS_IO_DEVICE_ERROR;
@@ -717,7 +722,7 @@ RkgVidV121LifeUp (struct _GPU_DEVICE *Dev)
   }
   MmuOpen = TRUE;
   // 9：读一组的 STATUS、DTE_ADDR 写一行 I（读数只进日志：VDPU121 的上电链已在开发板上通过，见 docs/video/platform/power-clock/testing.md；读数不作判据）
-  Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_MMU_BASE +
+  Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE +
                                                    RKG_VID_V121_MMU_GROUP * 0x40u + RKG_VID_MMU_STATUS));
   GpuLog('I', "video: v121 power-on chain done: group 0 status 0x%08x dte 0x%08x (chains up %lu, down %lu)", Status, Dte,
          S->UpCount, S->DownCount);
@@ -808,7 +813,7 @@ Unwind:
 VOID
 RkgVidV121LifeDown (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_VDPU121];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_VDPU121];
   RKG_VID_SEQ_FAIL Fail;
   RKG_VID_MMU_RUN  MmuRun;
   BOOLEAN          KeepRun = FALSE;
@@ -823,13 +828,13 @@ RkgVidV121LifeDown (struct _GPU_DEVICE *Dev)
   }
   // 窗口已经解映射：屏蔽与关闭分页都要访问窗口，一笔都不写，只清标志（ISR 另判窗口为空），写一行原因。
   //   清掉标志之后本次加载期间不会再进这个分支（上电链要求窗口已映射），这一行至多写一次
-  if (Dev->Vid.HaveVdpu121 == FALSE || Dev->Vid.Vdpu121 == NULL) {
+  if (Dev->Vid->HaveVdpu121 == FALSE || Dev->Vid->Vdpu121 == NULL) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDPU121, FALSE);
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: v121 power-off chain skipped: the vdp121 window is not mapped (window 0x%08llx, mapped %p); "
              "the unit is left as it is and its power state is checked by the next power-on check",
-             (unsigned long long)Dev->Vid.Vdpu121Phys.QuadPart, Dev->Vid.Vdpu121);
+             (unsigned long long)Dev->Vid->Vdpu121Phys.QuadPart, Dev->Vid->Vdpu121);
     }
     return;
   }
@@ -844,7 +849,7 @@ RkgVidV121LifeDown (struct _GPU_DEVICE *Dev)
   if (!KeepRun) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDPU121, FALSE);
   }
-  // 停单元（vdec.c 的 RkgVidEngPowerDownStop，与 vdec0、AV1、vdec1、编码核的下电链同一段）：清引擎 5 的整队（被中止的
+  // 停单元（vid_reset.c 的 RkgVidEngPowerDownStop，与 vdec0、AV1、vdec1、编码核的下电链同一段）：清引擎 5 的整队（被中止的
   //   作业按失败上报完成）；清掉了已经启动、还没报完成的队首，或引擎 5 还有扣留时，先复位 VDPU121（引擎描述的 UnitReset）
   //   ——单元可能还在执行那个作业，复位之后再关闭分页。复位失败时单元可能仍在访存：不关闭分页、不下电、不放两段引用，
   //   原因行由它写。FailBreaks 为假，这里不补标失效（复位入口自己按失败的种类决定）
@@ -901,11 +906,11 @@ RkgVidV121LifeDown (struct _GPU_DEVICE *Dev)
   //   两路中断的次数；八个数按 video_v121_hw.c 的解码表（原状态、完成、总线错、缓冲空、ASO 错、片、码流错、超时），
   //   每组的三个数按页错误读、页错误写、总线读错误
   GpuLog('I', "video: v121 power-off chain done (chains up %lu, down %lu; irq isr %lu dpc %lu; v121 %lu %lu %lu %lu "
-         "%lu %lu %lu %lu; group 0 page %lu write %lu bus %lu)", S->UpCount, S->DownCount, Dev->Vid.IrqV121IsrCount,
-         Dev->Vid.IrqV121DpcCount, Dev->Vid.IrqV121Count[0], Dev->Vid.IrqV121Count[1], Dev->Vid.IrqV121Count[2],
-         Dev->Vid.IrqV121Count[3], Dev->Vid.IrqV121Count[4], Dev->Vid.IrqV121Count[5], Dev->Vid.IrqV121Count[6],
-         Dev->Vid.IrqV121Count[7], Dev->Vid.IrqV121MmuCount[RKG_VID_IRQ_KIND_PAGE_RD],
-         Dev->Vid.IrqV121MmuCount[RKG_VID_IRQ_KIND_PAGE_WR], Dev->Vid.IrqV121MmuCount[RKG_VID_IRQ_KIND_BUS]);
+         "%lu %lu %lu %lu; group 0 page %lu write %lu bus %lu)", S->UpCount, S->DownCount, Dev->Vid->IrqV121IsrCount,
+         Dev->Vid->IrqV121DpcCount, Dev->Vid->IrqV121Count[0], Dev->Vid->IrqV121Count[1], Dev->Vid->IrqV121Count[2],
+         Dev->Vid->IrqV121Count[3], Dev->Vid->IrqV121Count[4], Dev->Vid->IrqV121Count[5], Dev->Vid->IrqV121Count[6],
+         Dev->Vid->IrqV121Count[7], Dev->Vid->IrqV121MmuCount[RKG_VID_IRQ_KIND_PAGE_RD],
+         Dev->Vid->IrqV121MmuCount[RKG_VID_IRQ_KIND_PAGE_WR], Dev->Vid->IrqV121MmuCount[RKG_VID_IRQ_KIND_BUS]);
 }
 
 // 单元描述里的两条链（运行时的 VDPU121 节点上电与下电）：上电完成 = "VDPU121 在运行"为真；下电完成 = 它在运行为假且
@@ -914,15 +919,15 @@ static BOOLEAN
 vidV121ChainUp (PGPU_DEVICE Dev)
 {
   RkgVidV121LifeUp(Dev);
-  return (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running != FALSE) ? TRUE : FALSE;
+  return (Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running != FALSE) ? TRUE : FALSE;
 }
 
 static BOOLEAN
 vidV121ChainDown (PGPU_DEVICE Dev)
 {
   RkgVidV121LifeDown(Dev);
-  return ((Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running == FALSE) &&
-          (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
+  return ((Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running == FALSE) &&
+          (Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
 }
 
 // ---- 复位入口（VID-PLAT-RST，docs\video\platform\reset\design.md 的 VDPU121 一节）--------------------------------------
@@ -939,7 +944,7 @@ vidV121ChainDown (PGPU_DEVICE Dev)
 NTSTATUS
 RkgVidV121Reset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_VDPU121];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_VDPU121];
   RKG_VID_SEQ_CTX  Ctx;
   RKG_VID_SEQ_FAIL FailRst;
   RKG_VID_MMU_RUN  Mmu;
@@ -957,12 +962,12 @@ RkgVidV121Reset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fai
   if (Chk != NULL) {
     RtlZeroMemory(Chk, sizeof(*Chk));
   }
-  if (Dev->Vid.HaveVdpu121 == FALSE || Dev->Vid.Vdpu121 == NULL) {
+  if (Dev->Vid->HaveVdpu121 == FALSE || Dev->Vid->Vdpu121 == NULL) {
     // 窗口：软复位与重新打开分页都要写它。没有映射时不写任何寄存器，也不标失效（主机的资源问题）
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: v121 reset refused: the vdp121 window is not mapped (window 0x%08llx, mapped %p); not a single "
-             "register is written", (unsigned long long)Dev->Vid.Vdpu121Phys.QuadPart, Dev->Vid.Vdpu121);
+             "register is written", (unsigned long long)Dev->Vid->Vdpu121Phys.QuadPart, Dev->Vid->Vdpu121);
     }
     return STATUS_DEVICE_NOT_READY;
   }
@@ -1077,7 +1082,7 @@ RkgVidV121MaskOn (struct _GPU_DEVICE *Dev)
 {
   RKG_VID_SEQ_FAIL Fail;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running == FALSE || Dev->Vid.Vdpu121 == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running == FALSE || Dev->Vid->Vdpu121 == NULL) {
     return STATUS_DEVICE_NOT_READY;
   }
   RtlZeroMemory(&Fail, sizeof(Fail));
@@ -1089,11 +1094,12 @@ RkgVidV121MaskOn (struct _GPU_DEVICE *Dev)
 }
 
 // ---- 中断分派（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 VDPU121 一节）-------------------------------
-// VDPU121 的两路电平中断（解码核 SPI 119、它的 IOMMU SPI 118）进 GPU 的同一个 ISR：hw.c 在 vdec1 的分支之后调用
-//   RkgVidV121Isr（一行调用）。ISR 只在"VDPU121 在运行"为真时读寄存器：读解码段的 0x4DC，bit0 为 0 时不认领，否则写
+// VDPU121 的两路电平中断（解码核 SPI 119、它的 IOMMU SPI 118）进 GPU 的同一个 ISR：由 video_hw.c 的 RkgVidIsrAll
+//   按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidV121Isr，排在 vdec1 的分支之后。ISR 只在"VDPU121 在运行"为真时读寄存器：读解码段的 0x4DC，bit0 为 0 时不认领，否则写
 //   0x4DC ← 0 与 0x4E4 ← 0x10（厂商在中断里关解码时钟）、并位，再读一组 INT_STATUS 并按第 2 版的顺序清源（与 vdec0
 //   同一个函数 RkgVidMmuIsrGroup，组基址 0x800），把读数用原子操作并进待处理位，排 DPC 并返回 TRUE。
-//   待处理位只有一个取走者：本节的 RkgVidV121Dpc（经 hw.c 的 DPC 入口）。VDPU121 接入引擎之后由引擎的完成判定取走
+//   待处理位只有一个取走者：本节的 RkgVidV121Dpc（video_hw.c 的 RkgVidDpcAll 按 RkgVidDpcOrder 经 Dpc 槽调用，排在
+//   RkgVidVenc1Dpc 之后）。VDPU121 接入引擎之后由引擎的完成判定取走
 //   同一份位（与 vdec1 的 RkgVidJobDpc 同一处）；接入之前只计数并按原因写第一次的行。
 //   解码核的位义与厂商的 VDPU2 相同（bit0 原状态、bit4 完成、bit5 总线错、bit6 缓冲空、bit8 ASO 错、bit9 片、bit12
 //   码流错、bit13 超时）；SPI 119 在设备树里同时是 AVS+ 的中断，但 AVS+ 节点在这块板上 disabled，窗口 0xFDB51000
@@ -1128,25 +1134,25 @@ RkgVidV121Isr (PGPU_DEVICE Dev)
   uint32_t St;
   uint32_t Claimed = 0u;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running == FALSE || Dev->Vid.Vdpu121 == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running == FALSE || Dev->Vid->Vdpu121 == NULL) {
     return FALSE;                                  // VDPU121 没有上电、正在下电，或窗口没有映射：一笔寄存器都不读
   }
-  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_INT));
+  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_INT));
   if ((St & VID_V121_INT_RAW) != 0u) {
     // 先撤电平线（0x4DC ← 0），再照厂商关解码时钟（0x4E4 ← 0x10）。顺序与厂商的 vdpu_irq 相同
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_INT), 0u);
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Vdpu121 + RKG_VID_V121_DEC_EN), VID_V121_DEC_CLOCK_GATE);
-    InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendV121, (LONG)St);
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_INT), 0u);
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_DEC_EN), VID_V121_DEC_CLOCK_GATE);
+    InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendV121, (LONG)St);
     Claimed = 1u;
   }
-  if (RkgVidMmuIsrGroup(Dev->Vid.Vdpu121, vidV121MmuIsrBase, RKG_VID_V121_MMU_GROUP, &Dev->Vid.IrqPendV121Mmu,
-                        &Dev->Vid.IrqV121Iova, &Dev->Vid.IrqV121Status) != 0u) {
+  if (RkgVidMmuIsrGroup(Dev->Vid->Vdpu121, vidV121MmuIsrBase, RKG_VID_V121_MMU_GROUP, &Dev->Vid->IrqPendV121Mmu,
+                        &Dev->Vid->IrqV121Iova, &Dev->Vid->IrqV121Status) != 0u) {
     Claimed = 1u;
   }
   if (Claimed == 0u) {
     return FALSE;                                  // 两处都是 0：不是 VDPU121 的中断，交给后面的 GPU 三路判断
   }
-  InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqV121IsrCount);
+  InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqV121IsrCount);
   (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
   return TRUE;
 }
@@ -1159,7 +1165,7 @@ VOID
 RkgVidV121Dpc (PGPU_DEVICE Dev)
 {
   static PCSTR const FaultName[RKG_VID_IRQ_KIND_COUNT] = { "page fault read", "page fault write", "bus error" };
-  RKG_VID_JOB_ENG  *E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121];
+  RKG_VID_JOB_ENG  *E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDPU121];
   RKG_VID_MMU_FAULT F;
   uint32_t          Idx[RKG_VID_V121_ST_COUNT];
   uint32_t          Kinds;
@@ -1171,7 +1177,7 @@ RkgVidV121Dpc (PGPU_DEVICE Dev)
 
   St = InterlockedExchange(&E->VidJobTakeVdec0, 0);
   if (St != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqV121DpcCount);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqV121DpcCount);
     N = 0u;
     for (I = 0u; I < RKG_VID_V121_ST_COUNT; I++) {
       if ((St & (1u << RkgVidV121StBitNo[I])) != 0u) {
@@ -1179,8 +1185,8 @@ RkgVidV121Dpc (PGPU_DEVICE Dev)
       }
     }
     for (I = 0u; I < N; I++) {
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqV121Count[Idx[I]]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqV121Shown[Idx[I]], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqV121Count[Idx[I]]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqV121Shown[Idx[I]], 1, 0) == 0) {
         GpuLog((CHAR)RkgVidV121StLevel[Idx[I]],
                "video: v121 status bit %lu (%s) set, 0x4dc = 0x%08x (first time; later ones are only counted)",
                (ULONG)RkgVidV121StBitNo[Idx[I]], RkgVidV121StName[Idx[I]], (uint32_t)St);
@@ -1189,18 +1195,234 @@ RkgVidV121Dpc (PGPU_DEVICE Dev)
   }
   Ist = InterlockedExchange(&E->VidJobTakeMmu[0], 0);
   if (Ist != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqV121DpcCount);
-    RkgVidMmuFault((uint32_t)Ist, Dev->Vid.IrqV121Status, Dev->Vid.IrqV121Iova, &F);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqV121DpcCount);
+    RkgVidMmuFault((uint32_t)Ist, Dev->Vid->IrqV121Status, Dev->Vid->IrqV121Iova, &F);
     Kinds = RkgVidIrqFaultKinds(&F);
     for (K = 0u; K < RKG_VID_IRQ_KIND_COUNT; K++) {
       if ((Kinds & (1u << K)) == 0u) {
         continue;
       }
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqV121MmuCount[K]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqV121MmuShown[K], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqV121MmuCount[K]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqV121MmuShown[K], 1, 0) == 0) {
         GpuLog('E', "video: v121 iommu %s at iova 0x%08x (INT_STATUS 0x%08x, STATUS 0x%08x; first time, later ones are "
-               "only counted)", FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid.IrqV121Status);
+               "only counted)", FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid->IrqV121Status);
       }
     }
   }
 }
+
+// ---- 引擎适配（VID-ENG-JOB）：VDPU121（引擎 5）在作业路径上按引擎不同的部分 ----
+//   窗口、切换页目录、单元复位、页错误的状态与故障解码、结果锁存、日志行与本单元的引擎描述对象（video_eng.h 声明，
+//   vdec.c 的指针表按引擎号排）。公共的判定与动作在 vdec 一族（vdec.c、vid_reset.c），这里只放读数、行文与描述；
+//   行文逐字沿用，探针与开发板判据按行首找行
+
+// VDPU121 的一组 IOMMU 的诊断读数（组 0 在窗口 +0x800，组 1 不存在：第二组的各项填 0xFFFFFFFF）。字段与 vidMmuSnap 相同，
+//   窗口换成 VDPU121 的。"在运行"取 VDPU121 自己单元的标志；不在运行或窗口没有映射时一笔都不读。用途同上：作业失败、
+//   页错误的现场与复位开始/完成各读一次写进日志
+static VOID
+vidEngV121MmuSnap (PGPU_DEVICE Dev, VID_MMU_SNAP *S)
+{
+  uint32_t G;
+
+  for (G = 0u; G < RKG_VID_MMU_GROUPS; G++) {
+    S->Status[G] = 0xFFFFFFFFu;
+    S->Raw[G] = 0xFFFFFFFFu;
+    S->Mask[G] = 0xFFFFFFFFu;
+    S->Iova[G] = 0xFFFFFFFFu;
+    S->Dte[G] = 0xFFFFFFFFu;
+  }
+  if ((Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running == FALSE) || (Dev->Vid->Vdpu121 == NULL)) {
+    return;
+  }
+  S->Status[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE + RKG_VID_MMU_STATUS));
+  S->Raw[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE + RKG_VID_MMU_INT_RAWSTAT));
+  S->Mask[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE + RKG_VID_MMU_INT_MASK));
+  S->Iova[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE + RKG_VID_MMU_PAGE_FAULT));
+  S->Dte[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Vdpu121 + RKG_VID_V121_MMU_BASE + RKG_VID_MMU_DTE_ADDR));
+}
+
+// VDPU121 的故障解码：组只有一组（组 0），读数取它的 ISR 记下的 STATUS 与故障地址（video_v121_hw.c 的 RkgVidV121Isr 在
+//   并进待处理位之前记下）
+static VOID
+vidEngV121Fault (PGPU_DEVICE Dev, uint32_t Ist, uint32_t Group, RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Group);
+  RkgVidMmuFault(Ist, Dev->Vid->IrqV121Status, Dev->Vid->IrqV121Iova, F);
+}
+
+// VDPU121 的窗口：旧格式解码单元的窗口（0xFDB50000）。它与 VEPU2 编码器同窗口，驱动只访问解码段 +0x400 起、+0x800 的
+//   IOMMU 组与 +0xC10 的清缓存寄存器（+0x000～+0x3FF 从不访问）。"在运行"为假时窗口可能已经断电：启动作业的第一道
+//   判定因此先看它
+static volatile UCHAR *
+vidEngV121Window (PGPU_DEVICE Dev)
+{
+  return Dev->Vid->Vdpu121;
+}
+
+// VDPU121 的切换页目录：与 vdec0 同一张切换表（RkgVidMmuSwitchTable），组表换成一组（RkgVidMmuBankV121，组 0 在
+//   +0x800）。DirPa 是提交时记下的第 2 版影子目录物理地址（与 vdec0、编码核共用每进程那一份）；DteOut 给调用者的日志
+//   与读回核对用。执行器用 VDPU121 的副本（RkgVidSeqCbCru），上下文由 vidSwCtx 置 Quiet：启动可能在 DPC 里，不写逐笔 D 行
+static uint32_t
+vidEngV121Switch (PGPU_DEVICE Dev, uint64_t DirPa, uint32_t *DteOut, RKG_VID_MMU_SW_RUN *Out)
+{
+  RKG_VID_SEQ_CTX Sc;
+  uint32_t        Dte = RkgVidMmuEnt(DirPa, RKG_VID_MMU_ENT_VALID);
+
+  if (DteOut != NULL) {
+    *DteOut = Dte;
+  }
+  vidSwCtx(&Sc, Dev, RKG_VID_UNIT_VDPU121, 0u);
+  RtlZeroMemory(Out, sizeof(*Out));
+  return RkgVidMmuSwitchRunBank(&RkgVidSeqCbCru, &Sc, &RkgVidMmuBankV121, Dte, Out);
+}
+
+// VDPU121 的单元复位：软复位（等不到 0x4E8 归 0 时按 CRU 复位表拉住再撤销）、通路核对、已打开分页的一组关闭、强制复位并
+//   重新打开一组分页（video_v121_hw.c 的 RkgVidV121Reset）。失败时入口把 VDPU121 标为失效（分页关不掉的那一支分页状态
+//   不明）；屏蔽的补写在复位体的第 3 步（RkgVidV121MaskOn）
+static NTSTATUS
+vidEngV121UnitReset (PGPU_DEVICE Dev, RKG_VID_JOB_ENG *E)
+{
+  NTSTATUS St = RkgVidV121Reset(Dev, NULL, NULL, NULL);
+
+  if (NT_SUCCESS(St)) {
+    InterlockedIncrement(&E->VidRecoverHard);
+  }
+  return St;
+}
+
+// VDPU121 的页错误行与事件的状态字段：它的 ISR 记下的那一组 STATUS（只有一组）
+static uint32_t
+vidEngV121PfStatus (PGPU_DEVICE Dev, uint32_t Group, const RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Group);
+  UNREFERENCED_PARAMETER(F);
+  return Dev->Vid->IrqV121Status;
+}
+
+// VDPU121 的窗口缺失（在运行标志为真而窗口先没了）：一笔寄存器都没有写、没有步号与读数。回非 0 的原因，调用者因此不再
+//   补写"page directory switch, no step was written"
+static uint32_t
+vidEngV121NoWindow (PGPU_DEVICE Dev, const RKG_VID_JOB *J, LONG Fails)
+{
+  if (Fails <= RKG_VID_SW_LOG_FIRST) {
+    GpuLog('E', "video: v121 job %u failed (window): pid %p, dir %llx: the window (0xFDB50000) is not mapped (%p); no "
+           "register is written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, (PVOID)Dev->Vid->Vdpu121, Fails);
+    (VOID)GpuLogPersistAsync();
+  }
+  return 1u;
+}
+
+// ---- VDPU121（引擎 5）的日志行：状态读数是 0x4DC，组只有一组。页错误的现场、越界与上报三行与 vdec0 共用（行文不读
+//      窗口，组号与地址由现场给）
+static VOID
+vidLogV121Start (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换页目录之前那一组的 IOMMU 状态：上一个作业留下的页错误或停顿在这里就能看到。第二组不存在，各项是 0xFFFFFFFF */
+  vidEngV121MmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: v121 job %u start: pid %p, %u entry(ies), dir %llx (dte 0x%08x), %u step(s); iommu status "
+         "0x%08x raw 0x%08x mask 0x%08x dte 0x%08x", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->Count, J->ShadPa,
+         RkgVidMmuEnt(J->ShadPa, RKG_VID_MMU_ENT_VALID), Steps, Mmu.Status[0], Mmu.Raw[0], Mmu.Mask[0], Mmu.Dte[0]);
+}
+
+static VOID
+vidLogV121SwFail (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)
+{
+  VID_MMU_SNAP Mmu;
+
+  vidEngV121MmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: v121 job %u failed (page directory switch): pid %p, dir %llx dte 0x%08x: group %u step %u (%s) "
+         "reg 0x%x expected 0x%08x last 0x%08x after %u read(s); iommu status 0x%08x dte 0x%08x; the start bit is not "
+         "written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, Dte, Sw->Group, Sw->Seq.Step,
+         RkgVidMmuSwitchStepName(Sw->Seq.Step), Sw->Seq.Off, Sw->Seq.Expect, Sw->Seq.Last, Sw->Seq.Polls, Mmu.Status[0],
+         Mmu.Dte[0], Fails);
+}
+
+static VOID
+vidLogV121Switched (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换之后的读回：组的 DTE_ADDR 应为写值去掉低 4 位，STATUS 的 bit0 为 1、bit2 为 0（分页打开、不在停顿中） */
+  vidEngV121MmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: v121 job %u page directory switched: dte 0x%08x read back 0x%08x, iommu status 0x%08x; paging "
+         "was off on group mask 0x%x, pending fault acknowledged on group mask 0x%x", J->FenceId, Dte, Mmu.Dte[0],
+         Mmu.Status[0], Sw->PagingOff, Sw->FaultAck);
+}
+
+// 失败行写 0x4DC 的读数、置起的错误位与那一组 IOMMU 的读数。VDPU121 没有可读的出错状态字（DecErrSnap 为 NULL）
+static VOID
+vidLogV121Fail (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status, uint32_t FailBits,
+                const RKG_VID_DEC_ERR *Err)
+{
+  VID_MMU_SNAP Mmu;
+
+  UNREFERENCED_PARAMETER(Err);
+  vidEngV121MmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: v121 job %u failed (%s): pid %p, 0x4dc = 0x%08x, fail bits 0x%08x; iommu status 0x%08x raw "
+         "0x%08x mask 0x%08x fault addr 0x%08x; the vdp121 unit is reset before the next job", S->FenceId,
+         RkgVidJobVerdictName(Verdict), (PVOID)(ULONG_PTR)S->Pid, Status, FailBits, Mmu.Status[0], Mmu.Raw[0],
+         Mmu.Mask[0], Mmu.Iova[0]);
+}
+
+static VOID
+vidLogV121PfHit (PGPU_DEVICE Dev, uint32_t EngIx, const VID_JOB_SEEN *S, uint32_t Status, uint32_t Fault)
+{
+  GpuLog('E', "video: v121 job %u hit an IOMMU fault (0x4dc = 0x%08x, INT_STATUS 0x%08x): the job stays at the head "
+         "of the queue and the vdp121 unit is reset; node %u stalls until then", S->FenceId, Status, Fault,
+         (ULONG)vidJobNodeOf(Dev, EngIx));
+}
+
+static VOID
+vidLogV121PfNoJob (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('W', "video: v121 iommu group %u addr 0x%08x with no job in flight: counted, not reported (there is no fence "
+         "to attribute it to); the vdp121 unit is reset to reopen paging and unmask the group", Group, F->Iova);
+}
+
+static VOID
+vidLogV121PfInReset (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('D', "video: v121 iommu group %u addr 0x%08x while the vdp121 unit is being reset: counted, not reported",
+         Group, F->Iova);
+}
+
+// VDPU121 的日志行：开始、切换失败与切换完成、失败、页错误各行用本单元自己的（vidLogV121*），越界与上报两行与 vdec0
+//   共用；生命周期四行用引擎号与节点序的那一套（"vdec: engine 5 (node <节点序>): ..."）。队列就绪一行在 VDPU121 没有
+//   上电时不写（与编码核同一做法）
+static const VID_ENG_LOG vidLogV121 = {
+  .ShadWord = "dir ", .Start = vidLogV121Start, .SwFail = vidLogV121SwFail, .Switched = vidLogV121Switched,
+  .Fail = vidLogV121Fail, .PfHit = vidLogV121PfHit, .PfNoJob = vidLogV121PfNoJob, .PfRange = vidLogVdec0PfRange,
+  .PfScene = vidLogVdec0PfScene, .PfInReset = vidLogV121PfInReset, .PfEnd = NULL, .PfReport = vidLogVdec0PfReport,
+  .QueueReady = vidLogVencQueueReady, .RstFlag = vidLogEngRstFlag, .RstWorkFail = vidLogEngRstWorkFail,
+  .RstWorkKept = vidLogEngRstWorkKept,
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescV121 = {
+  // VDPU121：旧格式解码单元，主引擎是它自己（节点接在编码节点之后）。单元号 4 与它的读写通路全部在这个单元的描述里；
+  //   窗口 0xFDB50000 由 device.c 识别映射，IOMMU 的组在同一窗口 +0x800。作业描述按开关 VideoLegacyClrCache 在上电链
+  //   读一次之后二选一（RkgVidJobV121 / RkgVidJobV121NoClr，两者只差清缓存那一笔）。切换页目录用一组的 Bank
+  //   （RkgVidMmuBankV121）；单元复位是 video_v121_hw.c 的 RkgVidV121Reset，屏蔽补写是 RkgVidV121MaskOn（复位重新
+  //   打开分页时把一组 INT_MASK 写成 0）。自管屏蔽（ISR 在页错误时屏蔽一组），因此 PfMasked 为 TRUE；页错误之后立刻
+  //   复位（PfWaitEnd 为 FALSE）。作业后不补软复位（两份描述都是 0）。VDPU121 不是第二引擎，不使用 SRAM，挂载解码结果环
+  .Unit = RKG_VID_SUB_UNIT_VDPU121, .PwrUnit = RKG_VID_UNIT_VDPU121, .Window = vidEngV121Window,
+  .Job = &RkgVidJobV121, .JobNoClr = &RkgVidJobV121NoClr,
+  .SwitchDir = vidEngV121Switch, .UnitReset = vidEngV121UnitReset,
+  .MaskOn = RkgVidV121MaskOn, .MmuSnap = vidEngV121MmuSnap, .RstLine = "video: v121 engine reset",
+  .RstWhyName = RkgVidRstWhyName, .RstPurgeWhy = vidRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqV121IsrCount),
+  .MmuCountOff = FIELD_OFFSET(GPU_VIDEO, IrqV121MmuCount), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: v121", .FaultDecode = vidEngV121Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_DEC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = FALSE,
+  .NoWindow = vidEngV121NoWindow, .DecErrSnap = NULL, .JobSoftReset = NULL, .ResultPut = vidEngDecResultPut,
+  .PfStatus = vidEngV121PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogV121, .Sys = &RkgVidEngSysVdp121, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 旧格式解码核不使用 SRAM 行缓冲
+};

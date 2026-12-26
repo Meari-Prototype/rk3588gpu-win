@@ -10,9 +10,17 @@ paths:
   - mesa:src/panfrost/lib/kmod/pan_wddm_offline.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_offline.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.h
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/rk3588gpu_uapi.h
+  - mesa:src/gallium/drivers/panfrost/pan_wddm_video.c
+  - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video.h
+  - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video_paging.h
 ---
 # 任务提交
 

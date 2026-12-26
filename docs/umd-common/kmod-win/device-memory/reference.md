@@ -27,7 +27,7 @@
 | `vm_query_state` | `0xC04` Escape，参数结构从偏移 32 读 | `wddm_vm_query_state` |
 | `query_timestamp` | `0xC00` TIMESTAMP_INFO 的当前值 | `wddm_query_timestamp` |
 
-`bo_import` 与 `bo_export` 不挂：前者的公共入口是 `pan_kmod_bo_import_wddm`（见下），后者的格式在 Windows 上不支持，见 `pan_wddm_kmod_ops`。
+`bo_import` 与 `bo_export` 不挂：前者的公共入口是 `pan_kmod_bo_import_wddm`（见下一节的表），后者的格式在 Windows 上不支持，见 `pan_wddm_kmod_ops`。
 
 ## 建分配失败的原因
 
@@ -62,16 +62,22 @@ struct pan_kmod_bo *pan_kmod_bo_alloc_why(struct pan_kmod_dev *dev,
 | `pan_wddm_kmod_dev_get_hdevice(dev)` | 取 D3DKMT 设备句柄，回调传输回 0 | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_enumerate_adapters(cb, priv)` | 枚举本驱动的适配器，逐个回调 | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_dev_create_from_rt(...)` | 用运行时句柄与回调表建设备，D3D 用户态驱动用 | `pan_wddm_kmod.h` |
-| `pan_wddm_kmod_bo_import(...)` | 导入分配的构造层，只由 `pan_kmod_bo_import_wddm` 调用 | `pan_wddm_kmod.h` |
+| `pan_kmod_bo_import_wddm(dev, h_allocation, size, owned, h_rt_resource, flags)` | 按分配句柄导入：同一句柄重复导入回同一块 BO 并加引用，归属以第一次为准 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_bo.c` |
+| `pan_kmod_bo_import_wddm_opened(...)` | 按共享句柄打开之后的导入：在同一段锁内决定是否新建，新建时记下这次打开的资源、键控互斥与同步对象句柄 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_bo.c` |
+| `pan_kmod_bo_disown_wddm(bo)` | 只有一次引用的自有导入交还归属（改为借来），调用方自己收回分配 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_bo.c` |
+| `pan_wddm_kmod_bo_import(...)` | 导入分配的构造层，只由 `pan_kmod_bo_import_wddm` 调用 | `pan_wddm_kmod.h`，实现在 `pan_wddm_bo.c` |
 | `pan_wddm_kmod_bo_set_owner`、`pan_wddm_kmod_bo_owner` | 设与读分配日志里的属主，换 BO 时新 BO 继承它 | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_bo_offer`、`pan_wddm_kmod_bo_reclaim` | BO 级让出与收回，口径见[显存让出与收回](../../../d3d-umd/resources/offer-reclaim/README.md) | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_vm_paging_point(vm, fence, point)` | 查当前待同步的分页点，提交路径用 | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_dev_has_gpu_va_reserve(dev)` | 本设备的传输层有没有 `reserve_gpu_virtual_address` 入口；NULL 与非 WDDM 后端回假。报出稀疏绑定这类能力之前先查询这一项 | `pan_wddm_kmod.h` |
-| `pan_wddm_kmod_dev_is_removed(dev)` | 设备是否已丢失：已移除，或系统已把它置成错误态。只读标志 | `pan_wddm_kmod.h` |
+| `pan_wddm_kmod_dev_is_removed(dev)` | 设备是否已丢失：已移除，或系统已把它置成错误态。只读标志 | `pan_wddm_kmod.h`，实现在 `pan_wddm_kmod_util.c` |
+| `pan_wddm_kmod_query_adapter_info(dev, type, data, size)` | 在本设备的适配器上转发一次 `D3DKMTQueryAdapterInfo`：私有数据由调用方按 WDK 布局填，`hAdapter` 由本函数填；结果经设备移除记账。非本后端回 `0xC000000D`，传输表没有查询入口回 `0xC00000BB`，都不调传输 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_kmod_util.c` |
+| `pan_wddm_kmod_adapter_escape(dev, buf, size)` | 发一个调用方已填好信封头的驱动私有 Escape（`hContext` 为 0），不改写信封头；结果经设备移除记账 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_kmod_util.c` |
+| `pan_wddm_kmod_dev_get_hadapter(dev)` | 取 KMT 传输按 LUID 打开的适配器句柄，回调传输与非本后端回 0 | 声明在 `pan_wddm_kmod.h`，实现在 `pan_wddm_kmod_util.c` |
 | `pan_wddm_kmod_dev_mem_usage(dev, out)` | 取本设备用 `bo_alloc` 建出、还没有销毁的分配的字节数与块数；导入的分配不计 | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_vm_sync_snapshot(vm, out)` | 取 VM 时间线的完整快照，见[同步](../sync/README.md) | `pan_wddm_kmod.h` |
 | `pan_wddm_kmod_dev_create_with_xport(...)` | 以传输表与上下文建设备，两条传输共用 | `pan_wddm_xport.h` |
-| `pan_wddm_kmod_esc_send(...)` | 拼 Escape 信封并发送，同一目录两个翻译单元共用 | `pan_wddm_kmod_priv.h` |
+| `pan_wddm_kmod_esc_send(...)` | 拼 Escape 信封并发送，同一目录的各翻译单元共用 | `pan_wddm_kmod_priv.h`，定义在 `pan_wddm_kmod_util.c` |
 
 ## 适配器识别的私有约定
 
@@ -175,7 +181,7 @@ struct pan_kmod_bo *pan_kmod_bo_alloc_why(struct pan_kmod_dev *dev,
 | 名称 | 取值 | 缺省 | 生效时机 | 依据 |
 |---|---|---|---|---|
 | `PAN_WDDM_OFFER_MIN_BYTES` | 字节数，十进制或 `0x` 十六进制；`0` 表示不让出 | 1 MiB（1048576 字节） | 每次 BO 缓存放入、判定之前读一次 | `pan_wddm_kmod_offer_min_bytes`；[显存让出与收回](../../../d3d-umd/resources/offer-reclaim/README.md) |
-| `PAN_WDDM_COHERENCY_DIAG` | 逗号分隔的标志名：`desc_uncached`、`submit_dsb`、`zeroed`、`pool_poison`、`heap_chunks8`、`heap_chunks3`、`heap_chunks4`、`heap_chunks5`、`tiling_wait_all`、`frag_end_wait_all`、`frag_sync_log`、`frag_plist_snap`、`frag_start_delay`、`vt_sync_system`；不能识别的名字写一行警告并忽略 | 未设（都关） | 进程里第一次建成 kmod 设备时读一次 | `pan_wddm_coherency_diag_parse`、`pan_wddm_kmod_coherency_diag`；[design.md › 一致性诊断开关](design.md#一致性诊断开关) |
+| `PAN_WDDM_COHERENCY_DIAG` | 逗号分隔的标志名：`desc_uncached`、`submit_dsb`、`zeroed`、`pool_poison`、`heap_chunks8`、`heap_chunks3`、`heap_chunks4`、`heap_chunks5`、`tiling_wait_all`、`frag_end_wait_all`、`frag_sync_log`、`frag_plist_snap`、`frag_start_delay`、`vt_sync_system`、`oom_order_old`、`oom_order_a`，另有数值项 `heap_max<N>`（N 为 8～127）；不能识别的名字写一行警告并忽略 | 未设（诊断用开关，缺省关；交接次序为 b） | 进程里第一次建成 kmod 设备时读一次 | `pan_wddm_coherency_diag_parse`、`pan_wddm_kmod_coherency_diag`；[design.md › 一致性诊断开关](design.md#一致性诊断开关) |
 
 - 本模块不读注册表，也没有别的环境变量开关。
 - 让出与收回的六个计数器（`struct pan_wddm_kmod_offer_stats`）用 `pan_wddm_kmod_offer_stats_get` 取快照，字段含义见[显存让出与收回](../../../d3d-umd/resources/offer-reclaim/README.md)，见 `pan_wddm_kmod.h`。
@@ -184,8 +190,8 @@ struct pan_kmod_bo *pan_kmod_bo_alloc_why(struct pan_kmod_dev *dev,
 
 | 行（原文，`%llu` 在源码里是 `PRIu64`） | 含义 | 依据 |
 |---|---|---|
-| `wddm: coherency diag: <标志列表>`（`info`） | 打开了的标志，逗号分隔，例如 `wddm: coherency diag: desc_uncached`。每个进程一行 | `wddm_coh_diag_read_env` |
-| `wddm: coherency diag: PAN_WDDM_COHERENCY_DIAG="%s" has %u unknown name(s), the first is "%.*s"; known names are desc_uncached, submit_dsb, zeroed, pool_poison, heap_chunks3/4/5/8, tiling_wait_all, frag_end_wait_all, frag_sync_log, frag_plist_snap, frag_start_delay and vt_sync_system, unknown names are ignored`（`warning`） | 取值里有不能识别的名字。每个进程一行 | `wddm_coh_diag_read_env` |
+| `wddm: coherency diag: <标志列表>; tiler oom order <b\|a\|old>`（`info`） | 环境变量设了且不为空时，打开了的标志（逗号分隔，没有时写 `none`）与 tiler OOM 处理程序的交接次序，例如 `wddm: coherency diag: desc_uncached; tiler oom order b`、`wddm: coherency diag: none; tiler oom order b`（只写了 `heap_max16`）。每个进程一行 | `wddm_coh_diag_read_env`、`pan_wddm_coherency_diag_oom_order` |
+| `wddm: coherency diag: PAN_WDDM_COHERENCY_DIAG="%s" has %u unknown name(s), the first is "%.*s"; known names are desc_uncached, submit_dsb, zeroed, pool_poison, heap_chunks3/4/5/8, tiling_wait_all, frag_end_wait_all, frag_sync_log, frag_plist_snap, frag_start_delay, vt_sync_system, oom_order_old, oom_order_a and heap_max<N> (N 8..127), unknown names are ignored`（`warning`） | 取值里有不能识别的名字。每个进程一行 | `wddm_coh_diag_read_env` |
 | `wddm: coherency diag: allocation 0x%x size %llu flags 0x%x not zeroed`（`info`） | `zeroed` 打开时，系统给的分配 `Zeroed = 0`。`allocation` 是分配句柄，`flags` 是 kmod 的 BO 标志。每个进程前 8 条 | `wddm_coh_diag_note_zeroed` |
 | `wddm: coherency diag: allocation 0x%x size %llu flags 0x%x was made through the runtime callbacks, which do not return D3DKMT_CREATEALLOCATIONFLAGS.Zeroed; such allocations are not counted (later ones are not logged)`（`info`） | `zeroed` 打开时，分配经运行时回调传输建出，读不到 `Zeroed`。每个进程一行 | `wddm_coh_diag_note_zeroed` |
 | `wddm: coherency diag: zeroed %u of %u allocation(s), not zeroed %u (at process exit)`（`info`） | `zeroed` 打开时，进程退出时的汇总，字段同下一行。程序不销毁设备就退出时只有这一行 | `wddm_coh_diag_log_zeroed_at_exit` |
@@ -199,6 +205,8 @@ struct pan_kmod_bo *pan_kmod_bo_alloc_why(struct pan_kmod_dev *dev,
 | `panvk: coherency diag vt_sync_system: the vertex/tiler stream signals the fragment stream after the tiling with a system scope sync add (the default is the CSG scope)`（`info`） | `vt_sync_system` 打开时，每次建物理设备一行 | `panvk_physical_device.c` |
 | `panvk: coherency diag: precompiled kernel %u dispatched on the vertex/tiler stream (first time in this process; the stream moves to the next iteration scoreboard slot)`（`info`） | 任何标志打开时，进程里第一次把预编译内核发到顶点与分块命令流上 | `panvk_vX_cmd_precomp.c` |
 | `panvk: coherency diag heap_chunks%u: tiler heap starts with %u chunks instead of %u`（`info`） | `heap_chunks8`、`heap_chunks3`、`heap_chunks4`、`heap_chunks5` 之一打开时，每次建物理设备一行，前两个数都是实际取的块数 | `panvk_physical_device.c` |
+| `panvk: coherency diag heap_max%u: tiler heap max chunks %u instead of %u`（`info`） | 写了合法的 `heap_max<N>` 时，每次建物理设备一行，前两个数都是 N，第三个是缺省上限 64（`PANVK_CSF_TILER_MAX_CHUNKS`） | `panvk_physical_device.c` |
+| `panvk: coherency diag: PAN_WDDM_COHERENCY_DIAG="%s" has a heap_max name outside heap_max8..heap_max127 or without a number; it is ignored`（`warning`） | `heap_max` 打头的名字越界或后面不是数字，每次建物理设备一行；那一项不生效 | `panvk_physical_device.c`、`pan_wddm_coherency_diag_heap_max` |
 | `wddm: coherency diag: zeroed %u of %u allocation(s), not zeroed %u`（`info`） | `zeroed` 打开时，每个 kmod 设备销毁时的汇总：`Zeroed = 1` 的个数、计数的分配总数、`Zeroed = 0` 的个数。全进程累计，最后一行是全进程的总数 | `wddm_coh_diag_log_zeroed_total` |
 
 这几行写到进程的标准错误与调试输出。开发板上用 `tools/board/perf-bench.ps1` 的 `Invoke-BenchExe` 启动的程序（例如 Zink 的 `glbench`），标准错误接在标准输出之后存进同一个逐次输出文件（`-SaveTo` 给的文件）。

@@ -8,6 +8,9 @@ paths:
   - driver/escape.c
   - driver/engine.c
   - driver/ddi.c
+  - driver/ddi_submit.c
+  - driver/ddi_tdr.c
+  - driver/report.c
   - driver/reset.c
   - driver/device.c
   - driver/hw.c
@@ -60,7 +63,8 @@ paths:
 | `driver/wddmif.h` | 累加的内联函数、未知 QAI 的登记、分页计数写入口、`RKG_DDI_*` 与 `RKG_PGC_*` 下标 |
 | `driver/rk3588gpu_wddm.h` | 0xE01 的出参布局 `rkgpu_diag_counters`、DDI 下标表、`esc_flags`、ABI 版本 |
 | `driver/escape.c` | 0xE01 的填充与执行上下文、按段计数；`ENGINE_CTL` 只转交给 `engine.c` |
-| `driver/ddi.c` | 停机汇总 `RkgDiagLogCounters`、`RkgNotifyInterrupt` 计数、空包计数、`RestartFromTimeout` 的复位计数 |
+| `driver/ddi.c`、`driver/ddi_submit.c`、`driver/ddi_tdr.c` | 停机汇总 `RkgDiagLogCounters`（`ddi.c`）、空包计数（`ddi_submit.c`）、`RestartFromTimeout` 的复位计数（`ddi_tdr.c`） |
+| `driver/report.c` | `RkgNotifyInterrupt` 计数（`Diag.NotifyInterrupt`，同步例程里加） |
 | `driver/engine.c` | `DEVICE_INFO` 输出四个计数；`ENGINE_CTL` 的五个子操作（含 `RESET` 与 `FAULT_INJECT`）、参数校验与超时钳位 |
 | `driver/reset.c` | `ResetCount` 与 `LastResetReason` 的更新、`RkgResetManual` 的等待 |
 | `driver/device.c` | 计数的清零时机、`StopDevice` 的汇总调用、`ResetDevice` 只计数 |

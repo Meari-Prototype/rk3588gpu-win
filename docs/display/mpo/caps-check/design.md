@@ -141,7 +141,7 @@
 - 探测档按组拒平面数在读分配记录之前判：按源分组、判完组内与总数上限之后紧接着判（一组超过 1 个平面就拒，
   原因 `probe mode`，计入 `MpoProbeRejects`），到读分配记录那一步只会是组内不超过 1 个平面的请求。
   因此探测档下一组超过 1 个平面时，日志先报的是 `probe mode`，不会是 `allocation record not readable`。
-- 适配器报告了 `SupportMultiPlaneOverlay` 时，qai.c 同时置 `RKG_DISP.MpoCapsOn`。系统随后给 dwm 的每帧翻页带多平面标志，
+- 适配器报告了 `SupportMultiPlaneOverlay` 时，qai.c 同时置 `RKG_DISP.Plane.MpoCapsOn`。系统随后给 dwm 的每帧翻页带多平面标志，
   完成上报据此改报带 `PresentId` 的类型，见[多平面完成上报](../plane-vsync/design.md)。
 
 层号先按一条共用规则归位（核对与第 3 版翻页用同一个函数）：开着的平面层号小于本口放行的平面数，同一个层号
@@ -296,7 +296,7 @@ AFBC 叠加平面（分配快照的 `Layout` = 1）的源矩形规则：
 - 失败报整次调用的平面序号：`ReturnInfo.FailingPlane` 与拒绝日志里的 `plane` 都是系统这次给的平面表里的下标，
   `RKG_DISP_MPO_CHECK3.Source` 给失败的源号。日志的去重键仍是（源，字段码）。
 - 单源单组（原来那种调用）走分组函数的结果与直接调 `RkgDispCalcMpoCheck3` 逐项相同，
-  `RkgDispCalcMpoCheck3` 的入参与单源语义没有改（`TestMpoLayers`，`test/hosttest_mpo.c`）。
+  `RkgDispCalcMpoCheck3` 的入参与单源语义没有改（`TestMpoLayers`，`test/disp/mpo_flip.c`）。
 - 合成后参数在分组之前逐项取出：恒等的不进组；不恒等的一项交给同一个源的组（`RKG_DISP_MPO_CHECK3_GROUP_IN.Post`），
   所属的源在这次调用里没有平面时整次拒绝。
 
@@ -468,7 +468,7 @@ W disp.mpo: check source <源> rejected (Mpo <开关>): the call was rejected fo
 ### 0xE03 末尾的计数块
 
 0xE03 出参在桌面窗口那一块（出参偏移 536）之后追加 `RKG_DISP_MPO_DDI_STATE`（352 字节），调用方的缓冲容得下
-888 字节才写，前 536 字节不动（`RkgEscDispState`，`driver/escape.c`；`RKG_DISP_MPO_DDI_STATE`，`driver/dispout.h`）。
+888 字节才写，前 536 字节不动（`RkgEscDispState`，`driver/escape.c`；`RKG_DISP_MPO_DDI_STATE`，`driver/dispout_diagout.h`）。
 
 | 偏移 | 字段 | 含义 |
 |---|---|---|
@@ -511,7 +511,7 @@ W disp.mpo: check source <源> rejected (Mpo <开关>): the call was rejected fo
 
 三个核对函数都是纯函数：入参是值，输出是一份表，不访问硬件、不改驱动状态、不分配内存，可在任意 IRQL 调用。
 分组由 DDI 在栈上做，局部数组按"最多 2 个源 × 每源 3 个平面"（6 个平面）留。源数在 `dispout_mpo.h` 里有一份副本
-`RKG_DISP_MPO_SRC_COUNT`（那个头不含 `dispout.h`），与 `dispout.h` 的 `RKG_DISP_SRC_COUNT` 现用编译期断言钉住，
+`RKG_DISP_MPO_SRC_COUNT`（那个头不含 `dispout.h`），与 `dispout_calc.h` 的 `RKG_DISP_SRC_COUNT` 现用编译期断言钉住，
 数组按下标、循环按计数，两个宏分叉时编不过（`rkg_disp_mpo_src_count_must_match_dispout_h`，`driver/dispout_mpo.c`）。
 
 ## 依赖

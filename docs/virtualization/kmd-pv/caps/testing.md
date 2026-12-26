@@ -63,7 +63,7 @@ pnputil /restart-device ACPI\RKCP3005\0
 |---|---|
 | `pg create_process %p: virtual machine process #%ld flags 0x%x …` | 建进程带了虚拟机标志（`driver/paging.c` 的 `RkgDxgkCreateProcess`） |
 | `qai: type %u (%s) asked for a virtual machine #%ld …` | 适配器查询带了虚拟机标志（`driver/qai.c` 的 `RkgQaiLogVirtual`） |
-| `ddi: virtual machine submission #%ld fence %u context %p …` | 提交带了 `VirtualMachineData`（`driver/ddi.c` 的 `RkgPvNoteSubmit`） |
+| `ddi: virtual machine submission #%ld fence %u context %p …` | 提交带了 `VirtualMachineData`（`driver/ddi_submit.c` 的 `RkgPvNoteSubmit`） |
 
 判据：
 

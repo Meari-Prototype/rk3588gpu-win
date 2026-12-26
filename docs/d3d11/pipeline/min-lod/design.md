@@ -74,7 +74,7 @@ SetResourceMinLOD（DDI，Resource.cpp）
 - 入口是 void，没有拒绝路径：运行时不核值域，本驱动也收下任何值（域外的换算按"不夹"，见上）。关键行限频写资源句柄与取值（`Resource.cpp` 的 `SetResourceMinLOD`，前 8 条全打、之后每 256 条一条）。
 - 建资源时收下的杂项位多一位：`RESOURCE_CLAMP`（见"语义与取值域"第一条）。它不进 gallium 的资源模板（`misc_pass11` 里没有），只在 `CreateResource11` 的杂项位检查里放行。
 - 描述符写入行：视图描述符写进非零 Minimum LOD 时，`pan_cmdstream.c` 的 `panfrost_create_sampler_view_bo` 在写完描述符之后打一行（值、资源指针、视图第一级，前 8 条全打、之后每 256 条一条）。上板时入口行与这一行一起看，判断停在哪一段（见 [reference.md](reference.md) 的"日志行"）。
-- 软件档（softpipe 屏，`screen_cookie` 为空）：不调 panfrost 的口，行为与拒绝桩时代相同（不改采样），关键行带 `panfrost=0` 标明。纯软件构建没有 panfrost 符号，靠 `/alternatename` 落到空实现（与 `panfrost_resource_set_owner` 同写法）。
+- 软件档（softpipe 屏，`screen_cookie` 为空）：不调 panfrost 的口，行为与拒绝桩时代相同（不改采样），关键行带 `panfrost=0` 标明。纯软件构建没有 panfrost 符号，链接的是 meson 只在这一档编入的 `PanfrostStubs.c` 空实现（与 `panfrost_resource_set_owner` 同一文件）。
 
 ## 单测
 

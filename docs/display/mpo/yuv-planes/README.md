@@ -6,10 +6,17 @@ paths:
   - driver/dispout_mpo.h
   - driver/dispout_mpo.c
   - test/hosttest_mpo.c
-  - mesa:src/gallium/frontends/d3d10umd/MpoPresent_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_win.c
+  - test/disp/mpo_check.c
+  - test/disp/mpo_flip.c
+  - test/disp/mpo_pool.c
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoPresent_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyResource_test.cpp
   - mesa:src/rockchip/vcore/VideoFormat_test.cpp
-  - mesa:src/panfrost/lib/kmod/pan_wddm_display.h
+  - mesa:src/panfrost/win32_umd_common/pan_wddm_display.h
   - tools/gpudiag.ps1
 ---
 # YUV 平面
@@ -63,9 +70,9 @@ NV12、NV16、NV24、YUY2 在 Esmart 窗口上扫描，按颜色空间选转换�
 - 纯函数与写表：`driver/dispout_mpo_calc.c`；结构、掩码与原型：`driver/dispout_mpo.h`。
 - 调用方：核对 `RkgDispMpoCheck3Body` 与翻页 `RkgDispMpoFlipPrepare`（`driver/dispout_mpo.c`）；能力 `RkgDispCalcMpoCaps`
   （`driver/dispout_mpo_calc.c`）。
-- 单测：`test/hosttest_mpo.c` 的 `DSP-MPO-CHECK caps`、`DSP-MPO-YUV`～`DSP-MPO-YUV` 各节；用户态单测在 `MpoPresent_test.cpp` 与
-  `UmdPolicy_test.cpp`、`VideoFormat_test.cpp`。
-- 共用头：`src/panfrost/lib/kmod/pan_wddm_display.h`（D3D 与 D3D12 两个用户态驱动共用）。
+- 单测：`hosttest_mpo` 的 `DSP-MPO-CHECK caps`（`test/disp/mpo_pool.c`）与 `DSP-MPO-YUV` 各节（`yuv format`、`yuv csc`、`yuv win`、`yuv check`、`yuv flip` 在 `test/disp/mpo_win.c`，`assign` 在 `test/disp/mpo_check.c`，`yuv board` 在 `test/disp/mpo_flip.c`；骨架 `test/hosttest_mpo.c`、共用头 `test/disp/hosttest_mpo.h`）；用户态单测在 `src/gallium/frontends/d3d10umd/common/` 的 `MpoPresent_test.cpp` 与
+  `UmdPolicyResource_test.cpp`（骨架 `UmdPolicy_test.cpp`、共用头 `UmdPolicy_test_priv.h`）、`src/rockchip/vcore/VideoFormat_test.cpp`。
+- 共用头：`src/panfrost/win32_umd_common/pan_wddm_display.h`（D3D 与 D3D12 两个用户态驱动共用）。
 - 诊断：`tools/gpudiag.ps1` 的 `vop2` 子命令解出 Esmart 窗口的 YUV 字段，字段含义见
   [诊断工具的参考](../../../testing/helpers/diag-tools/reference.md)。
 

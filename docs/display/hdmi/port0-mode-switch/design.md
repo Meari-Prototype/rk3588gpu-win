@@ -176,7 +176,7 @@ PHY0 之外的 74 项（开关 `ColorTransform` 为 1（缺省）时 75 项）�
 
 只有 `NOCLOCK` 与 `UNREAD` 在第 0 步拒绝：取得 `Disp->Lock` 之后、只读核对一次性准备之前，一笔不写、不写回、不排重写回。第 1 步起任一步失败都要按重走时钟重走 PHY0，没有它就写回不了，第一个口会停在失败的样子。
 
-同一原因只写第一次 `E`（请求的模式、结论码、原因串），之后只计数。计数 `RKG_DISP.Port0NoClock` 由 `RkgDispCalcPort0NoClock` 增加，取快照时清 0，换模式在 `Disp->Lock` 里改；停止设备那次写回的计数行带出这个数。Commit 侧每次失败仍有自己那一行 `W`，那一行在 VidPn 模块。
+同一原因只写第一次 `E`（请求的模式、结论码、原因串），之后只计数。计数 `RKG_DISP.Port0.Port0NoClock` 由 `RkgDispCalcPort0NoClock` 增加，取快照时清 0，换模式在 `Disp->Lock` 里改；停止设备那次写回的计数行带出这个数。Commit 侧每次失败仍有自己那一行 `W`，那一行在 VidPn 模块。
 
 ### 并发与加锁
 
@@ -359,7 +359,7 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 
 ### 流程
 
-1. `RkgDispPort0RetryArm` 起一条一次性系统线程（`PsCreateSystemThread`）。线程进门前取 `RKG_DISP.VsyncCount`（第一个口 `FS_FIELD` 的计数，只有量帧的口在加），用 `KeWaitForSingleObject` 的相对超时等 `Port0RetryCancel`，超时后再取一次。
+1. `RkgDispPort0RetryArm` 起一条一次性系统线程（`PsCreateSystemThread`）。线程进门前取 `RKG_DISP.Irq.VsyncCount`（第一个口 `FS_FIELD` 的计数，只有量帧的口在加），用 `KeWaitForSingleObject` 的相对超时等 `Port0RetryCancel`，超时后再取一次。
 2. 涨了（或等待被取消）：只写一行日志，不读写硬件。没涨：拿 `Disp->Lock` 再写回一次，`Where` = `retry`。
 3. 等锁时同时等取消事件（`KeWaitForMultipleObjects` 的 `WaitAny`，事件在下标 0）：取消先到就不拿锁直接退出；取得锁后再读一次事件，已取消就放锁退出。只有两者都没发生才写回。
 4. 线程直接调写回的本体 `RkgDispModeRestoreBody`，不经入口：入口要等重写回线程退出，线程里调就是等自己。按快照一档写回、两笔 `CFG_DONE` 都已自清、`DeskCluster` bit0 置位且桌面记录回到了 ESMART2 时，在同一把锁里把记录搬回 CLUSTER2（`RkgDispPort0DeskToClusterLive`）：与提交失败回到提交前模式那一支同一组写（关 ESMART2 与 CLUSTER2、CLUSTER2 桌面的层序），窗口由随后的翻页按主表面整张表打开。不搬时主表面是 AFBC 的翻页在 ESMART2 上一直跳过，到下一次提交之前第一个口只扫描固件帧缓冲。线程与每帧翻页并发，因此写组、`CFG_DONE`、作废层 0 几何记录与改记录在同一个中断同步例程里做，翻页要么整笔在前、要么整笔在后；之后才等提交位自清，没确认也不回滚。
@@ -380,7 +380,7 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 当 `CommitVidPn` 经 `RkgDispCommitPort0Mode` 调 `RkgDispPort0SetMode`，且以下三条同时成立：开关为 1、源 0 接目标 0（`Plan->TargetMask` 的 bit0）、这一源有 pinned 的模式（`Plan->HasMode`）。三条都在换模式函数里判，调用点只按 `Tgt[0].Feed` 找那一源的 Plan。复制时目标 0 的路径与扩展一样经过这里，两个口各换自己的模式。
 
 - 模式是记账时在目标 0 报告给系统的模式表里按钉住目标模式的整组时序（有效区、总尺寸、像素时钟、有理数刷新率）精确对上的那一条（`Plan.TgtMode[0]`，与第二个口同一个纯函数 `RkgDispCalcModeMatch`）；源模式的宽高可以与之不同，由本口按路径缩放。对不上时整次提交按不支持拒绝，一笔硬件都不写；目标 0 没有 EDID 模式表或目标模式没 pin 时不动硬件。
-- 已有生效模式（`Port0AppliedValid` = 1）时与 `Port0Applied` 比较，同一条时序时再比窗口几何（源宽高、行距、目标矩形与缩放计划）：都相同就一笔都不写；时序相同而窗口不同时只做第 6 步（`RkgDispPort0LayerOnly`，一笔 `CFG_DONE`）；时序不同时做六步。日志写出走的是哪一种。窗口几何记在 `RKG_DISP.Port0Geom`。
+- 已有生效模式（`Port0AppliedValid` = 1）时与 `Port0Applied` 比较，同一条时序时再比窗口几何（源宽高、行距、目标矩形与缩放计划）：都相同就一笔都不写；时序相同而窗口不同时只做第 6 步（`RkgDispPort0LayerOnly`，一笔 `CFG_DONE`）；时序不同时做六步。日志写出走的是哪一种。窗口几何记在 `RKG_DISP.Port0.Port0Geom`。
 - 没有生效模式（`Port0AppliedValid` = 0：启动后第一次提交，或失败写回之后）时，纯函数 `RkgDispCalcPort0KeepFw` 把要设的模式与固件时序比：像素时钟、有效宽高、总宽高都相同，且 `Port0PhyTouched` = 0，就不写硬件、不置 `Port0PhyTouched`，把这条模式记成 `Port0Applied`，写一行 `port 0 keeps the firmware timing`。只有窗口也是固件的 1:1 窗口（源宽高等于有效区、缩放为 Identity）时才采用这一档；时序相同而窗口有缩放时只做第 6 步。判断与记录在同一次持 `Disp->Lock` 里做。
 
 为什么要这一条：不这样做，每次启动 GPU 设备的第一次提交都按 1080p60 执行一遍六步。PHY0 复位会断一下信号，多一个失败点；`Port0PhyTouched` 变成 1，停止设备时总要重走 PHY0，"不改模式、停止时写回同值"的演练也做不了。开发板固件设的是 1080p60，与 Linkr 模式表的首选相同，因此开机后的第一次提交不重配；要设 720p 时仍然换模式。Pixio 由固件点成 4K60 时，4K60 排在模式表第一条，第一次提交 4K60 同样只记录。
@@ -639,7 +639,7 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 
 ### 守护覆盖第一个口：`Port0ScdcWatch`
 
-固件把第一个口点成 4K60 而 `FirstPortModeset` = 0 时，驱动不接管它；用户把这台显示器关了再开，它那一侧的 SCDC 清零、源端还在扰码，第一个口会一直黑到重启。开关 `Port0ScdcWatch`（缺省 1）为这种情况放行第一个口的 SCDC 守护：热插拔线程那一拍复用第二个口那一份 `RkgDispHpdScdcWatch`，判据仍是 `RkgDispCalcScdcWatchStep` 与 `RkgDispCalcLinkSteps`，只在第一个口的扰码状态为"开"时经 I2CM 读写显示器的 SCDC，不写控制器其它偏移、不写源端 `SCRAMB_CONFIG0`，一拍的结构与锁的用法与第二个口一致（读只持 `Disp->DdcLock[]`、写在 `Disp->Lock` 里、故障总线上最坏 4 笔 × 2 s）。
+固件把第一个口点成 4K60 而 `FirstPortModeset` = 0 时，驱动不接管它；用户把这台显示器关了再开，它那一侧的 SCDC 清零、源端还在扰码，第一个口会一直黑到重启。开关 `Port0ScdcWatch`（缺省 1）为这种情况放行第一个口的 SCDC 守护：热插拔线程那一拍复用第二个口那一份 `RkgDispHpdScdcWatch`，判据仍是 `RkgDispCalcScdcWatchStep` 与 `RkgDispCalcLinkSteps`，只在第一个口的扰码状态为"开"时经 I2CM 读写显示器的 SCDC，不写控制器其它偏移、不写源端 `SCRAMB_CONFIG0`，一拍的结构与锁的用法与第二个口一致（读只持 `Disp->Ddc.DdcLock[]`、写在 `Disp->Lock` 里、故障总线上最坏 4 笔 × 2 s）。
 
 - 为此 SCDC 入口对端口 0 加了一个只放行 SCDC 地址（从机 `0x54`）的例外：`FirstPortModeset` = 0 时它不再整口拒绝第一个口的 SCDC，而是看 `Port0ScdcWatch`；读 EDID 对端口 0 的开关检查不变。
 - 放行与否只看开关与那一拍的扰码状态（由 `RkgDispCalcScdcWatchStep` 判），不在别处再比一次状态：按扰码状态决定动不动的函数全仓库只有那一个。
@@ -657,7 +657,7 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 ### 并发与加锁
 
 - 时钟守卫与白名单是纯判定，在 PASSIVE 的 DDC 与控制器配置路径上执行。
-- 放在锁里的只有写 SCDC 的那一拍（`Disp->Lock`）；读只持 `Disp->DdcLock[]`。
+- 放在锁里的只有写 SCDC 的那一拍（`Disp->Lock`）；读只持 `Disp->Ddc.DdcLock[]`。
 
 ## DSP-HDMI-P0SW-HPD 第一个口的插拔
 
@@ -674,7 +674,7 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 
 ### 并发与加锁
 
-- 在热插拔线程里执行，PASSIVE；改 `Tgt[0]` 的缓存与目标 0 的模式表时持 `Disp->Lock`，DDC 读写自己持 `Disp->DdcLock[]`。
+- 在热插拔线程里执行，PASSIVE；改 `Tgt[0]` 的缓存与目标 0 的模式表时持 `Disp->Lock`，DDC 读写自己持 `Disp->Ddc.DdcLock[]`。
 - 这一条路径不写时钟量、不读 PHY0 的寄存器。
 
 ## 依赖
@@ -689,10 +689,10 @@ SCDC 守护的唯一例外限于 `FirstPortModeset` = 0 且第一个口没有有
 | 选择 | 理由 | 被否决的做法 | 依据 |
 |---|---|---|---|
 | 项表放纯函数文件 | 86 项（`ColorTransform` = 1 时 87 项）的偏移与掩码能在电脑上逐项核对，不用上板 | 直接在读写函数里写死偏移，单测只能对着代码看 | 主机单测 `D30 snap` |
-| 项表只描述寄存器，值另存设备扩展 | 加一项不用动结构体的赋值逻辑；容量不够编不过 | 项表里存值、每次快照重建表 | `driver/dispout_regs.h`、`driver/dispout.h` |
+| 项表只描述寄存器，值另存设备扩展 | 加一项不用动结构体的赋值逻辑；容量不够编不过 | 项表里存值、每次快照重建表 | `driver/dispout_regs.h`、`driver/dispout_state.h` |
 | ESMART2 的窗口几何进快照，扫描地址不进 | 换模式改过窗口，不写回时停止设备后画面错乱；扫描地址写回时一律写成固件帧缓冲，不需要快照值 | 停止时按固件模式重算窗口再写；`YRGB_MST` 按快照值写回 | `RkgDispCalcPort0WinFromRegs`、`RkgDispModeRestoreBody` |
 | Cluster 与混合器的 28 项接在光标项后面 | 写回倒序先把两个 Cluster 关掉、再写 ESMART2 的项，同一笔 `CFG_DONE` 生效：停设备与失败写回之后桌面一定回到 ESMART2，没有一帧两个 Cluster 还亮着的中间状态 | 另开一个 Cluster 块（取快照与写回按块号分派数组，多一块只多一次分派，顺序还要另定） | `driver/dispout_calc.c` 的项表、`RkgDispModeRestoreBody` |
-| 缺任一 Cluster 项时 `ClusterValid` = 0，bit0 由换窗那条路判它不生效 | 换窗要改这 28 项盖住的寄存器，写回没有基准就会把第一个口留在坏状态 | 缺项时仍然换窗 | `driver/dispout.h`、`RkgDispSnapshotPort0` |
+| 缺任一 Cluster 项时 `ClusterValid` = 0，bit0 由换窗那条路判它不生效 | 换窗要改这 28 项盖住的寄存器，写回没有基准就会把第一个口留在坏状态 | 缺项时仍然换窗 | `driver/dispout_state.h`、`RkgDispSnapshotPort0` |
 | 提交点按每段连续 VOP2 影子寄存器的最末一项判（共两笔 `CFG_DONE`） | `hdmi0` 的 `IPI` 与 `VIDQP` 时钟要等 VP2 解除待机出时序之后才打开（开发板实测待机下 `CMU_STATUS` 为 `0x0000025a`，`off bits 0x0a`），因此先在 `VP2 + 接口位` 末尾发第 1 笔 `CFG_DONE`（不写 `FwScanPa`）唤醒 VP2，再读 `CMU_STATUS` 写 `hdmi0` 块，最后在窗口块末尾连同 `FwScanPa` 发第 2 笔 `CFG_DONE` | 整表倒序先写窗口与 `hdmi0`、末尾只发一笔 `CFG_DONE`（VP2 仍在待机，`hdmi0` 块恒因 `off bits 0x0a` 被跳过） | `RkgDispCalcSnapRestoreItem`、`RkgDispCalcSnapCommitAfter` |
 | 快照不看开关 | 只读不改硬件，而写回与回退都要基准 | 只在开关为 1 时取快照 | `RkgDispSnapshotPort0` |
 | 3D 表控制项只在 `ColorTransform` = 1 时进项表，保存值清两位使能 | 开关为 0 时不访问 3D 表寄存器，项数与内容与起点逐项相同；写回时表一定关闭 | 无条件加一项，或写回时按现场值合入 | `RkgDispCalcSnapCtmSet`、`RkgDispCtmSnapForceOff` |

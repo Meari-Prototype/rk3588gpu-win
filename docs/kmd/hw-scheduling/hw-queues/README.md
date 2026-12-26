@@ -8,6 +8,7 @@ paths:
   - driver/group.c
   - driver/paging.c
   - driver/ddi.c
+  - driver/ddi_ctx.c
   - driver/render.h
   - driver/rk3588gpu_wddm.h
   - driver/rk3588gpu.h
@@ -35,7 +36,7 @@ paths:
 | 硬件上下文 | `KMD-HWS-HWQ-CTX` | `RKG_HWCTX` 对象、两条建组路径、私有数据缺省、句柄核对、销毁与设备拆除时的代为销毁 | `driver/hwq.c` 的 `RkgDxgkCreateHwContext`、`RkgDxgkDestroyHwContext`、`RkgHwCtxPrivDefaults`、`RkgHwCtxLink`、`RkgHwCtxUnlink`、`RkgHwCtxDestroy`、`RkgHwCtxCleanupDevice`、`RkgHwCtxFromHandle`；`driver/hwq_calc.c` 的 `RkgHwCtxPlan`、`RkgHwqCreateHwContextEntry` |
 | 硬件队列的建立 | `KMD-HWS-HWQ-QADD` | 有组队列的建立、归属解析、队列号分配、私有数据判定、组里的环与接口页、同步对象 | `driver/hwq.c` 的 `RkgDxgkCreateHwQueue`、`RkgHwqOwnerResolve`；`driver/hwq_calc.c` 的 `RkgHwQueueAllocIndex`、`RkgHwQueuePrivPlan`；`driver/group.c` 的 `RkgGroupAddHwQueue` |
 | 队列号的拆除与回收 | `KMD-HWS-HWQ-QFREE` | 在槽先停该 CS、作业带错了结、停不下才终止组；末位的号缩回、中间的号记为废弃（Dead）；拆号后环与接口页的保留链与释放 | `driver/hwq.c` 的 `RkgDxgkDestroyHwQueue`、`RkgHwqOwnerGroup`；`driver/group.c` 的 `RkgGroupRemoveHwQueue`、`RkgGroupZombieTakeLocked` |
-| 无组队列与上下文标志 | `KMD-HWS-HWQ-PATH` | `HwQueueSupported` 的接受判定、系统与 GDI 上下文上的无组队列、队列路径分路、上下文与设备拆除时的收尾 | `driver/hwq.c` 的 `RkgHwqQueuePath` 调用点、`RkgHwqOwnerGroup`、`RkgHwqTeardownContextQueues`；`driver/hwq_calc.c` 的 `RkgHwqAcceptHwQueueSupported`、`RkgHwqNullCtxPlan`、`RkgHwqOwnerFromMagic`、`RkgHwqQueuePath`；`driver/ddi.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext` |
+| 无组队列与上下文标志 | `KMD-HWS-HWQ-PATH` | `HwQueueSupported` 的接受判定、系统与 GDI 上下文上的无组队列、队列路径分路、上下文与设备拆除时的收尾 | `driver/hwq.c` 的 `RkgHwqQueuePath` 调用点、`RkgHwqOwnerGroup`、`RkgHwqTeardownContextQueues`；`driver/hwq_calc.c` 的 `RkgHwqAcceptHwQueueSupported`、`RkgHwqNullCtxPlan`、`RkgHwqOwnerFromMagic`、`RkgHwqQueuePath`；`driver/ddi_ctx.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext` |
 | 进度栅栏的内核映射 | `KMD-HWS-HWQ-MAP` | 建队列时选进度栅栏的写地址来源、按分页进程页表建驱动映射、拆队列时放映射 | `driver/hwq.c` 的 `RkgHwqFenceMapRelease`；`driver/hwq_calc.c` 的 `RkgHwqCreateFencePlan`；`driver/paging.c` 的 `RkgPagingFenceMap`、`RkgPagingFenceUnmap` |
 
 ## 边界
@@ -58,7 +59,7 @@ paths:
 | `driver/hwq_calc.c` | 纯判定：`RkgHwCtxPlan`、`RkgHwQueueAllocIndex`、`RkgHwQueuePrivPlan`、`RkgHwqCreateHwContextEntry`、`RkgHwqCreateFencePlan`、`RkgHwqNullCtxPlan`、`RkgHwqQueuePath`、`RkgHwqOwnerFromMagic`、`RkgHwqAcceptHwQueueSupported`、`RkgHwqDdiReturn`、`RkgHwqRejectAction`、`RkgHwDdiName` |
 | `driver/group.c` | `RkgGroupAddHwQueue`、`RkgGroupRemoveHwQueue`，在槽拆除的保留链（`RkgGroupZombieTakeLocked`）；建组时的同步对象按 8 个队列预分 |
 | `driver/paging.c` | `RkgPagingFenceMap`、`RkgPagingFenceUnmap`：把进度栅栏的 GPU VA 换成内核可写地址 |
-| `driver/ddi.c` | 挂表、`CreateDevice` 初始化硬件上下文链、`DestroyDevice` 的收尾、`ddi counts` 行补打四个计数、`RkgCreateUserContext` 与 `RkgCreateNullContext` 的接受路径 |
+| `driver/ddi.c`、`driver/ddi_ctx.c` | 挂表与 `ddi counts` 行补打四个计数（`ddi.c`）；`CreateDevice` 初始化硬件上下文链、`DestroyDevice` 的收尾、`RkgCreateUserContext` 与 `RkgCreateNullContext` 的接受路径（`ddi_ctx.c`） |
 | `driver/render.h` | `RKG_DEVICE` 的 `HwCtxList` 与 `HwContexts`；组的门上限 `RKG_WDDM_GROUP_LIMIT`；两个组函数与保留链的原型 |
 | `driver/rk3588gpu_wddm.h` | `RKG_HWQ_PRIV`（硬件队列私有数据） |
 | `driver/rk3588gpu.h` | `Diag.HwDdi[]`（4 槽，结构尾部追加，不进 `0xE01`） |
@@ -97,7 +98,7 @@ paths:
 - 依赖：[槽位调度与优先级](../../scheduling/slot-scheduling/README.md)的建组路径 `RkgGroupCreateWddmEx`、`SchedLock`、`RkgGroupCanAccept` 与绑槽。
 - 依赖：[显存管理](../../memory/README.md)的内核缓冲与进程地址空间：环、接口页、同步对象都是常驻内核缓冲。
 - 被依赖：[硬件队列提交与进度栅栏](../hwq-submit/README.md)用 `RKG_HWQ` 记的队列号与进度栅栏。
-- 被依赖：`driver/ddi.c` 的两个建上下文入口与两个销毁入口；`kmtsmoke -hwqueue` 按本模块的私有数据格式建队列并提交。
+- 被依赖：`driver/ddi_ctx.c` 的两个建上下文入口与两个销毁入口；`kmtsmoke -hwqueue` 按本模块的私有数据格式建队列并提交。
 
 ## 本目录的文件
 

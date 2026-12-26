@@ -61,7 +61,7 @@
 
 清除值与通道里有没有绘制无关：规格写明"This clear occurs whether or not the resource is interacted with any further in the Render Pass"（第 352～360 行），因此 `CLEAR` 的附件即使通道里不画也按清除值加载。颜色清除值照 `ClearValue.Color` 的四个浮点逐位复制；深度与模板的清除值取各自开始访问里的 `DepthStencil.Depth` 与 `.Stencil`，只在对应的面挂上且加载方式为 `CLEAR` 时有效。
 
-加载方式的常量与 `VkAttachmentLoadOp` 的取值相等（`d3d12_device.h` 的 `D3D12_DRAW_LOAD_OP_*`），换算处不作映射。
+加载方式的常量与 `VkAttachmentLoadOp` 的取值相等（`d3d12_draw_types.h` 的 `D3D12_DRAW_LOAD_OP_*`），换算处不作映射。
 
 ## 存储一律 STORE
 

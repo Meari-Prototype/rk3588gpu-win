@@ -107,12 +107,16 @@
   - 映射：`mapped by alloc #<序号> [<起>, <止>) at <时刻> ms`。
   - 解除：`not mapped`。
   - 表里没有覆盖它的记录：`no mapping change covers it in the last <n> changes (oldest at <时刻> ms)`，`<n>` 是表里的条数（最多 256），括号里是最旧一条的时刻。
-- `<最近解除>` 是覆盖出错地址的最近一次解除：`last unmapped at <时刻> ms (alloc #<序号> [<起>, <止>), last completed fence <f>)`；没有时写 `never unmapped in the recorded window`。
+- `<最近解除>` 查解除映射表（只收解除，1024 条，见 [design.md §9](design.md#9.%20映射变更表与归属行)），三种写法：
+  - 查到：`last unmapped at <时刻> ms (alloc #<序号> [<起>, <止>), last completed fence <f>)`。
+  - 查不到，表里是 VM 建立以来的全部解除（累计不超过 1024 次）：`never unmapped since the vm was created (<n> unmap(s) recorded)`。这才说明这个地址在本 VM 里从没解除过。
+  - 查不到，表已覆盖过：`not unmapped in the last <n> unmaps (oldest at <时刻> ms)`。只说明最近 `<n>` 次解除里没有它，更早的不知道。
+  - 12-26 之前的驱动在映射变更表里查，查不到一律写 `never unmapped in the recorded window`，在增删频繁的进程里会误报。
 - 序号是分配日志 `alloc %p (#%ld)` 里的号；解除的记录多数是 0（VidMm 解除映射时不给分配句柄）。
 - 时刻是开机以来的毫秒数（`GpuNow100ns / 10000`）。它与日志行首的 `[秒.微秒]` 是同一个钟（`driver/log.c` 的 `GpuLogWrite` 用 `GpuNow100ns` 写行首），可以直接对照。
 - `last completed fence` 是那次解除执行时节点 0 最后上报 `DMA_COMPLETED` 的号。
 - 时效：表在叶级 `UPDATE_PAGE_TABLE` **执行**时记，不是生成时；`pg upd#` 行是生成时写的，两者的时刻可能相差一个分页包的延迟。
-- 地址从来没有映射过时（例如读到一个被当成地址的数据），这一行写 `no mapping change covers it …` 与 `never unmapped in the recorded window`。表只覆盖最近 256 次变更，更早的映射会被挤出。
+- 地址从来没有映射过时（例如读到一个被当成地址的数据），这一行写 `no mapping change covers it …` 与 `never unmapped since the vm was created …`（解除不到 1024 次时）或 `not unmapped in the last …`。映射变更表只覆盖最近 256 次变更，更早的映射会被挤出。
 
 ### 2.2 命令流转储（`pfdump`）
 
@@ -259,12 +263,14 @@ pfscan #<n> done (vm <v> fault va <va>)
 
 ### 2.5 诊断开关
 
-都在 `HKLM\SYSTEM\CurrentControlSet\Services\<驱动服务名>\Parameters` 下，`REG_DWORD`，设备启动时读一次；改动之后重启 GPU 设备才生效。只供上板取证，测完删除。
+都在 `HKLM\SYSTEM\CurrentControlSet\Services\<驱动服务名>\Parameters` 下，`REG_DWORD`，设备启动时读一次；改动之后重启 GPU 设备才生效。以下都是保留在代码里的诊断开关，缺省关（0），只供上板取证，测完删除。
 
 | 值 | 缺省 | 含义 |
 |---|---|---|
-| `PfScan` | 0 | 非 0 时每次页错误写一组 `pfscan` 行（§2.4）。关时不扫描，只在每次设备启动的前 4 次页错误写 `pfheap` 堆行（§2.4） |
-| `PfFirst` | 0 | 0 时用内建的上限：归属行前 16 次，命令流转储、`pfscan` 与 `pfheap` 各前 4 次。非 0 时四项都取这个值，最大 1024 |
+| `PfScan` | 0 | 非 0 按 1。诊断用，只供上板取证。非 0 时每次设备启动的前 4 次页错误（`PfFirst` 可调）各写一组 `pfscan` 行（§2.4）并做内存扫描；关时不扫描，只在每次设备启动的前 4 次页错误写 `pfheap` 堆行（§2.4） |
+| `PfFirst` | 0 | 0 时用内建的上限：归属行前 16 次，命令流转储、`pfscan` 与 `pfheap` 各前 4 次。非 0 时四项都取这个值，最大 1024。只供诊断调整次数上限 |
+| `PfHeapAll` | 0 | 非 0 按 1。诊断用，只供上板取证。打开后页错误的堆行每个堆写到 64 块（关时 16 块；各行格式不变，超出时提示行里的 at most 上限随开关变）；命令流转储（`pfdump`）对每个解出的 Polygon List 另写其所在块头尾各 256 字节；带硬件队列且队列数不少于 6 的组（D3D12 与硬件调度下的 Vulkan）按 CS 3 顶点与分块、CS 4 片元认角色（关时仍 CS 0/1，不读 CS 4）；其余路径不变。行格式见 [页错误的验证 › 2.5 增量渲染页错误的探针开关](testing.md#2.5%20增量渲染页错误的探针开关) |
+| `PushTrace` | 0 | 非 0 按 1。诊断用，只供上板取证。打开后每个写进环的作业记一条推入记录（环满覆盖最旧），页错误时写出推入记录，`vm: unhandled page fault` 行尾加 GPU 时间戳（与 `tiler_oom_diag` 是同一个计数器）；缺省关时不记不写，只多一次调用。行格式见 [页错误的验证 › 2.5 增量渲染页错误的探针开关](testing.md#2.5%20增量渲染页错误的探针开关) |
 | `PfPreRead` | 0 | 提交前快照，见 §2.3 |
 | `PfSceneSeq` | 0 | 非 0 时，每个组的片元子队列（子队列 1，按 PanVK 的次序）第 `PfSceneSeq` 个作业写环之前，对该组的每条队列写一行 `pfscene ctl #<n> cs<k> state: before cs1 seqno <q> is written to the ring (no fault; extract <x> insert <y>) group <g>: …`，冒号之后的字段与 `pfscan #<n> cs<k> state` 行相同。用作没有页错误时的对照。每次设备启动至多写 4 个组（`PfFirst` 非 0 时取它的值）。写环之前不等于执行之前：环里排在前面的作业可能还没有执行完，按行里的取出点与插入点判断。Gallium 的 panfrost 驱动每个组只有队列 0，对它不写对照行 |
 

@@ -39,7 +39,7 @@ WDDM 3.0 的两个槽位：用户态建一个带 `SignalByKmd` 的同步对象�
 | `driver/cpuev.c` | 两个 DDI 的实体、链、拒绝计数与日志；已知 Escape 的收口 `RkgCpuEvUsageEscape`；待报环与工作项（`RkgCpuEvPost`、`RkgCpuEvWorker`）、`RkgCpuevStartDev` / `RkgCpuevStopDev` |
 | `driver/escape.c` | `RkgDxgkEscape` 在信封校验之前把已知 Escape 类型 2 交给 `RkgCpuEvUsageEscape`，安全虚拟机发来的也一样；诊断码 `0x817` 的分发点 `RkgEscCpuEvFire` |
 | `driver/group.c` | 组的 `CS_FATAL` 与 `CS_FAULT` 在 `RkgCsProcessIrqLocked` 里按进程与组号调 `RkgCpuEvPost` |
-| `driver/vm.c` | 页错误在 `RkgVmHandleFaults` 里按进程调 `RkgCpuEvPost` |
+| `driver/vm.c` | 页错误在 `RkgVmFaultsTake`（`AsLock` 循环，`driver/group.c` 的 `RkgSchedHandleMmuFaults` 调）里按进程调 `RkgCpuEvPost` |
 | `driver/reset.c` | 引擎复位在 `RkgResetSteps` 的入口、判死在 `RkgResetRequest` 的 `Faulted` 0→1 分支各调一次 `RkgCpuEvPost` |
 | `driver/ddilevel.h` | 新槽位表里两个槽位的"已实现"标记与挂表判定（级别够就恒挂） |
 | `driver/ddi.c` | 3.0 档挂两个 DDI；原来这两个槽位的记录桩已删除 |

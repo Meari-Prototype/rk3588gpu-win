@@ -14,6 +14,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_resolve_rules.h
   - mesa:src/panfrost/d3d12/d3d12_internal_shader.c
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_dxil_bindings.h
   - mesa:src/panfrost/d3d12/tests/d3d12_feedback_rules_test.c
 ---
@@ -45,7 +46,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_clear.c`、`d3d12_cmd_copy.c`、`d3d12_cmd_rt.c` | 清除、拷贝、丢弃的反馈图分支 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_resolve.c`、`d3d12_resolve_rules.h` | 方式 4、5 的核对、派发次数、逐趟派发与级间屏障 |
 | mesa 的 `src/panfrost/d3d12/d3d12_internal_shader.c`、`.h`、`internal_shaders/sfb_*.comp` | 六份转码着色器、推常量与派发助手 |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1070 与 1006 的层级回答、报 0 的原因行 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`src/panfrost/d3d12/d3d12_caps_options.c` | 1070（`d3d12_caps.c`）与 1006 的层级回答、判定与报 0 的原因行（`d3d12_caps_options.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_dxil_bindings.h` | 反馈纹理的绑定映射（与 UAV 纹理同一条路径） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_feedback_rules_test.c` | 规则头的单测 |
 

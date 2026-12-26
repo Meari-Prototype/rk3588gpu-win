@@ -128,14 +128,19 @@ RkgDpAttach (RKG_DP *Dp, volatile UCHAR *Regs, ULONG RegsLength, volatile UCHAR 
   ExReleaseFastMutex(&Dp->Lock);
 }
 
-// 绑定或解绑连接器驱动的接口表。解绑时组合 PHY 已不可调用，链路状态一并作废。
+// 绑定或解绑连接器驱动的接口表：连接器对象 Conn 与 PHY 接口表 Ops 成对登记（绑定时先写 PhyOps 再写 Conn），
+// Conn 为 NULL 时两者一起清。解绑时组合 PHY 已不可调用，链路状态一并作废。
 _Use_decl_annotations_
 VOID
-RkgDpSetConnector (RKG_DP *Dp, RKG_DPCONN *Conn)
+RkgDpSetConnector (RKG_DP *Dp, RKG_DPCONN *Conn, const RKG_DP_PHY_OPS *Ops)
 {
   ExAcquireFastMutex(&Dp->Lock);
-  Dp->Conn = Conn;
-  if (Conn == NULL) {
+  if (Conn != NULL) {
+    Dp->PhyOps = Ops;
+    Dp->Conn = Conn;
+  } else {
+    Dp->Conn = NULL;
+    Dp->PhyOps = NULL;
     Dp->PhyOn = FALSE;
     Dp->Trained = FALSE;
     Dp->StreamOn = FALSE;
@@ -482,20 +487,23 @@ RkgDpI2cTransfer (RKG_DP *Dp, ULONG Addr7, const UCHAR *WriteBuf, ULONG WriteLen
 }
 
 // ---- 组合 PHY 的 DP 侧 ----------------------------------------------------------------------------------------------
-// 连接器驱动没有绑定时返回 STATUS_DEVICE_NOT_READY。接口表的调用不在任何锁内进行：它们会等待，且连接器驱动
-// 一侧有自己的锁。
+// 连接器驱动没有绑定时返回 STATUS_DEVICE_NOT_READY（Conn 与 PhyOps 任一为 NULL 都算没有绑定）。接口表的调用不在
+// 任何锁内进行：它们会等待，且连接器驱动一侧有自己的锁。
+// 两项都要判：绑定不取 OpLock（dispout_dpconn.c 的 RkgDpConnBind），PHY 调用可能先看到一项再看到另一项，任一为 NULL
+// 都按未绑定处理；解绑在 OpLock 里清，与 PHY 调用串行。
 static NTSTATUS
 RkgDpPhyPower (_In_ RKG_DP *Dp, _In_ BOOLEAN On)
 {
   RKG_DPCONN *conn = Dp->Conn;
+  const RKG_DP_PHY_OPS *ops = Dp->PhyOps;
   NTSTATUS status;
 
-  if (conn == NULL) {
+  if (conn == NULL || ops == NULL) {
     Dp->PhyOn = FALSE;
     return STATUS_DEVICE_NOT_READY;
   }
-  // 连接器接口的拆除保护在 dispout_dpconn.c 的包装里：调用期间解绑等 rundown，不会在半调用中释放接口表。
-  status = RkgDpConnPhyPower(conn, On);
+  // 连接器接口的拆除保护在接口表登记的包装（dispout_dpconn.c）里：调用期间解绑等 rundown，不会在半调用中释放接口表。
+  status = ops->Power(conn, On);
   if (On) {
     Dp->PhyOn = NT_SUCCESS(status) ? TRUE : FALSE;
     if (!NT_SUCCESS(status)) {
@@ -742,14 +750,15 @@ static NTSTATUS
 RkgDpApplyVoltages (_In_ RKG_DP *Dp)
 {
   RKG_DPCONN *conn = Dp->Conn;
+  const RKG_DP_PHY_OPS *ops = Dp->PhyOps;
   UCHAR set[4];
   ULONG lane;
   NTSTATUS status;
 
-  if (conn == NULL) {
+  if (conn == NULL || ops == NULL) {
     return STATUS_DEVICE_NOT_READY;
   }
-  status = RkgDpConnPhySetVoltages(conn, Dp->Lanes, Dp->Train.Swing, Dp->Train.PreEmphasis);
+  status = ops->SetVoltages(conn, Dp->Lanes, Dp->Train.Swing, Dp->Train.PreEmphasis);
   if (!NT_SUCCESS(status)) {
     return status;
   }
@@ -787,16 +796,17 @@ static NTSTATUS
 RkgDpLinkConfigure (_In_ RKG_DP *Dp)
 {
   RKG_DPCONN *conn = Dp->Conn;
+  const RKG_DP_PHY_OPS *ops = Dp->PhyOps;
   UCHAR buffer[2];
   NTSTATUS status;
 
-  if (conn == NULL) {
+  if (conn == NULL || ops == NULL) {
     return STATUS_DEVICE_NOT_READY;
   }
   RkgDpUpdate(Dp, RKG_DP_REG_PHYIF_CTRL, RKG_DP_PHYIF_POWERDOWN_MASK,
               RKG_DP_PHYIF_POWER_P3 << RKG_DP_PHYIF_POWERDOWN_SHIFT);
   // 接口的速率单位是 Mbps 每通道：162 000 对应 1620。
-  status = RkgDpConnPhySetRate(conn, Dp->Rate / 100u, Dp->Lanes, Dp->Caps.Ssc);
+  status = ops->SetRate(conn, Dp->Rate / 100u, Dp->Lanes, Dp->Caps.Ssc);
   if (!NT_SUCCESS(status)) {
     GpuLog('E', RKG_DP_LOG " combo phy set-rate failed (%lu x %lu, status 0x%08lx)", Dp->Lanes, Dp->Rate, status);
     return status;

@@ -7,7 +7,7 @@
 // 第五个 DDI：SubmitCommandToHwQueue（不高于 DISPATCH）——判定入参后建作业、挂进该队列的待发表、
 // 叫醒调度线程；调度线程照现有路径写环、写门铃寄存器，完成时按队列顺序把 64 位进度值原子写到进度栅栏。
 // 上报：写进度栅栏成功后报 MONITORED_FENCE_SIGNALED；硬件队列的页错误报 HWQUEUE_PAGE_FAULTED；
-// 看门狗判超时报 GPU_ENGINE_TIMEOUT。三条都走 ddi.c 的 RkgNotifyInterrupt（同步例程 → NotifyInterrupt → QueueDpc）。
+// 看门狗判超时报 GPU_ENGINE_TIMEOUT。三条都走 report.c 的 RkgNotifyInterrupt（同步例程 → NotifyInterrupt → QueueDpc）。
 // 内核提交的栅栏：SignalMonitoredFence 在私有命令表末尾追加一条写栅栏记录与一个 DMA 令牌，
 // 并把同一条载荷登记进驱动自己的表；执行端（RkgHwqFenceRecExecute，分页命令表与 GDI 执行端共用）只认登记过的记录，
 // 写的地址与值取登记的那一份，不取私有数据里的。
@@ -31,7 +31,8 @@
 #include "hwq_calc.h"  // 引擎复位窗口里的上报门控、复位时作废硬件上下文与失败写栅栏日志限次的纯判定
 #include "wddmif.h"    // RkgGroupDestroyWddm；render.h 的原型经它已可见
 #include "engreset.h"  // RkgErCulpritMark（复位判主因含 PendInvalidate）
-#include "jobseq.h"    // JsRingSizeValid（硬件队列私有数据的环长核对，与建上下文同一条规则）
+#include "jobseq.h"    // JsRingSizeValid（硬件队列私有数据的环长核对，与建上下文同一条规则）、JsParamsFromCsif
+#include "host_gdi.h"  // RkgGpuGdiRecRegister / RkgGpuCsParamRegs：给显示文件的两个窄入口（实现在本文件）
 #include "reset.h"     // GpuIfacePing（ResumeHwEngine 与单引擎复位第 4 步同一个 100 ms ping）
 
 C_ASSERT(RKG_HWDDI_COUNT <= RKG_DIAG_HWDDI_SLOTS);
@@ -985,7 +986,7 @@ RkgHwqNoteRefused (PRKG_HWQ W, const DXGKARG_SUBMITCOMMANDTOHWQUEUE *A)
   InterlockedIncrement(&W->RefusedCount);
 }
 
-// DXGKDDI_SUBMITCOMMANDTOHWQUEUE（IRQL 不高于 DISPATCH）。硬件队列的提交只做三件事：核句柄、计数、交 submit.c 建作业并挂进
+// DXGKDDI_SUBMITCOMMANDTOHWQUEUE（IRQL 不高于 DISPATCH）。硬件队列的提交只做三件事：核句柄、计数、交 hwq_exec.c 建作业并挂进
 // 该队列的待发表。全程只用自旋锁与原子操作，不等待、不拿 KMUTEX / ERESOURCE、不分配分页内存（作业用 NonPaged 池）。
 // 失败一律返回 STATUS_INVALID_PARAMETER（RkgHwqSubmitReturn）：系统把提交所在的设备标成出错并替这笔提交写进度栅栏；
 // 返回 STATUS_NOT_IMPLEMENTED 时系统把这笔提交当成已交给 GPU，进度栅栏永远不到。
@@ -1122,7 +1123,7 @@ RkgHwqFenceRead (void *Ctx)
   return (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)Ctx, 0, 0);
 }
 
-// 读系统栅栏内存的当前值（复位窗口的丢弃判定 RkgHwqSysStalePlan 用，见 submit.c）。与写入共用同一比较交换原语。
+// 读系统栅栏内存的当前值（复位窗口的丢弃判定 RkgHwqSysStalePlan 用，见 hwq_exec.c）。与写入共用同一比较交换原语。
 _Use_decl_annotations_
 ULONG64
 RkgHwqFencePeek (PVOID CpuVa)
@@ -1326,6 +1327,8 @@ RkgHwqHoldReleaseQueueLocked (PGPU_DEVICE Dev, RKG_GROUP *G, RKG_QUEUE *Q)
 {
   RKG_HWQ_HOLD_SLOT S;
   ULONG64           Now;
+  RkgHwGateAssertHeld(G->Eng);
+  RkgLockAssertHeld(&G->Eng->SchedLock);
 
   while (RkgHwqHoldTakeQueue(RkgHwqHoldTab, RKG_HWQ_HOLD_SLOTS, G->Handle, Q->Index, (uint64_t)(ULONG_PTR)Q, &S) != 0u) {
     // 队列号刚置废弃，系统还没拿回栅栏（DestroyHwQueue 没返回），记下的写地址仍可写
@@ -1453,7 +1456,7 @@ RkgHwqReportEngineTimeout (PGPU_DEVICE Dev, PCSTR Why)
 // VidSchiResetHwEngine 与 VidSchDdiNotifyInterruptWorker 反汇编）。WDK 的约定相同：ResetHwEngine 之后引擎不算恢复，
 // 系统重新允许该引擎的中断之后才调 ResumeHwEngine [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/
 // nc-d3dkmddi-dxgkddi_resumehwengine.md:64]。
-// 所有上报都经 ddi.c 的 RkgNotifyInterruptValue → 同步例程 → RkgHwqWinGateSync，门控只有这一处。
+// 所有上报都经 report.c 的 RkgNotifyInterruptValue → 同步例程 → RkgHwqWinGateSync，门控只有这一处。
 // 同步：窗口表只在 DxgkCbSynchronizeExecution 的同步例程里读写（DIRQL，持本适配器的中断锁，与 ISR、与其它同步例程
 // 互斥）——门控在上报的同步例程里读，置位（ResetHwEngine 成功返回前）与清除（ResumeHwEngine 进入时）各走一次同步例程。
 // ISR 与 DPC 不读窗口表：本驱动的 ISR 不直接调 DxgkCbNotifyInterrupt，DPC 只调 DxgkCbNotifyDpc。
@@ -1917,7 +1920,7 @@ RkgHwqWinResumeReplay (PGPU_DEVICE Dev, PRKG_ENGINE Eng, ULONG Node)
 // ---- 整卡复位清理期（Tdr.Active 为 1）的系统上下文提交与上报 ----------------------------------------------------------
 // 开发板现场（0x9F 子码 4）：ResetFromTimeout 返回之后 VidMm 在 PurgeAllSegments 里交一条系统命令并一直等它的进度栅栏，
 // 系统因此不调 RestartFromTimeout，适配器复位锁被占住，deqp-vk 与关机的 PnP 线程都卡在这把锁上。这一段里驱动原有的两行
-// （submit.c 的 submit to system context 与下面的 progress fence written）只在前 32 次写 'I'，之后是 'D'、不进内核日志，
+// （hwq_exec.c 的 submit to system context 与下面的 progress fence written）只在前 32 次写 'I'，之后是 'D'、不进内核日志，
 // 所以现有日志分不出"这条命令根本没交下来"与"交了、也执行了，完成没报出去"。这里给清理期的每一次提交与每一步上报各写
 // 一行 'W'，每轮复位只写前 RKG_HWQ_TDRLOG_LIMIT 行、之后只计数，RestartFromTimeout 与 RkgTdrAbandon 写一行合计
 // （判定是 hwq_calc.c 的纯函数 RkgHwqTdrLogNote / RkgHwqTdrLogClose）。表在自旋锁下读写，日志在放锁之后写。
@@ -2419,7 +2422,7 @@ RkgHwqReportSuspendCompleted (PGPU_DEVICE Dev, HANDLE hRtContext, HANDLE hDrvCon
   D.SuspendContextCompleted.hContext = hRtContext;
   D.SuspendContextCompleted.ContextSuspendFence = Fence;
   if (!RkgNotifyInterrupt(Dev, &D)) {
-    // 没送出去：被引擎复位窗口压住（门控已写原因行），或同步例程失败（ddi.c 已写 'E'）。两种都按待补报处理：压住的由
+    // 没送出去：被引擎复位窗口压住（门控已写原因行），或同步例程失败（report.c 已写 'E'）。两种都按待补报处理：压住的由
     // RkgHwEngine 的补报送出，失败的补报一次也不比丢掉这次挂起差（系统对同值的迟到上报静默忽略）。第一次单独写一行，
     // 之后只计数。
     Nth = InterlockedIncrement(&RkgHwqSuspGated);
@@ -2436,7 +2439,7 @@ RkgHwqReportSuspendCompleted (PGPU_DEVICE Dev, HANDLE hRtContext, HANDLE hDrvCon
   return RKG_HWQ_SUSP_OUT_SENT;
 }
 
-// ---- 引擎复位与恢复（两个 DDI 的入口；复位核心复用 ddi.c 的 RkgErRunReset，作废回调在本文件） -------------------
+// ---- 引擎复位与恢复（两个 DDI 的入口；复位核心复用 engreset.c 的 RkgEngineResetRun，作废回调在本文件） -------------------
 // 入参与回调 [SDK: shared/d3dkmddi.h 的 DXGKDDI_RESETHWENGINE、DXGK_INVALIDATEHWCONTEXTFLAGS、
 // DXGKARGCB_INVALIDATEHWCONTEXT 与 DXGKDDI_RESUMEHWENGINE]，回调表 [SDK: km/dispmprt.h]。步骤、锁序、超时与失败条件全部沿用单引擎
 // 复位（docs/kmd/recovery/engine-reset/），本文件只加两件硬件调度特有的事：
@@ -2566,7 +2569,7 @@ RkgHwqGateDetail (PRKG_ENGINE Eng, PCHAR Buf, size_t Cb)
 }
 
 // ping 超时或 CSG 应答超时判死的引擎在本 DDI 内自行复位（计划是纯函数 RkgHwqResetHwSelfPlan，调用方先判过）。
-// 单引擎复位核心（RkgErRunReset）对判死引擎一律返回失败：它要先 PING 固件（100 ms）、再对受害组发 TERMINATE 等 ack
+// 单引擎复位核心（engreset.c 的 RkgEngineResetRun）对判死引擎一律返回失败：它要先 PING 固件（100 ms）、再对受害组发 TERMINATE 等 ack
 // （100 ms），固件已判无响应时两步都等不到；系统对失败的反应是升级整卡复位，而硬件调度下两次注入的整卡复位完成
 // 之后系统都没有再调 RestartFromTimeout（开发板实测：ResetFromTimeout 之后内核日志只剩 load 与 vsync 行，系统清理
 // 期的第一笔分页一直没送到驱动），随后关机卡住。
@@ -2727,7 +2730,7 @@ RkgHwqGroupInvalidateDone (PRKG_ENGINE Eng, ULONG Handle, HANDLE hHwContext)
       G->Fatal = FALSE;
       G->FatalQueues = 0u;
       if (G->State == RKG_GROUP_TERMINATED) {
-        G->State = RKG_GROUP_DEAD;                   // 已作废的僵尸组不再算坏组（ddi.c 的 OtherBad 单罪犯保护）
+        G->State = RKG_GROUP_DEAD;                   // 已作废的僵尸组不再算坏组（engreset.c 的 OtherBad 单罪犯保护）
       }
       break;
     }
@@ -2864,7 +2867,7 @@ NTSTATUS APIENTRY RkgDxgkResetHwEngine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG
     St = RkgHwqResetHwSelf(Dev, Eng, Vic, (ULONG)RTL_NUMBER_OF(Vic), &VicN);   // 两步的进度行在函数里写
   } else {
     TStep = GpuNowUs();
-    St = RkgErRunReset(Dev, 0, 0, NULL, Vic, (ULONG)RTL_NUMBER_OF(Vic), &VicN);
+    St = RkgEngineResetRun(Dev, 0, 0, NULL, Vic, (ULONG)RTL_NUMBER_OF(Vic), &VicN);
     (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail), "status 0x%08x, %lu victim(s)", St, VicN);
     (VOID)RkgHwqRStepNote(RKG_HWQ_RSTEP_CORE, NT_SUCCESS(St) ? RKG_HWQ_RSTEP_ST_OK : RKG_HWQ_RSTEP_ST_ERROR, TStep, Detail);
   }
@@ -3135,6 +3138,7 @@ static EX_SPIN_LOCK       RkgHwqFenceTabLock;
 static LONG               RkgHwqFenceOverwrites;      // 登记覆盖了还没执行的旧登记
 static LONG               RkgHwqFenceRejClaim[RKG_HWQ_FCLAIM_DIFF + 1u];  // 执行端拒绝，按查表结果分槽
 static LONG               RkgHwqFenceRejDecode;       // 执行端：载荷解码不合格
+static LONG               RkgHwqFenceRecWrites;       // 执行端：写成功的次数（日志限频的累计数）
 
 // 'DBLT' 记录的登记表（规则见 hwq.h 的 RkgHwqGdiSealPut / RkgHwqGdiSealClaim），与写栅栏的登记表同一种做法：全驱动
 // 一张，按设备区分归属，静态零值的 EX_SPIN_LOCK 保护；锁内只做拷贝与比较。
@@ -3183,6 +3187,36 @@ RkgHwqGdiRecClaim (PGPU_DEVICE Dev, const VOID *Rec)
   return (Hit != 0u) ? TRUE : FALSE;
 }
 
+// host_gdi.h 的两个窄入口：显示文件经它们登记 'DBLT' 记录、取队列的 CS 参数寄存器号，不包含 hwq.h、jobseq.h，
+// 也不读引擎上下文的 Csif。
+_Use_decl_annotations_
+VOID
+RkgGpuGdiRecRegister (PGPU_DEVICE Dev, const VOID *Src, const struct _RKG_DISP_BLT_REC *Rec)
+{
+  RkgHwqGdiRecRegister(Dev, Src, Rec);
+}
+
+_Use_decl_annotations_
+BOOLEAN
+RkgGpuCsParamRegs (PGPU_DEVICE Dev, RKG_GPU_CS_PARAM_REGS *Out)
+{
+  JS_PARAMS Jp;
+
+  RtlZeroMemory(Out, sizeof(*Out));
+  if (Dev->Eng == NULL) {
+    return FALSE;
+  }
+  Out->CsRegCount = Dev->Eng->Csif.cs_reg_count;
+  Out->UnpreservedCount = Dev->Eng->Csif.unpreserved_cs_reg_count;
+  Out->ScoreboardCount = Dev->Eng->Csif.scoreboard_slot_count;
+  if (JsParamsFromCsif(&Jp, Out->CsRegCount, Out->UnpreservedCount, Out->ScoreboardCount) != JS_OK) {
+    return FALSE;
+  }
+  Out->AddrReg = (ULONG)Jp.AddrReg;                   // 取值不超过 cs_reg_count，截断不丢位
+  Out->ValReg = (ULONG)Jp.ValReg;
+  return TRUE;
+}
+
 static uint32_t
 RkgHwqFenceRegister (PGPU_DEVICE Dev, const RKG_HWQ_FENCE_REC *Rec)
 {
@@ -3203,6 +3237,7 @@ RkgHwqFenceRecExecute (PGPU_DEVICE Dev, PCSTR SrcKind, const VOID *Src, ULONG64 
   uint32_t           Reason;
   uint32_t           Claim;
   KIRQL              Irql;
+  LONG               Nth;
 
   if (Dev == NULL || Payload == NULL) {
     return STATUS_INVALID_PARAMETER;
@@ -3240,8 +3275,13 @@ RkgHwqFenceRecExecute (PGPU_DEVICE Dev, PCSTR SrcKind, const VOID *Src, ULONG64 
            F.Index, SrcKind, Src, Reg.Rec.Value, Before, Reg.Rec.CpuVa);
     return STATUS_SUCCESS;
   }
-  GpuLog('D', "hwq: signal_monitored_fence #%u from %s %p submission %llu: %llu written at %llx (was %llu, gpu va %llx)",
-         F.Index, SrcKind, Src, SubmitId, Reg.Rec.Value, Reg.Rec.CpuVa, Before, Reg.Rec.GpuVa);
+  // 写成功：按提交频率出现，首次与每 1024 次一行，行尾 write #n 是累计数（行首的 #%u 是登记槽号），
+  // 见 rk3588gpu.h 的 GpuLogSampled。上面重放与栅栏已到位两行照常每次写。
+  Nth = InterlockedIncrement(&RkgHwqFenceRecWrites);
+  if (GpuLogSampled(Nth, 1)) {
+    GpuLog('D', "hwq: signal_monitored_fence #%u from %s %p submission %llu: %llu written at %llx (was %llu, gpu va %llx) "
+           "(write #%ld)", F.Index, SrcKind, Src, SubmitId, Reg.Rec.Value, Reg.Rec.CpuVa, Before, Reg.Rec.GpuVa, Nth);
+  }
   return STATUS_SUCCESS;
 }
 

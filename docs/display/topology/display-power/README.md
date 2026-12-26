@@ -3,12 +3,15 @@ id: DSP-TOP-PWR
 title: 显示控制器电源组件
 paths:
   - driver/video_rtpm_calc.h
+  - driver/rtpm_common.h
   - driver/qai.c
-  - driver/video_rtpm.c
+  - driver/rtpm_hub.c
   - driver/dispout_pwr.c
   - driver/dispout_calc.c
   - driver/dispout_mode.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
   - driver/dispout_core.c
   - driver/dispout_regs.h
   - test/hosttest_core.c
@@ -41,8 +44,8 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 函数与代码 |
 |---|---|---|---|
-| 组件与合表 | `DSP-TOP-PWR-COMP` | 开关换算、显示组件的取值、合表、两种查询、能力位、启动日志 | `RkgDispPwrComp`、`RkgRtpmCompBuildAll`（`driver/video_rtpm_calc.h`）；`RkgVidNodesSet`、`RkgQaiNumPowerComponents`、`RkgQaiPowerComponentInfo`（`driver/qai.c`）；`RkgDispReadRawSwitch`（`driver/dispout_core.c`） |
-| 活跃引用 | `DSP-TOP-PWR-REF` | `PwrHeld` 与 `PwrLock` 的配对、STARTED/STOPPED、点亮前取引用并等 F0、关停与拔线后放、停设备与超时恢复的配对、"全部输出都关" | `RkgDispPwrEnsure`、`RkgDispPwrEnsureCtx`、`RkgDispPwrRelease`、`RkgDispPwrControl`、`RkgDispPwrStopDevice`（`driver/dispout_pwr.c`）；`RkgDispCalcPwrEnsureDecide`、`RkgDispPwrAllOff`（`driver/dispout_calc.c`）；调用点在 `dispout_child.c`、`dispout_vidpn.c`、`dispout_hpd.c`、`dispout_resume.c`、`dispout_dptgt.c`、`ddi.c` |
+| 组件与合表 | `DSP-TOP-PWR-COMP` | 开关换算、显示组件的取值、合表、两种查询、能力位、启动日志 | `RkgDispPwrComp`（`driver/rtpm_common.h`）、`RkgRtpmCompBuildAll`（`driver/video_rtpm_calc.h`）；`RkgVidNodesSet`、`RkgQaiNumPowerComponents`、`RkgQaiPowerComponentInfo`（`driver/qai.c`）；`RkgDispReadRawSwitch`（`driver/dispout_core.c`） |
+| 活跃引用 | `DSP-TOP-PWR-REF` | `PwrHeld` 与 `PwrLock` 的配对、STARTED/STOPPED、点亮前取引用并等 F0、关停与拔线后放、停设备与超时恢复的配对、"全部输出都关" | `RkgDispPwrEnsure`、`RkgDispPwrEnsureCtx`、`RkgDispPwrRelease`、`RkgDispPwrControl`、`RkgDispPwrStopDevice`（`driver/dispout_pwr.c`）；`RkgDispCalcPwrEnsureDecide`、`RkgDispPwrAllOff`（`driver/dispout_calc.c`）；调用点在 `dispout_child.c`、`dispout_vidpn.c`、`dispout_hpd.c`、`dispout_resume.c`、`dispout_dptgt.c`，超时恢复在 `dispout_core.c` 的 `RkgDispTdrReset` |
 | 回 D0 的推迟点亮 | `DSP-TOP-PWR-D0` | 适配器回 D0 的电源 IRP 里不取引用，只记隐藏；恢复排给工作项，在 IRP 之外取引用、等 F0、恢复、放引用；停设备时等它退出 | `RkgDispPwrUpQueue`、工作项（`driver/dispout_pwr.c`）；`RkgDispAdapterPowerUp`、`RkgDispAdapterPowerUpLate`（`driver/dispout_resume.c`） |
 | F 状态 | `DSP-TOP-PWR-FST` | F 状态请求的排队与合并、工作项；关停最后一个出帧的口时随帧关窗口挂在该口上的 Cluster 域、点亮之前与 F0 的开电；F1 只核对与记录；完成回调、轮询超时、域关着时窗口块的跳过、停设备时先开电 | `RkgDispPwrFState`、`RkgDispPwrWindowBlocked`、`RkgDispPwrClusterDown`、`RkgDispPwrPdOffBeforeStandby`、`RkgDispPwrPortOnLocked`、`RkgDispPwrDomainsOn`、工作项（`driver/dispout_pwr.c`）；调用点在 `driver/dispout_mode.c` 的显示器电源关停与开启；`RkgDispCalcPwrPdOffPlan`、`RkgDispCalcPwrPdOffName`、`RkgDispCalcPwrPdOnWrites`、`RkgDispCalcPwrF1Verdict`、`RkgDispCalcPwrF1VerdictName`、`RkgDispCalcClusterWinOfOff`（`driver/dispout_calc.c`） |
 
@@ -50,13 +53,15 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/video_rtpm_calc.h` | 显示组件的名字编号与 GUID、两个 F 状态的数值、组件种类、合表函数 `RkgRtpmCompBuildAll` |
-| `driver/qai.c` | `RkgVidNodesSet` 读两个开关、调合表、记下显示组件序与启动日志；两种查询按种类填映射；能力位 |
-| `driver/video_rtpm.c` | `RkgDxgkSetPowerComponentFState` 把显示组件序的请求交给 `RkgDispPwrFState`；`RkgDxgkPowerRuntimeControlRequest` 把 `STARTED`/`STOPPED` 交给 `RkgDispPwrControl` |
+| `driver/rtpm_common.h` | 显示组件的名字编号、两个 F 状态的数值、组件种类与完整取值 `RkgDispPwrComp` |
+| `driver/video_rtpm_calc.h` | 显示组件的 GUID、合表函数 `RkgRtpmCompBuildAll` |
+| `driver/qai.c` | `RkgVidNodesSet` 取显示开关、经 `RkgRtpmHubBuild` 合表、把显示组件序写进 `PwrComp`；两种查询按种类填映射；能力位 |
+| `driver/rtpm_hub.c` | `RkgRtpmHubBuild` 调合表、记下显示组件序（`RtpmHub.DispComp`）与启动日志；`RkgDxgkSetPowerComponentFState` 把显示组件序的请求经登记表交给 `RkgDispPwrFState`；`RkgDxgkPowerRuntimeControlRequest` 把 `STARTED`/`STOPPED` 经登记表交给 `RkgDispPwrControl` |
 | `driver/dispout_pwr.c` | 本模块的执行层：引用、控制、F 状态入口与工作项、停设备的配对与计数、窗口块跳过 |
 | `driver/dispout_calc.c` | `RkgDispCalcPwrEnsureDecide`、`RkgDispPwrAllOff`、`RkgDispCalcPwrPdOffPlan`、`RkgDispCalcPwrPdOffName`、`RkgDispCalcPwrPdOnWrites`、`RkgDispCalcPwrF1Verdict`、`RkgDispCalcPwrF1VerdictName` |
 | `driver/dispout_mode.c` | 显示器电源关停的"停 VP"一步在写待机之前调 `RkgDispPwrPdOffBeforeStandby`；`RkgDispPortPowerOn` 开头调 `RkgDispPwrPortOnLocked` |
-| `driver/dispout.h` | `Pwr*` 字段与原型、跳过路径的类别 |
+| `driver/dispout_state.h` | `Pwr*` 字段（`RKG_DISP` 的 `Pwr` 子结构）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_mode_k.h` | 原型与跳过路径的类别 `RKG_DISP_PWR_SKIP_*`（"显示控制器电源组件的执行入口"一节）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_core.c` | 读开关、初始化锁与事件、停止设备时调 `RkgDispPwrStopDevice` |
 | `driver/dispout_regs.h` | `SYS_STATUS0` 的偏移与状态位；`SYS_PD_CTRL` 已有 |
 | `test/hosttest_core.c` | `DSP-TOP-PWR comp`、`DSP-TOP-PWR hook` 两组 |

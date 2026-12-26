@@ -1,6 +1,7 @@
 // vm.c：每进程 VM 的 AS 簿记（AS1～7 分配/LRU/启用/关闭、根表 PA）、AS 区域刷新（LOCK → UNLOCK）、内核对象映射原语
-//       （进程的内核对象预留区 + KMD 叶表，或 MCU 内核窗口）、延迟放页、页错误、VM_GET_STATE。
-// 文档：KMD-MEM-VM
+//       （进程的内核对象预留区 + KMD 叶表，或 MCU 内核窗口）、延迟放页、页错误、VM_GET_STATE、只读走 GPU 页表
+//       （0xE02 与视频页错误读回共用）。
+// 文档：KMD-MEM-VM、KMD-DIAG-DESC
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
@@ -19,7 +20,7 @@
 // AS0 描述符、页描述符属性模板（McuPtAttr）与 AS_LOCKADDR 区域计算（McuPtLockRegion）在 mcupt.c，区间分配器在 vamap.c。
 //
 // 进程页表与用户 VA 归 VidMm（经 paging.c 的分页引擎写），本文件没有自己的页表。VM 随 RKG_PROCESS 建/毁
-// （RkgVmCreateForProcess / RkgVmProcessDestroy，paging.c 的 CreateProcess/DestroyProcess 调）。内核对象预留区的 VA 分配器
+// （RkgVmCreateForProcess / RkgVmProcessDestroy，paging.c 的 CreateProcess、ddi.c 的 DestroyProcess 调）。内核对象预留区的 VA 分配器
 // 归所属进程（RKG_PROCESS.ResvVaAlloc），由 ProcessLock 保护，KMD 叶表 PTE 的写同在 ProcessLock 下；AsId/ActiveCnt/RootPa 归 AsLock。
 //
 // 锁：HwGate(L2, 共享) → ProcessLock / McuWinLock(L4) → AsLock(L6) → FlushLock(L7)；延迟链 Eng->KmapDeferred 归 AsLock。
@@ -34,11 +35,12 @@
 //     RkgVmHwEnter 拿 HwGate 共享（SetRoot/FlushRange/DropAs 只在该 VM 占着 AS 时拿）：调用者不得持 SchedLock、ProcessLock、
 //     AsLock（复位线程持 HwGate 独占时再拿共享是允许的递归）。RkgVmFlushRange 由分页执行路径在 Dev->PagingLock（L1.5）下调。
 #include "wddmif.h"                                 // render.h、AS 助手的导出原型、RKG_DIAG 计数写入口
-#include "hwq.h"                                    // 页错误的硬件队列归属（RkgHwqFaultPlanFor）
 #include "mcupt.h"
 #include "vamap.h"
 #include "vmgate.h"                                 // 能否写硬件、能否当场放页的判定（主机单测同一份）
 #include "pfscene.h"                                // 映射变更表与查表（主机单测同一份）
+#include "pg_hooks.h"                               // 排复位经 Dev->PgHooks->ResetRequest（不点名调用 reset.c）
+#include "vmfault.h"                                // 页错误的分段入口（处置次序在 group.c 的 RkgSchedHandleMmuFaults）
 
 C_ASSERT(RKG_VMHW_ENG_OFF == RKGPU_ENGINE_OFF && RKG_VMHW_ENG_READY == RKGPU_ENGINE_READY &&
          RKG_VMHW_ENG_RESETTING == RKGPU_ENGINE_RESETTING && RKG_VMHW_ENG_LOST == RKGPU_ENGINE_LOST &&
@@ -59,11 +61,14 @@ typedef struct _RKG_VM_X {
   BOOLEAN         AsOffDestroyed;// AsLock：进程已销毁而组仍在槽上，AS 已关成 UNMAPPED、槽仍归本 VM 到最后一个引用。
                                  // 与 AsFaulted 一样表示"硬件 AS 已关"，但 RkgVmActive 不会重新启用它（Destroyed 先拒绝）
   // 映射变更表（叶级 UPDATE_PAGE_TABLE 的执行记录，页错误时按出错地址查）。HistLock 是只保护这张表的自旋锁：写方是分页
-  // 执行（PASSIVE，持 PagingLock 或在 BuildPagingBuffer 线程），读方是 RkgVmHandleFaults（放掉 AsLock 与 HwGate 之后、持
-  // VM 引用时读）。持 HistLock 时不取别的锁、不写日志：读方在锁下只拷出要用的两三条，放锁之后写行。
+  // 执行（PASSIVE，持 PagingLock 或在 BuildPagingBuffer 线程），读方是 RkgVmFaultDiag（group.c 的 RkgSchedHandleMmuFaults
+  // 在放掉 AsLock 与 HwGate 之后调，持 VM 引用时读）。持 HistLock 时不取别的锁、不写日志：读方在锁下只拷出要用的
+  // 两三条，放锁之后写行。
   // 随 VM 一起清零分配、一起释放。
   KSPIN_LOCK      HistLock;
   RKG_PFS_HIST    Hist;
+  // 解除映射表（HistLock）：同一条记录只收解除，覆盖得比 Hist 久，页错误归属行的"最近一次解除"查这张（pfscene.h）。
+  RKG_PFS_UNMAPS  Unmaps;
 } RKG_VM_X;
 
 // 一条内核映射（进程预留区或 MCU 窗口）
@@ -104,7 +109,7 @@ static volatile LONG RkgVmHwSeen[RKG_VMOP_COUNT][3];
 
 // ---- 小工具 ---------------------------------------------------------------------------------------------------------
 
-// 排复位一律调用 RkgResetRequest（reset.c；IRQL 不高于 DISPATCH，可持任何锁）。
+// 排复位一律经 Dev->PgHooks->ResetRequest（reset.c 的 RkgResetRequest；IRQL 不高于 DISPATCH，可持任何锁）。
 
 // 硬件失联（BROKEN）之后不访问寄存器。调用者持 HwGate。
 static BOOLEAN
@@ -267,7 +272,7 @@ GpuDevAsSendCmd (PGPU_DEVICE Dev, ULONG As, ULONG Cmd)
            GpuStateName(Dev->HwState), (Eng != NULL) ? Eng->State : -1L, (Eng != NULL) ? Eng->Faulted : 0L,
            (Eng != NULL) ? Eng->FaultReason : 0u);
     if (Eng != NULL) {
-      RkgResetRequest(Eng, RKGPU_RESET_AS_TIMEOUT);
+      Dev->PgHooks->ResetRequest(Eng, RKGPU_RESET_AS_TIMEOUT);
     }
     return STATUS_DEVICE_HARDWARE_ERROR;             // EIO
   default:
@@ -299,40 +304,7 @@ RkgMmuIrqSet (PRKG_ENGINE Eng, ULONG As, BOOLEAN On)
   GpuSetMask(Dev, RK3588GPU_IRQ_MMU, M);
 }
 
-// 清缓存的寄存器序列：清掉完成位 → 写 GPU_CMD → 等 CLEAN_CACHES_COMPLETED。调用者持 Dev->FlushLock，持锁期间
-// 不写日志。超时返回 STATUS_IO_TIMEOUT。
-_Use_decl_annotations_
-NTSTATUS
-GpuDevFlushCachesLocked (PGPU_DEVICE Dev)
-{
-  ULONG ByIrq = 0;
-
-  GpuArmWait(Dev, RK3588GPU_IRQ_GPU, GPU_IRQ_CLEAN_CACHES_COMPLETED);
-  GpuWr(Dev, GPU_INT_BASE + INT_CLEAR, GPU_IRQ_CLEAN_CACHES_COMPLETED);
-  GpuWr(Dev, GPU_CMD, GPU_FLUSH_CLEAN_INV);
-  return GpuWaitIrq(Dev, RK3588GPU_IRQ_GPU, GPU_IRQ_CLEAN_CACHES_COMPLETED, GPU_TIMEOUT_FLUSH_MS, &ByIrq);
-}
-
-// 清缓存（panthor_gpu.c panthor_gpu_flush_caches(CLEAN|INV, CLEAN|INV, INV)，100 ms）。驱动里唯一的一份：AS0 与
-// 用户 AS 的路径、固件启停与拆除都经它。FlushLock 串行化（panthor 的 cache_flush_lock），软复位 GpuGpuReset 也持同一把锁，
-// 所以清缓存与软复位不会互相清掉对方的完成位。超时写一行 'E'（Who = 调用的模块名），是否请求复位由调用者决定。
-// 调用者保证寄存器可访问（HwOn）；PASSIVE。
-_Use_decl_annotations_
-NTSTATUS
-GpuDevFlushCaches (PGPU_DEVICE Dev, PCSTR Who)
-{
-  NTSTATUS St;
-
-  RkgLockAcquire(&Dev->FlushLock);
-  St = GpuDevFlushCachesLocked(Dev);
-  RkgLockRelease(&Dev->FlushLock);
-  if (!NT_SUCCESS(St)) {
-    GpuLog('E', "%s: flush caches (GPU_CMD %08x) TIMEOUT after %u ms, rawstat %08x status %08x", Who, GPU_FLUSH_CLEAN_INV,
-           GPU_TIMEOUT_FLUSH_MS, GpuRd(Dev, GPU_INT_BASE + INT_RAWSTAT), GpuRd(Dev, GPU_STATUS));
-    return STATUS_DEVICE_HARDWARE_ERROR;             // EIO
-  }
-  return STATUS_SUCCESS;
-}
+// 清缓存的设备级实现（GpuDevFlushCaches、GpuDevFlushCachesLocked）在 hw.c
 
 // 引擎运行时的清缓存：超时请求一次复位（panthor_gpu_flush_caches 超时调 panthor_device_schedule_reset）。
 // 调用者持 HwGate、硬件可用。
@@ -343,7 +315,7 @@ RkgFlushCaches (PRKG_ENGINE Eng)
   NTSTATUS St = GpuDevFlushCaches(Eng->Dev, "vm");
 
   if (!NT_SUCCESS(St)) {
-    RkgResetRequest(Eng, RKGPU_RESET_FLUSH_TIMEOUT);
+    Eng->Dev->PgHooks->ResetRequest(Eng, RKGPU_RESET_FLUSH_TIMEOUT);
   }
   return St;
 }
@@ -429,7 +401,7 @@ RkgAsOffFlushCb (void *Ctx, uint32_t As)
 
   C->FlushSt = GpuDevFlushCaches(C->Eng->Dev, C->Who);
   if (!NT_SUCCESS(C->FlushSt)) {
-    RkgResetRequest(C->Eng, RKGPU_RESET_FLUSH_TIMEOUT);
+    C->Eng->Dev->PgHooks->ResetRequest(C->Eng, RKGPU_RESET_FLUSH_TIMEOUT);
     return 1u;
   }
   GpuLog(RkgAsOffWhy[C->Why].Lvl, "vm: AS%u disable: flush caches (GPU_CMD %08x) done (%s)", As, GPU_FLUSH_CLEAN_INV,
@@ -1043,7 +1015,7 @@ RkgVmCreateForProcess (PRKG_ENGINE Eng, PRKG_PROCESS Process, RKG_VM **Out)
   return STATUS_SUCCESS;
 }
 
-// 销毁 VM，由 paging.c 的 DestroyProcess 调用：置 Destroyed（heap.c 据此拒绝新建 heap 池；本文件据此拒绝新的内核对象映射）→
+// 销毁 VM，由 ddi.c 的 DestroyProcess 调用：置 Destroyed（heap.c 据此拒绝新建 heap 池；本文件据此拒绝新的内核对象映射）→
 // 放 AS（无组在槽时；有组在槽表示上下文未先销毁，或 TERMINATE 未确认，这两种残留记 'E' 日志并留给最后一个引用）→ 销毁 heap 池 →
 // 报告残留内核映射 → 释放进程持有的引用（最后一个引用走 RkgVmRelease 释放叶表与进程对象；否则推迟到残留内核对象的持有者
 // 拆完，见 render.h 的 RKG_PROCESS 段）。之后调用者不得再访问 Vm 与 Vm->Process。
@@ -1580,12 +1552,16 @@ RkgVmMapHistNote (RKG_VM *Vm, ULONG64 Va, ULONG64 Size, BOOLEAN Map, ULONG Alloc
   R.Reserved = 0u;
   KeAcquireSpinLock(&X->HistLock, &Irql);
   (VOID)RkgPfsHistPush(&X->Hist, &R);
+  if (R.Unmap != 0u) {
+    (VOID)RkgPfsUnmapPush(&X->Unmaps, &R);
+  }
   KeReleaseSpinLock(&X->HistLock, Irql);
 }
 
-// 页错误的归属行：出错地址在该 VM 映射变更表里的现状与最近一次解除。调用者持 VM 引用、不持 AsLock 与 HwGate（PASSIVE）。
-// 在表锁下只调查表的纯函数并拷出两条记录与最旧一条的时刻，放锁之后写行。时刻按毫秒写开机以来的值（GpuNow100ns / 10000，
-// 与日志行首的秒数同一个钟）。
+// 页错误的归属行：出错地址在该 VM 映射变更表里的现状，与解除映射表里覆盖它的最近一次解除。调用者持 VM 引用、不持 AsLock
+// 与 HwGate（PASSIVE）。在表锁下只调查表的纯函数并拷出两条记录、两张表最旧一条的时刻与条数，放锁之后写行。时刻按毫秒写
+// 开机以来的值（GpuNow100ns / 10000，与日志行首的秒数同一个钟）。最近一次解除只查解除映射表：映射变更表里的解除它都有，
+// 而且覆盖得更久；查不到时只在表里是 VM 建立以来的全部解除时才写 never unmapped，否则写明查过多少次解除、最旧到哪个时刻。
 static VOID
 RkgVmFaultHistLog (RKG_VM *Vm, ULONG64 Va)
 {
@@ -1593,10 +1569,15 @@ RkgVmFaultHistLog (RKG_VM *Vm, ULONG64 Va)
   RKG_PFS_HIST_REC Cur;
   RKG_PFS_HIST_REC Unm;
   ULONG64          OldestMs = 0;
+  ULONG64          UnmOldestMs = 0;
+  ULONG64          UnmTotal;
   ULONG            Count;
+  ULONG            UnmCount;
   int32_t          Li;
   int32_t          Ui;
   int32_t          Oi;
+  int32_t          Uj;
+  int32_t          Uo;
   KIRQL            Irql;
   CHAR             Now[160];
   CHAR             Last[200];
@@ -1609,17 +1590,24 @@ RkgVmFaultHistLog (RKG_VM *Vm, ULONG64 Va)
   RtlZeroMemory(&Cur, sizeof(Cur));
   RtlZeroMemory(&Unm, sizeof(Unm));
   KeAcquireSpinLock(&X->HistLock, &Irql);
-  RkgPfsHistFind(&X->Hist, Va, &Li, &Ui);
+  RkgPfsHistFind(&X->Hist, Va, &Li, &Ui);            // Ui 不用：同一次解除在解除映射表里也有
   Oi = RkgPfsHistOldest(&X->Hist);
   Count = X->Hist.Count;
+  Uj = RkgPfsUnmapFind(&X->Unmaps, Va);
+  Uo = RkgPfsUnmapOldest(&X->Unmaps);
+  UnmCount = X->Unmaps.Count;
+  UnmTotal = X->Unmaps.Total;
   if (Li >= 0) {
     Cur = X->Hist.Rec[Li];
   }
-  if (Ui >= 0) {
-    Unm = X->Hist.Rec[Ui];
+  if (Uj >= 0) {
+    Unm = X->Unmaps.Rec[Uj];
   }
   if (Oi >= 0) {
     OldestMs = X->Hist.Rec[Oi].Time100ns / 10000u;
+  }
+  if (Uo >= 0) {
+    UnmOldestMs = X->Unmaps.Rec[Uo].Time100ns / 10000u;
   }
   KeReleaseSpinLock(&X->HistLock, Irql);
 
@@ -1632,11 +1620,13 @@ RkgVmFaultHistLog (RKG_VM *Vm, ULONG64 Va)
   } else {
     (VOID)RtlStringCbPrintfA(Now, sizeof(Now), "not mapped");
   }
-  if (Ui < 0) {
-    (VOID)RtlStringCbPrintfA(Last, sizeof(Last), "never unmapped in the recorded window");
-  } else {
+  if (Uj >= 0) {
     (VOID)RtlStringCbPrintfA(Last, sizeof(Last), "last unmapped at %llu ms (alloc #%lu [%llx, %llx), last completed fence %lu)",
                              Unm.Time100ns / 10000u, Unm.AllocSeq, Unm.Va, Unm.End, Unm.Fence);
+  } else if (UnmTotal <= RKG_PFS_UNMAP_LEN) {
+    (VOID)RtlStringCbPrintfA(Last, sizeof(Last), "never unmapped since the vm was created (%llu unmap(s) recorded)", UnmTotal);
+  } else {
+    (VOID)RtlStringCbPrintfA(Last, sizeof(Last), "not unmapped in the last %lu unmaps (oldest at %llu ms)", UnmCount, UnmOldestMs);
   }
   GpuLog((Nth <= First) ? 'W' : 'D', "vm: fault va %llx in vm %u: %s; %s (fault line #%ld)", Va, Vm->Id, Now, Last, Nth);
 }
@@ -1839,37 +1829,26 @@ RkgVmPfHeapLog (PRKG_ENGINE Eng, RKG_VM *Vm, ULONG64 FaultVa)
 }
 
 // ---- 页错误（panthor_mmu_irq_handler :1862） ------------------------------------------------------------
+// 处置次序在 group.c 的 RkgSchedHandleMmuFaults；本节只读现场、关 AS、写归属与扫描行（原型与锁的前提在 vmfault.h）。
 
-// 调度线程在 RKG_WAKE_MMU 时以 PendingMmu 调用（经 hw.c 的 DPC 接线）。
-// 用户 AS 的故障现场（AS、FAULTSTATUS、FAULTADDRESS、进程 dxgk 句柄、肇事包 fence）写进 Out[]，由调度线程在锁外上报
-// DMA_PAGE_FAULTED。AS0 的故障仍按整机复位处理，不进 Out。
+// 处置的第一道判定（RkgSchedHandleMmuFaults 取 HwGate 共享之后调）：引擎已停（AS 已全部收回）或硬件不可访问时不处理。
+_Use_decl_annotations_
+BOOLEAN
+RkgVmFaultHwOk (PRKG_ENGINE Eng)
+{
+  return (BOOLEAN)(RkgVmEngineRunning(Eng) && RkgVmHwOk(Eng));
+}
+
+// 现场扫描的第 1 步（Parameters\PfScan，缺省关；关时这一段只清 ScanVm[]）：在停用出错的地址空间之前写各队列的现场。
+// 先在 AsLock 下取出错的 VM 并加引用，放掉 AsLock 再读队列现场：读现场要取 SchedLock，而锁序是 SchedLock 在 AsLock 之外。
+// 调用者持 HwGate 共享。
 _Use_decl_annotations_
 VOID
-RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG OutCount)
+RkgVmFaultScanVms (PRKG_ENGINE Eng, ULONG AsBits, RKG_VM **ScanVm)
 {
-  PGPU_DEVICE Dev = Eng->Dev;
-  RKG_VM     *Faulted[GPU_AS_COUNT];
-  ULONG       FaultIdx[GPU_AS_COUNT];               // Faulted[i] 对应的 Out[] 下标
-  RKG_VM     *ScanVm[GPU_AS_COUNT];                 // 现场扫描：各 AS 上出错的 VM（引用；NULL = 不扫描）
-  ULONG       ScanNth[GPU_AS_COUNT];                // 现场扫描：pfscan #n 的 n（0 = 不扫描）
-  ULONG       Count = 0;
-  ULONG       As;
-  ULONG       i;
+  ULONG As;
 
-  *OutCount = 0;
-  AsBits &= MMU_INT_FAULT_MASK;                      // bit16..31 是 REQ_COMPLETE，不是故障（panthor_mmu_fault_mask）
-  if (AsBits == 0) {
-    return;
-  }
-  RkgHwGateShared(Eng);
-  if (!RkgVmEngineRunning(Eng) || !RkgVmHwOk(Eng)) {
-    RkgHwGateRelease(Eng);                           // 引擎已停：AS 已全部收回
-    return;
-  }
-  // 现场扫描的第 1 步（Parameters\PfScan，缺省关；关时这一段只清两个数组）：在停用出错的地址空间之前写各队列的现场。
-  // 先在 AsLock 下取出错的 VM 并加引用，放掉 AsLock 再读队列现场：读现场要取 SchedLock，而锁序是 SchedLock 在 AsLock 之外。
-  RtlZeroMemory(ScanVm, sizeof(ScanVm));
-  RtlZeroMemory(ScanNth, sizeof(ScanNth));
+  RtlZeroMemory(ScanVm, GPU_AS_COUNT * sizeof(ScanVm[0]));
   if (Eng->PfScan != 0 && (AsBits & ~1u) != 0) {
     RkgLockAcquire(&Eng->AsLock);
     for (As = 1; As < GPU_AS_COUNT; As++) {
@@ -1878,24 +1857,40 @@ RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG Ou
       }
     }
     RkgLockRelease(&Eng->AsLock);
-    for (As = 1; As < GPU_AS_COUNT; As++) {
-      LONG Nth;
-
-      if (ScanVm[As] == NULL) {
-        continue;
-      }
-      Nth = InterlockedIncrement(&RkgVmPfScanSeq);
-      if (Nth > (LONG)RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX)) {
-        if (InterlockedExchange(&RkgVmPfScanOverLogged, 1) == 0) {
-          GpuLog('I', "pfscan: only the first %lu page fault(s) of each device start are scanned (PfFirst %lu); page fault #%ld "
-                 "in vm %u and later ones are not", RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX), Eng->PfFirst, Nth, ScanVm[As]->Id);
-        }
-        continue;                                    // 引用留到函数末尾放
-      }
-      ScanNth[As] = (ULONG)Nth;
-      RkgGroupPfSceneLog(Eng, ScanVm[As], ScanNth[As], As, GpuRd64(Dev, AS_FAULTADDRESS(As)));
-    }
   }
+}
+
+// 现场扫描第 1 步里单个 AS 的登记：返回 pfscan #n 的 n 并读出错地址；超过本次设备启动的上限时只在第一次写一行、返回 0
+// （不读寄存器，引用留给调用者在末尾放）。调用者持 HwGate 共享、不持 AsLock。
+_Use_decl_annotations_
+ULONG
+RkgVmPfScanClaim (PRKG_ENGINE Eng, RKG_VM *Vm, ULONG As, PULONG64 FaultVa)
+{
+  LONG Nth;
+
+  *FaultVa = 0;
+  Nth = InterlockedIncrement(&RkgVmPfScanSeq);
+  if (Nth > (LONG)RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX)) {
+    if (InterlockedExchange(&RkgVmPfScanOverLogged, 1) == 0) {
+      GpuLog('I', "pfscan: only the first %lu page fault(s) of each device start are scanned (PfFirst %lu); page fault #%ld "
+             "in vm %u and later ones are not", RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX), Eng->PfFirst, Nth, Vm->Id);
+    }
+    return 0;                                        // 引用留到调用者末尾放
+  }
+  *FaultVa = GpuRd64(Eng->Dev, AS_FAULTADDRESS(As));
+  return (ULONG)Nth;
+}
+
+// 读现场、关 AS（AsLock 循环）。返回 Faulted[] 的个数。调用者持 HwGate 共享、不持 AsLock。
+_Use_decl_annotations_
+ULONG
+RkgVmFaultsTake (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG OutCount, RKG_VM **Faulted, PULONG FaultIdx)
+{
+  PGPU_DEVICE Dev = Eng->Dev;
+  ULONG       Count = 0;
+  ULONG       As;
+
+  *OutCount = 0;
   RkgLockAcquire(&Eng->AsLock);
   for (As = 0; As < GPU_AS_COUNT; As++) {
     RKG_PFS_FAULT_SRC Src;
@@ -1913,10 +1908,20 @@ RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG Ou
     // 解码同 panthor：[7:0] 异常类型，[9:8] 访问类型，bit10 decoder/slave，[31:16] source id。行尾是来源编号的细分
     // （核编号、微 TLB 位、内部请求者，表见 pfscene.h），离线读日志时不必再查表
     RkgPfsFaultDecode(Fs, &Src);
-    GpuLog('E', "vm: unhandled page fault in AS%u (vm %u) at va %016llx: status %08x (exception 0x%02x, access %u, %s, "
-           "source 0x%04x); core %u (%s) utlb %u requester %u (%s) access %s", As, (Vm != NULL) ? Vm->Id : 0, Addr, Fs, Fs & 0xFF,
-           (Fs >> 8) & 3, (Fs & 0x400) ? "decoder" : "slave", Fs >> 16, Src.Core, RkgPfsCoreTypeName(Src.Core), Src.Utlb,
-           Src.Requester, RkgPfsRequesterName(&Src), RkgPfsAccessName(Src.Access));
+    if (Eng->PushTrace != 0) {
+      // Parameters\PushTrace（缺省关）：行尾追加 GPU 时间戳，与 pushtrace 行和 PanVK 的 tiler_oom_diag 时间戳同一个计数器。
+      // 板上脚本只按前缀匹配这一行，追加字段不破坏它们；关时走下面的原格式串，逐字节不变，也不读寄存器
+      GpuLog('E', "vm: unhandled page fault in AS%u (vm %u) at va %016llx: status %08x (exception 0x%02x, access %u, %s, "
+             "source 0x%04x); core %u (%s) utlb %u requester %u (%s) access %s; gpu timestamp %llu", As, (Vm != NULL) ? Vm->Id : 0,
+             Addr, Fs, Fs & 0xFF, (Fs >> 8) & 3, (Fs & 0x400) ? "decoder" : "slave", Fs >> 16, Src.Core,
+             RkgPfsCoreTypeName(Src.Core), Src.Utlb, Src.Requester, RkgPfsRequesterName(&Src), RkgPfsAccessName(Src.Access),
+             RkgReadCounter64(Dev, RKG_GPU_TIMESTAMP));
+    } else {
+      GpuLog('E', "vm: unhandled page fault in AS%u (vm %u) at va %016llx: status %08x (exception 0x%02x, access %u, %s, "
+             "source 0x%04x); core %u (%s) utlb %u requester %u (%s) access %s", As, (Vm != NULL) ? Vm->Id : 0, Addr, Fs, Fs & 0xFF,
+             (Fs >> 8) & 3, (Fs & 0x400) ? "decoder" : "slave", Fs >> 16, Src.Core, RkgPfsCoreTypeName(Src.Core), Src.Utlb,
+             Src.Requester, RkgPfsRequesterName(&Src), RkgPfsAccessName(Src.Access));
+    }
     GpuWr(Dev, MMU_INT_BASE + INT_CLEAR, Bit);
     if (As == 0) {
       // AS0 故障 = MCU 故障 → 整机复位。先关掉 MMU 中断屏蔽的 AS0 位：固件仍会访问出错的地址，位开着就反复进中断
@@ -1929,7 +1934,7 @@ RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG Ou
         GpuLog('W', "vm: AS0 (MCU) page fault: AS0 fault interrupt masked until the engine is reset, restarted or resumed "
                "(MMU INT_MASK %08lx -> %08lx)", M, Dev->Irq[RK3588GPU_IRQ_MMU].Info.Mask);
       }
-      RkgResetRequest(Eng, RKGPU_RESET_MCU_FAULT);
+      Dev->PgHooks->ResetRequest(Eng, RKGPU_RESET_MCU_FAULT);
       continue;
     }
     if (*OutCount < GPU_AS_COUNT) {                  // 记录故障现场
@@ -1968,37 +1973,25 @@ RkgVmHandleFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG Ou
     (VOID)RkgAsDisable(Eng, As, RKG_ASOFF_WHY_PAGE_FAULT);   // 关掉这个 AS，让该 VM 上的作业出错；之后新组激活时重新启用
   }
   RkgLockRelease(&Eng->AsLock);
-  RkgHwGateRelease(Eng);
-  for (i = 0; i < Count; i++) {
-    RKG_FAULT_INFO    *F = &Out[FaultIdx[i]];
-    RKG_HWQ_FAULT_PLAN Hwq;
+  return Count;
+}
 
-    // 归属行：出错地址在该 VM 映射变更表里的现状。放掉 AsLock 与 HwGate 之后读（持 VM 引用），表锁不与 AsLock 嵌套；
-    // 只读表、写一行日志，不改故障处理的结果与次序。
-    RkgVmFaultHistLog(Faulted[i], F->Addr);
-    // 现场扫描的第 2～5 步：在杀组之前（杀组之后用户态可能立刻释放内存）、不持锁。只在本次第 1 步登记过、且此刻该 AS
-    // 上仍是同一个 VM 时做
-    if (F->As < GPU_AS_COUNT && ScanNth[F->As] != 0 && ScanVm[F->As] == Faulted[i]) {
-      RkgVmPfScan(Faulted[i], ScanNth[F->As], F);
-      GpuLog('W', "pfscan #%lu done (vm %u fault va %llx)", ScanNth[F->As], Faulted[i]->Id, F->Addr);
-    } else if (Eng->PfScan == 0) {
-      RkgVmPfHeapLog(Eng, Faulted[i], F->Addr);    // 缺省的堆现场：只读上下文与块头，不扫内存
-    }
-    // 页错误归属在杀组之前取得。杀组会把未完成的作业全部退役（RkgJobRetire 摘表），之后再扫描该表就是空的。
-    // 候选只限本次要杀的"在槽 ACTIVE"组（见 RkgHwqFaultPlanFor）；软件调度的表头不判给硬件队列。
-    if (RkgHwqFaultPlanFor(Eng, F, &Hwq) && Hwq.Kind == RKG_HWQ_FAULT_HWQUEUE) {
-      F->HwqProgress = Hwq.Progress;
-      F->HwqRtHandle = Hwq.RtHandle;
-      F->HwqValid = TRUE;
-    }
-    // 该 VM 上在槽组 FATAL_FAULT 并杀掉（不持任何锁）；肇事包的 fence 已由上面的归属写进 F
-    RkgGroupKillVm(Eng, Faulted[i], F);
-    RkgVmPut(Faulted[i]);
-  }
-  for (As = 1; As < GPU_AS_COUNT; As++) {
-    if (ScanVm[As] != NULL) {
-      RkgVmPut(ScanVm[As]);                          // 现场扫描第 1 步取的引用：不持锁、PASSIVE
-    }
+// 一个故障 VM 的诊断行。ScanNth：本次现场扫描第 1 步登记过、且此刻该 AS 上仍是同一个 VM 时是 pfscan #n 的 n，否则 0
+// （调用者按 ScanVm[] / ScanNth[] 判）。调用者不持 AsLock 与 HwGate、持 VM 引用（PASSIVE）。
+_Use_decl_annotations_
+VOID
+RkgVmFaultDiag (PRKG_ENGINE Eng, RKG_VM *Vm, const RKG_FAULT_INFO *F, ULONG ScanNth)
+{
+  // 归属行：出错地址在该 VM 映射变更表里的现状。放掉 AsLock 与 HwGate 之后读（持 VM 引用），表锁不与 AsLock 嵌套；
+  // 只读表、写一行日志，不改故障处理的结果与次序。
+  RkgVmFaultHistLog(Vm, F->Addr);
+  // 现场扫描的第 2～5 步：在杀组之前（杀组之后用户态可能立刻释放内存）、不持锁。只在本次第 1 步登记过、且此刻该 AS
+  // 上仍是同一个 VM 时做
+  if (ScanNth != 0) {
+    RkgVmPfScan(Vm, ScanNth, F);
+    GpuLog('W', "pfscan #%lu done (vm %u fault va %llx)", ScanNth, Vm->Id, F->Addr);
+  } else if (Eng->PfScan == 0) {
+    RkgVmPfHeapLog(Eng, Vm, F->Addr);                // 缺省的堆现场：只读上下文与块头，不扫内存
   }
 }
 
@@ -2023,4 +2016,93 @@ RkgVmEscGetState (_In_ RKG_VM *Vm, _Inout_ struct rkgpu_panthor_vm_get_state *Ar
   }
   Args->state = RKGPU_PANTHOR_VM_STATE_USABLE;
   return STATUS_SUCCESS;
+}
+
+// ---- 只读走 GPU 页表（0xE02 PT_WALK 与视频页错误的读回诊断共用） ----------------------------------------------------
+// 按物理地址用 MmCopyMemory(MM_COPY_MEMORY_PHYSICAL) 逐级读 8 字节描述符；VidMm 的各级表只有物理地址。只读、不改任何表。
+// 调用方是 escape.c 的 RkgEscPtWalk（Escape 0xE02）与 vid_reset.c 的视频页错误读回（vidPfWalkVsi、vidPfWalk）。
+
+// [Pa, Pa+Bytes) 是否整段落在 Windows 管的物理内存里（MmGetPhysicalMemoryRanges 的表，以全 0 项结尾）。
+// 不在 → 不读：PTE 地址单位判错时表描述符里的 PA 是错的，可能落在 MMIO 或固件保留区（读安全区会外部中止）——这恰是走表
+// 要查的情形，所以每一级先核对再读【推断：UEFI 保留区不进 Windows 物理内存表】。PASSIVE。
+static BOOLEAN
+RkgVmPaIsRam (_In_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 Pa, _In_ ULONG Bytes)
+{
+  for (; Ram->BaseAddress.QuadPart != 0 || Ram->NumberOfBytes.QuadPart != 0; Ram++) {
+    ULONG64 Base = (ULONG64)Ram->BaseAddress.QuadPart;
+    ULONG64 Len = (ULONG64)Ram->NumberOfBytes.QuadPart;
+
+    if (Pa >= Base && Pa - Base < Len && Bytes <= Len - (Pa - Base)) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// 按物理地址读一个 8 字节描述符（8 对齐、< 2^40、在物理内存表里才读）。PASSIVE（MmCopyMemory ≤ APC）。
+static NTSTATUS
+RkgVmReadPhys64 (_In_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 Pa, _Out_ ULONG64 *Val)
+{
+  MM_COPY_ADDRESS Src;
+  SIZE_T          Got = 0;
+  NTSTATUS        St;
+
+  *Val = 0;
+  if ((Pa & 7u) != 0 || Pa >= MCUPT_OA_LIMIT || !RkgVmPaIsRam(Ram, Pa, sizeof(*Val))) {
+    return STATUS_INVALID_ADDRESS;
+  }
+  RtlZeroMemory(&Src, sizeof(Src));
+  Src.PhysicalAddress.QuadPart = (LONGLONG)Pa;
+  St = MmCopyMemory(Val, Src, sizeof(*Val), MM_COPY_MEMORY_PHYSICAL, &Got);
+  if (NT_SUCCESS(St) && Got != sizeof(*Val)) {
+    St = STATUS_PARTIAL_COPY;
+  }
+  return St;
+}
+
+// 只读走表的内部入口（声明与 RKG_GPU_WALK 在 render.h）：从 RootPa 起逐级读 Va 的描述符；表描述符（低 2 位 = 3）继续往下，
+//   无效或块描述符停，第 4 级（叶）有效时置 MAPPED 并给出物理地址。0xE02 与视频页错误的读回诊断共用这一段。Ram 为 NULL
+//   时自己取物理内存表并释放。只读、不改任何表。PASSIVE（MmGetPhysicalMemoryRanges 与 MmCopyMemory 的要求）。
+_IRQL_requires_(PASSIVE_LEVEL)
+VOID
+RkgVmWalkGpuVa (_In_opt_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 RootPa, _In_ ULONG64 Va, _Out_ RKG_GPU_WALK *W)
+{
+  PPHYSICAL_MEMORY_RANGE Own = NULL;
+  ULONG64                Pa;
+  ULONG64                Desc;
+  ULONG                  Lvl;
+
+  RtlZeroMemory(W, sizeof(*W));
+  if (Ram == NULL) {
+    Own = MmGetPhysicalMemoryRanges();
+    if (Own == NULL) {
+      W->Flags |= RKG_GPU_WALK_READ_FAIL;
+      return;
+    }
+    Ram = Own;
+  }
+  Pa = RootPa & MCUPT_PA_MASK;
+  for (Lvl = 0; Lvl < RKG_GPU_WALK_LEVELS; Lvl++) {
+    ULONG Idx = (ULONG)((Va >> (39u - 9u * Lvl)) & 0x1FFu);   // LPAE 级 Lvl（0 = 根 = WDDM Level 3）的下标
+
+    W->TablePa[Lvl] = Pa;
+    if (!NT_SUCCESS(RkgVmReadPhys64(Ram, Pa + (ULONG64)Idx * 8u, &Desc))) {
+      W->Flags |= RKG_GPU_WALK_READ_FAIL;
+      break;
+    }
+    W->Desc[Lvl] = Desc;
+    W->Levels = Lvl + 1;
+    if ((Desc & MCUPT_DESC_TYPE_MASK) != MCUPT_DESC_TABLE) {
+      break;                                         // 无效项或块描述符（GPUMMUCAPS 不报大页）：停
+    }
+    if (Lvl == RKG_GPU_WALK_LEVELS - 1) {
+      W->Flags |= RKG_GPU_WALK_MAPPED;               // 叶表里的页描述符
+      W->OutPa = (Desc & MCUPT_PA_MASK) | (Va & 0xFFFull);
+      break;
+    }
+    Pa = Desc & MCUPT_PA_MASK;                       // 下一级表（本驱动写的表描述符 = MCUPT_DESC_TABLE | 字节地址）
+  }
+  if (Own != NULL) {
+    ExFreePool(Own);
+  }
 }

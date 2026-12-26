@@ -10,9 +10,12 @@ paths:
   - driver/dispout_mpo_calc.c
   - driver/dispout_mpo.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_mpo.h
   - test/hosttest_core.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_check.c
   - test/hosttest_disp.c
 ---
 # 10 位主表面扫描
@@ -65,10 +68,10 @@ paths:
 | `driver/dispout_calc.c` | `RkgDispCalcPort0DeskTakeoverHow`：接管走哪条路；`RkgDispCalcPort0DeskClosedPlan`：是否移动的判定 |
 | `driver/dispout_mpo_calc.c` | `RkgDispCalcMpoCheck3` 的格式 31 与 AFBC 平面判据；字段名 |
 | `driver/dispout_mpo.c` | 第 3 版核对填分配布局与宽高；拒绝行接原因串 |
-| `driver/dispout.h` | 降级原因码 `RKG_DISP_DFLIP_R_10BIT_LINEAR`、`RKG_DISP_DFLIP_R_10BIT_WINDOW` |
+| `driver/dispout_state.h` | 降级原因码 `RKG_DISP_DFLIP_R_10BIT_LINEAR`、`RKG_DISP_DFLIP_R_10BIT_WINDOW`；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_mpo.h` | 平面入参的 `Layout`、`AllocWidth`、`AllocHeight`；字段码 `RKG_DISP_MPO_F_LAYOUT`、`_ALLOC_WIDTH`、`_ALLOC_HEIGHT` |
 | `test/hosttest_core.c` | `DSP-PRES-IFLIP flipalloc` 的 10 位用例 |
-| `test/hosttest_mpo.c` | `DSP-MPO-CHECK check` 的 10 位与 AFBC 平面用例 |
+| `test/disp/mpo_check.c`（`hosttest_mpo`，骨架 `test/hosttest_mpo.c`、共用头 `test/disp/hosttest_mpo.h`） | `DSP-MPO-CHECK check` 的 10 位与 AFBC 平面用例 |
 | `test/hosttest_disp.c` | `DSP-SCAN-PORT0 port0 desk switch` 末尾接管与第 6 步移动桌面记录的用例 |
 
 ## 依赖

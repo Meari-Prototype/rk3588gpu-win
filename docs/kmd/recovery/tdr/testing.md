@@ -14,7 +14,7 @@ pwsh -NoProfile -File test\run-sched.ps1
 
 ### 内核状态机测试
 
-`test/kshim/test_kmd_sched.c` 与 `driver/` 下的源文件、内核垫片 kshim 一起编译成 x64 用户态程序，在电脑上运行 `ResetFromTimeout`、`RestartFromTimeout`、复位前后处理与退役表的生产代码，缺省开 AddressSanitizer。主机上没有 MCU 固件：测试按 `StartDevice` 启动引擎之后的样子把引擎置 READY，硬件不在，复位只做簿记，`RestartFromTimeout` 把引擎置 LOST。在途的提交用退役表上的项表示。kshim 在运行中核对 IRQL 与锁序；每个用例结束时核对池、页与映射 0 泄漏，线程回到 `PASSIVE_LEVEL` 且不持锁。
+`test/kshim/test_kmd_sched.c` 与 `test/kshim/test_kmd_sched_*.c`（共用头 `test_kmd_sched.h`，TDR 用例在 `test_kmd_sched_tdr.c`）与 `driver/` 下的源文件、内核垫片 kshim 一起编译成 x64 用户态程序，在电脑上运行 `ResetFromTimeout`、`RestartFromTimeout`、复位前后处理与退役表的生产代码，缺省开 AddressSanitizer。主机上没有 MCU 固件：测试按 `StartDevice` 启动引擎之后的样子把引擎置 READY，硬件不在，复位只做簿记，`RestartFromTimeout` 把引擎置 LOST。在途的提交用退役表上的项表示。kshim 在运行中核对 IRQL 与锁序；每个用例结束时核对池、页与映射 0 泄漏，线程回到 `PASSIVE_LEVEL` 且不持锁。
 
 ```
 pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_sched [-IncludeKnownDefects]
@@ -35,6 +35,7 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_sched [-IncludeKnownDefe
 - `tdr-after-ping-timeout` 防止的两处缺陷：后到的原因覆盖了判死的原因，`ResetFromTimeout` 按它分流，向无响应的固件发 `TERMINATE` 并等满应答时限；`ResetFromTimeout` 返回之前不叫醒调度线程，判死期间暂存在无组队列上的提交要等下一笔提交或睡满才处理，系统在清理期等它们的进度栅栏。
 - `tdr-manual-reset-pending` 防止的缺陷：整卡复位期间调度线程取到的复位请求被丢掉而 `ResetPending` 不清，此后手动复位的 0→1 不再成立（请求排不进），看门狗也因它非 0 不再 ping。用例覆盖 `RkgResetRun` 的放弃路径；调度线程调用它的那一处（`submit.c` 的 `Tdr.Active` 一支）在主机上不起线程，由代码核对。开发板上没有出现过整卡复位与手动复位的这种先后，用例的输入是设想的先后。
 - `tdr-then-remove` 防止的缺陷：超时恢复之后停止并移除设备时，退役表条目泄漏。扣到复位之后的栅栏只有 `RestartFromTimeout` 清表时才放，停用与拆除都不清；引擎上下文释放之后，表项留在非分页池里（kshim 报 `KSHIM-LEAK`）。现在 `RkgTdrAbandon` 在收回 TDR 状态之后调 `RkgRetireTdrAbandon` 清表（不补报完成，与 `RestartFromTimeout` 同口径），用例缺省运行。
+- 宿主窄头 `RkgHostTdrActive`（`driver/host_tdr.h`，实现在 `driver/core_state.c`，互锁读 `Tdr.Active`）：显示一侧由 `test_kmd_dispext` 的 `dispext-reset-tdr-active` 核，`Tdr.Active` 为 1 时显示引擎复位 `RkgDispEngineReset` 按 `RKG_DISP_RST_TDR_ACTIVE` 拒绝、一步不做，拒绝行逐字核（`pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_dispext`）；视频运行时电源一侧的推迟与拒绝在 `test_kmd_video` 里。
 
 ## 2. 开发板测试
 
@@ -88,6 +89,8 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_sched [-IncludeKnownDefe
 
    结果：启动行有 `start device: TDR soft reset failure injection 1 (Parameters\TdrSoftResetFail;`；日志依次有 `reset: fault injection TdrSoftResetFail 1`、`reset: MCU halt + soft reset failed … pulsing a CRU SRST_GPU hard reset and retrying once`、`cru: SRST_GPU hard reset pulsed`、`reset: hard reset: GPU power domain cycled (bus idle granted`、`fw: MCU booted after`；随后那次 `kmtsmoke` 末行 `RESULT PASS`（整卡回到可用）。整卡复位期间桌面黑一次（P0 允许的每次设备重启一次）。最后删去三个开关并重启 GPU 设备复原；若总线空闲闸门不过、进 `BROKEN`，这次开机不能再继续后续切片，先整板重启。完整的切片段落在 `board-checks.psd1`，运行器在组末自动恢复开关。
 
+   前提：挂死期间节点 0 上没有别的上下文提交（桌面静止）。调度抢占的 `DMA_PREEMPTED` 推进节点进展，`TdrDelay` 的计时从那一刻重开，桌面每秒呈现时系统一直不判超时，最后是驱动 5 s 的作业超时先杀组（[抢占的设计](../../scheduling/preemption/design.md#11.%20系统侧的复位条件)，第 11 节的结论与最后一条实测）。切片在挂死一步之后由电脑侧的 `tools/host/tdr-quiet.ps1` 读这一步的内核日志，写一行 `TDR-QUIET tdr=<0|1> maxgap_ms=<n> preempts=<n> resubs=<n>`：窗口从挂死组首次提交到系统开始复位（`QueryDependentEngineGroup`、`tdr: ResetFromTimeout`，`tdr=1`）或该组作业超时杀组，`maxgap_ms` 是首次提交、该组每次重提交、每行 `ddi: preempt fence` 与窗口终点相邻两个时刻之差的最大值。`tdr=0` 且 `maxgap_ms` 小于 2000 时判 INVALID（调度抢占每不到 2 s 就推进一次节点进展，`TdrDelay` 前提不成立），其余照常判。读数：12-25 通过的一次 `tdr=1 maxgap_ms=2037`；12-26 判 FAIL 的一次（副屏每秒呈现 1～3 次）`tdr=0 maxgap_ms=968`，5 s 里 26 次重提交。
+
 > 注意：TDR 之后复位前打开的设备句柄全部失效。测试脚本要在 TDR 结束后另开设备。
 
 ### 造整卡复位
@@ -103,7 +106,7 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_sched [-IncludeKnownDefe
 
    结果：内核日志有 `I start device: engine reset 0 (EngineReset; 1 = terminate only the groups with outstanding work on a timeout, 0 = whole adapter reset)`。
 
-2. 引出挂起：`d3d12probe -hang`（`RK_D3D12=1`），或 `kmtsmoke -Hang -HoldMs 3000 -Timeout 10000`。软件调度与硬件调度（`HwSch` = 1）都适用：两种调度的复位 DDI（`ResetEngine`、`ResetHwEngine`）共用复位核心 `RkgErRunReset`，开关为 0 时它一进入就返回 `STATUS_UNSUCCESSFUL`，系统随即升级整卡复位。
+2. 引出挂起：`d3d12probe -hang`（`RK_D3D12=1`），或 `kmtsmoke -Hang -HoldMs 3000 -Timeout 10000`。软件调度与硬件调度（`HwSch` = 1）都适用：两种调度的复位 DDI（`ResetEngine`、`ResetHwEngine`）共用复位核心 `RkgEngineResetRun`（`driver/engreset.c`），开关为 0 时它一进入就返回 `STATUS_UNSUCCESSFUL`，系统随即升级整卡复位。
 
    结果：每次挂起有 `W tdr: ResetEngine node <n> engine <n> -> STATUS_UNSUCCESSFUL (escalate to adapter reset)`（系统每调一次写一行），随后 `E tdr: ResetFromTimeout: …`、`W tdr: ResetFromTimeout done in …`、`W tdr: RestartFromTimeout done (…)` 各一行。`d3d12probe -hang` 在每个渲染适配器上各挂起一次（每个一行 `D12P-HANG a<n> step=hang_submit PASS …`），开发板上有两个，一次运行整卡复位两次，相隔数秒；`kmtsmoke -Hang` 只在识别到的本项目适配器上挂起一次，整卡复位一次。
 

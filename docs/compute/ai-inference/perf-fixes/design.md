@@ -25,7 +25,7 @@ vkperf 的测法与读数、着色器转储与重放的步骤见板上基准与�
 4 个着色核都在计算：FP32 从 1 个工作组的 28.2 GFLOPS 线性涨到 8 个工作组的 213～225 GFLOPS，超过一个核的峰值 76 GFLOPS，16 个工作组到 255.7 GFLOPS。
 
 - Vulkan 驱动的计算核掩码缺省取全部可用核：`panvk_instance.c` 的 DRI 配置项 `PAN_COMPUTE_CORE_MASK` 缺省是 `~0`，与设备的 `shader_present` 相与后得 `0x50005`，取值在 `panvk_physical_device.c` 里按核号展开。
-- 建组时这个掩码交给 GPU 内核驱动：`create_group`（`mesa/src/mesa-26.0.8/src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c`）提交组配置，内核驱动在 `group.c` 里把它写进 CSG 的 `AllowCompute`，`EP_REQ` 的计算核数是 4。板上日志 `masks c 50005 f 50005 t 1`、`max 4/4/1`（开发板实测）。
+- 建组时这个掩码交给 GPU 内核驱动：`create_group`（`mesa/src/mesa-26.0.8/src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c`）提交组配置，内核驱动在 `group.c` 里把它写进 CSG 的 `AllowCompute`，`EP_REQ` 的计算核数是 4。板上日志 `masks c 50005 f 50005 t 1`、`max 4/4/1`（开发板实测）。
 - 固件侧的 `core_en_mask` 是 `0000000000050005`，由 `iface.c` 按 `shader_present` 写成两个 32 位值。超时复位后固件重启时输出这一行（开发板实测）。
 
 ## 生成阶段最耗时的着色器

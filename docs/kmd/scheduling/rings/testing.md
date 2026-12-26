@@ -19,8 +19,8 @@ pwsh -NoProfile -File test\run-core.ps1
 
 | 判据 | 怎么看 |
 |---|---|
-| 作业写进了环 | `sched: fence ... (push #N)` 行的 `ring [起, 止)` 长度是 0x80 |
-| seqno 按队列递增 | 同一 `CS` 号的连续 push 行，`seqno` 每次加 1。开发板实测 |
+| 作业写进了环 | `sched: fence ... (push #N)` 行的 `ring [起, 止)` 长度是 0x80。这一行前 32 次每次都写，之后每 1024 次一行（[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”），逐个作业核对只看前 32 行；之后看 `#N` 是否前进与 `sched counts` 的 `pushed` |
+| seqno 按队列递增 | 同一 `CS` 号的连续 push 行（前 32 次逐次都有），`seqno` 每次加 1。开发板实测 |
 | 同步地址与绑槽日志一致 | `sched: wddm group ... bound` 行的 `syncobjs` 加队列号乘 16，等于 push 行的 `sync`。开发板实测 |
 | 门铃号 = 槽号 + 1 | `doorbell` 字段在 CSG 0 为 1，CSG 1 为 2。开发板实测 |
 | 用户态指令流真的执行了 | 旧私有接口的 `counter += 1` 用例返回 ok。开发板实测 |

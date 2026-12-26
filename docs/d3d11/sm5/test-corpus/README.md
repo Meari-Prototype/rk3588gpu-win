@@ -2,11 +2,11 @@
 id: D11-SM5-CORP
 title: 测试基座与语料
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTestHarness.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTestHarness.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_corpus.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_corpus.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c
   - mesa:meson.build
   - mesa/tests/tools/gen-sm5corpus.ps1
 ---
@@ -53,7 +53,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTestHarness.h` | `CHECK` 宏与 `g_failures`；`struct tgsi_stats`、`struct nir_stats`、`struct pan_result`、`struct gs_result`、`struct gs_pan_result`、`struct chain_result`；假屏、扫描、编译与整链的声明 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.h` | `CHECK` 宏与 `g_failures`；`struct tgsi_stats`、`struct nir_stats`、`struct pan_result`、`struct gs_result`、`struct gs_pan_result`、`struct chain_result`；假屏、扫描、编译与整链的声明 |
 | 同目录 `ShaderTestHarness.c` | 假 `pipe_screen`、TGSI 与 NIR 统计、panfrost 编译、整链与几何着色器管线 |
 | 同目录 `ShaderSM5_test.c` | SM5 的用例、语料期望表、子进程的运行方式与单测入口 |
 | 同目录 `ShaderSM5_corpus.h` | 生成物：77 条语料的名字、模型、入口与 32 位字数组，共 6,541 个字 |

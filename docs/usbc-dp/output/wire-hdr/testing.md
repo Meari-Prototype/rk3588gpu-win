@@ -2,7 +2,7 @@
 
 - 文档号：`DPA-OUT-HDR`。
 
-本文件写本模块的判据汇总。单测的分组与覆盖写在 [README.md](README.md) 的"代码位置"表（`test/hosttest_dp.c`、`test/hosttest_disp.c`、`test/hosttest_mpo.c` 三行），期望值的参考模型是 `test/dp_wire_ref.py`。
+本文件写本模块的判据汇总。单测的分组与覆盖写在 [README.md](README.md) 的"代码位置"表（`test/hosttest_dp.c`、`test/hosttest_disp.c`、`test/hosttest_mpo.c` 与 `test/disp/mpo_cluster.c`（程序 `hosttest_mpo`）三行），期望值的参考模型是 `test/dp_wire_ref.py`。
 
 ## 验证记录
 

@@ -171,7 +171,7 @@ PanVK 的图形队列族只报告 1 条队列，开发板上因此走第二条�
 
 ## 离线单测
 
-离线单测与几何着色器共用程序 `panvk_nir_lower_poly_test`（`src/panfrost/vulkan/tests/panvk_nir_lower_poly_test.c`）[参考: src/panfrost/vulkan/tests/panvk_nir_lower_poly_test.c:3411-3430]。细分的部分把真实 SPIR-V 经 `spirv_to_nir` 送进驱动同序的降低（`panvk_lower_nir_io`、`poly_nir_lower_tcs`、`poly_nir_lower_tes`），断言三件事：
+离线单测与几何着色器共用程序 `panvk_nir_lower_poly_test`（细分用例在 `src/panfrost/vulkan/tests/panvk_nir_lower_poly_test_tess.c` 与 `panvk_nir_lower_poly_test_tess_cs.c`，框架与 `main` 在 `panvk_nir_lower_poly_test.c`）。细分的部分把真实 SPIR-V 经 `spirv_to_nir` 送进驱动同序的降低（`panvk_lower_nir_io`、`poly_nir_lower_tcs`、`poly_nir_lower_tes`），断言三件事：
 
 - 降完之后不留 `*_poly` 内部指令，外壳与域着色器两个变体都按 v10 编出非空二进制。
 - 细分信息与输出布局按着色器声明填对（域、间隔、绕向、点模式、输出补丁顶点数、逐顶点输出位图、补丁常量槽数、每补丁字节数），序列化往返后逐字段相同。

@@ -8,6 +8,7 @@ paths:
   - driver/dispout_mode.c
   - driver/dispout_vop2.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/device.c
 ---
 # 停机交回
@@ -16,7 +17,7 @@ paths:
 
 ## 职责
 
-- 负责：实现 `DxgkDdiStopDeviceAndReleasePostDisplayOwnership`。系统只在 POST 设备的 PnP stop 时调用它 [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/dispmprt/nc-dispmprt-dxgkddi_stop_device_and_release_post_display_ownership]。DDI 外壳在 `dispout_core.c`，本体是 `RkgDispPostStopAndRelease`（`driver/dispout_post.c`）。
+- 负责：实现 `DxgkDdiStopDeviceAndReleasePostDisplayOwnership`。系统只在 POST 设备的 PnP stop 时调用它 [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/dispmprt/nc-dispmprt-dxgkddi_stop_device_and_release_post_display_ownership]。DDI 外壳在 `driver/device.c`（L4：本体成功才停设备），本体是 `RkgDispPostStopAndRelease`（`driver/dispout_post.c`）。
 - 负责：选保留哪个口。系统传入的目标能原样保留就保留它；它接着显示器但不能保留时改选第一个口；它没有接显示器时不动硬件，返回 `STATUS_NOT_SUPPORTED`；两个口都不能用时返回 `STATUS_UNSUCCESSFUL`。选择是纯函数 `RkgDispCalcPostKeep`（`driver/dispout_calc.c`）。
 - 负责：先交还扫描地址。调 `RkgDispStop`；扫描地址不等于 `FwScanPa` 时经唯一写点写回，并等 40 ms。第一个口一律写回，保留第二个口时它也要扫描这块缓冲。
 - 负责：写回之后确认硬件光标图层（第一个口的 ESMART3）关着。`WIN_EN` 已是 0 时一笔不写；是 1 时关掉，按端口 0 的 `CFG_DONE` 提交并读回核对。这一步放在关任何口之前：第一个口关掉之后，这个窗口再没有提交点。
@@ -28,7 +29,7 @@ paths:
 - 负责：报告的目标号取选择结果，与真正保留的口一致；ACPI 号只在保留第一个口且取回执成功时沿用回执值。
 - 负责：每次写一行 `disp.post: stop+release: target <入参> -> keep port <n> (<规则名>): …`，带保留的口、规则名与两个口各自的去向。日志行的含义见 [reference.md](reference.md)。
 - 负责：颜色格式只报告 `X8R8G8B8` 或 `A8R8G8B8`，其它值按 `A8R8G8B8` 报告。
-- 负责：返回成功之前停设备。文档规定成功之后系统不再调 `DxgkDdiStopDevice`，因此本模块调 `RkgDxgkStopDevice`（`driver/device.c`）。
+- 负责：返回成功即交回已就绪，由 L4 外壳调 `RkgDxgkStopDevice`（`driver/device.c`）停设备；文档规定成功之后系统不再调 `DxgkDdiStopDevice`。本模块不回调 L4。
 - 负责：失败时按原因返回 `STATUS_UNSUCCESSFUL` 或 `STATUS_NOT_SUPPORTED`。系统随后按 Windows 7 的做法调 `DxgkDdiStopDevice` [网页: 同上]。
 - 负责：停设备开域超时之后 `PD_ESMART` 仍关着时（`SYS_STATUS0` bit15 为 1），不读写 ESMART1～3 的窗口块，跳过光标、叠加收尾、写回与交还四步，写一行 `E` 说明第一个口没有交回；POST 交还在同一状态下回 `STATUS_UNSUCCESSFUL`，不读 ESMART2 与两个口的光标窗口。判定与后果见 [design.md](design.md#PD_ESMART%20没开时)。
 - 负责：停止与移除时按逆序关掉第二个口：热插拔线程 → 关链路 → 图层 → VP1 待机（接口位与 CRU 写回）→ PHY1 复位 → TX_ON 恢复。这几步在 `RkgDispModeOffLocked` 里，由 `RkgDispPort1Off` 持 `Disp->Lock` 调用（`driver/dispout_mode.c`）。
@@ -44,20 +45,22 @@ paths:
 - 不负责：桌面窗口的偏移、编号与使能位的定义，归[视频端口与图层](../../hdmi/vp-layers/README.md)（`DSP-HDMI-VP`）与 `dispout_regs.h`。本模块只按纯函数 `RkgDispCalcPostClean` 给的窗口与使能位偏移打开 `WIN_EN`。
 - 不负责：Gamma 表的装载与关停，归[Gamma 斜坡接口](../../color/gamma-ramp/README.md)（`DSP-CLR-RAMP`）与[Gamma 查找表](../../color/gamma-lut/README.md)（`DSP-CLR-LUT`）。本模块依赖 `RkgDispStop` 关掉两个口的表；Gamma 没有可复位的状态，缺省表的补写见 [design.md](design.md#交回前的清理)。
 - 不负责：蓝屏时把画面写进正在扫描的缓冲，归[蓝屏画面](../bugcheck-screen/README.md)（`DSP-BOOT-BUGC`）。
-- 不负责：引擎、显存与中断的停机，归 GPU 内核驱动的设备生命周期。本模块复用它的 `RkgDxgkStopDevice`，不另写停机顺序。
+- 不负责：引擎、显存与中断的停机，归 GPU 内核驱动的设备生命周期。本体成功之后由 `device.c` 的 DDI 外壳调它的 `RkgDxgkStopDevice`，本模块不另写停机顺序。
 - 当 `DisableAutoAcpiPostDeivce` 为 1 时，GPU0 不是 POST 设备，系统不会调用本 DDI。这一条未在开发板上验证。
 
 ## 代码位置
 
 | 文件 | 本模块用到的部分 |
 |---|---|
-| `driver/dispout_post.c` | `RkgDispPostStopAndRelease`：选保留哪个口、核对地址、写回两个口、确认光标、关掉不用的口、清帧缓冲、打开保留口的可见性、填 `DisplayInfo`、停设备；`RkgDispPostClearFw`、`RkgDispPostCursorOff`、`RkgDispPostVisible`：清理的三步 |
+| `driver/dispout_post.c` | `RkgDispPostStopAndRelease`：选保留哪个口、核对地址、写回两个口、确认光标、关掉不用的口、清帧缓冲、打开保留口的可见性、填 `DisplayInfo`；`RkgDispPostClearFw`、`RkgDispPostCursorOff`、`RkgDispPostVisible`：清理的三步 |
 | `driver/dispout_calc.c` | `RkgDispCalcPostKeep`：选保留哪个口；`RkgDispCalcPostClean`：清黑范围与保留口的窗口号；`RkgDispCalcPort1HoldAction`：第二个口待机回执的处置；`RkgDispCalcScanAddrUsable`：`FwScanPa` 是否可用 |
-| `driver/dispout_core.c` | DDI 外壳 `RkgDispStopDeviceAndReleasePostDisplayOwnership` 计 DDI 次数后转调；`RkgDispStop` 的写回；`RkgDispDestroy` 里停线程、关第二个口、解映射、放上下文；`RkgDispPort1HoldRead`、`RkgDispPort1StandbyBefore`、`RkgDispPort1StandbySettle`：待机回执的读回、关之前的待机位、没有确认时再关一次与保留可扫描内存段；`RkgDispStopSummary`：销毁时的泄漏汇总行 |
+| `driver/dispout_core.c` | `RkgDispStop` 的写回；`RkgDispDestroy` 里停线程、关第二个口、解映射、放上下文；`RkgDispPort1HoldRead`、`RkgDispPort1StandbyBefore`、`RkgDispPort1StandbySettle`：待机回执的读回、关之前的待机位、没有确认时再关一次与保留可扫描内存段；`RkgDispStopSummary`：销毁时的泄漏汇总行 |
 | `driver/dispout_mode.c` | `RkgDispPort1Off` 与它调的 `RkgDispModeOffLocked`：图层 → VP1 待机 → PHY1 复位 → TX_ON 恢复；`RkgDispPortPowerOff`：保留第二个口时关第一个口（只置 PHY0 三个复位） |
 | `driver/dispout_vop2.c` | `RkgDispSwitchScanBase`、`RkgDispReadBase`：第二个口改为扫描固件帧缓冲与两口的读回 |
-| `driver/dispout.h` | 本体原型；`RKG_DISP_POST_KEEP_*` 与 `RKG_DISP_POST_PORT`、`RKG_DISP_POST_KEEP`；`RKG_DISP_POST_CLEAN_*` 与 `RKG_DISP_POST_CLEAN`（清黑范围与窗口号）；`RKG_DISP_CALC_P1HOLD_*`（第二个口待机回执的处置）；`RKG_DISP` 的 `FwScanPa`、`AcquireStatus`、`AcquireInfo`、`HwCursor` 与第二个口的状态字段 |
-| `driver/device.c` | `RkgDxgkStopDevice` 的停机顺序；`RkgDispDestroy` 之后释放光圈段簿记与内存池 |
+| `driver/dispout.h` | 本体原型；`RKG_DISP` 的 `HwCursor` |
+| `driver/dispout_calc.h` | `RKG_DISP_POST_KEEP_*` 与 `RKG_DISP_POST_PORT`、`RKG_DISP_POST_KEEP`；`RKG_DISP_POST_CLEAN_*` 与 `RKG_DISP_POST_CLEAN`（清黑范围与窗口号）；`RKG_DISP_CALC_P1HOLD_*`（第二个口待机回执的处置） |
+| `driver/dispout_state.h` | `RKG_DISP` 的 `Post.FwScanPa`、`Post.AcquireStatus`、`Post.AcquireInfo` 与第二个口的状态字段（`Port1` 子结构）；只经 `driver/dispout.h` 包含 |
+| `driver/device.c` | DDI 外壳 `RkgDispStopDeviceAndReleasePostDisplayOwnership`：计 DDI 次数、调本体、本体成功后停设备；`RkgDxgkStopDevice` 的停机顺序；`RkgDispDestroy` 之后释放光圈段簿记与内存池 |
 
 ## 依赖
 

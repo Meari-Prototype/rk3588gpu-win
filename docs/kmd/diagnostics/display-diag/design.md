@@ -8,7 +8,7 @@
 |---|---|---|
 | 取快照 | `driver/dispout_diag.c` 的 `RkgDispDiagCollect` | 只读本驱动已有的状态，填进 `RKG_DISP_DIAG_SNAP`；不做判定，不发事务，不写寄存器 |
 | 算字段 | `driver/dispout_diag_calc.c` | 四个纯函数：`RkgDispDiagMapNonIntrusive`、`RkgDispDiagMapIntrusive`、`RkgDispDiagSampleGamma`、`RkgDispDiagUnitFloatBits` |
-| 交出 | `driver/ddi.c` 的 `RkgDxgkQueryInterface` 与 `driver/dispout_diag.c` 的两个读法 | 填接口，逐目标取快照、调映射函数、把结果写回系统给的元素 |
+| 交出 | `driver/ddi_misc.c` 的 `RkgDxgkQueryInterface` 与 `driver/dispout_diag.c` 的两个读法 | 填接口，逐目标取快照、调映射函数、把结果写回系统给的元素 |
 
 分两层的原因：判定只剩整数与位运算之后，全部可以在电脑上按真实读数逐项核对；非侵入读法、侵入读法与 Escape 0xE04 的第 2 版诊断段调同一组映射函数，三处的口径不会各自漂移。
 
@@ -25,7 +25,7 @@
 | 输出字段 | 规则（先写的条件先判） | 依据 |
 |---|---|---|
 | `VidPnTargetId` 越界（≥ 3） | 该项 `ReturnSubStatus` = `VIDPNTARGETID_NOT_FOUND`（0x40），其余字段不写 | 子状态枚举 |
-| `DisplayConnectivity` | 目标不在本驱动的端口掩码里，或 `Tgt[t].Connected` 为 0 → `NOT_CONNECTED`（1）；否则 `CONNECTED`（2） | 热插拔去抖后的连接态即报告给系统的连接态（`dispout.h` 的 `RKG_DISP_TARGET.Connected` 注释） |
+| `DisplayConnectivity` | 目标不在本驱动的端口掩码里，或 `Tgt[t].Connected` 为 0 → `NOT_CONNECTED`（1）；否则 `CONNECTED`（2） | 热插拔去抖后的连接态即报告给系统的连接态（`dispout_state.h` 的 `RKG_DISP_TARGET.Connected` 注释） |
 | 没接显示器时 | 只写连接态，其余字段保持系统给的值，`ReturnSubStatus` 写 0 | 说明页原文（"just fill in DXGK_DIAG_DISPLAY_CONNECTIVITY"） |
 | `DisplayLidState` | 恒 `NOTAPPLICABLE`（1） | 开发板没有盖子与内置面板 |
 | `DisplayTopology` | 目标 0、1（HDMI）→ `CONNECTED_DIRECTLY`（1）；目标 2（DP）：DPCD 能力有效且 `DOWNSTREAMPORT_PRESENT`（DPCD 0x005 位 0）为 1 → `CONNECTED_INDIRECTLY_CONVERTOR`（2），为 0 → `CONNECTED_DIRECTLY`（1），能力无效 → `CONNECTED_UNKNOWN`（5）。本驱动不支持 DP MST，不报 `HUB` | HDMI 是点对点；DP 的转换器由 DPCD 0x005 声明 [推断]（VESA DP 1.4 DPCD 0x005 的定义，本机没有 VESA 原文，取 `driver/dispout_dp.h` 已有的 DPCD 能力字节） |

@@ -5,8 +5,10 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_resolve_rules.h
   - mesa:src/panfrost/d3d12/d3d12_cmd_resolve.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_draw_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
 ---
 # 多重采样解析
 
@@ -23,9 +25,10 @@ paths:
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_resolve_rules.h` | 请求与计划的结构、判定次序、拒绝原因的短语 |
 | `src/panfrost/d3d12/d3d12_cmd_resolve.c`、`.h` | 两个表项：解引用、日志与调后端表 |
-| `src/panfrost/d3d12/d3d12_device.h` | 后端表的 `cmd_resolve_image` 与前端结构 `struct d3d12_draw_image_resolve` |
+| `src/panfrost/d3d12/d3d12_cmd_backend.h`、`d3d12_draw_types.h` | 后端表 cmd 子表的 `cmd_resolve_image`（`d3d12_cmd_backend.h`）与前端结构 `struct d3d12_draw_image_resolve`（`d3d12_draw_types.h`） |
 | `src/panfrost/d3d12/d3d12_draw_panvk.c` | 转接 `d3d12_panvk_cmd_resolve_image`：换成 `VkResolveImageInfo2` |
 | `src/panfrost/vulkan/panvk_d3d12_draw.c` | PanVK 一侧的 `panvk_d3d12_internal_cmd_resolve_image`：核对参数后经分发表录 `CmdResolveImage2` |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_draw.h` | 内部接口的"绘制"一节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_cmd_resolve_image` |
 
 ## 本目录的文件
 

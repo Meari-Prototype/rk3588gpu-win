@@ -12,7 +12,7 @@ int panfrost_wddm_context_sync(struct pipe_context *pctx,
 ```
 
 - `timeout_ns` 是相对时长，只有屏障与等空闲两个操作用它；`info` 可为 NULL。
-- 前端经弱链接调用；纯软件构建落到空实现，返回"没有这条路"。
+- 前端直接链接；纯软件构建由 meson 编入前端的 `PanfrostStubs.c`，空实现返回"没有这条路"。
 
 | 操作 | 值 | 做什么 |
 |---|---|---|

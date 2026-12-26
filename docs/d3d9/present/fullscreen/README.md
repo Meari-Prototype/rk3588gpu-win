@@ -2,16 +2,16 @@
 id: D9-PRES-FULL
 title: 全屏独占与换模式
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Present.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Caps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Present_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Caps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Present.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Present_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps_test.cpp
 ---
 # 全屏独占与换模式
 
@@ -56,7 +56,7 @@ D3D9 的实际显示模式列表来自显示输出（GDI 与 VidPn），D3D9 DDI
 | 应答 | 口径 | 依据 |
 |---|---|---|
 | `GETFORMATDATA` 的 `FORMATOP_DISPLAYMODE` 与 `FORMATOP_3DACCELERATION` | 两位按满配表成对报：只有 `X8R8G8B8`（22）与 `R5G6B5`（23）两位都有，其余格式两位都没有；`A8R8G8B8`（21）两位都不报。不能混色时 `TrimOperations` 两位一起清 | `D3D9Caps.h` 的 `TrimOperations`、`D3D9Adapter.cpp` 的 `D3D9BuildFormatTable`；内核接受的扫描格式见 `driver/dispout_vidpn.c` 的 `RkgDispCommitSourceModeValid`、`driver/dispout_calc.c` 的 `RkgDispCalcModeValid` |
-| `D3DCAPS9.PresentationIntervals` | `0x8000000f`：`DEFAULT`、`ONE` 到 `FOUR` 与 `IMMEDIATE` | `[SDK: shared/d3d9caps.h；src/gallium/frontends/d3d10umd/D3D9Adapter.cpp 的 D3D9FillCaps]` |
+| `D3DCAPS9.PresentationIntervals` | `0x8000000f`：`DEFAULT`、`ONE` 到 `FOUR` 与 `IMMEDIATE` | `[SDK: shared/d3d9caps.h；src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp 的 D3D9FillCaps]` |
 | `D3DCAPS9.Caps2` | `0xe0020000`：`CANSHARERESOURCE`、`CANAUTOGENMIPMAP`、`DYNAMICTEXTURES`、`FULLSCREENGAMMA` | `[SDK: shared/d3d9caps.h:234-244]` |
 | `D3DDDICAPS_DDRAW` | `Caps` 的 `ZBLTS`、`BLTDEPTHFILL`；`Caps2` 的 `DYNAMICTEXTURES`；不报 `FLIPINTERVAL` 与 `FLIPNOVSYNC` | `[SDK: um/d3dumddi.h:2154-2181]` |
 | `D3DDDICAPS_DDRAW_MODE_SPECIFIC` | `Head`（入参）原样回；`Caps`、`CKeyCaps`、`FxCaps`、`MaxVisibleOverlays`、`MinOverlayStretch`、`MaxOverlayStretch` 全 0（没有叠加平面与颜色键）。这些能力按 SDK 可随显示模式变化，本驱动没有可变的项 | `[SDK: um/d3dumddi.h:2184-2203]`、`[网页: learn.microsoft.com/windows-hardware/drivers/ddi/d3dumddi/ns-d3dumddi-_ddraw_mode_specific_caps]` |
@@ -206,17 +206,17 @@ D3D9 的实际显示模式列表来自显示输出（GDI 与 VidPn），D3D9 DDI
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Present.h` | `PresentModelFor`、`FlipFrame`、`FlipImmediate`、`BuildFlipPassThrough`、`PrimaryScanoutFormatOk`、`PrimaryScanoutDxgi`、`FlipIntervalDefined`、`DisplayModePrimary`、`DisplayModeState`、`DisplayModeChanged`、`DecideModeSwitch`、`SetDisplayModeHrNeedsPrivateFormat` |
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | `D3D9Present`、`D3D9Present1`（入口）、`D3D9PresentFrame`（共用交帧主体）、`D3D9PresentToRuntime`（出口与翻页日志）、`D3D9CreateOwnAllocResource`（主表面分配与扫描格式核对） |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc.h` | `own_path`、`alloc_scanout`、`display_target`、`format_to_dxgi` |
-| `src/gallium/frontends/d3d10umd/D3D9State.cpp` | `D3D9SetDisplayMode`（核对、交回调、记录当前扫描主表面） |
-| `src/gallium/frontends/d3d10umd/D3D9Private.h` | `D3D9Device` 的 `scanout_*` 字段（换模式记录） |
-| `src/gallium/frontends/d3d10umd/D3D9Adapter.cpp` | `D3D9FillCaps`、`D3D9GetCaps` 的 `DDRAW`、`DDRAW_MODE_SPECIFIC` 与 `GETGAMMARAMPCAPS` 应答 |
-| `src/gallium/frontends/d3d10umd/D3D9Caps.h` | `TrimOperations`、`RuntimeFormatRule`（显示模式格式位） |
-| `src/gallium/frontends/d3d10umd/D3D9Present.h` | `DisplayModeFormatOk`（显示模式格式判定） |
-| `src/gallium/frontends/d3d10umd/D3D9Present_test.cpp` | 第 8、9 组单测 |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp` | 自建分配判定（`alloc_scanout` 的主表面与共享主表面） |
-| `src/gallium/frontends/d3d10umd/D3D9Caps_test.cpp` | 第 5 组单测（显示模式格式位） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Present.h` | `PresentModelFor`、`FlipFrame`、`FlipImmediate`、`BuildFlipPassThrough`、`PrimaryScanoutFormatOk`、`PrimaryScanoutDxgi`、`FlipIntervalDefined`、`DisplayModePrimary`、`DisplayModeState`、`DisplayModeChanged`、`DecideModeSwitch`、`SetDisplayModeHrNeedsPrivateFormat` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | `D3D9Present`、`D3D9Present1`（入口）、`D3D9PresentFrame`（共用交帧主体）、`D3D9PresentToRuntime`（出口与翻页日志）、`D3D9CreateOwnAllocResource`（主表面分配与扫描格式核对） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h` | `own_path`、`alloc_scanout`、`display_target`、`format_to_dxgi` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp` | `D3D9SetDisplayMode`（核对、交回调、记录当前扫描主表面） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h` | `D3D9Device` 的 `scanout_*` 字段（换模式记录） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp` | `D3D9FillCaps`、`D3D9GetCaps` 的 `DDRAW`、`DDRAW_MODE_SPECIFIC` 与 `GETGAMMARAMPCAPS` 应答 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h` | `TrimOperations`、`RuntimeFormatRule`（显示模式格式位） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Present.h` | `DisplayModeFormatOk`（显示模式格式判定） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Present_test.cpp` | 第 8、9 组单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp` | 自建分配判定（`alloc_scanout` 的主表面与共享主表面） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Caps_test.cpp` | 第 5 组单测（显示模式格式位） |
 
 ## 依赖
 

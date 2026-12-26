@@ -103,7 +103,7 @@ meson test -C mesa\build\x64 panvk_lvout
 
 ## 离线单测：非多视图渲染里的视图号
 
-用例 `test_view_index_non_multiview` 在组 `panvk_nir_lower_poly` 里（`src/panfrost/vulkan/tests/panvk_nir_lower_poly_test.c`），直接调 `panvk_view_index.h` 的 `panvk_nir_lower_view_index`。
+用例 `test_view_index_non_multiview` 在组 `panvk_nir_lower_poly` 里（`src/panfrost/vulkan/tests/panvk_nir_lower_poly_test_expand.c`），直接调 `panvk_view_index.h` 的 `panvk_nir_lower_view_index`。
 
 - 片元着色器的输出第三个分量是 0.15 × `gl_ViewIndex`，与一致性测试 `dEQP-VK.renderpasses.dynamic_rendering.*.random.*` 的片元着色器同一个算式。它按驱动的次序降到后处理之后，在驱动调用这个函数的位置调它，再按 v10 编出二进制。
 - `viewMask` 取 0 与 0xb 各一次，这是那组一致性测试里非多视图渲染与多视图渲染的两个取值。0 的那次函数报告改了程序，`load_view_index` 剩 0 条；0xb 的那次函数报告没有改，`load_view_index` 剩 1 条。

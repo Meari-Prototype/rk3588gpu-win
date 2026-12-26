@@ -2,16 +2,16 @@
 id: D9-DEV-CREAT
 title: 设备创建与函数表
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9HeapCheck.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9HeapCheck.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9DdiResult.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9HeapCheck.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9HeapCheck.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9DdiResult.h
   - mesa:src/gallium/targets/d3d10umd/d3d10_gdi.c
   - mesa:src/gallium/targets/d3d10umd/d3d10_panfrost.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9HeapCheck_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9HeapCheck_test.cpp
 ---
 # 设备创建与函数表
 
@@ -150,7 +150,7 @@ D3D9 运行时建硬件设备时调 `pfnCreateDevice`（适配器函数表的第
 
 | 内容 | 位置 |
 |---|---|
-| 编译档宏、回调前缀长度、处置表、"记一次后计数"判定、新档入参矩阵 | `src/gallium/frontends/d3d10umd/D3D9FuncTable.h`（纯逻辑） |
+| 编译档宏、回调前缀长度、处置表、"记一次后计数"判定、新档入参矩阵 | `src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h`（纯逻辑） |
 | 建设备（门槛、收副本、建屏、建上下文）、能力应答 | 同目录 `D3D9Adapter.cpp` 的 `D3D9CreateDevice`、`D3D9GetCaps` |
 | 日志与堆校验开关的读取点、开关行 | 同目录 `D3D9Adapter.cpp` 的 `D3D9LogSwitchesOnce` |
 | 函数表生成与填表、手写桩、拆设备、换显示模式、入参矩阵的 `static_assert` 对齐、堆校验包装与 DDI 名数组 | 同目录 `D3D9State.cpp` |

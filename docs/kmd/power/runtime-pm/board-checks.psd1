@@ -10,7 +10,7 @@
   Minutes = 12
   # 全部离屏：只运行 gpudiag state、d3d12probe -compute 与 kmtsmoke -idlegap，不开窗口。
   Visible = 'none'
-  Paths   = @('driver/gpu_rtpm_calc.h', 'driver/gpu_rtpm.c')
+  Paths   = @('driver/gpu_rtpm_calc.h', 'driver/rtpm_common.h', 'driver/gpu_rtpm.c', 'driver/rtpm_hub.c')
   Slices  = @(
     # default-on：GpuRtpm 暂不翻转缺省（仍为 0，此前没有通过的开发板读数）。
     # 本切片通过 Switches 设 GpuRtpm = 2 并重启 GPU 设备，先在开发板上采集读数：
@@ -148,7 +148,7 @@ $igRes
     # 步骤、判据与预算，差别只在硬件调度打开——`kmtsmoke -idlegap` 的每轮提交改经 `SubmitCommandToHwQueue` 走硬件
     # 队列、等该队列的进度栅栏（`idlegap_begin` 行写 `path=hwqueue`）。多判三条：设备启动读到开关 1 且系统允许
     # （`hwsch: switch 1, os allows 1 (query ok 1)`）、在节点 0 声明了硬件调度（`hwsch: hardware scheduling
-    # declared on node 0 …`）、每轮确实走硬件队列；开关为 1 但系统不允许时后两条判 FAIL（开发板上的环境事实，写进交回）。
+    # declared on node 0 …`）、每轮确实走硬件队列；开关为 1 但系统不允许时后两条判 FAIL（开发板上的环境事实，不按驱动缺陷记）。
     @{
       Name     = 'hwsch-on'
       Seconds  = 180
@@ -421,6 +421,137 @@ $ok = $c1Ok -and $c2Ok -and $cSame -and $igOk -and $latOk -and $deltaOk
         @{ Id = 'info.head'; From = 'cycle'; Kind = 'info'; Pattern = '^GPU-(HEAD|COMP0|LONG) ' }
         @{ Id = 'info.compute'; From = 'cycle'; Kind = 'info'; Pattern = '^COMPUTE[12] ' }
         @{ Id = 'info.idlegap'; From = 'cycle'; Kind = 'info'; Pattern = '^LONG-(RUN|BEFORE|AFTER) ' }
+      )
+    }
+    # SD 卡写负载下的一组：运行时上电偶发约 2 秒这一问题的回归片。不加负载时慢上电很稀（20 次里 1 次、64 次里 1 次），上面三片
+    # 修没修好都可能通过；SD 卡有写负载时温重启、温断电路径上的同步写穿把 8 次上电里的 7 次拖过 311 ms、最长 4.92 s，
+    # 过 2 s 的那次触发了真实的整卡复位（2026-12-24 开发板实测）。本片在后台起一个 16 MiB 一块、写穿加刷盘的写负载
+    # （文件不超过 64 MiB，C: 剩余不足 1 GiB 时不起负载、判 INVALID，结束时删干净），同时每 100 ms 量一次 4 KiB 写加刷盘
+    # 的用时，跑一次 kmtsmoke -idlegap 600 -rounds 32，前后各读一次 gpudiag state：32 轮都通过、max_up_us 不超过 311000、
+    # to_f1 与 to_f0 各加不少于 31、fail 不变。开关与上面三片相同，分进同一组共用一次重启；预算大于 idlegap-long 的
+    # 360 s，运行器把它排在同组最后：它若失败（含整卡复位），不拖累同组别的片读 max_up_us。
+    @{
+      Name     = 'idlegap-sdload'
+      Seconds  = 400
+      Why      = 'subject under test (regression slice for the occasional ~2 s runtime power-up): 32 idle gaps under a background SD card write-through load, the condition in which 7 of 8 warm resumes took longer than 311 ms (longest 4.92 s, one of them over 2 s led to an adapter reset) before the switch path stopped writing the log through synchronously; one 3 s idle wait and a gpudiag state read (~12 s), the load writer start (~2 s), one kmtsmoke-arm64 -idlegap 600 -rounds 32 run (~48 s at the measured 1.5 s per round, up to ~190 s with the multi-second power-ups of an unfixed driver), the load stop (<= 10 s), a 3 s wait and a gpudiag state read (~12 s), and kernel log capture (~10 s); estimated ~95 s fixed and ~240 s unfixed; the budget of 400 s is above the 360 s of idlegap-long so the runner orders this slice last in the GpuRtpm group.'
+      Switches = @(
+        @{ Name = 'GpuRtpm'; Value = 2; Scope = 'Parameters'; Restart = 'gpu-device' }
+      )
+      Steps    = @(
+        @{ Name = 'cycle'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 330; KernelLog = $true
+          Capture = @{ Name = 'sdload_bytes'; Pattern = '^SDLOAD-STRESS bytes=(?<value>[1-9]\d*) '
+                       Premise = 'The background SD write load ran during the idlegap run: at least 1 GiB free on C: and the writer process finished at least one 16 MiB write-through block.' }
+          Args = @('-NoProfile', '-Command', @'
+$pkg = '{pkg}'
+$pwsh = 'C:\Program Files\PowerShell\7\pwsh.exe'
+$D = 'C:\rock5t\tmp\idlegap-sdload'
+# 每 100 ms 写 4 KiB 加 Flush(true) 的用时（毫秒），与写负载同时跑
+Add-Type -TypeDefinition @"
+using System; using System.IO; using System.Threading; using System.Diagnostics; using System.Collections.Generic;
+public static class SdLoadLat {
+  static Thread Th; static volatile bool Stop; static List<double> R = new List<double>(); static string P, E = "";
+  public static void Start(string p) { P = p; Stop = false; R.Clear(); Th = new Thread(Loop); Th.IsBackground = true; Th.Start(); }
+  public static double[] End() { Stop = true; if (Th != null) Th.Join(); lock (R) return R.ToArray(); }
+  public static string Error() { return E; }
+  static void Loop() {
+    try {
+      var b = new byte[4096]; new Random(537).NextBytes(b); var sw = new Stopwatch();
+      using (var f = new FileStream(P, FileMode.Create, FileAccess.Write, FileShare.Read, 4096)) {
+        while (!Stop) {
+          if (f.Position >= (1 << 20)) f.Position = 0;
+          sw.Restart(); f.Write(b, 0, b.Length); f.Flush(true); double ms = sw.Elapsed.TotalMilliseconds;
+          lock (R) R.Add(ms);
+          int w = 100 - (int)ms; if (w > 0) Thread.Sleep(w);
+        }
+      }
+    } catch (Exception e) { E = e.Message; }
+  }
+}
+"@
+function Read-GpuRtpm([string]$tag) {
+  $t = @(& $pwsh -NoProfile -File "$pkg\gpudiag.ps1" state 2>&1 | ForEach-Object { "$_" })
+  # 只返回一个对象，读到的原行放进 Line 由调用处打出：函数里直接输出的行会和对象一起赋给调用处的变量，进不了证据
+  $o = [ordered]@{ GpuMode = -1; F = -1; ToF1 = -1; ToF0 = -1; Fail = -1; DownUs = -1; UpUs = -1; MaxUpUs = -1; Line = "GPU-COMP0 $tag none" }
+  foreach ($l in $t) {
+    if ($l -match '^\s*video_rtpm\s+mode \d+ comps \d+ pm \d+ idle_ms \d+ gpu_rtpm (\d+)') { $o.GpuMode = [int]$Matches[1] }
+    if ($l -match '^\s*video_rtpm\s+comp 0 node 0 F(\d+) to_f1 (\d+) to_f0 (\d+) refused \d+ arrived \d+ fail (\d+) down_us (\d+) up_us (\d+) max_up_us (\d+)') {
+      $o.F = [int]$Matches[1]; $o.ToF1 = [int64]$Matches[2]; $o.ToF0 = [int64]$Matches[3]; $o.Fail = [int64]$Matches[4]
+      $o.DownUs = [int64]$Matches[5]; $o.UpUs = [int64]$Matches[6]; $o.MaxUpUs = [int64]$Matches[7]
+      $o.Line = 'GPU-COMP0 ' + $tag + ' ' + ($l.Trim() -replace '\s+', ' ')
+    }
+  }
+  $o
+}
+$inv = [Globalization.CultureInfo]::InvariantCulture
+if (Test-Path -LiteralPath $D) { Remove-Item -LiteralPath $D -Recurse -Force -ErrorAction SilentlyContinue }
+New-Item -ItemType Directory -Force -Path $D | Out-Null
+Start-Sleep -Seconds 3
+$a = Read-GpuRtpm 'before'
+$a.Line
+"SDLOAD-BEFORE mode=$($a.GpuMode) f=$($a.F) to_f1=$($a.ToF1) to_f0=$($a.ToF0) fail=$($a.Fail) max_up_us=$($a.MaxUpUs)"
+# 后台写负载（另一个 pwsh 进程）：16 MiB 一块、WriteThrough、每块后 Flush(true)，文件到 64 MiB 从头覆盖，停止文件出现就收手
+$ss = @(
+  '$D = "' + $D + '"; $b = [byte[]]::new(16MB); [Random]::new(537).NextBytes($b); $n = 0L'
+  '$fl = [Collections.Generic.List[double]]::new(); $wr = [Collections.Generic.List[double]]::new(); $sw = [Diagnostics.Stopwatch]::new()'
+  '$f = [IO.FileStream]::new("$D\stress.bin", [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read, 65536, [IO.FileOptions]::WriteThrough)'
+  'try { while (-not (Test-Path "$D\stress.stop")) { if ($f.Position -ge 64MB) { $f.Position = 0 }; $sw.Restart(); $f.Write($b, 0, $b.Length); $wr.Add($sw.Elapsed.TotalMilliseconds); $sw.Restart(); $f.Flush($true); $fl.Add($sw.Elapsed.TotalMilliseconds); $n += $b.Length } } finally { $f.Dispose() }'
+  '$s = @($fl | Sort-Object); $w = @($wr | Sort-Object); $q = { param($a, $p) if ($a.Count) { $a[[int][Math]::Floor(($a.Count - 1) * $p)] } else { 0 } }'
+  '[ordered]@{ bytes = $n; flush_n = $s.Count; flush_max_ms = (& $q $s 1); flush_p99_ms = (& $q $s 0.99); write_max_ms = (& $q $w 1); write_p99_ms = (& $q $w 0.99) } | ConvertTo-Json | Set-Content -LiteralPath "$D\stress.json"'
+) -join "`n"
+$free = [IO.DriveInfo]::new('C').AvailableFreeSpace
+$sp = $null
+if ($free -lt 1GB) { "SDLOAD-STRESS skipped free_mb=$([long][Math]::Floor($free / 1MB)) (want at least 1024)" } else {
+  $sp = Start-Process -FilePath $pwsh -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ss))) -PassThru -NoNewWindow
+  $null = $sp.Handle
+  "SDLOAD-LOAD started pid=$($sp.Id) free_mb=$([long][Math]::Floor($free / 1MB))"
+  Start-Sleep -Seconds 2
+}
+[SdLoadLat]::Start((Join-Path $D 'sdlat.bin'))
+$igOut = @(); $igRc = -1
+try {
+  $igOut = @(& "$pkg\kmtsmoke-arm64.exe" -idlegap 600 -rounds 32 2>&1 | ForEach-Object { "$_" })
+  $igRc = $LASTEXITCODE
+} finally {
+  $lat = @([SdLoadLat]::End() | Sort-Object)
+  if ($sp) {
+    New-Item -ItemType File -Force -Path (Join-Path $D 'stress.stop') | Out-Null
+    $killed = 0
+    if (-not $sp.WaitForExit(10000)) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $killed = 1 }
+    $j = $null; try { $j = Get-Content -LiteralPath (Join-Path $D 'stress.json') -Raw | ConvertFrom-Json } catch { }
+    if ($j) { "SDLOAD-STRESS bytes=$([long]$j.bytes) flush_n=$($j.flush_n) flush_max_ms=$(([double]$j.flush_max_ms).ToString('0.00', $inv)) flush_p99_ms=$(([double]$j.flush_p99_ms).ToString('0.00', $inv)) write_max_ms=$(([double]$j.write_max_ms).ToString('0.00', $inv)) write_p99_ms=$(([double]$j.write_p99_ms).ToString('0.00', $inv)) killed=$killed" }
+    else { "SDLOAD-STRESS none killed=$killed (the writer left no summary)" }
+  }
+  if ($lat.Count -eq 0) { "SDLOAD-SDLAT n=0 error=$([SdLoadLat]::Error() -replace '\s', '_')" } else {
+    "SDLOAD-SDLAT n=$($lat.Count) p50_ms=$($lat[[int][Math]::Floor(($lat.Count - 1) * 0.5)].ToString('0.00', $inv)) p99_ms=$($lat[[int][Math]::Floor(($lat.Count - 1) * 0.99)].ToString('0.00', $inv)) max_ms=$($lat[-1].ToString('0.00', $inv)) over100=$(@($lat | Where-Object { $_ -ge 100 }).Count) over500=$(@($lat | Where-Object { $_ -ge 500 }).Count)"
+  }
+  Remove-Item -LiteralPath $D -Recurse -Force -ErrorAction SilentlyContinue
+}
+foreach ($l in $igOut) {
+  if ($l -match '^TEST idlegap ') { $l }
+}
+$igRes = ($igOut | Where-Object { $_ -match '^RESULT ' } | Select-Object -Last 1)
+if (-not $igRes) { $igRes = 'none' }
+"IDLEGAP-EXIT rc=$igRc"
+Start-Sleep -Seconds 3
+$b = Read-GpuRtpm 'after'
+$b.Line
+"SDLOAD-AFTER mode=$($b.GpuMode) f=$($b.F) to_f1=$($b.ToF1) to_f0=$($b.ToF0) fail=$($b.Fail) down_us=$($b.DownUs) up_us=$($b.UpUs) max_up_us=$($b.MaxUpUs)"
+$igOk = ($igRc -eq 0) -and ($igRes -match '^RESULT pass=32 fail=0( skip=\d+)? exit=0( |$)')
+$latOk = ($b.MaxUpUs -ge 0) -and ($b.MaxUpUs -le 311000)
+$deltaOk = ($a.GpuMode -eq 2) -and ($a.F -eq 1) -and ($b.F -eq 1) -and ($b.ToF1 -ge ($a.ToF1 + 31)) -and ($b.ToF0 -ge ($a.ToF0 + 31)) -and ($b.Fail -eq $a.Fail)
+$ok = $igOk -and $latOk -and $deltaOk
+"GPU-SDLOAD f_before=F$($a.F) f_after=F$($b.F) to_f1=$($a.ToF1)->$($b.ToF1) to_f0=$($a.ToF0)->$($b.ToF0) fail=$($a.Fail)->$($b.Fail) max_up_us=$($b.MaxUpUs) lat_ok=$([int]$latOk) idlegap_ok=$([int]$igOk) ok=$([int]$ok)"
+$igRes
+'@) }
+      )
+      Checks   = @(
+        @{ Id = 'smoke'; From = 'cycle'; Kind = 'match'; Pattern = '^RESULT pass=32 fail=0( skip=\d+)? exit=0( |$)' }
+        @{ Id = 'sdload'; From = 'cycle'; Kind = 'match'; Pattern = '^GPU-SDLOAD f_before=F1 f_after=F1 .* lat_ok=1 idlegap_ok=1 ok=1$' }
+        @{ Id = 'load'; From = 'cycle'; Kind = 'match'; Pattern = '^SDLOAD-STRESS bytes=[1-9]' }
+        @{ Id = 'klog.clean'; From = 'cycle:klog'; Kind = 'klog-clean' }
+        @{ Id = 'info.state'; From = 'cycle'; Kind = 'info'; Pattern = '^(GPU-COMP0|SDLOAD-(BEFORE|AFTER)) ' }
+        @{ Id = 'info.load'; From = 'cycle'; Kind = 'info'; Pattern = '^SDLOAD-(LOAD|STRESS|SDLAT) ' }
+        @{ Id = 'info.idlegap'; From = 'cycle'; Kind = 'info'; Pattern = '^(TEST idlegap |IDLEGAP-EXIT )' }
       )
     }
   )

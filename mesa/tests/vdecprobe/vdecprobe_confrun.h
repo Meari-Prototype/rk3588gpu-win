@@ -8,13 +8,13 @@
  * 磁盘上的一段码流由 VcfBuild 建段之后，本头逐帧准备 DXVA 结构、经一组回调（后端接口 VCR_BACKEND）交给
  * 后端建解码对象、提交一帧、读回一个表面，再按格式裁剪、算 I420 口径的 MD5、与 -md5 的逐帧清单和
  * -md5all 的整段摘要对照，交回一行 CONF 的各字段。vdecprobe 的 D3D11 后端（-via d3d11）与 d3d12probe
- * 的 D3D12 后端（-via d3d12）都用这一份循环；直通方式（-<格式> -file 不带 -via）仍走 vdecprobe.c 里
+ * 的 D3D12 后端（-via d3d12）都用这一份循环；直通方式（-<格式> -file 不带 -via）仍走 vdecprobe_filedec.h 里
  * 它自己的四个循环，两者调同一组建段、逐帧准备、输出过程与 MD5 函数。
  *
  * 只依赖 vdecprobe_conf.h、vdecprobe_confseq.h、vdecprobe_conffile.h 的纯逻辑区、vdecprobe_av1dec.h
  * 的纯逻辑段与它们已包含的解析头；不包含 D3D、D3DKMT 与寄存器库的头，不调 printf：INFO 与 TEST 行经
  * 后端的 Line 回调写出，CONF 行由调用方拿 VCR_OUT 的 Conf 交给 VcfWriteConf。包含之前须已包含上面
- * 几个头（vdecprobe.c 在 vdecprobe_conffile.h 之后包含；vdecprobe_test.c 在定义
+ * 几个头（vdecprobe.c 在 vdecprobe_conffile.h 之后包含；vdecprobe_test_conf_priv.h 在定义
  * VDECPROBE_CONFFILE_PURE 与 VDECPROBE_AV1DEC_PURE 并包含两头之后包含）。
  *
  * 规则（docs/video/testing/conformance/design.md 的"后端与共用的帧循环"）：
@@ -215,7 +215,7 @@ typedef struct {
 /*
  * -md5 的逐帧清单与 -md5all 的整段摘要：两项都可缺（Md5Path、Md5All 为 NULL 或空串）。清单的表按文件的实际
  * 行数分配，放进 Expect，用完以 VcrExpectFree 释放。返回 0 时 Why 是读不进来、格式不对或分配不到的原因；
- * 原因串与直通方式（vdecprobe.c 的 VpConfExpect，它调本函数）逐字相同。
+ * 原因串与直通方式（vdecprobe_filedec.h 的 VpConfExpect，它调本函数）逐字相同。
  */
 static inline int
 VcrExpectLoad (const char *Md5Path, const char *Md5All, VDC_EXPECT *Expect, char *Why, size_t Cap)

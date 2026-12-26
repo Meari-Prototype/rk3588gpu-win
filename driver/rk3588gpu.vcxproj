@@ -112,6 +112,10 @@
     <ClInclude Include="wddmif.h" />
     <!-- 显示输出公共头（RKG_DISP 与端口描述表） -->
     <ClInclude Include="dispout.h" />
+    <ClInclude Include="dispout_state.h" />
+    <ClInclude Include="dispout_scan_k.h" />
+    <ClInclude Include="dispout_mode_k.h" />
+    <ClInclude Include="dispout_diagout.h" />
     <ClInclude Include="dispout_regs.h" />
     <ClInclude Include="dispout_calc.h" />
     <!-- 多平面叠加图层池规划（纯函数的类型与原型，不含内核头） -->
@@ -144,22 +148,38 @@
     <ClInclude Include="ddilevel.h" />
     <!-- 3.2 特性接口（特性表与两种查询的纯判定、GUID_WDDM_INTERFACE_FEATURE 的填法） -->
     <ClInclude Include="feature.h" />
-    <!-- 历史缓冲的头镜像、精度宽度与格式化拷贝的纯判定（ddi.c 与主机单测同一份） -->
+    <!-- 历史缓冲的头镜像、精度宽度与格式化拷贝的纯判定（ddi_misc.c 与主机单测同一份） -->
     <ClInclude Include="histbuf.h" />
     <!-- 页错误与 CS 致命错误现场诊断的纯函数（映射变更表、MOVE48 目标；vm.c、submit.c 与主机单测同一份） -->
     <ClInclude Include="pfscene.h" />
   </ItemGroup>
   <ItemGroup>
-    <!-- 第 2 段 WDDM 入口：ddi.c = DriverEntry + 最小 VidSch 环路 + TDR/其余 A 类与 B 类；qai.c = QAI；
-         escape.c = Escape 分发；paging.c = 分页五个 + RkgPagingExecute -->
+    <!-- 第 2 段 WDDM 入口：ddi.c = DriverEntry 与挂表、RkgLog* 诊断包装、新级别槽位的记录桩与开关；ddi_ctx.c = 设备与
+         上下文的建毁；ddi_submit.c = 提交与抢占；ddi_tdr.c = TDR、调试信息、引擎状态与单引擎复位的入口；ddi_misc.c = 其余
+         可选 DDI 与 DestroyProcess 的编排；ddi_disp.c = Display 变体的三个桩与周期帧通知开关（六份共用 ddi_priv.h）；
+         qai.c = QAI；escape.c = Escape 分发；paging.c = 分页五个 + RkgPagingExecute -->
     <ClCompile Include="ddi.c" />
+    <ClCompile Include="ddi_ctx.c" />
+    <ClCompile Include="ddi_submit.c" />
+    <ClCompile Include="ddi_tdr.c" />
+    <ClCompile Include="ddi_misc.c" />
+    <ClCompile Include="ddi_disp.c" />
+    <!-- 完成上报的唯一路径（同步例程 → NotifyInterrupt → QueueDpc）与每节点的上报器（原在 ddi.c 第 3 节） -->
+    <ClCompile Include="report.c" />
+    <!-- 叶子：状态名、DriverEntry 登记的驱动对象、DiagPhysAccess 的运行时重读（只调 log.c 与头文件内联函数） -->
+    <ClCompile Include="core_state.c" />
     <ClCompile Include="engreset_calc.c" />
+    <!-- 单引擎复位的执行（1～11 步，原在 ddi.c；ResetEngine 与 ResetHwEngine 共用，不调 ddi.c、escape.c、device.c、qai.c） -->
+    <ClCompile Include="engreset.c" />
     <ClCompile Include="pwrsave_calc.c" />
     <ClCompile Include="hwq_calc.c" />
     <!-- 硬件调度一族的四个建毁 DDI（只在 HwSch = 1 时由 ddi.c 挂表；hwq_calc.c 是它的纯判定） -->
     <ClCompile Include="hwq.c" />
+    <!-- 硬件调度下的提交与执行（原在 submit.c 与 ddi.c）：提交的判定与入队、无组队列的执行、ResetHwEngine 的栅栏现场、GDI 执行端 -->
+    <ClCompile Include="hwq_exec.c" />
     <!-- 3.2 特性接口。feature_calc.c = 特性表与两种查询的纯判定（主机单测 KMD-LC-UPG 组也编它）；
-         feature.c = 读 FeatureProbe、回答 QueryInterface，只在 32 档编入实体 -->
+         feature.c = 读 FeatureProbe、回答 QueryInterface，只在 32 档编入实体；也收 DriverEntry 读的 HwSch、HwFlipQueue、Vrr
+         三个开关（叶子：不调回 ddi.c、device.c） -->
     <ClCompile Include="feature.c" />
     <ClCompile Include="feature_calc.c" />
     <!-- 历史缓冲的精度出参规划与格式化拷贝（纯函数，主机单测也编它） -->
@@ -185,9 +205,11 @@
     <ClCompile Include="dispout_core.c" />
     <ClCompile Include="dispout_color.c" />
     <ClCompile Include="dispout_irq.c" />
+    <ClCompile Include="dispout_port0.c" />
     <ClCompile Include="dispout_child.c" />
     <ClCompile Include="dispout_vidpn.c" />
     <ClCompile Include="dispout_flip.c" />
+    <ClCompile Include="dispout_dpsurf.c" />
     <ClCompile Include="dispout_vop2.c" />
     <ClCompile Include="dispout_post.c" />
     <ClCompile Include="dispout_cursor.c" />
@@ -207,6 +229,8 @@
     <ClCompile Include="dispout_ctm_calc.c" />
     <!-- 3D 查找表的执行层（缓冲分配、装表、关表、重装与第一个口的快照写回） -->
     <ClCompile Include="dispout_ctm.c" />
+    <!-- 画面回读的纯函数（几何、写值、取帧序列与门禁；进主机单测 hosttest_disp 与 hosttest_wb） -->
+    <ClCompile Include="dispout_wb_calc.c" />
     <!-- 画面回读的执行层（取帧缓冲、校准、取帧、读出、释放与 Escape 0xE10） -->
     <ClCompile Include="dispout_wb.c" />
     <!-- 多平面叠加的能力查询与第 3 版核对两个 DDI，以及开关 Mpo 的启动日志 -->
@@ -272,11 +296,19 @@
     <ClCompile Include="video_rga3_hw.c" />
     <!-- 视频平台的去隔行单元（IEP2）：单元描述与探测单元 9 的探测体（经公共段与低速段的取放上电） -->
     <ClCompile Include="video_iep2_hw.c" />
+    <!-- 运行时电源三类组件（整个 GPU、视频节点、显示控制器）的汇总与分派：两个 F 状态 DDI、组件表、整卡复位的静默期；只经登记表调三个域 -->
+    <ClCompile Include="rtpm_hub.c" />
     <!-- 视频单元的运行时电源：节点切换的工作项、按单元链的下电与上电、停止与 D0 的重同步 -->
     <ClCompile Include="video_rtpm.c" />
     <ClCompile Include="gpu_rtpm.c" />
-    <!-- 节点 1 的作业执行与完成——提交分流、队列、启动作业、完成判定与抢占应答 -->
+    <!-- 视频引擎的作业执行与完成——提交分流、校验、队列、启动作业、完成判定与作业 DPC（引擎描述指针表） -->
     <ClCompile Include="vdec.c" />
+    <!-- 视频作业的结果环——编码、解码与 IEP2 上下文的 16 项环，Escape 0xE0A / 0xE0B / 0xE0C 按用户序号读 -->
+    <ClCompile Include="vid_resring.c" />
+    <!-- 两引擎节点的分派、节点上报表与按节点应答，视频节点的抢占 -->
+    <ClCompile Include="vid_mcore.c" />
+    <!-- 视频引擎的清队列、超时与复位、页错误的上报与读回诊断 -->
+    <ClCompile Include="vid_reset.c" />
     <ClCompile Include="vmmu.c" />
     <ClCompile Include="hw.c" />
     <ClCompile Include="engine.c" />

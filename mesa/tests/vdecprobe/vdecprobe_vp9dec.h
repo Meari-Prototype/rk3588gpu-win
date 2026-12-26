@@ -33,7 +33,7 @@
  * 缓冲先拆掉再重建，重建之后 vcodec_vp9_ctx_init 重写缺省表、两份跨帧状态清成初值：
  * 帧上下文与段图跟着旧分配一起没了（坑表第 2 行）。
  *
- * 本文件不是纯逻辑，它调用 vdecprobe.c 与 vdecprobe_dec.h 里的公用函数与常量
+ * 本文件不是纯逻辑，它调用 vdecprobe.c（含原位包含的 vdecprobe_kmt.h、vdecprobe_dump.h）与 vdecprobe_dec.h 里的公用函数与常量
  * （VpdBlockCreate、VpdFenceWait、VpdJobLine、VpdStateOk、VpdCrcUpdate、
  * VpdAfterDeviceFailure、VpdGuardCheck、VpdGuardFill、VpdReservation、VpSegmentDevice、
  * VidSubmit、VideoState、StepRead、Info、Test、VpCBytes、VP_CMD_BYTES 等），因此只能由
@@ -46,7 +46,7 @@
  * VcfBuildVp9 建（超帧拆好、帧头解过），解码初始化与每帧提交仍走本文件的路径；区别只在
  * 输出的比对：显示帧按 vdecprobe_conf.h 的 I420 口径算 MD5（8 位取其 NV12 排法、10 位取
  * RK 紧凑 10 位且值不左移），与 -md5 的逐帧清单、-md5all 的整段摘要对照，段末由
- * vdecprobe.c 写一行 CONF。show_existing_frame 的帧不提交，哈希它所指的表面。-dump 的
+ * vdecprobe_filedec.h 的 RunVp9File 写一行 CONF。show_existing_frame 的帧不提交，哈希它所指的表面。-dump 的
  * VP9 部分也在本文件：假地址从 0x20000000 起按 4 KiB 排，不建设备、不提交，打印每帧的
  * DXVA 与写表（条数、地址条数与每一条）；-dump -c 另把三段的输入与库输出写成
  * vcodec_vp9_vectors_data.h（与 -c 给的文件同目录），每帧带 DXVA、帧长、码流字节、

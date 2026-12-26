@@ -5,6 +5,7 @@ paths:
   - driver/dispout_hpd.c
   - driver/dispout_hpd.h
   - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - driver/dispout_mode.c
   - driver/dispout_calc.c
   - driver/dispout_core.c
@@ -35,7 +36,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/dispout_hpd.c` | 轮询线程（含目标 2 的唤醒事件与每拍一次的 DP 处置调用）、两个口的变化处置、SCDC 守护、测试开关、起停、0xE03 的连接态 |
-| `driver/dispout_hpd.h` | 去抖状态机、计数去抖、守护与测试开关的结构与常量；纯函数的原型在 `driver/dispout_calc.h` |
+| `driver/dispout_hpd.h` | 去抖状态机、计数去抖、守护与测试开关的结构与常量；纯函数的原型在生成的 `driver/dispout_calc_decls.h`（由 `driver/dispout_calc.h` 包含） |
 | `driver/dispout_mode.c` | `RkgDispPort0Hotplug` 与第一个口的接上处置 |
 | `driver/dispout_calc.c` | 第一个口与守护的纯函数、0xE03 掩码与序号、开关的掩码与上升沿 |
 | `driver/dispout_core.c` | `RkgDispStart` 末尾起线程、`RkgDispDestroy` 开头停线程 |

@@ -291,7 +291,7 @@ RkgVidJpeCanAccess (const RKG_VID_JPE_SNAP *Snap, uint32_t Core, RKG_VID_CHK *Fa
 
 // ---- 上电、下电、通路核对与 CRU 复位 ---------------------------------------------------------------------------------
 // 四张表按 docs\video\platform\power-clock\design.md 的 VEPU121 一节与 docs\video\platform\reset\design.md 的
-//   VEPU121 四核一节逐值生成，执行器 RkgVidSeqRun 原样复用（video_calc.h）。序列的执行函数按核号取表，不分支。
+//   VEPU121 四核一节逐值生成，执行器 RkgVidSeqRun 原样复用（video_seq_calc.h）。序列的执行函数按核号取表，不分支。
 // 上电（含失败与回退）：先跑本核的上电表；失败时执行本核的下电表（只有关门控一笔）——第 1～3 步失败时都还没有
 //   访问者，关门控即可回到起点。回退也失败时返回 BROKEN，调用者把状态记为"失效"；调用前提同上
 static __inline uint32_t

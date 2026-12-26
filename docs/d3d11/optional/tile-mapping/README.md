@@ -2,9 +2,9 @@
 id: D11-OPT-TMAP
 title: 平铺映射与拷贝
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Tiled.cpp
-  - mesa:src/gallium/frontends/d3d10umd/TileLayout.h
-  - mesa:src/gallium/frontends/d3d10umd/TileMapping.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/TileLayout.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/TileMapping.h
 ---
 # 平铺映射与拷贝
 

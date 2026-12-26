@@ -14,8 +14,8 @@ paths: []
 | 序 | 谁在运行 | 做什么 |
 |---|---|---|
 | 1 | dxgkrnl | 在节点 0 调 `SubmitCommandVirtual`，带 `SubmissionFenceId` 和 D3D 用户态驱动的私有数据。PASSIVE `[SDK: d3dkmddi.h:5236-5245]` |
-| 2 | 提交线程 | 按 `Flags.Paging` 与上下文的 `System`、`Null` 分流；普通上下文进 `RkgSubmitUser`（`driver/ddi.c`） |
-| 3 | 提交线程 | 空包直接按序完成；其余校验 `RKG_SUB_PRIV` 后交 `RkgWddmSubmit`（`driver/ddi.c`） |
+| 2 | 提交线程 | 按 `Flags.Paging` 与上下文的 `System`、`Null` 分流；普通上下文进 `RkgSubmitUser`（`driver/ddi_submit.c`） |
+| 3 | 提交线程 | 空包直接按序完成；其余校验 `RKG_SUB_PRIV` 后交 `RkgWddmSubmit`（`driver/ddi_submit.c`） |
 | 4 | 提交线程 | 建一个退役表项和每个子队列一个作业；重提交先认领暂存的原提交（`driver/submit.c` 的 `RkgWddmSubmit`） |
 | 5 | 提交线程 | 进 `SchedLock`：组里还有旧的暂存项时先放弃，新表项随后追加到表尾 |
 | 6 | 提交线程 | 组能收就入各队列待发表 `Pending`；不能收则当场作废作业，fence 仍按序上报 |
@@ -50,7 +50,7 @@ dxgkrnl 与 VidSch 看待完成上报的规则见[完成上报的系统规则](.
 
 | 包 | 判定 | 在哪执行 |
 |---|---|---|
-| 普通上下文的空包 | `ContextSwitch`；或 DMA 与 D3D 用户态驱动的私有数据都为空；或 Present 类标志且二者之一为空 | 提交线程，`PagingLock` 下（`driver/ddi.c` 的 `RkgSubmitUser`） |
+| 普通上下文的空包 | `ContextSwitch`；或 DMA 与 D3D 用户态驱动的私有数据都为空；或 Present 类标志且二者之一为空 | 提交线程，`PagingLock` 下（`driver/ddi_submit.c` 的 `RkgSubmitUser`） |
 | 空（GDI）上下文 | 上下文 `Null` 为真 | 提交线程；私有数据带 Blt / ColorFill 记录时由 CPU 执行 |
 | 系统上下文空包 | `System` 为真，且 `ContextSwitch` 或 DMA 大小为 0 | 提交线程 |
 | 分页包 | `Flags.Paging` 为真 | 提交线程，`PagingLock` 下逐条执行；重提交不重放 |
@@ -81,7 +81,8 @@ dxgkrnl 与 VidSch 看待完成上报的规则见[完成上报的系统规则](.
 
 ## 共用的规则
 
-- 锁序固定为 `HwGate`（L2）→ `SchedLock`（L5）→ `RetireLock`（叶子）。提交、调度线程与抢占都按这个顺序。
+- 锁序固定为 `HwGate`（L2）→ `SchedLock`（L5）→ `RetireLock`（叶子）。提交、调度线程与抢占都按这个顺序。全序只写在 `driver/wddmif.h` 第 10 节。
+- 名字以 `Locked` 结尾、原型在头里的函数，入口各有一行持锁断言：`RkgLockAssertHeld`（`driver/rk3588gpu.h`，例外写在原型上的用 `RkgLockAssertHeldUnless`）核调用方持 `SchedLock` 等锁；原型写明要持 `HwGate` 的另加 `RkgHwGateAssertHeld` 或 `RkgHwGateAssertExclusive`（`driver/render.h`）。正式包不生成代码；DBG 构建用 `NT_ASSERT` 核（`KMUTEX` 看属主线程，`HwGate` 看 `ExIsResourceAcquired*Lite`）；主机 kshim 下查当前线程的持锁栈，没持报 `lock not held`、要独占却只共享持有报 `lock held shared`，都以 70 退出（`test/kshim/kshim_sync.c` 的 `kshim_lock_assert_held`）。
 - 持 `RetireLock` 时不拿别的锁。三种中断上报都在锁内做，因此报出的 fence 单调。
 - 提交 DDI 与调度线程都在 PASSIVE。ISR 在 DIRQL 只读 `INT_STAT`、清位、排 DPC；DPC 在 DISPATCH 对提交链只置位并唤醒。
 - 等 CSG ack 时持 `SchedLock`，上限 100 ms；这段时间提交线程也被挡住。
@@ -123,7 +124,7 @@ dxgkrnl 与 VidSch 看待完成上报的规则见[完成上报的系统规则](.
 ## 与硬件队列的关系
 
 - 本模块按软件调度工作：VidSch 决定提交顺序，驱动最多用 8 个 CSG 槽轮流放组，实际槽数取固件能力与 8 的较小值（`driver/engine.c` 的 `RkgEngineStart`）。
-- 本模块不支持硬件队列、硬件调度与原生栅栏。`CreateContext` 遇到 `Flags.HwQueueSupported` 时，只有硬件调度开关打开且系统允许才接受；否则返回 `STATUS_NOT_SUPPORTED`（`driver/ddi.c` 的 `RkgDxgkCreateContext`）。
+- 本模块不支持硬件队列、硬件调度与原生栅栏。`CreateContext` 遇到 `Flags.HwQueueSupported` 时，只有硬件调度开关打开且系统允许才接受；否则返回 `STATUS_NOT_SUPPORTED`（`driver/ddi_ctx.c` 的 `RkgDxgkCreateContext`）。
 - 硬件队列路径见[硬件调度](../hw-scheduling/README.md)。
 
 ## 术语

@@ -109,17 +109,17 @@ stream output #1: SO decl 3 entry 2: D3D output register 1 -> TGSI output 1, com
 | 内容 | 位置 |
 |---|---|
 | 声明相符判定 | `src/gallium/drivers/panfrost/pan_tess_chain.h` 的 `pan_tess_gs_input_matches` |
-| 声明与细分输出不符的拒绝（写原因、限频） | `pan_gs.c` 的 `panfrost_gs_tess_input_agrees`；两处调用：`pan_cmdstream.c` 的 `panfrost_tess_draw_pass`（派发细分链之前）与 `pan_gs.c` 的 `panfrost_gs_plan_init`（最后的处理） |
+| 声明与细分输出不符的拒绝（写原因、限频） | `pan_gs.c` 的 `panfrost_gs_tess_input_agrees`；两处调用：`pan_cmdstream_tess.c` 的 `panfrost_tess_draw_pass`（派发细分链之前）与 `pan_gs.c` 的 `panfrost_gs_plan_init`（最后的处理） |
 | 几何链的输入（`from_tess`、实例数 1、不填索引缓冲、数量取 `out_draws`） | `pan_gs.c` 的 `panfrost_gs_plan_init`，输入结构 `struct panfrost_gs_input` 在 `pan_context.h` |
-| 接线（细分五段之后在本批里接几何链） | `pan_cmdstream.c` 的 `panfrost_tess_single_draw` 的 `with_gs` 一支 |
+| 接线（细分五段之后在本批里接几何链） | `pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` 的 `with_gs` 一支 |
 | 绕向：取外壳声明的输出拓扑（接不接几何着色器同值） | `pan_tess_params.h` 的 `pan_tess_fill_static_params`；取值在 `pan_tess.c` 的 `panfrost_tess_chain_vs_hull` |
 | 直通几何着色器的 NIR 与按图元的缓存 | `pan_gs.h` 的 `panfrost_gs_passthrough_nir`（共用生成器 `src/panfrost/compiler/pan_nir_poly.c` 的 `pan_nir_passthrough_gs`）；`pan_gs.c` 的 `pan_gs_passthrough_get`、`pan_gs_passthrough_cache` |
 | 直通几何着色器的生成、三槽缓存与拒绝 | `pan_gs.c` 的 `panfrost_gs_tess_passthrough`；建对象时认出域阶段与声明转写在同文件的 `panfrost_create_gs_state` |
 | 声明用到而没绑目标的槽按已满的缓冲 | `pan_gs.c` 的 `panfrost_gs_plan_upload`（`so_used` 与 `so_bound`） |
 | 空字节码建的只做流输出对象的来源与"域 + 流输出"几何状态 | d3d10umd 的 `TessShaderPolicy.h` 的 `SoPassthroughFeed`；`Shader.cpp` 的 `ShaderResolveStreamOutVs`（绘制前，`Draw.cpp` 的 `ResolveState` 调）、`CreateStreamOutVariant`、`GsSetShader` 与 `DestroyShader` 的解绑；字段 `State.h` 的 `Shader::so_ds_handle`、`so_ds_serial`、`so_rasterized_stream` 与 `Device::so_gs_bound` |
-| 画面全被剪掉时的跳过判据（三遍与几何着色器那一路共用） | `pan_tess_cull.h` 的 `pan_tess_cull_written_so_slots`（两个槽位图 → 这一笔真写得出去的槽位图）与 `pan_tess_cull_decide`（剪没剪空 + 写不写流输出 + 光栅化之前各级有没有写外部内存或管线统计计数 → 三种处置；后一项由 `pan_cmdstream.c` 的 `panfrost_prerast_side_effects` 给）；两处调用都在结论 `PAN_TESS_CULL_DRAW` 时不派发这一笔（线框的捕获遍除外）：`pan_cmdstream.c` 的 `panfrost_tess_single_draw` 与 `panfrost_gs_single_draw`（不带细分的几何着色器绘制） |
+| 画面全被剪掉时的跳过判据（三遍与几何着色器那一路共用） | `pan_tess_cull.h` 的 `pan_tess_cull_written_so_slots`（两个槽位图 → 这一笔真写得出去的槽位图）与 `pan_tess_cull_decide`（剪没剪空 + 写不写流输出 + 光栅化之前各级有没有写外部内存或管线统计计数 → 三种处置；后一项由 `pan_cmdstream_gs.c` 的 `panfrost_prerast_side_effects` 给）；两处调用都在结论 `PAN_TESS_CULL_DRAW` 时不派发这一笔（线框的捕获遍除外）：`pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` 与 `pan_cmdstream_gs.c` 的 `panfrost_gs_single_draw`（不带细分的几何着色器绘制） |
 | 剪空判据的两个流输出槽位图 | `pan_gs.c` 的 `panfrost_gs_so_declared_slots`（未编译 CSO 的声明用到的槽位图，与 `panfrost_gs_plan_init` 填 `so_used` 的那一句同一条）与 `panfrost_gs_so_bound_slots`（`ctx->streamout.targets` 里非空的那些，与计划里 `so_bound` 同一条） |
 | 跳过原因串（`PAN_GS_SKIP_TESS_TOPOLOGY`、`PAN_GS_SKIP_TESS_SO_DRAW` 等） | `pan_gs.c` 的 `pan_gs_skip_names` 与 `pan_gs_skip` |
-| 流输出统计的换算、按流的溢出谓词、`DrawAuto` 顶点数 | `pan_so_stats.h` 的 `pan_so_stats_convert`、`pan_so_stats_any_overflow`、`pan_so_drawauto_vertices`；读点在 `pan_context.c` 的 `panfrost_get_query_result`；`DrawAuto` 的顶点数由命令流算（`pan_csf.c` 的 `csf_emit_drawauto_args`），`RK_GS=0` 时由 `pan_cmdstream.c` 的 `panfrost_drawauto_cpu_count` 算 |
+| 流输出统计的换算、按流的溢出谓词、`DrawAuto` 顶点数 | `pan_so_stats.h` 的 `pan_so_stats_convert`、`pan_so_stats_any_overflow`、`pan_so_drawauto_vertices`；读点在 `pan_context.c` 的 `panfrost_get_query_result`；`DrawAuto` 的顶点数由命令流算（`pan_csf.c` 的 `csf_emit_drawauto_args`），`RK_GS=0` 时由 `pan_cmdstream_gs.c` 的 `panfrost_drawauto_cpu_count` 算 |
 | 派发摘要行 | `pan_gs.c` 的 `panfrost_gs_log_draw` |
 | 单元测试 | `pan_tess_chain_test.c`、`pan_gs_tess_so_test.c`、`pan_so_stats_test.c`、`pan_tess_params_test.c`、`pan_tess_cull_test.c`；d3d10umd 的 `TessShaderPolicy_test.cpp`（第 9 组） |

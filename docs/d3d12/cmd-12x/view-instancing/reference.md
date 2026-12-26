@@ -79,7 +79,7 @@
 | `cmd_begin_rendering` | `struct d3d12_draw_render_params` 的 `view_mask` | 写进 `VkRenderingInfo.viewMask`；非 0 时层数由掩码决定 |
 | `cmd_set_stencil_reference` | — | 与本模块无关，列在此处说明同一节的其他项不受影响 |
 
-`struct d3d12_gfx_view_instancing` 的四个字段是 `view_mask`、`view_index_to_view_id`、`view_id_to_viewport` 与 `viewport_output`（`d3d12_device.h`）。两个特化常量号定义在同一处：
+`struct d3d12_gfx_view_instancing` 的四个字段是 `view_mask`、`view_index_to_view_id`、`view_id_to_viewport` 与 `viewport_output`（`d3d12_draw_types.h`）。两个特化常量号定义在同一处：
 
 | 宏 | 取值 | 用途 |
 |---|---|---|
@@ -173,7 +173,7 @@ PanVK 编译器的降低 `pan_nir_lower_viewport_index` 在 `per_view` 为真时
 
 | 项 | 本驱动的回答 | 位置 |
 |---|---|---|
-| `ViewInstancingTier`（1006，0033 版起） | 架构号 10、`RK_VK_GS` 不为 `"0"` 且报出的最高着色器模型不低于 6.1 时为 1，否则 0 | `d3d12_caps.c` 的 `caps_d3d12_options` |
+| `ViewInstancingTier`（1006，0033 版起） | 架构号 10、`RK_VK_GS` 不为 `"0"` 且报出的最高着色器模型不低于 6.1 时为 1，否则 0 | `d3d12_caps_options.c` 的 `caps_d3d12_options` |
 | 摘要串 | 含该字段的版本追加 ` ViewInstancingTier=<0|1>`（在 `RenderPassTier` 之后） | 同上 |
 | 建设备之后的核对 | 按设备图形能力的 `multiview`、`shader_output_viewport_index`、`multi_viewport` 三项核对，不符时写一行 | `d3d12_device.c` 的 `d3d12_device_check_view_instancing` |
 

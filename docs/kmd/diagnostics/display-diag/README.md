@@ -6,7 +6,9 @@ paths:
   - driver/dispout_diag_calc.c
   - driver/dispout_diag.c
   - driver/dispout.h
+  - driver/dispout_diagout.h
   - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/rk3588gpu.h
   - driver/qiname.h
   - test/hosttest_core.c
@@ -44,9 +46,9 @@ paths:
 |---|---|
 | `driver/dispdiag.h` | 快照 `RKG_DISP_DIAG_SNAP`、两个读法的镜像结构、四个映射函数与接口判定 `RkgDispDiagIfaceVerdict`；纯头，不包含 `ntddk.h` |
 | `driver/dispout_diag_calc.c` | 四个纯函数：两个映射、伽马采样、`float` 位型换算 |
-| `driver/dispout_diag.c` | 取快照 `RkgDispDiagCollect`、接口的交出 `RkgDispDiagProvideInterface`、两个引用函数与两个读法 |
-| `driver/dispout.h` | `RkgDispDiagCollect` 与 `RkgDispDiagProvideInterface` 的原型 |
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 的 GUID 分支；停止设备时打出计数行 |
+| `driver/dispout_diag.c` | 取快照 `RkgDispDiagCollect`、接口的交出 `RkgDispDiagProvideInterface`、两个引用函数与两个读法；另填 0xE03 的线路、Present、多平面翻页计数、Gamma 与 DP 五块（`driver/escape.c` 的块表转调） |
+| `driver/dispout_diagout.h` | `RkgDispDiagCollect` 与 `RkgDispDiagProvideInterface` 的原型，与五个 `RkgDisp*StateFill` 的原型（只由 `driver/dispout.h` 包含） |
+| `driver/ddi.c`、`driver/ddi_misc.c` | `RkgDxgkQueryInterface` 的 GUID 分支（`ddi_misc.c`）；停止设备时打出计数行（`ddi.c`） |
 | `driver/rk3588gpu.h` | 设备上下文末尾的 `RKG_DISP_DIAG_DEV DispDiag` 与原因枚举 |
 | `driver/qiname.h` | 接口名表里 `display diagnostics` 一行（交出时不写原因） |
 | `test/hosttest_core.c` | 接口判定的单测（节名 `KMD-DIAG-DDIAG interface`）与名表一行 |

@@ -8,6 +8,16 @@ paths:
   - mesa/tests/hmftprobe/hmfttest.def
   - mesa/tests/hmftprobe/hmftreg.h
   - mesa/tests/hmftprobe/hmftenc.c
+  - mesa:src/gallium/frontends/mediafoundation/mftransform.cpp
+  - mesa:src/gallium/frontends/mediafoundation/encode.cpp
+  - mesa:src/gallium/frontends/mediafoundation/encode_h264.cpp
+  - mesa:src/gallium/frontends/mediafoundation/encode_hevc.cpp
+  - mesa:src/gallium/frontends/mediafoundation/mfpipeinterop.cpp
+  - mesa:src/gallium/frontends/mediafoundation/hmft_entrypoints.h
+  - mesa:src/gallium/frontends/mediafoundation/IDL/dx12enchmft_p.h
+  - mesa:src/gallium/drivers/d3d12/d3d12_video_enc.cpp
+  - mesa:src/gallium/drivers/d3d12/d3d12_video_enc.h
+  - mesa:src/gallium/drivers/d3d12/d3d12_video_screen.cpp
 ---
 # 硬件 MFT
 
@@ -30,6 +40,7 @@ paths:
 | `mesa/tests/hmftprobe/hmfttest.c`、`hmfttest.def` | 最小测试 MFT：一个进程内 COM 类，只实现 `IMFTransform`，不编码 |
 | `mesa/tests/hmftprobe/hmftreg.h` | 两个编码 MFT 的 CLSID、友好名、文件名与注册值；`hmftprobe` 与 `hmftenc` 共用 |
 | `mesa/tests/hmftprobe/hmftenc.c` | 端到端编码探针：直接装 MFT 的 DLL、经系统枚举激活或经 Sink Writer 选编码器，编一段 H.264 或 HEVC，核对帧数、语法与 H.264 的 PSNR |
+| mesa 的 `src/gallium/frontends/mediafoundation/` 下 `mftransform.cpp`、`encode.cpp`、`encode_h264.cpp`、`encode_hevc.cpp`、`mfpipeinterop.cpp`、`hmft_entrypoints.h`、`IDL/dx12enchmft_p.h`；`src/gallium/drivers/d3d12/` 下 `d3d12_video_enc.cpp`、`d3d12_video_enc.h`、`d3d12_video_screen.cpp` | 上游 Media Foundation 编码前端与 gallium d3d12 驱动里本驱动必需的改动（相对 `mesa-26.0.8` 修改过的文件，改了什么用 `git diff mesa-26.0.8 gpu-win -- <文件>` 看） |
 
 ## 已知限制
 

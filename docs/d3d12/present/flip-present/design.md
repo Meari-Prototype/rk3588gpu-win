@@ -116,7 +116,7 @@ D3D12 的 DDI 没有窗口句柄：运行时的呈现回调按面与队列决定
 
 ### 拷贝模板的登记
 
-- 拷贝程序（三个计算着色器变体、`SHADER_PROGRAM` 与 `LOCAL_STORAGE` 描述符、三段模板流）与 D3D 用户态驱动共用 `src/panfrost/lib/kmod/pan_present_kit.c`：编译、排版与登记载荷（`RKG_PRESENT_BLT_REG` 第 2 版）是同一份代码，模板流与参数块契约见 [blit 交换链](../../../d3d-umd/present/blt-swapchain/design.md) 的"编译与上载"与"模板流与登记"两节。
+- 拷贝程序（三个计算着色器变体、`SHADER_PROGRAM` 与 `LOCAL_STORAGE` 描述符、三段模板流）与 D3D 用户态驱动共用 `src/panfrost/present_kit/pan_present_kit.c`：编译、排版与登记载荷（`RKG_PRESENT_BLT_REG` 第 2 版）是同一份代码，模板流与参数块契约见 [blit 交换链](../../../d3d-umd/present/blt-swapchain/design.md) 的"编译与上载"与"模板流与登记"两节。
 - D3D12 一侧的分配：第一次 Blt 呈现时先由 `pan_present_kit_compile` 核 GPU 架构与 CSIF、编译三个变体，成功之后才在内部逻辑设备上申请一块 16 KiB、可执行、CPU 回写映射的内部 BO，由 `pan_present_kit_layout` 写入，再写回 CPU 缓存（`panvk_d3d12_present_kit.c`）。BO 由 kmod 驻留，随拆逻辑设备释放；那时队列都已拆掉，内核不会再 `CALL` 进这段地址。编译一类失败（架构、CSIF、编译，输入每次相同）之后这台设备不再重建；结构或 BO 申请失败（内存不足）不置失败标记，下一帧再建。
 - 登记：经 kmod 的组 Escape（`pan_wddm_kmod_group_present_blt_register`，`Escape 0xC41`，`hContext` 是队列的内核上下文）登记给这条队列的上下文。这就是呈现出参里的 `hContext`。是否已登记只按队列记（`d3d12_present_staging.c` 的表里的 `registered`），同一队列登记成功之后不再调后端；PanVK 一侧不按组号去重：拆掉的队列的组号可能被新建的队列复用，按组号去重会把新的上下文当成已登记。内核对同一上下文的再次登记覆盖旧副本。
 - 登记失败（拷贝程序建不成或内核拒绝）：仍然交出这一帧，不报命令列表错误，原因只写第一次（写出队列与 Escape 的 `status`）；内核对没有登记的上下文回 `STATUS_NOT_SUPPORTED`，只丢这一帧。下一帧再试。不报错误的原因：`pfnPresent` 没有返回值 [SDK: um/d3d12umddi.h:7250]，向运行时报告错误的唯一途径是命令列表的错误回调，开发板上运行时随后把设备当作移除（首次 `Present` 回 `0x80004005`，之后的绘制回 `0x88760827`）。
@@ -135,8 +135,8 @@ D3D12 的 DDI 没有窗口句柄：运行时的呈现回调按面与队列决定
 - 建法：线性、行距 256 字节对齐、单 mip 单层单采样的二维纹理，借可显示资源的线性计划算行距、大小与表面描述（同一份 `RkgSurfValidate` 自核），资源级私有数据只有 56 字节的 `RKG_SURF_PRIV`（不带共享描述块），`MiscFlags` 0、分配私有标志 0（不可显示、不共享）、不置 `PRIMARY`。堆是驱动自己建的堆（运行时堆句柄为空，由 kmod 驻留）：默认池、CPU 不可见、`Flags` 只有 `NON_RT_DS_TEXTURES`，`ByteSize` 按 64 KiB 取整。图像按显式线性修饰符与计划行距建在偏移 0，建成后核行距。
 - 内核记录表面：没有运行时资源的分配是设备分配（`DXGK_CREATEALLOCATIONFLAGS` 全 0 [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/ns-d3dkmddi-_dxgkarg_createallocation.md 的 Flags]），内核驱动对私有数据以 `RKG_SURF_PRIV` 魔数开头的设备分配同样核对并记录表面（[分配](../../../kmd/memory/allocations/design.md)）。D3D12 运行时对 `hResource` 为空的 `pfnAllocateCb` 是否把资源级私有数据交给内核驱动未查到原文 [推断]，开发板判据核内核日志。
 - 复用：表里有格式与宽高都相同的一份就复用；没有时建一份，表满时把最久没用的一份换下。
-- 释放：换下时记下队列的下一个提交点（`d3d12_queue_last_point` + 1，在提交锁内读）。被换下那份最后一次交给内核的呈现排在这个点之前：运行时在 `pfnPresent` 返回后先执行这张命令列表、再交呈现，下一个提交点是在那次呈现之后交的；内核按提交次序报完成（退役表按序推进），这个点完成即说明更早交出的那一帧呈现已经读完。之后每次取中转资源时经后端表的 `queue_point_done` 按 0 超时查，完成（或设备已移除）才释放；读完成点失败时留着，写一次原因。
-- 前提：同一条队列上的两次 `pfnPresent` 不并发，前一次的命令列表与呈现都已交出之后才有下一次 [推断]。换下时读的"下一个提交点"因此排在被换下那份的最后一次使用之后。
+- 释放：换下时记下队列的下一个提交点（`d3d12_queue_last_point` + 1，在提交锁内读），之后每次取中转资源时经后端表的 `queue_point_done` 按 0 超时查，完成（或设备已移除）才释放；读完成点失败时留着，写一次原因。这个点完成说明内核已读完被换下那份，依据是三条（内核不按上下文串行，下一节）：下一个提交点就是这次 `pfnPresent` 所在列表的提交（下一条前提）；带 Blt 呈现的列表置了三流模式（下一节），这次提交一定有子队列 0 的流，它在子队列 0 的环上排在被换下那份最后一次的 Blt 之后；提交点的信号等齐这次提交的各条流（开硬件调度时信号发在组的最后一条硬件队列上，先等其余各队列走到各自最近一次提交的进度，`src/panfrost/lib/kmod/pan_wddm_fence.c` 的 `fence_hwq_signal_objects`；各点的信号在同一条硬件队列上按序执行）。三流模式之前，纯计算的呈现列表不出子队列 0 的流，提交点可能先于旧的 Blt 完成（查 D3D9On12 的 tri 组屏上晚一帧的问题时核过）。
+- 前提：同一条队列上的两次 `pfnPresent` 不并发，前一次的命令列表与呈现都已交出之后才有下一次，列表录完由运行时紧接着交出 [推断]。换下时读的"下一个提交点"因此排在被换下那份的最后一次使用之后，并且就是带呈现的那次提交；呈现与它的列表提交之间若插进一张不带呈现、不出子队列 0 流的列表，提交点可能提前完成，那时要改成等"换下之后第一次带呈现的提交"。
 - 拆队列：后端已等到最后一个提交点（或设备已移除）时全部释放；等待超时（`DXGI_ERROR_WAIT_TIMEOUT`，队列已不再完成）时 GPU 可能仍在读，留下不放（随进程退出回收），写一行 `they are not released`。
 - 拷贝：先录一道全屏障，再由 `cmd_copy_image` 把源的那个子资源整块拷进中转资源（多重采样用 `cmd_resolve_image`），录进运行时交来的这张命令列表，`AddedGpuWork` 为真。次序见下一节。像素经下一个作业开头环序言的缓存写回对内核写的模板流可见。
 - 中转资源不带 `ALLOW_RENDER_TARGET`：解析一路（`vk_meta_resolve_image2`）把目的当颜色附件渲染，PanVK 对带 `TRANSFER_DST` 用途的颜色图像自动补上 `COLOR_ATTACHMENT`（`src/panfrost/vulkan/panvk_image.c` 的用途调整），而本驱动建的纹理都带 `TRANSFER_SRC` 与 `TRANSFER_DST`（`d3d12_layout_rules.h`）。
@@ -151,14 +151,18 @@ D3D12 的 DDI 没有窗口句柄：运行时的呈现回调按面与队列决定
 - 硬件调度：每次提交只有一个子队列项（`driver/hwq_calc.c` 的 `RkgHwqSubmitCheck`，[硬件队列提交](../../../kmd/hw-scheduling/hwq-submit/design.md)），同样各环各自执行。
 - 内核写的 Blt 是登记时 `QueueIndex`（0，PanVK 的顶点与分块子队列）环上的一个作业（`driver/dispout_pblt.c` 写 `Queues[0].QueueIndex`）。PanVK 的一次提交按子队列 0、1（片段）、2（计算）各成一个作业。
 
-因此"同一队列按序"只对同一个子队列的环成立，跨子队列的次序要由用户态的屏障给出。PanVK 的屏障是：源子队列等本子队列的 scoreboard 后把自己的同步对象加 1，目的子队列等源子队列的同步对象到达那一点（`src/panfrost/vulkan/csf/panvk_vX_cmd_buffer.c` 的 `panvk_per_arch(emit_barrier)`）。子队列 0 的这一点在它环上更早的作业（含内核的 Blt）之后执行。本驱动靠两道全屏障保证次序：
+因此"同一队列按序"只对同一个子队列的环成立，跨子队列的次序要由用户态的屏障给出。PanVK 的屏障是：源子队列等本子队列的 scoreboard 后把自己的同步对象加 1，目的子队列等源子队列的同步对象到达那一点（`src/panfrost/vulkan/csf/panvk_vX_cmd_buffer.c` 的 `panvk_per_arch(emit_barrier)`）。子队列 0 的这一点在它环上更早的作业（含内核的 Blt）之后执行。本驱动靠两道全屏障加命令缓冲的三流模式保证次序：
 
 | 位置 | 屏障 | 保证什么 |
 |---|---|---|
 | 拷进中转资源之前（`d3d12_present.c` 的 `present_blt_stage`） | 源 `ALL_COMMANDS` 与 `MEMORY_WRITE`，目的 `ALL_COMMANDS` 与 `MEMORY_READ \| MEMORY_WRITE` | 拷贝所在的子队列等子队列 0 走过上一帧的 Blt，本帧的拷贝不会盖掉上一帧 Blt 还在读的中转资源；应用写源的渲染（子队列 1）也已完成 |
 | 命令列表关闭时（`d3d12_cmd_list.c` 的关闭，每张列表都录） | 源 `ALL_COMMANDS` 与 `MEMORY_WRITE`，目的 `ALL_COMMANDS \| HOST` 与 `MEMORY_READ \| MEMORY_WRITE \| HOST_READ` | 子队列 0 的最后一个作业等子队列 1、2 写完；内核的 Blt 排在子队列 0 的这个作业之后，读到的是拷完的中转资源。源直接交出（可显示资源）时，写源的渲染所在的列表同样在关闭时录这道屏障 |
 
-不变式：每张交给内核之前的命令列表都在关闭时录上面第二道全屏障；去掉或缩小它时，Blt 呈现要在 `pfnPresent` 里自己补一道（源 `ALL_COMMANDS`，目的覆盖子队列 0）。
+两道屏障都要真正落到子队列 0 上才管用。PanVK 对没有图形工作的命令缓冲做了单流优化：屏障的源侧只留本命令缓冲录过命令的子队列（`panvk_cmd_query_ts.h` 的 `panvk_barrier_src_subqueue_gate`），对空的子队列 0、1 的等待并进 pending（`panvk_barrier_dst_can_defer`），结尾仍空着的子队列不发结束指令（`panvk_cs_stream_needs_end`）、留下的 pending 直接丢掉，理由是"没有本命令缓冲的工作会消费它们"。这一条对 Blt 呈现不成立：内核随后在子队列 0 的环上接着跑 Blt，消费的正是这些等待。只有呈现录的屏障与拷贝的列表（D3D9On12 的 tri 组就是）于是不出子队列 0 的流，内核的 Blt 与计算子队列上的中转拷贝赛跑，读到上一帧，屏上稳定晚一帧而读回正确（主机单测 D12-PVK-DEV 的"blt present command list streams"按 CS 编码解出了各子队列的流与等待）。
+
+因此 `pfnPresent` 的 Blt 分支一进来先调后端的 `cmd_present_order`（`d3d12_present.c` 的 `present_blt_order`），把这张命令缓冲切到三流模式（PanVK 命令缓冲的 `state.force_all_streams`，`panvk_d3d12_internal_cmd_present_order`）：此后上面三个判据回到"每个命令缓冲固定三条流"的取值，切的那一刻子队列 0、1 上已推迟的等待当场落地。拷贝前的屏障、拷贝与关闭时的屏障都按三条流录：子队列 0 一定出流，等齐计算（中转拷贝）与片元（之前的渲染）；拷贝也等片元子队列走过之前列表的渲染。经中转与源直接交出两条路都切；调用失败只写一行原因、不报运行时（与登记失败同一口径）。影响面只限带 Blt 呈现的列表，Vulkan 驱动与其余 D3D12 列表照旧单流。
+
+不变式：每张交给内核之前的命令列表都在关闭时录上面第二道全屏障，带 Blt 呈现的列表另在呈现之前置三流模式；去掉或缩小其中任何一项时，Blt 呈现要在 `pfnPresent` 里自己补出"子队列 0 等齐计算与片元"的那一道。
 
 ## 三个出参
 
@@ -279,7 +283,7 @@ D3D12 的 DDI 没有窗口句柄：运行时的呈现回调按面与队列决定
 | 子资源只收 0 | 一个资源只有所在堆的那一条分配，其余子资源没有独立的分配句柄 | 按 `SubResourceIndex` 另立分配 | — |
 | 目的资源非空时交两个句柄、不另录拷贝 | 内核的 blit 呈现按两个分配执行拷贝；Blt 呈现先登记拷贝模板（Escape `0xC41`） | 在运行时交来的列表里录拷贝到目的 | [blit 与颜色填充类 Present](../../../display/present/blt-present/README.md) |
 | Blt 呈现的非可显示源拷进按队列复用的线性中转资源 | 内核的拷贝程序按线性内存读源，宽高、行距与格式取自分配的表面记录；映射层的源一般是 AFBC 或分块、也没有表面记录 | 交应用资源的分配（内核拒绝，开发板实测设备随后移除）；在内核里解 AFBC 与分块 | [参考: ext-src/D3D12TranslationLayer/src/ImmediateContext.cpp:5855-5879]；[blit 交换链](../../../d3d-umd/present/blt-swapchain/design.md) 的"GPU 交帧的选路" |
-| 拷贝模板与 D3D 用户态驱动共用一份代码 | 同一个内核契约、同一套着色器与模板流；分开写会两处漂移 | D3D12 一侧另写一份 | `src/panfrost/lib/kmod/pan_present_kit.c` |
+| 拷贝模板与 D3D 用户态驱动共用一份代码 | 同一个内核契约、同一套着色器与模板流；分开写会两处漂移 | D3D12 一侧另写一份 | `src/panfrost/present_kit/pan_present_kit.c` |
 | 中转资源每队列按（格式、宽、高）缓存 4 份，满了换下最久没用的 | 同一条队列上几条交换链交替呈现时只缓存一份会每帧建一份、释放一份；D3D12TranslationLayer 按窗口各缓存一份 | 每队列一份 | [参考: ext-src/D3D12TranslationLayer/src/ImmediateContext.cpp:5855-5879] |
 | 换下的中转资源按队列下一个提交点释放 | 内核按提交次序报完成，那个点完成时引用旧资源的呈现已读完；不必等 CPU | 换下时立即释放（内核可能还在读）；每帧 CPU 等呈现完成 | `d3d12_present_staging.c` |
 | 不覆盖同步间隔 | 撕裂由运行时按内核能力决定；D3D12 的 DDI 没有内核能力这一项可查 | 按 `AllowTearing` 改写同步间隔 | `DSP-PRES-FLIP` |

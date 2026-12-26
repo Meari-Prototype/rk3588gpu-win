@@ -2,11 +2,11 @@
 id: D11-F111-UAVS
 title: 各阶段的可读写资源
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavBindPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavBindPolicy_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavBindPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavBindPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/gallium/drivers/panfrost/pan_shader.c
   - mesa:src/gallium/drivers/panfrost/pan_context.h
@@ -43,7 +43,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c` | `uav_stage_has_images`：放行顶点、几何、外壳、域、像素与计算六个阶段 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c` | `uav_stage_has_images`：放行顶点、几何、外壳、域、像素与计算六个阶段 |
 | 同目录 `Uav.cpp` | `UavBindOutputMerger`：按阶段各绑一次图像槽与计数槽；`UavBoundShaderForStage` 按阶段取当前着色器（外壳取 `bound_hs`、域取 `bound_ds`） |
 | 同目录 `UavBindPolicy.h` | `OutputMergerUavStages`：等级到阶段集合与每阶段槽数 |
 | 同目录 `UavBindPolicy_test.cpp` | 第 8 组判据：等级 0～8 与表外的 9 逐值的阶段与槽数 |

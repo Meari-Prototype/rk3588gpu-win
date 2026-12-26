@@ -121,7 +121,7 @@
 
 ### `FlipDone`
 
-- 字段：`Source` 源号、`Targets` 当次报的 `CRTC_VSYNC` 目标数、`ScanPa` 上报的扫描地址、`VsyncCount` 打这条时的 `RKG_DISP.VsyncCount`。
+- 字段：`Source` 源号、`Targets` 当次报的 `CRTC_VSYNC` 目标数、`ScanPa` 上报的扫描地址、`VsyncCount` 打这条时的 `RKG_DISP.Irq.VsyncCount`。
 - 挂点在垂直同步 DPC 的 `RkgDispDpcReportSource`，一个源一次上报一条。两个口各调一次，双口时一轮两条；`Targets` 为 0 时不打。
 - `VsyncCount` 只在量帧的口（第一个口）加一，第二个口取用的源可能不变；它能对上 `GetScanLine` 用的帧计数，不是每个源的独立计数。
 - DPC 里只做一次写事件，不分配、不拿可能睡眠的锁。

@@ -20,9 +20,9 @@
   Visible = 'none'
   Paths   = @(
     'mesa/tests/d3d9probe/'
-    'src/gallium/frontends/d3d10umd/D3D9Resource.cpp'
-    'src/gallium/frontends/d3d10umd/D3D9ResOpt.h'
-    'src/gallium/frontends/d3d10umd/D3D9FuncTable.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9ResOpt.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h'
   )
   Needs   = @(
     @{ Fact = 'probe.arches'; Min = 1; Text = 'at least one probe architecture staged on the board' }

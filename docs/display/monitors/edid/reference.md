@@ -9,9 +9,9 @@
 | 接口 | 声明位置 | 调用方 |
 |---|---|---|
 | `RkgDispEdidValidate`、`RkgDispEdidParseEx`、`RkgDispEdidModeFromVic`、`RkgDispEdidManufacturerString`、`RkgDispEdidStatusName`、`RkgDispEdidBlockOk` | `driver/dispout_edid.h` | 主机单测与内核 |
-| `RkgDispDdcReadEdid` | `driver/dispout.h` `RkgDispDdcReadEdid` | 子设备 0 的描述符查询、第二个口点亮与换模式、目标 0 的模式表重建、第一个口接上 |
-| `RkgDispDdcScdcRead`、`RkgDispDdcScdcReadEx`、`RkgDispDdcScdcWrite` | `driver/dispout.h` | HDMI 控制器的扰码序列、热插拔线程的每秒守护、链路查询；`ReadEx` 只由守护用，多一个 `Flags` |
-| `RkgDispCalcDdcIctrl0` | `driver/dispout.h`，实现在 `driver/dispout_calc.c` | `driver/dispout_ddc.c` 的写一个字节与主机单测 |
+| `RkgDispDdcReadEdid` | `driver/dispout_mode_k.h` `RkgDispDdcReadEdid` | 子设备 0 的描述符查询、第二个口点亮与换模式、目标 0 的模式表重建、第一个口接上 |
+| `RkgDispDdcScdcRead`、`RkgDispDdcScdcReadEx`、`RkgDispDdcScdcWrite` | `driver/dispout_mode_k.h` | HDMI 控制器的扰码序列、热插拔线程的每秒守护、链路查询；`ReadEx` 只由守护用，多一个 `Flags` |
+| `RkgDispCalcDdcIctrl0` | `driver/dispout_calc_decls.h`，实现在 `driver/dispout_calc.c` | `driver/dispout_ddc.c` 的写一个字节与主机单测 |
 
 ## RkgDispEdidBlockOk
 
@@ -142,7 +142,7 @@
 | 出参 | 成功时 `Tgt[Port].Edid`、`.EdidLen`、`.EdidValid` = 1；失败时缓存不动 |
 | 返回 | `STATUS_SUCCESS`；DDC 或校验失败 `STATUS_IO_DEVICE_ERROR`；端口 0 与开关为 0 `STATUS_NOT_SUPPORTED`；空参数与越界 `STATUS_INVALID_PARAMETER`；映射失败或端口表缺基址 `STATUS_DEVICE_NOT_READY`；缓冲分配失败 `STATUS_INSUFFICIENT_RESOURCES` |
 | IRQL | PASSIVE（等 I2C、`KeDelayExecutionThread`） |
-| 锁 | 读的全程不持 `Disp->Lock`，只在写缓存时持；从 I2CM 初始化到收尾持本口的 `Disp->DdcLock[Port]`，写缓存在放掉它之后 |
+| 锁 | 读的全程不持 `Disp->Lock`，只在写缓存时持；从 I2CM 初始化到收尾持本口的 `Disp->Ddc.DdcLock[Port]`，写缓存在放掉它之后 |
 | 上限 | 最多读 4 块 512 字节；声明更多块时截断并改小块 0 的扩展块数 |
 
 ## RkgDispDdcScdcRead 与 RkgDispDdcScdcReadEx
@@ -154,7 +154,7 @@
 | 入参 | `Port` 取 0 或 1；`Reg` 不大于 `0xFF`；`Count` 在 1～8 且 `Reg + Count` 不越过 `0x100`；`Buf` 非空 |
 | 返回 | `STATUS_SUCCESS`；端口号越界 `STATUS_INVALID_PARAMETER`（先于其余参数检查，无条件写一行）；其余参数不合格 `STATUS_INVALID_PARAMETER`；端口 0 且 `FirstPortModeset` 为 0、`GpuDisplay` 为 0 时 `STATUS_NOT_SUPPORTED`；映射失败、端口表缺基址、时钟守卫没过 `STATUS_DEVICE_NOT_READY`；HPD 低 `STATUS_DEVICE_NOT_CONNECTED`；传输失败 `STATUS_IO_DEVICE_ERROR` |
 | IRQL | PASSIVE |
-| 锁 | 传输全程持本口的 `Disp->DdcLock[Port]`，本函数不拿 `Disp->Lock`：点亮与换模式持 `Disp->Lock` 调进来，每秒的守护读只持 DDC 锁 |
+| 锁 | 传输全程持本口的 `Disp->Ddc.DdcLock[Port]`，本函数不拿 `Disp->Lock`：点亮与换模式持 `Disp->Lock` 调进来，每秒的守护读只持 DDC 锁 |
 | `Info` | 可以为空。非空时失败由调用方定级并写行：入口不写 `E` 行、不置"写过 `E`"的位，把归类、原因、寄存器号、取值、超时与 NACK 的笔数写进 `*Info`（没有失败时归类是 `RKG_DISP_DDC_FAIL_NONE`），`HdmiTestMask` 的 bit10 打开时另写一行 `D`；访问序列与返回值不变。每原因的次数照加，只有本口时钟关着（`STATUS_DEVICE_POWERED_OFF`）与进传输之前 HPD 低（`STATUS_DEVICE_NOT_CONNECTED`）不加。只有每秒的 SCDC 守护传 `Info`。`RkgDispDdcScdcWriteEx` 的 `Info` 相同 |
 | 日志 | 成功不写；失败一行 `E` 加 `GpuLogPersist`，写端口、SCDC 寄存器号、请求的字节数与原因，同一原因每口只写第一次；端口号越界那一行不经去重。`Info` 非空时不写这一行 |
 | 前提 | 两个口都先过 `CMU_STATUS` 守卫，再查 HPD；端口 0 还要 `Port0ScdcWatch` 非 0 |
@@ -262,8 +262,8 @@ SCDC 的两个入口成功时不写日志：每秒一次的守护读三个寄存
 
 | 字段 | 含义 |
 |---|---|
-| `Disp->DdcScdcFailSeen[Port]` | 位图，位为 `1 << RKG_DISP_DDC_FAIL_*`：这一位已经置起时，同一口的同一原因不再写日志 |
-| `Disp->DdcScdcFailCount[Port][Why]` | 这一口这一原因失败的总次数，每次失败都加一，与日志是否写无关 |
+| `Disp->Ddc.DdcScdcFailSeen[Port]` | 位图，位为 `1 << RKG_DISP_DDC_FAIL_*`：这一位已经置起时，同一口的同一原因不再写日志 |
+| `Disp->Ddc.DdcScdcFailCount[Port][Why]` | 这一口这一原因失败的总次数，每次失败都加一，与日志是否写无关 |
 
 两个计数不加锁：改它们的两小段在 DDC 锁之外，而守护的那一次读只持 DDC 锁、不持 `Disp->Lock`，与持 `Disp->Lock` 的点亮序列可以并发。它们是尽力计数：最坏是同一原因多写或少写一行日志、总次数不准，不影响正确性。
 

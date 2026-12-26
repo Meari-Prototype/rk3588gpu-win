@@ -64,7 +64,7 @@
 
 | 字段 | 值 |
 |---|---|
-| `NumExecutionNodes` | `driver/qai.c` 的 `RkgVidNodes`：1；视频可用且硬件调度没有生效时为 2（节点 1 是视频解码 VDPU381），AV1 的上电链也完成时为 3（节点 2 是 AV1 解码 VDPU981），见[节点与上下文](../../../video/engine/nodes/design.md)。节点数由 `StartDevice` 在视频上电链之后经 `RkgVidNodesSet` 算一次，`StopDevice` 清零；`StartDevice` 之前一律回 1。与 `GpuEngineTopology.NbAsymetricProcessingNodes` 同一个来源，系统按这一处逐节点调用 `GetNodeMetadata` |
+| `NumExecutionNodes` | `driver/video_hw.c` 的 `RkgVidNodes`：1；视频可用且硬件调度没有生效时为 2（节点 1 是视频解码 VDPU381），AV1 的上电链也完成时为 3（节点 2 是 AV1 解码 VDPU981），见[节点与上下文](../../../video/engine/nodes/design.md)。节点数由 `StartDevice` 在视频上电链之后经 `RkgVidNodesSet` 算一次，`StopDevice` 清零；`StartDevice` 之前一律回 1。与 `GpuEngineTopology.NbAsymetricProcessingNodes` 同一个来源，系统按这一处逐节点调用 `GetNodeMetadata` |
 | `PagingNodeIndex` | 0 |
 | `DxgkPhysicalAdapterHandle` | `StartDevice` 存下的 `DXGKRNL_INTERFACE::DeviceHandle` |
 | `Flags.GpuMmuSupported`、`Flags.IoMmuSupported` | 1、0 |

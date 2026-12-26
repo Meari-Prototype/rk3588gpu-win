@@ -93,7 +93,7 @@ YUY2 用于视频处理器输入与 JPEG 422 解码输出，并在 `VideoFormat.
 
 ### 一次分配与平面别名导入
 
-一次 `pfnAllocateCb` 建整份分配（写法见 `Resource.cpp` 的 `CreateSharedResource`），按 `VideoFormat.h` 的布局经 `resource_from_handle` 的显式层距路线把每个平面导入一个 pipe 资源：亮度平面用 `R8_UNORM`（P010 用 `R16_UNORM`）、色度平面用 `R8G8_UNORM`（P010 用 `R16G16_UNORM`）、打包格式单平面用 `R8G8B8A8_UNORM`；偏移、行距与层距都取 `VideoFormat.h` 的布局，单层时层距写 0。本文件不另算这些值。同一分配句柄重复导入得到同一个 BO（`pan_kmod.c` 的 `pan_kmod_bo_import_wddm` 按句柄去重、加引用）。`Resource::video` 记格式、布局、平面别名与分配句柄；`Resource::resource` 指亮度别名，供通用路径取得有效对象；按视频格式处理的路径先判 `Resource::video`。
+一次 `pfnAllocateCb` 建整份分配（写法见 `Resource.cpp` 的 `CreateSharedResource`），按 `VideoFormatLayout.h` 的布局经 `resource_from_handle` 的显式层距路线把每个平面导入一个 pipe 资源：亮度平面用 `R8_UNORM`（P010 用 `R16_UNORM`）、色度平面用 `R8G8_UNORM`（P010 用 `R16G16_UNORM`）、打包格式单平面用 `R8G8B8A8_UNORM`；偏移、行距与层距都取 `VideoFormatLayout.h` 的布局，单层时层距写 0。本文件不另算这些值。同一分配句柄重复导入得到同一个 BO（`pan_kmod.c` 的 `pan_kmod_bo_import_wddm` 按句柄去重、加引用）。`Resource::video` 记格式、布局、平面别名与分配句柄；`Resource::resource` 指亮度别名，供通用路径取得有效对象；按视频格式处理的路径先判 `Resource::video`。
 
 分配句柄记在两处，建资源与打开共享资源两条路径都同时写这两处：
 
@@ -152,7 +152,7 @@ video: CreateResource #<序号>: fmt=<DXGI 格式值> <宽>x<高> array=<层数>
 - 布局的总大小超过 `Size` 时拒绝，写 `refuse object=shared video resource field=RKG_ALLOC_PRIV2.Size value=<Size> (below the layout total <总大小>)`。
 - 平面别名交给 panfrost 的分配大小（`winsys_handle.size`，panfrost 用作 BO 大小并核"平面偏移 + 平面数据"不越出分配）：建方是自己请求的 `RKG_ALLOC_PRIV2.Size`，打开方是创建方写的 `Size`，不交自算的布局大小。
 
-行距取创建方写进 `RKG_SURF_PRIV.Pitch` 的值，不用打开方自己重算的行距（`VideoFormat.h` 的 `vfmtLayoutWithPitch`）。两平面格式的色度起点是行距 × 对齐高度：打开方用别的行距打开，色度平面落在别处，读出的画面亮度正常、颜色错乱。本驱动建的视频格式资源写的行距就是 `vfmtComputeLayout` 的行距，这时布局不变；行距不同（别的组件按自己的规则建的共享表面）时按创建方的行距重算平面偏移、层大小、层距与总大小，对齐高度不变，并写一行 `video: OpenResource #<n>: creator pitch <p> differs from this driver's <q>; planes laid out with the creator pitch (chroma at <偏移>) …`。行距小于平面 0 一行的字节数或不是 16 的倍数时拒绝打开，写 `refuse object=shared video resource field=RKG_SURF_PRIV.Pitch value=…`。
+行距取创建方写进 `RKG_SURF_PRIV.Pitch` 的值，不用打开方自己重算的行距（`VideoFormatLayout.h` 的 `vfmtLayoutWithPitch`）。两平面格式的色度起点是行距 × 对齐高度：打开方用别的行距打开，色度平面落在别处，读出的画面亮度正常、颜色错乱。本驱动建的视频格式资源写的行距就是 `vfmtComputeLayout` 的行距，这时布局不变；行距不同（别的组件按自己的规则建的共享表面）时按创建方的行距重算平面偏移、层大小、层距与总大小，对齐高度不变，并写一行 `video: OpenResource #<n>: creator pitch <p> differs from this driver's <q>; planes laid out with the creator pitch (chroma at <偏移>) …`。行距小于平面 0 一行的字节数或不是 16 的倍数时拒绝打开，写 `refuse object=shared video resource field=RKG_SURF_PRIV.Pitch value=…`。
 
 内核按同一份私有数据描述共享的 NV12 表面（`DescribeAllocation` 回宽、高与 `'NV12'` 四字符码），色度起点与总长用同一条公式（行距 × 对齐高度，带 `BIND_DECODER` 时对齐高度为 align(高, 64)），见[分配的设计](../../../kmd/memory/allocations/design.md)的"共享表面描述"。两端的单测按同一组七种尺寸核对色度起点、行距与总长（`VideoFormat_test.cpp` 的 `test_shared_nv12_layout_matches_kernel` 与内核 `test/hosttest_core.c` 的 NV12 两平面布局一组）。
 

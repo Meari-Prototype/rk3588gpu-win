@@ -16,7 +16,7 @@
 - 命令环的输出区给出 `extract`。驱动用它判断队列有没有前进（`RkgQueueCheckCompletionLocked`）。
 - 固件的进展计时器由驱动在全局初始化时按 [定时器字段](../../../external/mali-g610/firmware-csf.md#定时器字段)的固定值写入（`GpuIfaceGlobalInit`）。
 - 到期时固件给 CSG 发的进展事件见同节。固件把配置值换算成多少秒由固件决定，未在板上确认 `[推断]`。
-- AS0 的页错误表示 MCU 的地址空间出错，按整机故障处理（`RkgVmHandleFaults`）。
+- AS0 的页错误表示 MCU 的地址空间出错，按整机故障处理（`driver/vm.c` 的 `RkgVmFaultsTake`，由 `driver/group.c` 的 `RkgSchedHandleMmuFaults` 调）。
 
 ## 3. Windows 侧的接手规则
 

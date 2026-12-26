@@ -39,6 +39,49 @@ RkgPfsHistOldest (const RKG_PFS_HIST *H)
   return (int32_t)((H->Count < RKG_PFS_HIST_LEN) ? 0u : H->Next % RKG_PFS_HIST_LEN);
 }
 
+uint32_t
+RkgPfsUnmapPush (RKG_PFS_UNMAPS *U, const RKG_PFS_HIST_REC *R)
+{
+  uint32_t At = U->Next % RKG_PFS_UNMAP_LEN;
+
+  if (R->Unmap != 1u) {
+    return RKG_PFS_UNMAP_LEN;
+  }
+  U->Rec[At] = *R;
+  U->Next = (At + 1u) % RKG_PFS_UNMAP_LEN;
+  if (U->Count < RKG_PFS_UNMAP_LEN) {
+    U->Count++;
+  }
+  U->Total++;
+  return At;
+}
+
+int32_t
+RkgPfsUnmapOldest (const RKG_PFS_UNMAPS *U)
+{
+  if (U->Count == 0u) {
+    return -1;
+  }
+  return (int32_t)((U->Count < RKG_PFS_UNMAP_LEN) ? 0u : U->Next % RKG_PFS_UNMAP_LEN);
+}
+
+int32_t
+RkgPfsUnmapFind (const RKG_PFS_UNMAPS *U, uint64_t Va)
+{
+  uint32_t Count = (U->Count < RKG_PFS_UNMAP_LEN) ? U->Count : RKG_PFS_UNMAP_LEN;
+  uint32_t K;
+
+  for (K = 0u; K < Count; K++) {
+    uint32_t                At = (U->Next + RKG_PFS_UNMAP_LEN - 1u - K) % RKG_PFS_UNMAP_LEN;   // 从最新往旧
+    const RKG_PFS_HIST_REC *R = &U->Rec[At];
+
+    if (Va >= R->Va && Va < R->End) {
+      return (int32_t)At;
+    }
+  }
+  return -1;
+}
+
 void
 RkgPfsHistFind (const RKG_PFS_HIST *H, uint64_t Va, int32_t *Latest, int32_t *LastUnmap)
 {
@@ -755,4 +798,68 @@ RkgPfsPoisonDecode (uint64_t V, uint32_t *Id, uint32_t *Off)
     return RKG_PFS_POISON_POOL;
   }
   return RKG_PFS_POISON_NONE;
+}
+
+// ---- 增量渲染页错误的探针（规则见 pfscene.h） ----
+
+uint32_t
+RkgPfsSwitchOn (int Found, uint32_t Raw)
+{
+  return (Found != 0 && Raw != 0u) ? 1u : 0u;
+}
+
+uint32_t
+RkgPfsCsRole (uint32_t Cs, uint32_t QueueCount, uint32_t PfHeapAll)
+{
+  if (PfHeapAll != 0u && QueueCount >= RKG_PFS_HWQ_QUEUES_MIN) {
+    if (Cs == RKG_PFS_HWQ_CS_BASE + RKG_PFS_CS_VT) {
+      return RKG_PFS_CS_VT;
+    }
+    if (Cs == RKG_PFS_HWQ_CS_BASE + RKG_PFS_CS_FRAG) {
+      return RKG_PFS_CS_FRAG;
+    }
+    return RKG_PFS_ROLE_NONE;                        // 建组时的普通队列 CS 0/1/2 与计算硬件队列
+  }
+  return (RkgPfsTilerSrcReg(Cs) != 0u) ? Cs : RKG_PFS_ROLE_NONE;
+}
+
+void
+RkgPfsPushAdd (RKG_PFS_PUSH_RING *R, const RKG_PFS_PUSH_REC *Rec)
+{
+  uint32_t At = R->Next % RKG_PFS_PUSH_LEN;
+
+  R->Rec[At] = *Rec;
+  R->Next = (At + 1u) % RKG_PFS_PUSH_LEN;
+  if (R->Count < RKG_PFS_PUSH_LEN) {
+    R->Count++;
+  }
+  R->Total++;
+}
+
+uint32_t
+RkgPfsPushSnapshot (const RKG_PFS_PUSH_RING *R, RKG_PFS_PUSH_REC *Out, uint32_t Max)
+{
+  uint32_t Count = (R->Count < RKG_PFS_PUSH_LEN) ? R->Count : RKG_PFS_PUSH_LEN;
+  uint32_t First = (Count < RKG_PFS_PUSH_LEN) ? 0u : R->Next % RKG_PFS_PUSH_LEN;   // 写满后最旧的是下一条要覆盖的
+  uint32_t Skip = (Count > Max) ? Count - Max : 0u;                                // 放不下时留最新的 Max 条
+  uint32_t N = 0u;
+  uint32_t I;
+
+  for (I = Skip; I < Count; I++) {
+    Out[N++] = R->Rec[(First + I) % RKG_PFS_PUSH_LEN];
+  }
+  return N;
+}
+
+uint32_t
+RkgPfsPreambleFlushBits (const uint64_t *Instrs, uint32_t N)
+{
+  uint32_t I;
+
+  for (I = 0u; I < N; I++) {
+    if ((uint32_t)(Instrs[I] >> 56) == RKG_PFS_FLUSH2_OP) {
+      return (uint32_t)(Instrs[I] & 0xFFFu);
+    }
+  }
+  return RKG_PFS_PREAMBLE_NONE;
 }

@@ -12,6 +12,8 @@
 //   3. 启动日志：写开关的取值与来源，以及每个口池的窗口、槽、混合器与不可用原因；
 //   4. 探查档的自退出：开关为 2 时本次加载一发生超时恢复，就把开关改回 0 并刷盘；
 //   5. 图层池的启用与撤回（文件末尾）：启用只做一次性写（Esmart 的窗口延迟），撤回时关窗口，读通道号与总线号不写回。
+// 被拒、不等确认的一笔把层 0 记成已生效（RkgDispFlipRefuseMark、RkgDispFlipRefuseMarkPlan）也在本文件，翻页本体
+// （dispout_flip.c）与多平面入口的拒绝路径共用。
 // 叠加窗口的身份（读通道号、总线号）、内容与开关窗口归每帧翻页的写表与完成上报。
 #include "wddmif.h"
 #include "surfdesc.h"       // RKG_D3DFMT_NV12 / P010 / YUY2：写表按分配格式选 YUV 的 14 笔那一张
@@ -40,10 +42,6 @@ typedef char rkg_disp_mpo_src_count_must_not_exceed_dispout_h[(RKG_DISP_MPO_SRC_
 
 // 0xE03 末尾那一块的大小由 gpudiag 按偏移读，这里钉住它与 dispout.h 注释里的 104 字节一致。
 typedef char rkg_disp_mpo_ddi_state_must_be_352[(sizeof(RKG_DISP_MPO_DDI_STATE) == 352u) ? 1 : -1];
-
-// 混合槽划分的写入在 dispout_vop2.c（层序与 port mux 的写点集中在那里）。原型写在这里而不放进头文件：
-// dispout_mpo.h 是纯函数头（不带内核类型），本函数只在启动日志这一步、显示上下文建立时由本文件调用一次。
-VOID RkgDispVpSlotsSplitApply(_Inout_ PRKG_DISP Disp);
 
 // 翻页日志的一条记录按每口最多三个平面留位（dispout.h 不含本头的常量，照写一份），两处必须相同。
 typedef char rkg_disp_mpo_log_planes_must_match[(RKG_DISP_MPO_LOG_PLANES == RKG_DISP_MPO_MAX_PLANES) ? 1 : -1];
@@ -206,8 +204,8 @@ RkgDispMpoPoolCalcAs (PRKG_DISP Disp, uint32_t Port, uint32_t Mpo, uint32_t NoTo
   Si.PortSel = RkgDispVop2OvlRead(Disp, RKG_DISP_VOP2_OVL_PORT_SEL);
   Si.NoTopology = NoTopology;
   Si.DpPort = (Disp != NULL) ? (uint32_t)Disp->DpPort : 0u;
-  Si.DeskWin = (Disp != NULL) ? (uint32_t)Disp->DeskWin[RKG_DISP_PORT1] : 0u;
-  Si.DeskCluster = (Disp != NULL) ? (uint32_t)Disp->DeskCluster : 0u;
+  Si.DeskWin = (Disp != NULL) ? (uint32_t)Disp->Desk.DeskWin[RKG_DISP_PORT1] : 0u;
+  Si.DeskCluster = (Disp != NULL) ? (uint32_t)Disp->Desk.DeskCluster : 0u;
   (VOID)RkgDispCalcMpoPoolRegs(&Si, &Regs);
   In.LayerSel = Regs.LayerSel;
   In.PortSel = Regs.PortSel;
@@ -226,9 +224,9 @@ RkgDispMpoPoolCalcAs (PRKG_DISP Disp, uint32_t Port, uint32_t Mpo, uint32_t NoTo
   }
   In.HwCursor = (Disp != NULL && Disp->HwCursor != 0) ? 1u : 0u;
   In.Mpo = Mpo;
-  In.DeskCluster = (Disp != NULL) ? Disp->DeskCluster : 0u;
+  In.DeskCluster = (Disp != NULL) ? Disp->Desk.DeskCluster : 0u;
   // 池按"当前桌面窗口"的记录算（第一个口 bit0 换窗成功之后记录才是 CLUSTER2，能力跟着记录走）。
-  In.DeskWin = (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->DeskWin[Port] : 0u;
+  In.DeskWin = (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->Desk.DeskWin[Port] : 0u;
   return RkgDispCalcMpoPool(&In, Out);
 }
 
@@ -258,7 +256,7 @@ RkgDispMpoPoolOverlay (PRKG_DISP Disp, ULONG Port, ULONG *OverlayWin)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || (Disp->PortMask & RKG_DISP_PORT_BIT(Port)) == 0) {
     return 0;
   }
-  if (RkgDispMpoPoolCalcAs(Disp, Port, Disp->Mpo, 1u, &Pool) != RKG_DISP_MPO_POOL_OK) {
+  if (RkgDispMpoPoolCalcAs(Disp, Port, Disp->Plane.Mpo, 1u, &Pool) != RKG_DISP_MPO_POOL_OK) {
     return 0;
   }
   if (OverlayWin != NULL) {
@@ -280,7 +278,7 @@ RkgDispMpoPoolPlanes (PRKG_DISP Disp, ULONG Port)
   if ((Disp->PortMask & RKG_DISP_PORT_BIT(Port)) == 0) {
     return 0;
   }
-  RkgDispMpoPoolCalc(Disp, Port, Disp->Mpo, &Pool);
+  RkgDispMpoPoolCalc(Disp, Port, Disp->Plane.Mpo, &Pool);
   return (ULONG)Pool.Planes;
 }
 
@@ -329,7 +327,7 @@ RkgDispMpoNoPort (PRKG_DISP Disp, ULONG Source, PCSTR Where)
     }
     GpuLog('W', "disp.mpo: %s source %lu has no port: Tgt[0].Feed %lu, Tgt[1].Feed %lu, target mask 0x%lx (Mpo %lu); %s",
            Where, Source, (ULONG)Disp->Tgt[0].Feed, (ULONG)Disp->Tgt[1].Feed,
-           (ULONG)Disp->Src[Source].TargetMask, Disp->Mpo, Tail);
+           (ULONG)Disp->Src[Source].TargetMask, Disp->Plane.Mpo, Tail);
   }
 }
 
@@ -393,8 +391,8 @@ RkgDispMpoStartup (PRKG_DISP Disp, ULONG FromRegistry)
   // 再读两个寄存器算池：这一步在显示上下文建立、接管快照之后、任何点亮之前做一次，下面每口的池与日志因此按新槽区间算。
   // 启动时一定还没有提交过拓扑，目标 2 不在；DpPort 为 0 也一样（这个开关只表示目标 2 永不进拓扑）。
   RkgDispVpSlotsSplitApply(Disp);
-  GpuLog('I', "disp.mpo: Mpo %lu (%s): %s", Disp->Mpo, (FromRegistry != 0) ? "registry" : "default",
-         RkgDispMpoModeText(Disp->Mpo));
+  GpuLog('I', "disp.mpo: Mpo %lu (%s): %s", Disp->Plane.Mpo, (FromRegistry != 0) ? "registry" : "default",
+         RkgDispMpoModeText(Disp->Plane.Mpo));
   RkgDispMpoPoolLogPorts(Disp);
 }
 
@@ -415,7 +413,7 @@ RkgDispMpoPoolLogPorts (PRKG_DISP Disp)
   if (Disp == NULL || Disp->GpuDisplay == 0) {
     return;
   }
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   LayoutMpo = (Mode != 0u) ? (uint32_t)Mode : 1u;
   LayerSel = RkgDispVop2OvlRead(Disp, RKG_DISP_VOP2_OVL_LAYER_SEL);
   PortSel = RkgDispVop2OvlRead(Disp, RKG_DISP_VOP2_OVL_PORT_SEL);
@@ -468,14 +466,14 @@ RkgDispMpoProbeExitCheck (PGPU_DEVICE Dev, PCSTR Where)
     return;
   }
   Resets = (ULONG)InterlockedCompareExchange(&Dev->Diag.Ddi[RKG_DDI_RESETFROMTIMEOUT], 0, 0);
-  if (RkgDispCalcMpoProbeExit((uint32_t)Disp->Mpo, (uint32_t)Resets,
-                              (uint32_t)InterlockedCompareExchange(&Disp->MpoProbeExited, 0, 0)) == 0u) {
+  if (RkgDispCalcMpoProbeExit((uint32_t)Disp->Plane.Mpo, (uint32_t)Resets,
+                              (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoProbeExited, 0, 0)) == 0u) {
     return;
   }
   if (KeGetCurrentIrql() != PASSIVE_LEVEL) {
     return;
   }
-  if (InterlockedCompareExchange(&Disp->MpoProbeExited, 1, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Plane.MpoProbeExited, 1, 0) != 0) {
     return;                                       // 另一个调用点刚抢到
   }
   (VOID)GpuRegWriteStateULong(RKG_DISP_REG_MPO, 0, &OpenSt, &SetSt, &FlushSt);
@@ -514,12 +512,12 @@ RkgDispMpoCapsLog (PRKG_DISP Disp, ULONG Source, LONG Nth, ULONG Mode, ULONG Por
   PCSTR             PortText;
   CHAR              PortTail[32];
 
-  Last.MaxPlanes = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][0], (LONG)Caps->MaxPlanes);
-  Last.MaxRgbPlanes = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][1], (LONG)Caps->MaxRgbPlanes);
-  Last.MaxYuvPlanes = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][2], (LONG)Caps->MaxYuvPlanes);
-  Last.Caps = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][3], (LONG)Caps->Caps);
-  Last.MaxStretchBits = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][4], (LONG)Caps->MaxStretchBits);
-  Last.MaxShrinkBits = (uint32_t)InterlockedExchange(&Disp->MpoCapsLast[Source][5], (LONG)Caps->MaxShrinkBits);
+  Last.MaxPlanes = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][0], (LONG)Caps->MaxPlanes);
+  Last.MaxRgbPlanes = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][1], (LONG)Caps->MaxRgbPlanes);
+  Last.MaxYuvPlanes = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][2], (LONG)Caps->MaxYuvPlanes);
+  Last.Caps = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][3], (LONG)Caps->Caps);
+  Last.MaxStretchBits = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][4], (LONG)Caps->MaxStretchBits);
+  Last.MaxShrinkBits = (uint32_t)InterlockedExchange(&Disp->PlaneDiag.MpoCapsLast[Source][5], (LONG)Caps->MaxShrinkBits);
   // 第一次没有"上一次"：MpoCapsLast 是清零分配的，比出来的"变了"不算数（第一次本来就写）
   Changed = (Nth > 1) ? RkgDispCalcMpoCapsDiffer(&Last, Caps) : 0u;
   if (RkgDispCalcMpoLogDue((uint32_t)Nth, Changed) == 0u) {
@@ -540,7 +538,7 @@ RkgDispMpoCapsLog (PRKG_DISP Disp, ULONG Source, LONG Nth, ULONG Mode, ULONG Por
   GpuLog((Nth <= (LONG)RKG_DISP_MPO_LOG_FIRST || Changed != 0u) ? 'I' : 'D',
          "disp.mpo: caps source %lu call %ld (Mpo %lu, port %s%s)%s: MaxPlanes %lu, MaxRGBPlanes %lu, MaxYUVPlanes %lu, "
          "OverlayCaps 0x%08lx, MaxStretchFactor %lu/1000 (0x%08lx), MaxShrinkFactor %lu/1000 (0x%08lx)",
-         Source, Nth, Disp->Mpo, PortText, PortTail, (Changed != 0u) ? ", changed" : "", (ULONG)Caps->MaxPlanes,
+         Source, Nth, Disp->Plane.Mpo, PortText, PortTail, (Changed != 0u) ? ", changed" : "", (ULONG)Caps->MaxPlanes,
          (ULONG)Caps->MaxRgbPlanes, (ULONG)Caps->MaxYuvPlanes, (ULONG)Caps->Caps,
          (ULONG)RkgDispCalcMpoFactorMilli(Caps->MaxStretchBits), (ULONG)Caps->MaxStretchBits,
          (ULONG)RkgDispCalcMpoFactorMilli(Caps->MaxShrinkBits), (ULONG)Caps->MaxShrinkBits);
@@ -583,7 +581,7 @@ RkgDispGetMultiPlaneOverlayCaps (IN_CONST_HANDLE hAdapter, IN_OUT_PDXGKARG_GETMU
 
     RtlZeroMemory(&Caps, sizeof(Caps));
     RkgDispMpoCapsOut(pGetCaps, &Caps);
-    InterlockedIncrement(&Disp->MpoCapsBadSource);
+    InterlockedIncrement(&Disp->PlaneDiag.MpoCapsBadSource);
     // 同一个原因只写第一次，之后只计数（这三个原因不占字段码的 32 格，见 RKG_DISP_MPO_REJ_SLOTS）
     Nth = InterlockedIncrement(&mMpoBadSourceSeen);
     if (Nth == 1) {
@@ -593,23 +591,23 @@ RkgDispGetMultiPlaneOverlayCaps (IN_CONST_HANDLE hAdapter, IN_OUT_PDXGKARG_GETMU
     return STATUS_INVALID_PARAMETER;
   }
   // 每次合法源号的调用都计数，含下面返回 0 个平面的那种：系统问了几次、各回了什么，日志与 0xE03 都看得到
-  Nth = InterlockedIncrement(&Disp->MpoCapsCalls[Source]);
+  Nth = InterlockedIncrement(&Disp->Plane.MpoCapsCalls[Source]);
   // 立体源期间叠加能力让出：MaxPlanes 返回 0，让 DWM 继续走桌面合成路径。第一次写出对象（源）、字段
   // （Src[].Stereo）与取值，之后只计数；离开立体后的第一次查询写恢复行。
   if (Disp->Src[Source].Stereo != 0) {
     RtlZeroMemory(&Caps, sizeof(Caps));
     RkgDispMpoCapsOut(pGetCaps, &Caps);
-    Disp->MpoStereoYielded[Source] = 1;
-    if (InterlockedIncrement(&Disp->MpoStereoRejects[Source]) == 1) {
+    Disp->PlaneDiag.MpoStereoYielded[Source] = 1;
+    if (InterlockedIncrement(&Disp->PlaneDiag.MpoStereoRejects[Source]) == 1) {
       GpuLog('W', "disp.mpo: caps source %lu: Src[%lu].Stereo = 1, target mask 0x%lx: overlay planes are not supported "
              "while this stereo source is active; 0 planes returned (reason logged once, later ones counted)", Source,
              Source, (ULONG)Disp->Src[Source].TargetMask);
     }
-    RkgDispMpoCapsLog(Disp, Source, Nth, RkgDispCalcMpoMode(Disp->Mpo), RKG_DISP_MPO_PORT_NONE, 0u, &Caps);
+    RkgDispMpoCapsLog(Disp, Source, Nth, RkgDispCalcMpoMode(Disp->Plane.Mpo), RKG_DISP_MPO_PORT_NONE, 0u, &Caps);
     return STATUS_SUCCESS;
   }
-  if (Disp->MpoStereoYielded[Source] != 0) {
-    Disp->MpoStereoYielded[Source] = 0;
+  if (Disp->PlaneDiag.MpoStereoYielded[Source] != 0) {
+    Disp->PlaneDiag.MpoStereoYielded[Source] = 0;
     GpuLog('I', "disp.mpo: caps source %lu: Src[%lu].Stereo = 0 after stereo yield: overlay plane capabilities are "
            "restored", Source, Source);
   }
@@ -617,7 +615,7 @@ RkgDispGetMultiPlaneOverlayCaps (IN_CONST_HANDLE hAdapter, IN_OUT_PDXGKARG_GETMU
   // 返回 0 个平面并写原因（源、Tgt[].Feed 与 TargetMask 的取值）。开关 0 也找一次端口：平面数为 1 时放大倍率
   // 按本口桌面窗口的类别报（RkgDispCalcMpoCaps），求不到口时按未知类别报 1.0；日志的端口仍按开关 0 写 n/a。
   RtlZeroMemory(&Caps, sizeof(Caps));
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   Port = RkgDispMpoSourcePort(Disp, Source, &FromFeed);
   if (Mode != 0u) {
     if (Port == RKG_DISP_MPO_PORT_NONE) {
@@ -632,7 +630,7 @@ RkgDispGetMultiPlaneOverlayCaps (IN_CONST_HANDLE hAdapter, IN_OUT_PDXGKARG_GETMU
       YuvPlanes = RkgDispCalcMpoYuvPlanes(&Pool);
     }
   } else if (Port < RKG_DISP_PORT_COUNT) {
-    DeskWin = Disp->DeskWin[Port];
+    DeskWin = Disp->Desk.DeskWin[Port];
   }
   if (Mode == 0u || Port != RKG_DISP_MPO_PORT_NONE) {
     RkgDispCalcMpoLimits(Mode, PoolPlanes, &Limits);
@@ -725,7 +723,7 @@ RkgDispMpoRejectOthersEx (const DXGKARG_CHECKMULTIPLANEOVERLAYSUPPORT3 *pCheck, 
     }
     GpuLog('W', "disp.mpo: check source %lu rejected (Mpo %lu): the call was rejected for source %lu "
            "(plane %lu layer %lu window %s, field %s, value %ld (0x%08lx)); no plane of this source was judged",
-           s, Disp->Mpo, Source, Plane, Layer, RkgDispMpoWinName(Win),
+           s, Disp->Plane.Mpo, Source, Plane, Layer, RkgDispMpoWinName(Win),
            (FieldName != NULL) ? FieldName : RkgDispCalcMpoFieldName(Field), (LONG)Value,
            (ULONG)Value);
   }
@@ -752,7 +750,7 @@ RkgDispMpoCloneLogReject (const DXGKARG_CHECKMULTIPLANEOVERLAYSUPPORT3 *pCheck, 
   if (Nth == 1) {
     GpuLog('W', "disp.mpo: check source %lu rejected (Mpo %lu): plane %lu layer %lu window none, "
            "field clone targets (bit mask), value %ld (0x%08lx); clone: %s share this source; "
-           "an overlay cannot be enabled on only one output", Source, Disp->Mpo, Plane, Layer, (LONG)TargetMask,
+           "an overlay cannot be enabled on only one output", Source, Disp->Plane.Mpo, Plane, Layer, (LONG)TargetMask,
            (ULONG)TargetMask, RkgDispCalcMpoCloneTargetsName(TargetMask));
   }
   RkgDispMpoRejectOthersEx(pCheck, Disp, Source, Plane, Layer, 0, RKG_DISP_MPO_F_POOL, TargetMask,
@@ -785,7 +783,7 @@ RkgDispMpoLogRejectEx (const DXGKARG_CHECKMULTIPLANEOVERLAYSUPPORT3 *pCheck, PRK
     Source = 0;   // 源号越界没有自己的计数格；原因写在 Why 里
   }
   Slot = (Field < RKG_DISP_MPO_REJ_SLOTS) ? Field : (RKG_DISP_MPO_REJ_SLOTS - 1u);
-  Nth = InterlockedIncrement(&Disp->MpoRejectCount[Source][Slot]);
+  Nth = InterlockedIncrement(&Disp->Plane.MpoRejectCount[Source][Slot]);
   Wrote = (Nth == 1) ? TRUE : FALSE;
   // 格式一条的取值是分配格式的原值：YUV 与 P010 在数字后面写格式名，日志里不用回头查格式表
   FmtTail[0] = '\0';
@@ -806,7 +804,7 @@ RkgDispMpoLogRejectEx (const DXGKARG_CHECKMULTIPLANEOVERLAYSUPPORT3 *pCheck, PRK
   }
   if (Wrote != FALSE) {
     GpuLog('W', "disp.mpo: check source %lu rejected (Mpo %lu): plane %lu layer %lu window %s, field %s, "
-           "value %ld (0x%08lx)%s%s%s%s", Source, Disp->Mpo, Plane, Layer, RkgDispMpoWinName(Win),
+           "value %ld (0x%08lx)%s%s%s%s", Source, Disp->Plane.Mpo, Plane, Layer, RkgDispMpoWinName(Win),
            RkgDispCalcMpoFieldName(Field), (LONG)Value, (ULONG)Value, FmtTail, (Why != NULL) ? "; " : "",
            (Why != NULL) ? Why : "", Details);
   }
@@ -914,7 +912,7 @@ RkgDispMpoPassAssign (PGPU_DEVICE Dev, PRKG_DISP Disp, const DXGKARG_CHECKMULTIP
     }
     Port = Source;                        // 与本体同一处理：开关 0 时按源号当端口
   }
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   (VOID)RkgDispMpoPoolCalc(Disp, Port, (Mode != 0u) ? Mode : 1u, &Pool);
   if (DeskWin != NULL) {
     *DeskWin = Pool.Desktop.Win;
@@ -1090,7 +1088,7 @@ RkgDispMpoPassLog (PGPU_DEVICE Dev, PRKG_DISP Disp, const DXGKARG_CHECKMULTIPLAN
            "(ppPostComposition %s); plane %lu layer %lu format %lu%s layout %lu window %s allocation %p "
            "pid %lu kind %s src %ld,%ld,%ld,%ld dst %ld,%ld,%ld,%ld "
            "rot %lu StretchQuality %lu ColorSpaceType %lu SDRWhiteLevel %lu Blend 0x%lx Flags 0x%lx",
-           Source, Pass, Call, Disp->Mpo,
+           Source, Pass, Call, Disp->Plane.Mpo,
            (CountChanged != 0u) ? ", plane count changed" : ((ConfigChanged != 0u) ? ", plane config changed" : ""),
            (ULONG)pCheck->PlaneCount,
            (ULONG)pCheck->PostCompositionCount, (pCheck->ppPostComposition == NULL) ? "null" : "set", i,
@@ -1196,30 +1194,30 @@ RkgDispCheckMultiPlaneOverlaySupport3 (IN_CONST_HANDLE hAdapter,
       }
     }
     for (s = 0; s < SrcCount; s++) {
-      Nth[s] = ((Mask & (1u << s)) != 0u) ? InterlockedIncrement(&Disp->MpoCheckCalls[s]) : 0;
+      Nth[s] = ((Mask & (1u << s)) != 0u) ? InterlockedIncrement(&Disp->Plane.MpoCheckCalls[s]) : 0;
     }
   }
   St = RkgDispMpoCheck3Body(Dev, Disp, pCheck, Nth);
   RkgDispCalcMpoTally(Mask, (uint32_t)pCheck->PlaneCount, (pCheck->Supported != FALSE) ? 1u : 0u, &Tally);
   if (Tally.Empty != 0u) {
-    InterlockedIncrement(&Disp->MpoCheckEmpty);
+    InterlockedIncrement(&Disp->PlaneDiag.MpoCheckEmpty);
   }
   if (Tally.NoSource != 0u && (Mask & RKG_DISP_TGT_BIT_DP) == 0u) {
-    InterlockedIncrement(&Disp->MpoCheckNoSource);
+    InterlockedIncrement(&Disp->PlaneDiag.MpoCheckNoSource);
   }
   for (s = 0; s < RKG_DISP_MPO_SRC_COUNT && s < RkgDispSourceCount(Disp); s++) {
     if (Tally.Reject[s] != 0u) {
-      InterlockedIncrement(&Disp->MpoCheckRejects[s]);
+      InterlockedIncrement(&Disp->PlaneDiag.MpoCheckRejects[s]);
       // 被拒时按这一次调用里本源的每个平面写取证行：被拒的平面属于谁、同一次调用里还有谁的哪个平面
       RkgDispMpoEvidenceLog(Dev, Disp, pCheck, s, "rejected");
     }
     if (Tally.Pass[s] == 0u) {
       continue;
     }
-    Pass = InterlockedIncrement(&Disp->MpoCheckPass[s]);
+    Pass = InterlockedIncrement(&Disp->PlaneDiag.MpoCheckPass[s]);
     // 本源的平面数与上一次放行时不同（例如桌面一个平面变成桌面加叠加）就多写一次，不等限频。平面数不变而窗口、
     // 格式或颜色空间变了的，由 RkgDispMpoPassLog 按配置键比出来，所以每次放行都调它、由它决定写不写。
-    Changed = (InterlockedExchange(&Disp->MpoCheckLastPlanes[s], PerSrc[s]) != PerSrc[s] && Pass > 1) ? 1u : 0u;
+    Changed = (InterlockedExchange(&Disp->PlaneDiag.MpoCheckLastPlanes[s], PerSrc[s]) != PerSrc[s] && Pass > 1) ? 1u : 0u;
     RkgDispMpoPassLog(Dev, Disp, pCheck, s, Pass, Nth[s], Changed);
   }
   return St;
@@ -1317,9 +1315,9 @@ RkgDispMpoPostCompTake (DXGKARG_CHECKMULTIPLANEOVERLAYSUPPORT3 *pCheck, PRKG_DIS
     In.ModeHeight = Disp->Src[PcSource].Mode.Height;
     if ((In.ModeWidth == 0u || In.ModeHeight == 0u) &&
         RkgDispCalcMpoDpOnlySource((uint32_t)PcSource, Disp->Src[PcSource].TargetMask) != 0u &&
-        Disp->DpAppliedValid != 0) {
-      In.ModeWidth = Disp->DpApplied.HDisplay;
-      In.ModeHeight = Disp->DpApplied.VDisplay;
+        Disp->DpTgt.DpAppliedValid != 0) {
+      In.ModeWidth = Disp->DpTgt.DpApplied.HDisplay;
+      In.ModeHeight = Disp->DpTgt.DpApplied.VDisplay;
     }
     (VOID)RtlStringCbPrintfA(Why, sizeof(Why), "post composition %lu of %lu: source %lu flags 0x%lx src %ld,%ld,%ld,%ld "
                              "dst %ld,%ld,%ld,%ld rotation %lu, mode %lux%lu", i, (ULONG)pCheck->PostCompositionCount,
@@ -1442,7 +1440,7 @@ RkgDispMpoCheck3Body (PGPU_DEVICE Dev, PRKG_DISP Disp, DXGKARG_CHECKMULTIPLANEOV
   Source = (ULONG)pCheck->ppPlanes[0]->VidPnSourceId;
   // 探测档：先逐平面写日志（前 8 次），判据都在后面依次做。日志要把系统的原始请求完整记下来，
   // "一组两个以上平面一律拒"也一样。
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   if (Mode == RKG_DISP_MPO_MODE_PROBE) {
     RkgDispMpoProbeLog(Dev, pCheck, Nth);
   }
@@ -1535,7 +1533,7 @@ RkgDispMpoCheck3Body (PGPU_DEVICE Dev, PRKG_DISP Disp, DXGKARG_CHECKMULTIPLANEOV
   if (Limits.ProbeReject != 0u) {
     for (g = 0; g < GroupCount; g++) {
       if (PerSrc[Order[g]] > Limits.CheckPlanes) {
-        LONG Rej = InterlockedIncrement(&Disp->MpoProbeRejects[Order[g]]);
+        LONG Rej = InterlockedIncrement(&Disp->Plane.MpoProbeRejects[Order[g]]);
 
         pCheck->Supported = FALSE;
         pCheck->ReturnInfo.FailingPlane = 0;
@@ -1594,12 +1592,12 @@ RkgDispMpoCheck3Body (PGPU_DEVICE Dev, PRKG_DISP Disp, DXGKARG_CHECKMULTIPLANEOV
     // 还没提交过模式时用已生效的口模式作为最后的处理：核对可能在第一次 Commit 之前被问一次。
     // 这里按端口号取，不按源号：扩展时源 1 在端口 0，它的模式不一定提交过，但端口 0 已生效的模式可以判矩形。
     if (Groups[g].ModeWidth == 0u || Groups[g].ModeHeight == 0u) {
-      if (Port == RKG_DISP_PORT0 && Disp->Port0AppliedValid != 0) {
-        Groups[g].ModeWidth = Disp->Port0Applied.HDisplay;
-        Groups[g].ModeHeight = Disp->Port0Applied.VDisplay;
-      } else if (Port == RKG_DISP_PORT1 && Disp->Port1AppliedValid != 0) {
-        Groups[g].ModeWidth = Disp->Port1Applied.HDisplay;
-        Groups[g].ModeHeight = Disp->Port1Applied.VDisplay;
+      if (Port == RKG_DISP_PORT0 && Disp->Port0.Port0AppliedValid != 0) {
+        Groups[g].ModeWidth = Disp->Port0.Port0Applied.HDisplay;
+        Groups[g].ModeHeight = Disp->Port0.Port0Applied.VDisplay;
+      } else if (Port == RKG_DISP_PORT1 && Disp->Port1.Port1AppliedValid != 0) {
+        Groups[g].ModeWidth = Disp->Port1.Port1Applied.HDisplay;
+        Groups[g].ModeHeight = Disp->Port1.Port1Applied.VDisplay;
       }
     }
     Groups[g].PlaneCount = PerSrc[Source];
@@ -1640,9 +1638,9 @@ RkgDispMpoCheck3Body (PGPU_DEVICE Dev, PRKG_DISP Disp, DXGKARG_CHECKMULTIPLANEOV
       RkgDispMpoPlaneFromAttr(&P->PlaneAttributes, (uint32_t)P->LayerIndex, RKG_DISP_WIN_CLUSTER0, &Alloc, &DpPlane);
       DpModeW = Disp->Src[Source].Mode.Width;
       DpModeH = Disp->Src[Source].Mode.Height;
-      if ((DpModeW == 0u || DpModeH == 0u) && Disp->DpAppliedValid != 0) {
-        DpModeW = Disp->DpApplied.HDisplay;
-        DpModeH = Disp->DpApplied.VDisplay;
+      if ((DpModeW == 0u || DpModeH == 0u) && Disp->DpTgt.DpAppliedValid != 0) {
+        DpModeW = Disp->DpTgt.DpApplied.HDisplay;
+        DpModeH = Disp->DpTgt.DpApplied.VDisplay;
       }
       if (RkgDispCalcMpoDpPrimaryCheck((uint32_t)Source, DpModeW, DpModeH, DpOutCs, &DpPlane, &Out) ==
           RKG_DISP_MPO_CHK_REJECT) {
@@ -1760,7 +1758,7 @@ RkgDispMpoCheck3Body (PGPU_DEVICE Dev, PRKG_DISP Disp, DXGKARG_CHECKMULTIPLANEOV
 // "能不能启用"的三条判据与一次性写都在 dispout_mpo_calc.c 里，纯函数、不访问硬件：
 //   RkgDispCalcMpoPoolOpen 按顺序判三条（窗口关着、电源域开着、读通道号与同总线的桌面窗口不同）；
 //   RkgDispCalcMpoPoolInit 给一次性写（Esmart 的 SMART_DLY_NUM 一字节，值已对时 0 笔；Cluster 0 笔）。
-// 放纯函数的理由：这些取值能用开发板上的读数在主机上逐位核对（test/hosttest_mpo.c 的 M6 enable），
+// 放纯函数的理由：这些取值能用开发板上的读数在主机上逐位核对（test/disp/mpo_win.c 的 M6 enable），
 // 驱动这边只剩读寄存器、写原因与写寄存器。
 
 // 没有启用的原因（每个口每个原因只写第一次，之后只计数）。
@@ -1805,20 +1803,20 @@ RkgDispMpoStereoBorrow (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Po
     return FALSE;
   }
   Owner = Source + 1u;
-  Borrowed = (ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0);
+  Borrowed = (ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0);
   if (Borrowed != 0u) {
     if (Borrowed == Owner) {
-      *WinNo = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
+      *WinNo = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
       return TRUE;                             // 同一个源重复进入：幂等
     }
-    InterlockedIncrement(&Disp->StereoRightReject[Port]);
+    InterlockedIncrement(&Disp->Plane.StereoRightReject[Port]);
     return FALSE;
   }
   // 池按寄存器现值的两笔算（Mpo = 1、NoTopology = 0）：右视图要占的是硬件现在这一格。不按"目标 2 不在已提交拓扑"
   // 的布局算——目标 2 在拓扑时 CLUSTER0 归 VP0 作它的桌面，按那个布局会借到 CLUSTER0，右视图的写表与归还就落到
   // 目标 2 的桌面窗口上。有没有第一个叠加窗口看池的平面数（0 是 CLUSTER0 的合法编号，不能按编号判）。
   if (RkgDispMpoPoolCalcAs(Disp, (uint32_t)Port, 1u, 0u, &Pool) != RKG_DISP_MPO_POOL_OK || Pool.Planes < 2u) {
-    if (InterlockedIncrement(&Disp->StereoRightReject[Port]) == 1) {
+    if (InterlockedIncrement(&Disp->Plane.StereoRightReject[Port]) == 1) {
       GpuLog('W', "disp.mpo: stereo source %lu port %lu: the first overlay window cannot be borrowed (pool state %lu "
              "reason %s, %lu plane(s)); the stereo commit fails", Source, Port, (ULONG)Pool.State,
              RkgDispCalcMpoPoolName(Pool.Reason), (ULONG)Pool.Planes);
@@ -1827,12 +1825,12 @@ RkgDispMpoStereoBorrow (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Po
   }
   // 这里只预约窗口，不关还开着的叠加层：提交失败时立体前的叠加状态不能因为一次预约被改写。普通模式切换
   // 翻页按 WDK 规则会关掉非主平面；立体期间能力核对已回答不支持叠加平面，右窗写表本身也写全部身份与使能位。
-  Old = InterlockedCompareExchange(&Disp->StereoRightOwner[Port], (LONG)Owner, 0);
+  Old = InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], (LONG)Owner, 0);
   if (Old != 0) {
-    InterlockedIncrement(&Disp->StereoRightReject[Port]);
+    InterlockedIncrement(&Disp->Plane.StereoRightReject[Port]);
     return FALSE;
   }
-  InterlockedExchange(&Disp->StereoRightWin[Port], (LONG)Pool.Overlay.Win);
+  InterlockedExchange(&Disp->Plane.StereoRightWin[Port], (LONG)Pool.Overlay.Win);
   GpuLog('I', "disp.mpo: stereo source %lu port %lu: right view borrows overlay %s (slot %lu, vp %lu); overlay planes "
          "yield while stereo is active", Source, Port, RkgDispMpoWinName(Pool.Overlay.Win), (ULONG)Pool.Overlay.Slot,
          (ULONG)Pool.Vp);
@@ -1886,29 +1884,29 @@ RkgDispMpoStereoReturn (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Po
   }
   Owner = Source + 1u;
   // 借到没有看借用记录（Owner 非 0）：借来的窗口可以是 CLUSTER0（编号 0）
-  if ((ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0) != Owner) {
+  if ((ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0) != Owner) {
     return;
   }
-  WinNo = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
-  WasOpen = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightHwOpen[Port], 0, 0);
+  WinNo = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
+  WasOpen = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightHwOpen[Port], 0, 0);
   if (RkgDispMpoStereoRightClose(Disp, Port, WinNo)) {
-    InterlockedExchange(&Disp->StereoRightHwOpen[Port], 0);
-    InterlockedExchange(&Disp->StereoRightWin[Port], 0);
-    InterlockedExchange(&Disp->StereoRightOwner[Port], 0);
+    InterlockedExchange(&Disp->Plane.StereoRightHwOpen[Port], 0);
+    InterlockedExchange(&Disp->Plane.StereoRightWin[Port], 0);
+    InterlockedExchange(&Disp->Plane.StereoRightOwner[Port], 0);
     GpuLog('I', "disp.mpo: stereo source %lu port %lu: right view overlay %s closed and returned", Source, Port,
            RkgDispMpoWinName(WinNo));
     return;
   }
   if (WasOpen != 0u) {
-    InterlockedExchange(&Disp->StereoRightHwOpen[Port], 1);
-    InterlockedIncrement(&Disp->StereoRightReject[Port]);
+    InterlockedExchange(&Disp->Plane.StereoRightHwOpen[Port], 1);
+    InterlockedIncrement(&Disp->Plane.StereoRightReject[Port]);
     GpuLog('W', "disp.mpo: stereo source %lu port %lu: right view overlay %s close is not confirmed; the borrow and "
            "the possibly-open hardware state are kept together, the pool window is not reused", Source, Port,
            RkgDispMpoWinName(WinNo));
     return;
   }
-  InterlockedExchange(&Disp->StereoRightWin[Port], 0);
-  InterlockedExchange(&Disp->StereoRightOwner[Port], 0);
+  InterlockedExchange(&Disp->Plane.StereoRightWin[Port], 0);
+  InterlockedExchange(&Disp->Plane.StereoRightOwner[Port], 0);
   GpuLog('W', "disp.mpo: stereo source %lu port %lu: right view overlay %s close is not confirmed, but no stereo "
          "right-view table had been issued; only the reservation record is returned", Source, Port,
          RkgDispMpoWinName(WinNo));
@@ -2009,9 +2007,9 @@ RkgDispMpoStereoRightWrites (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint3
 static VOID
 RkgDispMpoPoolReject (PRKG_DISP Disp, ULONG Port, ULONG Reason, PCSTR Text)
 {
-  if (InterlockedIncrement(&Disp->MpoPoolRejects[Port][Reason]) == 1) {
+  if (InterlockedIncrement(&Disp->Plane.MpoPoolRejects[Port][Reason]) == 1) {
     GpuLog('W', "disp.mpo: port %lu overlay not enabled: %s (Mpo %lu); no register written",
-           Port, Text, Disp->Mpo);
+           Port, Text, Disp->Plane.Mpo);
   }
 }
 
@@ -2048,13 +2046,13 @@ RkgDispMpoPoolEnable (PRKG_DISP Disp, ULONG Port)
   if (Disp == NULL || Disp->Vop2 == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  if (Disp->Mpo == 0) {
+  if (Disp->Plane.Mpo == 0) {
     return;                                  // 开关为 0 时一个叠加平面都不报，不动寄存器、不记日志
   }
   if (RkgDispPwrWindowBlocked(Disp, RKG_DISP_PWR_SKIP_MPO)) {
     return;                                  // Cluster 域关着（PwrPdOff）：窗口块不读写（原因行写一次），点亮路径开域后再启用
   }
-  State = RkgDispMpoPoolCalc(Disp, Port, Disp->Mpo, &Pool);
+  State = RkgDispMpoPoolCalc(Disp, Port, Disp->Plane.Mpo, &Pool);
   if (State != RKG_DISP_MPO_POOL_OK || RkgDispCalcLayerWindow(Pool.Overlay.Win, &Win) == 0) {
     (VOID)RtlStringCbPrintfA(Text, sizeof(Text), "the pool gives no overlay window (desktop %s slot %lu, slots %lu..%lu, "
                              "owner %lu): %s", RkgDispMpoWinName(Pool.Desktop.Win), (ULONG)Pool.Desktop.Slot,
@@ -2073,7 +2071,7 @@ RkgDispMpoPoolEnable (PRKG_DISP Disp, ULONG Port)
       continue;                              // 这张布局没有这一格
     }
     WinNo = (Slot == 0) ? Pool.Overlay.Win : Pool.Overlay2.Win;
-    if (Disp->MpoOverlayOn[Port][Slot] != 0) {
+    if (Disp->Plane.MpoOverlayOn[Port][Slot] != 0) {
       continue;                              // 这一格已经启用过
     }
     if (RkgDispCalcLayerWindow(WinNo, &Win) == 0) {
@@ -2155,8 +2153,8 @@ RkgDispMpoPoolEnable (PRKG_DISP Disp, ULONG Port)
       Ms = Settle.ElapsedMs;
     }
     RbDly = (Cl == 0u) ? RkgDispMpoRead(Disp, RKG_DISP_MPO_SMART_DLY_OFF) : 0u;
-    Disp->MpoOverlayOn[Port][Slot] = 1;
-    Disp->MpoOverlayWin[Port][Slot] = WinNo;
+    Disp->Plane.MpoOverlayOn[Port][Slot] = 1;
+    Disp->Plane.MpoOverlayWin[Port][Slot] = WinNo;
     if (Cl == 0u) {
       GpuLog((Ok && (Init.Writes == 0u || RbDly == Init.W[0].Val)) ? 'I' : 'W',
              "disp.mpo: port %lu overlay %s (vp %lu slot %lu) enabled: smart_dly @0x%03lx 0x%08lx -> 0x%08lx (delay %lu "
@@ -2189,10 +2187,10 @@ RkgDispMpoWinRecordsClear (PRKG_DISP Disp, uint32_t WinNo)
 
   for (Source = 0; Source < RKG_DISP_MPO_SRC_COUNT; Source++) {
     for (Layer = 1; Layer <= RKG_DISP_MPO_FLIP_OVERLAYS; Layer++) {
-      if ((InterlockedCompareExchange(&Disp->MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) == 0) {
+      if ((InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) == 0) {
         continue;
       }
-      if ((uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipWin[Source][Layer], 0, 0) == WinNo) {
+      if ((uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipWin[Source][Layer], 0, 0) == WinNo) {
         Cleared += RkgDispMpoRecordsClear(Disp, Source, Layer);
       }
     }
@@ -2267,9 +2265,9 @@ RkgDispMpoPoolCloseWindow (PRKG_DISP Disp, ULONG Port, uint32_t WinNo)
          (ULONG)(Rb & RKG_DISP_LAYER_WIN_EN));
   // 清这一格的启用记录（窗口编号可能就是 0，所以按窗口号找格）
   for (Slot = 0; Slot < 2u; Slot++) {
-    if (Disp->MpoOverlayOn[Port][Slot] != 0 && (uint32_t)Disp->MpoOverlayWin[Port][Slot] == WinNo) {
-      Disp->MpoOverlayOn[Port][Slot] = 0;
-      Disp->MpoOverlayWin[Port][Slot] = 0;
+    if (Disp->Plane.MpoOverlayOn[Port][Slot] != 0 && (uint32_t)Disp->Plane.MpoOverlayWin[Port][Slot] == WinNo) {
+      Disp->Plane.MpoOverlayOn[Port][Slot] = 0;
+      Disp->Plane.MpoOverlayWin[Port][Slot] = 0;
     }
   }
   // 撤回即清用这个窗口的层的编号记录，留着的话 DPC 一直报撤回前的层号（关输出、桌面解绑、复制模式进出都走到这里）。
@@ -2292,10 +2290,10 @@ RkgDispMpoPoolDisable (PRKG_DISP Disp, ULONG Port)
     return;
   }
   for (S = 1; S >= 0; S--) {
-    if (Disp->MpoOverlayOn[Port][S] == 0) {
+    if (Disp->Plane.MpoOverlayOn[Port][S] == 0) {
       continue;                              // 没启用：一笔不写
     }
-    (VOID)RkgDispMpoPoolCloseWindow(Disp, Port, (uint32_t)Disp->MpoOverlayWin[Port][S]);
+    (VOID)RkgDispMpoPoolCloseWindow(Disp, Port, (uint32_t)Disp->Plane.MpoOverlayWin[Port][S]);
   }
 }
 
@@ -2361,7 +2359,7 @@ RkgDispMpoResetGather (PRKG_DISP Disp, RKG_DISP_MPO_RESET_IN *In, uint32_t KeepA
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
     RKG_DISP_MPO_POOL Pool;
 
-    In->DeskWin[Port] = (uint32_t)Disp->DeskWin[Port];
+    In->DeskWin[Port] = (uint32_t)Disp->Desk.DeskWin[Port];
     // 桌面窗口的记录有没有：本口有源在为它提供画面（建过显示上下文）才算，0 是 CLUSTER0 的编号、不能当"没有记录"
     if (Disp->Tgt[Port].Feed < RKG_DISP_SRC_COUNT) {
       In->DeskOn |= RKG_DISP_PORT_BIT(Port);
@@ -2371,8 +2369,8 @@ RkgDispMpoResetGather (PRKG_DISP Disp, RKG_DISP_MPO_RESET_IN *In, uint32_t KeepA
     (VOID)RkgDispMpoPoolCalcAs(Disp, (uint32_t)Port, 1u, 0u, &Pool);
     In->DeskMixOff[Port] = Pool.Desktop.MixerOff;
     for (Slot = 0; Slot < 2; Slot++) {
-      if (Disp->MpoOverlayOn[Port][Slot] != 0) {
-        In->Win[Port][Slot] = (uint32_t)Disp->MpoOverlayWin[Port][Slot];
+      if (Disp->Plane.MpoOverlayOn[Port][Slot] != 0) {
+        In->Win[Port][Slot] = (uint32_t)Disp->Plane.MpoOverlayWin[Port][Slot];
         In->WinOn[Port] |= 1u << Slot;
       }
     }
@@ -2385,16 +2383,16 @@ RkgDispMpoResetGather (PRKG_DISP Disp, RKG_DISP_MPO_RESET_IN *In, uint32_t KeepA
     }
     for (Slot = 0; Slot < RKG_DISP_MPO_FLIP_OVERLAYS; Slot++) {
       // 哪一层有窗口看 MpoFlipWinOn 的位：CLUSTER0 的编号就是 0，按编号判会把它漏掉（复位与蓝屏都关不掉它）
-      if ((InterlockedCompareExchange(&Disp->MpoFlipWinOn[Source], 0, 0) & (1L << (Slot + 1u))) == 0) {
+      if ((InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Source], 0, 0) & (1L << (Slot + 1u))) == 0) {
         continue;
       }
       if (Cl0Over == 0u &&
-          (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipWin[Source][Slot + 1u], 0, 0) ==
+          (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipWin[Source][Slot + 1u], 0, 0) ==
               RKG_DISP_WIN_CLUSTER0) {
         continue;                                  // CLUSTER0 归 VP0：它是目标 2 的桌面窗口，不关
       }
       In->Win[Port][2u + Source * RKG_DISP_MPO_FLIP_OVERLAYS + Slot] =
-          (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipWin[Source][Slot + 1u], 0, 0);
+          (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipWin[Source][Slot + 1u], 0, 0);
       In->WinOn[Port] |= 1u << (2u + Source * RKG_DISP_MPO_FLIP_OVERLAYS + Slot);
     }
   }
@@ -2402,8 +2400,8 @@ RkgDispMpoResetGather (PRKG_DISP Disp, RKG_DISP_MPO_RESET_IN *In, uint32_t KeepA
   // 只用于"窗口寄存器刚按软件状态重写"的单口复位：活动 stereo 右窗在那个写组里刚重写，不能再关掉；TDR、停止、
   // 显示复位与蓝屏传 0，借用记录还在时一律进关闭清单。owner 失效或源已离开立体的借用不受保留。
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    uint32_t StereoWinNo = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
-    ULONG    Owner = (ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0);
+    uint32_t StereoWinNo = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
+    ULONG    Owner = (ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0);
     uint32_t Active = (uint32_t)(Owner != 0u && Owner <= RKG_DISP_SRC_COUNT &&
                                  Disp->Src[Owner - 1u].Stereo != 0);
 
@@ -2488,11 +2486,11 @@ RkgDispMpoResetSync (PVOID Ctx)
   }
   if (C->Only < RKG_DISP_PORT_COUNT) {
     for (Slot = 0; Slot < 2u; Slot++) {
-      if (Disp->MpoOverlayOn[C->Only][Slot] != 0) {
-        C->Cleared += RkgDispMpoWinRecordsClear(Disp, Disp->MpoOverlayWin[C->Only][Slot]);
+      if (Disp->Plane.MpoOverlayOn[C->Only][Slot] != 0) {
+        C->Cleared += RkgDispMpoWinRecordsClear(Disp, Disp->Plane.MpoOverlayWin[C->Only][Slot]);
       }
-      Disp->MpoOverlayOn[C->Only][Slot] = 0;
-      Disp->MpoOverlayWin[C->Only][Slot] = 0;
+      Disp->Plane.MpoOverlayOn[C->Only][Slot] = 0;
+      Disp->Plane.MpoOverlayWin[C->Only][Slot] = 0;
     }
   }
   for (Source = 0; Source < RKG_DISP_MPO_SRC_COUNT; Source++) {
@@ -2516,8 +2514,8 @@ RkgDispMpoResetSync (PVOID Ctx)
   // 复位清单覆盖到的非活动 stereo 借用到此结束：活动借用保留给翻页/恢复重写；源已离开立体或 owner 失效时，
   // 复位已经负责关闭（或核到已关），这里同步清掉预约与硬件状态，避免一次关窗失败把池窗口永久占住。
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    uint32_t WinNo = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
-    ULONG    Owner = (ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0);
+    uint32_t WinNo = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
+    ULONG    Owner = (ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0);
     uint32_t Active = (uint32_t)(Owner != 0u && Owner <= RKG_DISP_SRC_COUNT &&
                                  Disp->Src[Owner - 1u].Stereo != 0);
     uint32_t InList = 0u;
@@ -2532,9 +2530,9 @@ RkgDispMpoResetSync (PVOID Ctx)
       }
     }
     if (InList != 0u) {
-      InterlockedExchange(&Disp->StereoRightHwOpen[Port], 0);
-      InterlockedExchange(&Disp->StereoRightWin[Port], 0);
-      InterlockedExchange(&Disp->StereoRightOwner[Port], 0);
+      InterlockedExchange(&Disp->Plane.StereoRightHwOpen[Port], 0);
+      InterlockedExchange(&Disp->Plane.StereoRightWin[Port], 0);
+      InterlockedExchange(&Disp->Plane.StereoRightOwner[Port], 0);
     }
   }
   return TRUE;
@@ -2579,7 +2577,7 @@ RkgDispMpoResetRun (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Only, uint32_t KeepAc
          "scanning (port 0 %s, port 1 %s); Mpo %lu, %s", (Where != NULL) ? Where : "?",
          (Closed[0] != '\0') ? Closed : "none (no overlay window was open)", (ULONG)C.Out.Count,
          (ULONG)C.Out.PortMask, C.Cleared, (ULONG)C.Out.DeskSkip, RkgDispMpoWinName(C.In.DeskWin[RKG_DISP_PORT0]),
-         RkgDispMpoWinName(C.In.DeskWin[RKG_DISP_PORT1]), Disp->Mpo,
+         RkgDispMpoWinName(C.In.DeskWin[RKG_DISP_PORT1]), Disp->Plane.Mpo,
          Synced ? "synchronized with the interrupt" : "done directly (interrupt sync not available)");
 }
 
@@ -2906,8 +2904,8 @@ RkgDispMpoFlipLogPut (PRKG_DISP Disp, const RKG_DISP_MPO_LOG_REC *Rec)
     RkgDispMpoFlipLogWrite(Rec);
     return;
   }
-  Seq = InterlockedIncrement(&Disp->MpoLogSeq);
-  Slot = &Disp->MpoLog[(ULONG)(Seq - 1) % RKG_DISP_MPO_LOG_RING];
+  Seq = InterlockedIncrement(&Disp->PlaneDiag.MpoLogSeq);
+  Slot = &Disp->PlaneDiag.MpoLog[(ULONG)(Seq - 1) % RKG_DISP_MPO_LOG_RING];
   InterlockedExchange(&Slot->Seq, 0);
   RtlCopyMemory((PUCHAR)Slot + FIELD_OFFSET(RKG_DISP_MPO_LOG_REC, Kind), (const UCHAR *)Rec + FIELD_OFFSET(RKG_DISP_MPO_LOG_REC, Kind),
                 sizeof(*Rec) - FIELD_OFFSET(RKG_DISP_MPO_LOG_REC, Kind));
@@ -2969,9 +2967,9 @@ RkgDispMpoCommitSeqOf (PRKG_DISP Disp, ULONG Source)
   if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT) {
     return 0u;
   }
-  Tag = InterlockedCompareExchange(&Disp->MpoFlipTag[Source], 0, 0);
+  Tag = InterlockedCompareExchange(&Disp->Plane.MpoFlipTag[Source], 0, 0);
   if (Tag == 0) {
-    Tag = InterlockedCompareExchange(&Disp->MpoCommitSeq[Source], 0, 0) + 1;
+    Tag = InterlockedCompareExchange(&Disp->Plane.MpoCommitSeq[Source], 0, 0) + 1;
     if (Tag == 0) {
       Tag = 1;
     }
@@ -3018,22 +3016,22 @@ RkgDispMpoFlipLogDrain (PRKG_DISP Disp)
   if (Disp == NULL) {
     return;
   }
-  Write = InterlockedCompareExchange(&Disp->MpoLogSeq, 0, 0);
+  Write = InterlockedCompareExchange(&Disp->PlaneDiag.MpoLogSeq, 0, 0);
   for (;;) {
-    Read = InterlockedCompareExchange(&Disp->MpoLogRead, 0, 0);
+    Read = InterlockedCompareExchange(&Disp->PlaneDiag.MpoLogRead, 0, 0);
     if (Read >= Write) {
       break;
     }
     // 落后超过一圈时，更早的那些已经被盖掉：从环里还在的最早一条取起
     Next = (Write - Read > (LONG)RKG_DISP_MPO_LOG_RING) ? (Write - (LONG)RKG_DISP_MPO_LOG_RING + 1) : (Read + 1);
-    Slot = &Disp->MpoLog[(ULONG)(Next - 1) % RKG_DISP_MPO_LOG_RING];
+    Slot = &Disp->PlaneDiag.MpoLog[(ULONG)(Next - 1) % RKG_DISP_MPO_LOG_RING];
     S1 = InterlockedCompareExchange(&Slot->Seq, 0, 0);
     if (S1 == 0) {
       break;                                   // 写侧还在写这一槽：下一次 DPC 再取
     }
     RtlCopyMemory(&Copy, Slot, sizeof(Copy));
     S2 = InterlockedCompareExchange(&Slot->Seq, 0, 0);
-    if (InterlockedCompareExchange(&Disp->MpoLogRead, Next, Read) != Read) {
+    if (InterlockedCompareExchange(&Disp->PlaneDiag.MpoLogRead, Next, Read) != Read) {
       continue;                                // 另一个 DPC 先取走了
     }
     Lost += Next - Read - 1;
@@ -3045,7 +3043,7 @@ RkgDispMpoFlipLogDrain (PRKG_DISP Disp)
   }
   if (Lost != 0) {
     GpuLog('W', "disp.mpo: flip log: %ld record(s) were overwritten before the DPC wrote them (%ld so far)", Lost,
-           InterlockedAdd(&Disp->MpoLogLost, Lost));
+           InterlockedAdd(&Disp->PlaneDiag.MpoLogLost, Lost));
   }
 }
 
@@ -3146,7 +3144,7 @@ RkgDispMpoFlipRefusePages (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, BOOLEAN Keep
   // 平面表里的每个叠加层（开着的与关掉的）与关着的层 0 记进同一笔，直接合进已生效的一笔：这一笔一个寄存器都没写，
   // 不等帧起点。开着的叠加层没有写进窗口，地址记 0。开着的层 0 由 RkgDispFlipRefuseMark 按它的地址记。没提的层不动。
   // KeepWritten 时已写进影子寄存器的层（在待生效的一笔里）照旧等生效：提前记成已生效会让系统释放硬件还在扫的上一块缓冲。
-  Written = KeepWritten ? (ULONG)InterlockedCompareExchange(&Disp->MpoPendLayers[Call->Source], 0, 0) : 0u;
+  Written = KeepWritten ? (ULONG)InterlockedCompareExchange(&Disp->Plane.MpoPendLayers[Call->Source], 0, 0) : 0u;
   for (i = 0; i < T.Count; i++) {
     if (T.P[i].Layer >= RKG_DISP_MPO_MAX_PLANES || (Written & (1u << T.P[i].Layer)) != 0u) {
       continue;
@@ -3158,6 +3156,97 @@ RkgDispMpoFlipRefusePages (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, BOOLEAN Keep
   }
   RkgDispMpoScanPut(Disp, Call->Source, &Set);
   Call->Refused = 1;
+  return 1;
+}
+
+// 被拒或不等确认的一笔把层 0 记成已生效（RkgDispFlipRefuseMarkSync）用的中断同步上下文：Plan 是纯函数算好的记账，
+// CommitSeq 是这一笔的提交号。只在本文件里经 RkgDispMpoRecSync 交给回调。
+typedef struct _RKG_DISP_MPO_REFUSE_CTX {
+  PRKG_DISP                   Disp;
+  ULONG                       Source;
+  LONG                        CommitSeq;
+  const RKG_DISP_FLIP_REFUSE *Plan;
+} RKG_DISP_MPO_REFUSE_CTX;
+
+// 记账的内容由纯函数定（主机单测逐项核对），这里只把六项写回源记录：先清待确认，再写已扫。层 0 从待生效的一笔里
+// 去掉（这一笔已直接记成已生效，帧起点的生效搬运不能再把旧编号搬回去）。
+static BOOLEAN
+RkgDispFlipRefuseMarkSync (_In_ PVOID Ctx)
+{
+  RKG_DISP_MPO_REFUSE_CTX *C = (RKG_DISP_MPO_REFUSE_CTX *)Ctx;
+  RKG_DISP_FLIP_RECORD     Rec;
+  PRKG_DISP_SOURCE         Src = &C->Disp->Src[C->Source];
+
+  RtlZeroMemory(&Rec, sizeof(Rec));
+  Rec.PendingPa = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Src->PendingPa, 0, 0);
+  Rec.PendingPresentId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Src->PendingPresentId, 0, 0);
+  Rec.PendingSeq = InterlockedCompareExchange(&Src->PendingSeq, 0, 0);
+  (VOID)RkgDispCalcFlipRefuseApply(C->Plan, C->CommitSeq, &Rec);
+  InterlockedExchange(&Src->PendingSeq, Rec.PendingSeq);
+  InterlockedExchange64((volatile LONG64 *)&Src->PendingPa, (LONG64)Rec.PendingPa);
+  RkgDispMpoPendDrop(C->Disp, C->Source, 1u);
+  InterlockedIncrement(&C->Disp->Plane.MpoScanGen[C->Source]);   // 已生效的一笔正在改（奇数），DPC 读到时重读
+  InterlockedExchange64((volatile LONG64 *)&Src->ScanPa, (LONG64)Rec.ScanPa);
+  InterlockedExchange64((volatile LONG64 *)&Src->ScanPresentId, (LONG64)Rec.ScanPresentId);
+  InterlockedIncrement(&C->Disp->Plane.MpoScanGen[C->Source]);
+  InterlockedExchange(&Src->ScanSeq, Rec.ScanSeq);
+  InterlockedExchange(&Src->ScanRefused, (LONG)Rec.ScanRefused);
+  return TRUE;
+}
+
+// 把纯函数算好的一笔记账写回源记录（不写寄存器）。返回 1 = 写好了。
+uint32_t
+RkgDispFlipRefuseMarkPlan (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ const RKG_DISP_FLIP_REFUSE *Plan,
+                           _In_ LONG CommitSeq)
+{
+  RKG_DISP_MPO_REFUSE_CTX C;
+
+  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT || Plan == NULL) {
+    return 0;                                    // 没有源记录可写：调用方保留原返回码
+  }
+  RtlZeroMemory(&C, sizeof(C));
+  C.Disp = Disp;
+  C.Source = Source;
+  C.CommitSeq = CommitSeq;
+  C.Plan = Plan;
+  RkgDispMpoRecSync(Disp, RkgDispFlipRefuseMarkSync, &C);
+  // 层 0 这一笔记成已扫、没有等帧起点：翻页日志记成已取消（编号非 0 才写）。降级、口关着、源不可见与拒绝都经这里。
+  if (Plan->ScanPresentId != 0u) {
+    ULONG64 Ids[RKG_HWFQ_LAYERS];
+
+    RtlZeroMemory(Ids, sizeof(Ids));
+    Ids[0] = Plan->ScanPresentId;
+    RkgDispHwfqRetire(Disp, Source, 1u, Ids, FALSE);
+  }
+  return 1;
+}
+
+// 多平面入口用：按地址/编号算记账（RkgDispCalcFlipRefuse）再写回。地址与编号、要不要强制上报、这次由谁报，
+// 全由纯函数定；这里只读源记录里的目标位图与就绪口。
+uint32_t
+RkgDispFlipRefuseMark (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ uint64_t Addr, _In_ uint64_t Pa,
+                       _In_ uint64_t PresentId, _In_ LONG CommitSeq, _Out_opt_ RKG_DISP_FLIP_REFUSE *Plan)
+{
+  RKG_DISP_FLIP_REFUSE_IN In;
+  RKG_DISP_FLIP_REFUSE    Out;
+
+  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT) {
+    return 0;                                    // 没有源记录可写：调用方保留原返回码
+  }
+  In.Addr = Addr;
+  In.Pa = Pa;
+  In.PresentId = PresentId;
+  In.Targets = Disp->Src[Source].TargetMask;
+  In.ReadyMask = RkgDispReadyMask(Disp);
+  if (RkgDispCalcFlipRefuse(&In, &Out) == 0) {
+    return 0;
+  }
+  if (RkgDispFlipRefuseMarkPlan(Disp, Source, &Out, CommitSeq) == 0) {
+    return 0;
+  }
+  if (Plan != NULL) {
+    *Plan = Out;
+  }
   return 1;
 }
 
@@ -3233,20 +3322,20 @@ RkgDispMpoFlipNoteWrite (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, ULONG Port, UL
   }
   Source = Call->Source;
   Src = (Source < RKG_DISP_SRC_COUNT) ? Source : 0;
-  InterlockedIncrement((Call->Version == 1u) ? &Disp->MpoReject : &Disp->Mpo3Reject);
+  InterlockedIncrement((Call->Version == 1u) ? &Disp->PlaneDiag.MpoReject : &Disp->PlaneDiag.Mpo3Reject);
   // 留一份"最近一次拒绝"给 0xE03 末尾那一块（诊断用）。6 个 32 位量先写，源号最后写：PASSIVE 侧读到新源号才算
   // 这一笔完整，读到旧的就是上一次拒绝。原因名定长拷贝，不分配。
-  InterlockedExchange(&Disp->MpoLastRejPlane, (LONG)Plane);
-  InterlockedExchange(&Disp->MpoLastRejLayer, (LONG)Layer);
-  InterlockedExchange(&Disp->MpoLastRejPort, (LONG)Port);
-  InterlockedExchange(&Disp->MpoLastRejWhy, (LONG)Reason);
-  InterlockedExchange(&Disp->MpoLastRejField, (LONG)Field);
-  InterlockedExchange(&Disp->MpoLastRejValue, (LONG)Value);
-  (VOID)RtlStringCbCopyNA(Disp->MpoLastRejText, sizeof(Disp->MpoLastRejText), RkgDispCalcMpoFlipName(Reason),
-                          sizeof(Disp->MpoLastRejText) - 1);
-  InterlockedExchange(&Disp->MpoLastRejSrc, (LONG)Src);
-  InterlockedIncrement(&Disp->MpoFlipRejects[Src][RkgDispMpoFlipSlot(Reason, Field)]);
-  Nth = InterlockedIncrement(&Disp->MpoFlipRejSeen[Src]);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejPlane, (LONG)Plane);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejLayer, (LONG)Layer);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejPort, (LONG)Port);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejWhy, (LONG)Reason);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejField, (LONG)Field);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejValue, (LONG)Value);
+  (VOID)RtlStringCbCopyNA(Disp->PlaneDiag.MpoLastRejText, sizeof(Disp->PlaneDiag.MpoLastRejText), RkgDispCalcMpoFlipName(Reason),
+                          sizeof(Disp->PlaneDiag.MpoLastRejText) - 1);
+  InterlockedExchange(&Disp->PlaneDiag.MpoLastRejSrc, (LONG)Src);
+  InterlockedIncrement(&Disp->Plane.MpoFlipRejects[Src][RkgDispMpoFlipSlot(Reason, Field)]);
+  Nth = InterlockedIncrement(&Disp->PlaneDiag.MpoFlipRejSeen[Src]);
   if (RkgDispCalcMpoFlipLogDue((uint32_t)Nth) == 0u) {
     return Status;                               // 限频：只计数
   }
@@ -3255,7 +3344,7 @@ RkgDispMpoFlipNoteWrite (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, ULONG Port, UL
   Rec.Version = Call->Version;
   Rec.Source = Source;
   Rec.Nth = (ULONG)Nth;
-  Rec.Mpo = Disp->Mpo;
+  Rec.Mpo = Disp->Plane.Mpo;
   Rec.PlaneCount = Call->PlaneCount;
   Rec.Port = Port;
   Rec.Plane = Plane;
@@ -3413,7 +3502,7 @@ RkgDispMpoFlipPassNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, const RKG
     return;
   }
   Src = Call->Source;
-  Nth = InterlockedIncrement(&Disp->MpoFlipPassSeen[Src]);
+  Nth = InterlockedIncrement(&Disp->PlaneDiag.MpoFlipPassSeen[Src]);
   Due = RkgDispCalcMpoFlipLogDue((uint32_t)Nth);
   if (Due != 0u) {
     RtlZeroMemory(&Rec, sizeof(Rec));
@@ -3421,7 +3510,7 @@ RkgDispMpoFlipPassNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, const RKG
     Rec.Version = Call->Version;
     Rec.Source = Src;
     Rec.Nth = (ULONG)Nth;
-    Rec.Mpo = Disp->Mpo;
+    Rec.Mpo = Disp->Plane.Mpo;
     Rec.PlaneCount = Call->PlaneCount;
     Rec.Port = Flip->Port;
     Rec.Status = STATUS_SUCCESS;
@@ -3432,7 +3521,7 @@ RkgDispMpoFlipPassNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, const RKG
     // 与池日志同一约定，不拿 0 顶替。
     for (i = 0; i < Rec.Logged; i++) {
       if (Rec.P[i].Layer == 0u) {
-        Rec.P[i].Win = (Flip->Port < RKG_DISP_PORT_COUNT) ? Disp->DeskWin[Flip->Port] : 0u;
+        Rec.P[i].Win = (Flip->Port < RKG_DISP_PORT_COUNT) ? Disp->Desk.DeskWin[Flip->Port] : 0u;
       } else if (Rec.P[i].Layer >= 1u && Rec.P[i].Layer <= RKG_DISP_MPO_FLIP_OVERLAYS) {
         Rec.P[i].Win = (Flip->OvPresent[Rec.P[i].Layer - 1u] != 0u) ? Flip->OvWin[Rec.P[i].Layer - 1u]
                                                                     : RKG_DISP_MPO_LOG_WIN_NONE;
@@ -3517,9 +3606,9 @@ RkgDispMpoRawNote (PRKG_DISP Disp, PGPU_DEVICE Dev, const DXGKARG_SETVIDPNSOURCE
   Call.PlaneCount = Arg->PlaneCount;
   Call.ppPlanes = (const DXGK_MULTIPLANE_OVERLAY_PLANE3 *const *)Arg->ppPlanes;
   Kind = RkgDispMpoRawKindOf(&Call);
-  Nth = InterlockedIncrement(&Disp->MpoRawSeen);
+  Nth = InterlockedIncrement(&Disp->PlaneDiag.MpoRawSeen);
   if (Kind != RKG_DISP_MPO_RAW_KIND_PRESENT) {
-    OffNth = InterlockedIncrement(&Disp->MpoRawOffSeen);
+    OffNth = InterlockedIncrement(&Disp->PlaneDiag.MpoRawOffSeen);
   }
   RawDue = RkgDispCalcMpoRawDue((uint32_t)Nth, (uint32_t)OffNth);
   if (RawDue == 0u && PostLine == 0u) {
@@ -3530,7 +3619,7 @@ RkgDispMpoRawNote (PRKG_DISP Disp, PGPU_DEVICE Dev, const DXGKARG_SETVIDPNSOURCE
   Rec.Version = 3u;
   Rec.Source = Call.Source;
   Rec.Nth = (ULONG)Nth;
-  Rec.Mpo = Disp->Mpo;
+  Rec.Mpo = Disp->Plane.Mpo;
   Rec.PlaneCount = Call.PlaneCount;
   Rec.Port = RKG_DISP_PORT_COUNT;
   Rec.RawKind = Kind;
@@ -3575,8 +3664,8 @@ RkgDispMpoSetNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, ULONG Port, UL
   Rec.Kind = RKG_DISP_MPO_LOG_SET;
   Rec.Version = Call->Version;
   Rec.Source = Src;
-  Rec.Nth = (ULONG)InterlockedIncrement(&Disp->MpoSetSeen[Src]);
-  Rec.Mpo = Disp->Mpo;
+  Rec.Nth = (ULONG)InterlockedIncrement(&Disp->PlaneDiag.MpoSetSeen[Src]);
+  Rec.Mpo = Disp->Plane.Mpo;
   Rec.PlaneCount = Call->PlaneCount;
   Rec.Port = Port;
   Rec.Status = Status;
@@ -3584,8 +3673,8 @@ RkgDispMpoSetNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, ULONG Port, UL
   Rec.SetNew = New;
   // 这次调用刚把关掉的层记进待生效的一笔：读到的就是这一笔给关掉的层带的编号
   for (i = 0; i < 2u; i++) {
-    Rec.CloseId[i] = (((ULONG)InterlockedCompareExchange(&Disp->MpoPendClosed[Src], 0, 0) & (2u << i)) != 0u)
-                         ? (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoPendId[Src][i + 1u], 0, 0)
+    Rec.CloseId[i] = (((ULONG)InterlockedCompareExchange(&Disp->Plane.MpoPendClosed[Src], 0, 0) & (2u << i)) != 0u)
+                         ? (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoPendId[Src][i + 1u], 0, 0)
                          : 0u;
   }
   RkgDispMpoLogFillPlanes(Call, &Rec);
@@ -3593,12 +3682,12 @@ RkgDispMpoSetNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, ULONG Port, UL
   for (i = 0; i < Rec.Logged; i++) {
     Layer = Rec.P[i].Layer;
     if (Layer == 0u) {
-      Rec.P[i].Win = (Port < RKG_DISP_PORT_COUNT) ? Disp->DeskWin[Port] : 0u;
+      Rec.P[i].Win = (Port < RKG_DISP_PORT_COUNT) ? Disp->Desk.DeskWin[Port] : 0u;
     } else if (Layer < 3u) {
       // 这一层有没有记录看 MpoFlipWinOn 的位：0 是 CLUSTER0 的合法编号，没有记录时写 RKG_DISP_MPO_LOG_WIN_NONE
       // （日志按标签写 none），不拿 0 顶替
-      Rec.P[i].Win = ((InterlockedCompareExchange(&Disp->MpoFlipWinOn[Src], 0, 0) & (1L << Layer)) != 0)
-                         ? (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipWin[Src][Layer], 0, 0)
+      Rec.P[i].Win = ((InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Src], 0, 0) & (1L << Layer)) != 0)
+                         ? (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipWin[Src][Layer], 0, 0)
                          : RKG_DISP_MPO_LOG_WIN_NONE;
     }
   }
@@ -3727,12 +3816,12 @@ RkgDispMpoFlipPrepare (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DISP_M
   }
   PathGeom = (RkgDispDeskGeomReadOk(Disp, Port, &DeskGeom) != 0u) ? &DeskGeom : NULL;
   // 池与放行的平面数：开关 0 与探测档放行 1 个平面，池只有一个平面时也是 1（RkgDispCalcMpoLimits）。
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   (VOID)RkgDispMpoPoolCalc(Disp, Port, (Mode != 0u) ? Mode : 1u, &Pool);
   RkgDispCalcMpoLimits(Mode, Pool.Planes, &Limits);
   if (Limits.CheckPlanes < PlaneCount) {
     (VOID)RtlStringCbPrintfA(Text, sizeof(Text), "Mpo %lu allows %lu plane(s), the pool gives %lu (state %lu: %s)",
-                             (ULONG)Disp->Mpo, (ULONG)Limits.CheckPlanes, (ULONG)Pool.Planes, (ULONG)Pool.State,
+                             (ULONG)Disp->Plane.Mpo, (ULONG)Limits.CheckPlanes, (ULONG)Pool.Planes, (ULONG)Pool.State,
                              RkgDispCalcMpoPoolName(Pool.Reason));
     RkgDispMpoFlipReject(Disp, Call, Port, Out, RKG_DISP_MPO_FL_COUNT, RKG_DISP_MPO_WF_NONE, (int32_t)PlaneCount,
                          Text);
@@ -3896,9 +3985,9 @@ RkgDispMpoFlipPrepare (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DISP_M
     // 这一层调用之前的窗口：开着的记录（MpoFlipWin）与它的有效位（MpoFlipWinOn）。编号 0 是 CLUSTER0，所以
     // "有没有"看有效位，不看编号。
     WasOn[Slot] = (((Open & (1u << Slot)) != 0u) &&
-                   ((InterlockedCompareExchange(&Disp->MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) != 0)) ? 1u : 0u;
+                   ((InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) != 0)) ? 1u : 0u;
     Was[Slot] = (WasOn[Slot] != 0u)
-                    ? (uint32_t)InterlockedCompareExchange(&Disp->MpoFlipWin[Source][Layer], 0, 0)
+                    ? (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoFlipWin[Source][Layer], 0, 0)
                     : 0u;
     AsgIn.Layer[Slot].WasWin = Was[Slot];
     AsgIn.Layer[Slot].WasOn = WasOn[Slot];
@@ -4118,7 +4207,7 @@ RkgDispMpoFlipPrepare (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DISP_M
     RkgDispMpoEdgeNote(Disp, 3u, Source, Port, Note);
   }
   // 走通的这次：通过行由调用方在写完之后记（RkgDispMpoFlipPassNote），这里只计数。
-  InterlockedIncrement(&Disp->MpoFlipCount);
+  InterlockedIncrement(&Disp->Plane.MpoFlipCount);
   return TRUE;
 }
 
@@ -4177,7 +4266,7 @@ RkgDispMpoDeskOnlyPrepare (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DI
       Rec.Version = 3u;
       Rec.Source = Call->Source;
       Rec.Nth = (ULONG)Nth;
-      Rec.Mpo = Disp->Mpo;
+      Rec.Mpo = Disp->Plane.Mpo;
       Rec.PlaneCount = Call->PlaneCount;
       Rec.Port = Port;
       Rec.SetOld = Prev;               // 层 0 的上一次状态
@@ -4190,7 +4279,7 @@ RkgDispMpoDeskOnlyPrepare (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DI
   if (Open == 0u) {
     return;                            // 没有开着的叠加层：一笔混合器都不写
   }
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   (VOID)RkgDispMpoPoolCalc(Disp, Port, (Mode != 0u) ? Mode : 1u, &Pool);
   (VOID)RkgDispCalcMpoDeskOnlyTable((uint32_t)Port, Pool.Desktop.MixerOff, DeskBlend, Flip);
 }
@@ -4204,12 +4293,12 @@ RkgDispMpoPendGet (PRKG_DISP Disp, ULONG Source, RKG_DISP_MPO_SET *Set)
   ULONG Layer;
 
   RtlZeroMemory(Set, sizeof(*Set));
-  Set->Layers = (uint32_t)InterlockedCompareExchange(&Disp->MpoPendLayers[Source], 0, 0);
-  Set->Closed = (uint32_t)InterlockedCompareExchange(&Disp->MpoPendClosed[Source], 0, 0);
+  Set->Layers = (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoPendLayers[Source], 0, 0);
+  Set->Closed = (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoPendClosed[Source], 0, 0);
   Set->Id[0] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPresentId, 0, 0);
   for (Layer = 1; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
-    Set->Id[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoPendId[Source][Layer], 0, 0);
-    Set->Mst[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoPendPa[Source][Layer], 0, 0);
+    Set->Id[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoPendId[Source][Layer], 0, 0);
+    Set->Mst[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoPendPa[Source][Layer], 0, 0);
   }
 }
 
@@ -4220,11 +4309,11 @@ RkgDispMpoPendStore (PRKG_DISP Disp, ULONG Source, const RKG_DISP_MPO_SET *Set)
 
   InterlockedExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPresentId, (LONG64)Set->Id[0]);
   for (Layer = 1; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
-    InterlockedExchange64((volatile LONG64 *)&Disp->MpoPendId[Source][Layer], (LONG64)Set->Id[Layer]);
-    InterlockedExchange64((volatile LONG64 *)&Disp->MpoPendPa[Source][Layer], (LONG64)Set->Mst[Layer]);
+    InterlockedExchange64((volatile LONG64 *)&Disp->Plane.MpoPendId[Source][Layer], (LONG64)Set->Id[Layer]);
+    InterlockedExchange64((volatile LONG64 *)&Disp->Plane.MpoPendPa[Source][Layer], (LONG64)Set->Mst[Layer]);
   }
-  InterlockedExchange(&Disp->MpoPendClosed[Source], (LONG)Set->Closed);
-  InterlockedExchange(&Disp->MpoPendLayers[Source], (LONG)Set->Layers);
+  InterlockedExchange(&Disp->Plane.MpoPendClosed[Source], (LONG)Set->Closed);
+  InterlockedExchange(&Disp->Plane.MpoPendLayers[Source], (LONG)Set->Layers);
 }
 
 static VOID
@@ -4233,11 +4322,11 @@ RkgDispMpoScanGet (PRKG_DISP Disp, ULONG Source, RKG_DISP_MPO_SET *Set)
   ULONG Layer;
 
   RtlZeroMemory(Set, sizeof(*Set));
-  Set->Closed = (uint32_t)InterlockedCompareExchange(&Disp->MpoScanClosed[Source], 0, 0);
+  Set->Closed = (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoScanClosed[Source], 0, 0);
   Set->Id[0] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].ScanPresentId, 0, 0);
   for (Layer = 1; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
-    Set->Id[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoScanId[Source][Layer], 0, 0);
-    Set->Mst[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoScanPa[Source][Layer], 0, 0);
+    Set->Id[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoScanId[Source][Layer], 0, 0);
+    Set->Mst[Layer] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoScanPa[Source][Layer], 0, 0);
   }
 }
 
@@ -4247,14 +4336,14 @@ RkgDispMpoScanStore (PRKG_DISP Disp, ULONG Source, const RKG_DISP_MPO_SET *Set)
 {
   ULONG Layer;
 
-  InterlockedIncrement(&Disp->MpoScanGen[Source]);
+  InterlockedIncrement(&Disp->Plane.MpoScanGen[Source]);
   InterlockedExchange64((volatile LONG64 *)&Disp->Src[Source].ScanPresentId, (LONG64)Set->Id[0]);
   for (Layer = 1; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
-    InterlockedExchange64((volatile LONG64 *)&Disp->MpoScanId[Source][Layer], (LONG64)Set->Id[Layer]);
-    InterlockedExchange64((volatile LONG64 *)&Disp->MpoScanPa[Source][Layer], (LONG64)Set->Mst[Layer]);
+    InterlockedExchange64((volatile LONG64 *)&Disp->Plane.MpoScanId[Source][Layer], (LONG64)Set->Id[Layer]);
+    InterlockedExchange64((volatile LONG64 *)&Disp->Plane.MpoScanPa[Source][Layer], (LONG64)Set->Mst[Layer]);
   }
-  InterlockedExchange(&Disp->MpoScanClosed[Source], (LONG)Set->Closed);
-  InterlockedIncrement(&Disp->MpoScanGen[Source]);
+  InterlockedExchange(&Disp->Plane.MpoScanClosed[Source], (LONG)Set->Closed);
+  InterlockedIncrement(&Disp->Plane.MpoScanGen[Source]);
 }
 
 typedef struct _RKG_DISP_MPO_PEND_CTX {
@@ -4279,15 +4368,15 @@ RkgDispMpoPendSync (PVOID Ctx)
 
   // 这一笔的第一层打写组序号：发布之前它比已发布的序号大，中断不会提前判它生效。同一笔里其后的层沿用这个序号，
   // 同一帧里的几次调用合成一笔。0 留作"没有"，回绕到 0 时取 1（多等一次发布）。
-  if (InterlockedCompareExchange(&C->Disp->MpoFlipTag[C->Source], 0, 0) == 0) {
-    Tag = InterlockedCompareExchange(&C->Disp->MpoCommitSeq[C->Source], 0, 0) + 1;
-    InterlockedExchange(&C->Disp->MpoFlipTag[C->Source], (Tag != 0) ? Tag : 1);
+  if (InterlockedCompareExchange(&C->Disp->Plane.MpoFlipTag[C->Source], 0, 0) == 0) {
+    Tag = InterlockedCompareExchange(&C->Disp->Plane.MpoCommitSeq[C->Source], 0, 0) + 1;
+    InterlockedExchange(&C->Disp->Plane.MpoFlipTag[C->Source], (Tag != 0) ? Tag : 1);
   }
   RkgDispMpoPendGet(C->Disp, C->Source, &Set);
   // 前一次的编号要被盖掉：系统按 MaxQueuedMultiPlaneOverlayFlipVSync = 0 不应送来这种输入（规则见 dispout_mpo.h 的
   // RKG_DISP_MPO_SET），出现时写一行层与两个编号，供开发板核对。这里在中断同步里，行经日志环由 DPC 写出。
   if (RkgDispCalcMpoSetOverwrite(&Set, (uint32_t)C->Layer, C->Id, &Old) != 0u) {
-    Nth = InterlockedIncrement(&C->Disp->MpoPendOverwrite);
+    Nth = InterlockedIncrement(&C->Disp->Plane.MpoPendOverwrite);
     if (Nth == 1 || (Nth % 256) == 0) {
       RtlZeroMemory(&Rec, sizeof(Rec));
       Rec.Kind = RKG_DISP_MPO_LOG_OVERWRITE;
@@ -4296,7 +4385,7 @@ RkgDispMpoPendSync (PVOID Ctx)
       Rec.Layer = C->Layer;
       Rec.P[0].PresentId = Old;
       Rec.P[1].PresentId = C->Id;
-      Rec.Value = InterlockedCompareExchange(&C->Disp->MpoFlipTag[C->Source], 0, 0);
+      Rec.Value = InterlockedCompareExchange(&C->Disp->Plane.MpoFlipTag[C->Source], 0, 0);
       RkgDispMpoFlipLogPut(C->Disp, &Rec);
     }
     // 被盖掉的那一个编号没有写进硬件、也没有显示：翻页日志记成已取消。
@@ -4348,7 +4437,7 @@ RkgDispMpoPendDrop (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Layers
   Set.Closed &= ~(uint32_t)Layers;
   RkgDispMpoPendStore(Disp, Source, &Set);
   if (Set.Layers == 0u && InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPa, 0, 0) == 0) {
-    InterlockedExchange(&Disp->MpoFlipTag[Source], 0);   // 一层都不剩、层 0 也没有地址在等：没有待生效的一笔
+    InterlockedExchange(&Disp->Plane.MpoFlipTag[Source], 0);   // 一层都不剩、层 0 也没有地址在等：没有待生效的一笔
   }
 }
 
@@ -4398,7 +4487,7 @@ RkgDispMpoLatch (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ BOOLEAN Confirm
   RkgDispHwfqRetire(Disp, Source, (ULONG)Pend.Layers, Pend.Id, Confirmed);
   RtlZeroMemory(&Pend, sizeof(Pend));
   RkgDispMpoPendStore(Disp, Source, &Pend);
-  InterlockedExchange(&Disp->MpoFlipTag[Source], 0);
+  InterlockedExchange(&Disp->Plane.MpoFlipTag[Source], 0);
 }
 
 ULONG
@@ -4412,7 +4501,7 @@ RkgDispMpoRecordsClear (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG La
     return 0;
   }
   Bit = 1u << Layer;
-  if (((ULONG)InterlockedCompareExchange(&Disp->MpoPendLayers[Source], 0, 0) & Bit) != 0u) {
+  if (((ULONG)InterlockedCompareExchange(&Disp->Plane.MpoPendLayers[Source], 0, 0) & Bit) != 0u) {
     Cleared++;
   }
   RkgDispMpoPendDrop(Disp, Source, Bit);
@@ -4424,15 +4513,15 @@ RkgDispMpoRecordsClear (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG La
   Scan.Mst[Layer] = 0u;
   Scan.Closed &= ~(uint32_t)Bit;
   RkgDispMpoScanStore(Disp, Source, &Scan);
-  if (InterlockedExchange64((volatile LONG64 *)&Disp->MpoAccId[Source][Layer], 0) != 0) {
+  if (InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccId[Source][Layer], 0) != 0) {
     Cleared++;
   }
-  InterlockedExchange64((volatile LONG64 *)&Disp->MpoAccT[Source][Layer], 0);
+  InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccT[Source][Layer], 0);
   // 这一层用哪个窗口的记录：编号 0 是 CLUSTER0，所以按有效位判有没有、按位清
-  if ((InterlockedAnd(&Disp->MpoFlipWinOn[Source], (LONG)~(1L << Layer)) & (1L << Layer)) != 0) {
+  if ((InterlockedAnd(&Disp->Plane.MpoFlipWinOn[Source], (LONG)~(1L << Layer)) & (1L << Layer)) != 0) {
     Cleared++;
   }
-  InterlockedExchange(&Disp->MpoFlipWin[Source][Layer], 0);
+  InterlockedExchange(&Disp->Plane.MpoFlipWin[Source][Layer], 0);
   return Cleared;
 }
 
@@ -4456,7 +4545,7 @@ RkgDispMpoPublish (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
   if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT) {
     return;
   }
-  InterlockedIncrement(&Disp->MpoCommitSeq[Source]);
+  InterlockedIncrement(&Disp->Plane.MpoCommitSeq[Source]);
   RkgDispQueueNoScanVsync(Disp, Source);
 }
 
@@ -4471,9 +4560,9 @@ RkgDispMpoScanRead (_In_ PRKG_DISP Disp, _In_ ULONG Source, _Out_ RKG_DISP_MPO_S
     return FALSE;
   }
   for (Try = 0; Try < 4u; Try++) {
-    Gen = InterlockedCompareExchange(&Disp->MpoScanGen[Source], 0, 0);
+    Gen = InterlockedCompareExchange(&Disp->Plane.MpoScanGen[Source], 0, 0);
     RkgDispMpoScanGet(Disp, Source, Scan);
-    if ((Gen & 1) == 0 && InterlockedCompareExchange(&Disp->MpoScanGen[Source], 0, 0) == Gen) {
+    if ((Gen & 1) == 0 && InterlockedCompareExchange(&Disp->Plane.MpoScanGen[Source], 0, 0) == Gen) {
       return TRUE;
     }
   }
@@ -4526,17 +4615,17 @@ RkgDispMpoDeskMixOpaque (PRKG_DISP Disp, ULONG Port, ULONG Source, uint32_t Clos
   Open = RkgDispMpoOpenBits(Disp, Source);
   for (Layer = 1; Layer <= RKG_DISP_MPO_FLIP_OVERLAYS; Layer++) {
     // 正在关的窗口可能是 CLUSTER0（编号 0）：按有效位认出这一层，不按编号
-    if ((InterlockedCompareExchange(&Disp->MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) == 0) {
+    if ((InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Source], 0, 0) & (1L << Layer)) == 0) {
       continue;
     }
-    if ((uint32_t)InterlockedCompareExchange(&Disp->MpoFlipWin[Source][Layer], 0, 0) == Closing) {
+    if ((uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoFlipWin[Source][Layer], 0, 0) == Closing) {
       Open &= ~(1u << (Layer - 1u));
     }
   }
   if (Open != 0u) {
     return;
   }
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   (VOID)RkgDispMpoPoolCalc(Disp, (uint32_t)Port, (Mode != 0u) ? Mode : 1u, &Pool);
   N = RkgDispCalcMpoMixerWrites(Pool.Desktop.MixerOff, 0u, W, RKG_DISP_MPO_MIX_COUNT);
   if (N != 0u) {
@@ -4602,8 +4691,8 @@ RkgDispMpoFlipEmit (PRKG_DISP Disp, ULONG Port, ULONG Source, const RKG_DISP_MPO
     for (I = 0; I < RKG_DISP_MPO_FLIP_OVERLAYS; I++) {
       if (Table->OvClose[I] != 0u) {
         // 这一层这一笔关掉了：记录里的窗口作废（编号 0 是 CLUSTER0，所以清有效位、编号顺带清 0）
-        (VOID)InterlockedAnd(&Disp->MpoFlipWinOn[Source], (LONG)~(1L << (I + 1u)));
-        InterlockedExchange(&Disp->MpoFlipWin[Source][I + 1u], 0);
+        (VOID)InterlockedAnd(&Disp->Plane.MpoFlipWinOn[Source], (LONG)~(1L << (I + 1u)));
+        InterlockedExchange(&Disp->Plane.MpoFlipWin[Source][I + 1u], 0);
         RkgDispMpoPend(Disp, Source, (ULONG)I + 1u, 0u, 0u, TRUE);
         continue;
       }
@@ -4612,8 +4701,8 @@ RkgDispMpoFlipEmit (PRKG_DISP Disp, ULONG Port, ULONG Source, const RKG_DISP_MPO
         continue;
       }
       // 先写编号再置有效位：别处按位认记录，位一置上读到的就是这一笔的编号（编号可以是 CLUSTER0）
-      InterlockedExchange(&Disp->MpoFlipWin[Source][Table->OvLayer[I]], (LONG)Table->OvWin[I]);
-      (VOID)InterlockedOr(&Disp->MpoFlipWinOn[Source], (LONG)(1L << Table->OvLayer[I]));
+      InterlockedExchange(&Disp->Plane.MpoFlipWin[Source][Table->OvLayer[I]], (LONG)Table->OvWin[I]);
+      (VOID)InterlockedOr(&Disp->Plane.MpoFlipWinOn[Source], (LONG)(1L << Table->OvLayer[I]));
       RkgDispMpoPend(Disp, Source, Table->OvLayer[I], Table->OvPresentId[I], Table->OvMst[I], FALSE);
     }
   }
@@ -4650,6 +4739,7 @@ RkgDispMpoFlipEmit (PRKG_DISP Disp, ULONG Port, ULONG Source, const RKG_DISP_MPO
 // RKG_DISP_PORT_BIT 与 RKG_DISP_TGT_BIT_DP）：扫描地址在光圈之内而关了桌面窗口的一类另写要等自清的目标（wait mask）；
 // 保持开启的一类写桌面窗口继续扫描的地址。翻页在 DIRQL 进入，经日志环由 DPC 写出；按（源，关平面分类，处置类别）
 // 仅在首次出现时写出，此后仅计数。
+_Use_decl_annotations_
 VOID
 RkgDispMpoAllOffNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, ULONG64 PresentId,
                       const RKG_DISP_MPO_ALLOFF_SUM *Sum)
@@ -4690,7 +4780,7 @@ RkgDispMpoAllOffNote (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, ULONG64 Pre
     return;
   }
   Port = RkgDispMpoSourcePort(Disp, Src, NULL);
-  DeskWin = (Port < RKG_DISP_PORT_COUNT) ? Disp->DeskWin[Port] : 0u;
+  DeskWin = (Port < RKG_DISP_PORT_COUNT) ? Disp->Desk.DeskWin[Port] : 0u;
   CommitSeq = RkgDispMpoCommitSeqOf(Disp, Src);
   if (Class == RKG_DISP_ALLOFF_DESK_CLOSE) {
     (VOID)RtlStringCbPrintfA(Note, sizeof(Note),
@@ -4746,43 +4836,43 @@ RkgDispMpoStateFill (PRKG_DISP Disp, BOOLEAN Regs, RKG_DISP_MPO_STATE *Out)
   if (Disp == NULL) {
     return;                                  // 没有显示上下文：整块留 0，与 rkgpu_disp_state 的口径一致
   }
-  Out->Mpo = Disp->Mpo;
-  Out->MpoCapsOn = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoCapsOn, 0, 0);
-  Out->FlipCount = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipCount, 0, 0);
+  Out->Mpo = Disp->Plane.Mpo;
+  Out->MpoCapsOn = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoCapsOn, 0, 0);
+  Out->FlipCount = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipCount, 0, 0);
   // 每源被拒的次数 = 该源 44 格的合计（每格是"某个原因"或"某个字段"的被拒次数）；按原因的分格不进出参，只在拒绝行里。
   // 出参里按源定长的数组只有 2 项（RKG_DISP_DIAG_SRCS，旧读者按字节读这一块），这里只搬源 0、1。
   Total = 0;
   for (Src = 0; Src < RKG_DISP_DIAG_SRCS; Src++) {
-    for (Slot = 0; Slot < RTL_NUMBER_OF(Disp->MpoFlipRejects[0]); Slot++) {
-      Out->RejSrc[Src] += (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipRejects[Src][Slot], 0, 0);
+    for (Slot = 0; Slot < RTL_NUMBER_OF(Disp->Plane.MpoFlipRejects[0]); Slot++) {
+      Out->RejSrc[Src] += (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipRejects[Src][Slot], 0, 0);
     }
     Total += Out->RejSrc[Src];
   }
   Out->RejTotal = Total;
   // 最近一次拒绝：原因码为 0（RKG_DISP_MPO_FL_OK）就是一次都没拒过——上下文是清零分配的，拒绝从不带 OK。
-  Why = InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejWhy, 0, 0);
+  Why = InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejWhy, 0, 0);
   if (Why == 0) {
     Out->LastSrc = 0xFFu;
   } else {
-    Out->LastSrc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejSrc, 0, 0);
-    Out->LastPlane = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejPlane, 0, 0);
-    Out->LastLayer = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejLayer, 0, 0);
-    Out->LastPort = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejPort, 0, 0);
+    Out->LastSrc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejSrc, 0, 0);
+    Out->LastPlane = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejPlane, 0, 0);
+    Out->LastLayer = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejLayer, 0, 0);
+    Out->LastPort = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejPort, 0, 0);
     Out->LastWhy = (ULONG)Why;
-    Out->LastField = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejField, 0, 0);
-    Out->LastValue = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoLastRejValue, 0, 0);
-    (VOID)RtlStringCbCopyNA(Out->LastText, sizeof(Out->LastText), Disp->MpoLastRejText, sizeof(Out->LastText) - 1);
+    Out->LastField = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejField, 0, 0);
+    Out->LastValue = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoLastRejValue, 0, 0);
+    (VOID)RtlStringCbCopyNA(Out->LastText, sizeof(Out->LastText), Disp->PlaneDiag.MpoLastRejText, sizeof(Out->LastText) - 1);
   }
   // 每口的池：开关为 0 时按 1 算一遍布局（与启动日志同一个口径），这样关着也能看到池排出来的窗口。
-  Mode = RkgDispCalcMpoMode(Disp->Mpo);
+  Mode = RkgDispCalcMpoMode(Disp->Plane.Mpo);
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
     P = &Out->Port[Port];
     P->Port = Port;
     P->Feed = (ULONG)Disp->Tgt[Port].Feed;
-    P->OverlayOn = Disp->MpoOverlayOn[Port][0];     // 0xE03 的这块只报层 1 的那一格（结构布局不动）
+    P->OverlayOn = Disp->Plane.MpoOverlayOn[Port][0];     // 0xE03 的这块只报层 1 的那一格（结构布局不动）
     if (P->Feed < RKG_DISP_SRC_COUNT) {
-      P->ScanPa = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoScanPa[P->Feed][1], 0, 0);
-      P->ScanId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoScanId[P->Feed][1], 0, 0);
+      P->ScanPa = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoScanPa[P->Feed][1], 0, 0);
+      P->ScanId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoScanId[P->Feed][1], 0, 0);
     }
     if (!Regs) {
       continue;
@@ -4824,17 +4914,17 @@ RkgDispMpoDdiStateFill (PRKG_DISP Disp, RKG_DISP_MPO_DDI_STATE *Out)
   }
   // 出参里每源的数组只有 2 项（RKG_DISP_DIAG_SRCS）：旧读者按字节读这一块，源数改 3 时它不能变长。
   for (Src = 0; Src < RKG_DISP_DIAG_SRCS; Src++) {
-    Out->CheckCalls[Src] = (ULONG)InterlockedCompareExchange(&Disp->MpoCheckCalls[Src], 0, 0);
-    Out->CheckPass[Src] = (ULONG)InterlockedCompareExchange(&Disp->MpoCheckPass[Src], 0, 0);
-    Out->CheckReject[Src] = (ULONG)InterlockedCompareExchange(&Disp->MpoCheckRejects[Src], 0, 0);
-    Out->CapsCalls[Src] = (ULONG)InterlockedCompareExchange(&Disp->MpoCapsCalls[Src], 0, 0);
+    Out->CheckCalls[Src] = (ULONG)InterlockedCompareExchange(&Disp->Plane.MpoCheckCalls[Src], 0, 0);
+    Out->CheckPass[Src] = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCheckPass[Src], 0, 0);
+    Out->CheckReject[Src] = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCheckRejects[Src], 0, 0);
+    Out->CapsCalls[Src] = (ULONG)InterlockedCompareExchange(&Disp->Plane.MpoCapsCalls[Src], 0, 0);
     for (k = 0; k < RTL_NUMBER_OF(Out->CapsLast[0]); k++) {
-      Out->CapsLast[Src][k] = (ULONG)InterlockedCompareExchange(&Disp->MpoCapsLast[Src][k], 0, 0);
+      Out->CapsLast[Src][k] = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCapsLast[Src][k], 0, 0);
     }
   }
-  Out->CheckEmpty = (ULONG)InterlockedCompareExchange(&Disp->MpoCheckEmpty, 0, 0);
-  Out->CheckNoSource = (ULONG)InterlockedCompareExchange(&Disp->MpoCheckNoSource, 0, 0);
-  Out->CapsBadSource = (ULONG)InterlockedCompareExchange(&Disp->MpoCapsBadSource, 0, 0);
+  Out->CheckEmpty = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCheckEmpty, 0, 0);
+  Out->CheckNoSource = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCheckNoSource, 0, 0);
+  Out->CapsBadSource = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoCapsBadSource, 0, 0);
   // 第 2 版：每源最近一次完成上报。Now 与各时刻同一个钟，工具据此算"多久以前"；DoneId 只有 DPC 写，这里读到的可能
   // 比通知晚一帧，只用于诊断。
   Out->Now = GpuNow100ns();
@@ -4842,14 +4932,14 @@ RkgDispMpoDdiStateFill (PRKG_DISP Disp, RKG_DISP_MPO_DDI_STATE *Out)
     RKG_DISP_MPO_VSYNC_REC *V = &Out->Vsync[Src];
 
     for (k = 0; k < RTL_NUMBER_OF(V->RepId); k++) {
-      V->RepId[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoRepId[Src][k], 0, 0);
-      V->DoneId[k] = Disp->MpoDoneId[Src][k];
-      V->AccId[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoAccId[Src][k], 0, 0);
-      V->AccT[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoAccT[Src][k], 0, 0);
+      V->RepId[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepId[Src][k], 0, 0);
+      V->DoneId[k] = Disp->PlaneDiag.MpoDoneId[Src][k];
+      V->AccId[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccId[Src][k], 0, 0);
+      V->AccT[k] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccT[Src][k], 0, 0);
     }
-    V->RepT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoRepT[Src], 0, 0);
-    V->ChangeT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoRepChangeT[Src], 0, 0);
-    V->RepKind = (ULONG)InterlockedCompareExchange(&Disp->MpoRepKind[Src], 0, 0);
-    V->WaitLines = (ULONG)InterlockedCompareExchange(&Disp->MpoWaitLines[Src], 0, 0);
+    V->RepT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepT[Src], 0, 0);
+    V->ChangeT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepChangeT[Src], 0, 0);
+    V->RepKind = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoRepKind[Src], 0, 0);
+    V->WaitLines = (ULONG)InterlockedCompareExchange(&Disp->PlaneDiag.MpoWaitLines[Src], 0, 0);
   }
 }

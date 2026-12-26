@@ -18,7 +18,7 @@ PanVK 在分块渲染 GPU 上画到附件时走渲染通道：通道内的绘制
 |---|---|
 | 绘制一侧的开通道请求 | 绘制前按当前的绑定快照（[渲染目标绑定](../rt-binding/design.md)）开通道：绑定与快照相同就不动；不同先结束再按当前绑定开；没开直接开。开通道前并入待清（下面的"待清"） |
 | 显式通道 | `pfnBeginRenderPass` 先经公共解析结束开着的推断通道并兑现待清，再按应用的开始与结束访问开通道；`pfnEndRenderPass` 结束它并解析。规则见[渲染通道接口的设计](../../cmd-12x/render-pass-ddi/design.md) |
-| 公共解析与关闭 | 拷贝、屏障、派发、立即写入、时间戳等写入命令缓冲的录制入口经 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_recording_target` 与 `d3d12_cmd_list_dispatch_target` 取设备与命令缓冲，两个解析在返回真之前结束开着的通道并兑现全部待清——这些命令不能落在通道里，被清的子资源要被它们读或写时清除必须已经落在前面。`pfnCloseCommandList` 在录全屏障之前结束开着的通道并兑现待清（屏障让之前的写对后面的命令可见）；出错态的关闭仍结束开着的通道，但不再兑现待清（待清丢掉） |
+| 公共解析与关闭 | 拷贝、屏障、派发、立即写入、时间戳等写入命令缓冲的录制入口经 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_recording_target` 与 `d3d12_cmd_list_dispatch_target` 取设备与命令缓冲，两个解析在返回真之前结束开着的通道并兑现全部待清——这些命令不能落在通道里，被清的子资源要被它们读或写时清除必须已经落在前面。`pfnCloseCommandList` 在录全屏障之前结束开着的通道并兑现待清（屏障让之前的写对后面的命令可见）；出错态的关闭仍结束开着的通道，但不再兑现待清（待清丢掉） |
 | 复位与销毁 | 复位把通道视为已关（新命令缓冲里没有通道），快照清内容不释放，待清只清个数不释放（旧录制已在关闭时兑现或随出错态作废）；销毁释放快照与待清表 |
 
 只存状态的入口（根参数十六项、设渲染目标、设堆、设管线状态）不经公共解析，也不结束通道：它们不影响当前命令缓冲里开着的通道，设渲染目标只改下一次开通道请求按哪个绑定比较。
@@ -170,7 +170,7 @@ vkd3d-proton 在没有附件时把渲染区域与层数都取设备上限 [参�
 
 ## PanVK 一侧
 
-PanVK 一侧收三个入口（实现在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h` 的"绘制"一节）。三个入口都只往命令一节取出的正在录制的命令缓冲里录命令，经设备分发表走 PanVK 自己的动态渲染路径，不建 `VkRenderPass` 与 `VkFramebuffer`：
+PanVK 一侧收三个入口（实现在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"绘制"一节）。三个入口都只往命令一节取出的正在录制的命令缓冲里录命令，经设备分发表走 PanVK 自己的动态渲染路径，不建 `VkRenderPass` 与 `VkFramebuffer`：
 
 - `panvk_d3d12_internal_cmd_begin_rendering`：开一次通道。调用方换算好的 `VkRenderingInfo` 原样交给 `CmdBeginRendering`：颜色附件按 D3D12 的渲染目标槽位排列（空槽传空视图），深度与模板按 DSV 的平面挂；加载与存储的取值（`LOAD_OP_CLEAR`、`LOAD` 与 `STORE`）由调用方按推断结果换算。
 - `panvk_d3d12_internal_cmd_end_rendering`：结束通道，经 `CmdEndRendering`。
@@ -202,7 +202,7 @@ PanVK 一侧收三个入口（实现在 mesa 的 `src/panfrost/vulkan/panvk_d3d1
 
 ## 后端表与转接
 
-前端不调 PanVK 一侧的函数：渲染通道的三项经设备后端表的"绘制"一节转接（后端表在 mesa 的 `src/panfrost/d3d12/d3d12_device.h` 的 `struct d3d12_device_backend`，换算在 `src/panfrost/d3d12/d3d12_draw_panvk.c`，原型与表项在 `d3d12_device_panvk.c`）。前端结构定义在后端表的"绘制"一节，换算把它们换成 PanVK 一侧收的 Vulkan 结构：
+前端不调 PanVK 一侧的函数：渲染通道的三项经设备后端表的"绘制"一节转接（后端表的这一节在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` 的 `struct d3d12_cmd_backend`，换算在 `src/panfrost/d3d12/d3d12_draw_panvk.c`，原型与表项在 `d3d12_device_panvk.c`）。前端结构定义在 `d3d12_draw_types.h`（后端表"绘制"一节用它们，设备头 `d3d12_device.h` 包含它），换算把它们换成 PanVK 一侧收的 Vulkan 结构：
 
 - `cmd_begin_rendering`：渲染参数换 `VkRenderingInfo`。`struct d3d12_draw_render_params` 按槽位带 8 个颜色附件（视图、加载方式 `D3D12_DRAW_LOAD_OP_*`、清除值）、深度模板视图与两面各一份"挂不挂、只读标志、加载方式与清除值"（`struct d3d12_draw_ds_face`）、渲染区域、层数与视图掩码。视图掩码非 0 时写进 `VkRenderingInfo.viewMask`，层数由掩码决定。换算规则：深度与模板两面各以自己的挂载标志为条件换成一个附件，视图非空而挂载标志为假的一面不进 `VkRenderingInfo`（前端按深度模板格式的平面交，格式没有的面不挂）；颜色附件的布局一律 `VK_IMAGE_LAYOUT_GENERAL`；只读的 DSV 面按两面的只读标志换只读布局（两面都挂着且都只读用深度模板只读布局，只有深度一面只读用深度只读布局，模板一面单独只读没有对应的取值，仍用 GENERAL `[推断：PanVK 不按布局做转换，布局只供运行时的有效性核对]`）；存储方式不经参数交，换算写定 `STORE`——D3D12 前端推断的通道存储一律 STORE，并入的清除只改加载方式（`LOAD_OP_CLEAR` 并带清除值），存储不变；加载方式的常量取值与 `VkAttachmentLoadOp` 相等，由 `d3d12_draw_panvk.c` 的编译期断言核对。换算的附件数组放栈上（颜色至多 8 项，深度与模板各一项，PanVK 一侧在调用内经分发表复制）。
 - `cmd_end_rendering`、`cmd_clear_attachments`：后者把清除的附件换 `VkClearAttachment`（aspect 位沿用纹理一节的 `D3D12_IMAGE_ASPECT_*`，与 `VkImageAspectFlags` 相等）、矩形换 `VkClearRect`。附件与矩形的条数由调用方给出，没有换算处的上限，换算的数组在堆上分配；分配失败回 `E_OUTOFMEMORY` 并写一行原因。

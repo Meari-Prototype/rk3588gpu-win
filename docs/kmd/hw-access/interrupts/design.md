@@ -16,12 +16,12 @@ WDDM 只给驱动两个回调：`DxgkDdiInterruptRoutine` 与 `DxgkDdiDpcRoutine
 
 顺序固定，四步：
 
-1. 先给显示分支一次机会：`RkgDispIsr` 在 `HwOn` 判断之前执行，因为 VOP2 与 GPU 不在同一个电源域。这一段归[垂直同步中断](../../../display/scanout/vsync/README.md)，本模块只让它排在前面。显示分支之后、`HwOn` 判断之前还有一行视频的两个分支（vdec0 与它的 IOMMU）：`RkgVidIsr` 与显示分支在同一位置认领，"视频在运行"为假时立即返回 `FALSE`、不读视频寄存器，见[中断分派的设计](../../../video/platform/interrupts/design.md)。
-2. `HwOn` 为假时不读任何 GPU 寄存器，只计数并返回 `FALSE`。显示或视频的任一分支已认领时返回 `TRUE`，不按 GPU 中断记账。
+1. 在 `HwOn` 判断之前，按回调表 `RKG_IRQ_SINKS.Domain[]` 的次序（显示、视频）让两个域认领，每个域都调、不短路（见[回调上层的表](#回调上层的表)）。显示（`RkgDispIsr`）排第一，因为 VOP2 与 GPU 不在同一个电源域；这一段归[垂直同步中断](../../../display/scanout/vsync/README.md)，本模块只让它排在前面。视频（`RkgVidIsrAll`，按 `driver/video_hw.c` 的次序表 `RkgVidIsrOrder` 依次调各视频单元的分支）排第二：视频与 GPU 也不在同一个电源域，各单元"在运行"为假时立即返回 `FALSE`、不读自己的寄存器，见[中断分派的设计](../../../video/platform/interrupts/design.md)。
+2. `HwOn` 为假时不读任何 GPU 寄存器，只计数并返回 `FALSE`。显示或视频的任一域已认领时返回 `TRUE`，不按 GPU 中断记账。
 3. 逐路读 `INT_STAT`。非 0 就写 `INT_CLEAR = 该值` 撤掉电平线，再用原子操作并进 `Pending`、加 `IsrCount`、记 `LastStat` 与 `LastIsrTime`。
-4. 三路全 0 时，显示或视频的任一分支已认领就返回 `TRUE`，都没有认领才计 `NotOurs` 并返回 `FALSE`；三路有位时调用 `DxgkCbQueueDpc` 后返回 `TRUE`。
+4. 三路全 0 时，显示或视频的任一域已认领就返回 `TRUE`，都没有认领才计 `NotOurs` 并返回 `FALSE`；三路有位时调用 `DxgkCbQueueDpc` 后返回 `TRUE`。
 
-第 2 步与第 4 步用同一个量判断"显示或视频已认领"：各分支的返回值在调用完之后合成一个布尔量，两处都读它。新增分支只改合成的那一行。
+第 2 步与第 4 步用同一个量判断"显示或视频已认领"：两个域的返回值在都调用完之后合成一个布尔量，两处都读它。新增与 GPU 不同电源域的域只改 `driver/device.c` 的表（与 `RKG_IRQ_SINK_COUNT`），新增视频单元只改 `driver/video_hw.c` 的次序表与该单元的描述，ISR 不动。
 
 要点：
 
@@ -35,17 +35,17 @@ WDDM 只给驱动两个回调：`DxgkDdiInterruptRoutine` 与 `DxgkDdiDpcRoutine
 `RkgDxgkDpcRoutine` 在 `DISPATCH` 执行。
 
 1. 三路各用 `InterlockedExchange(&Pending, 0)` 取位，取到的位并进 `Seen`。取位不进同步例程，与 ISR 靠原子操作配合。
-2. 有位的路依次执行 `GpuIrqDpcLine`。
+2. 有位的路依次执行 `GpuIrqDpcLine`：先经回调表的 `EngineLine` 转发引擎，job 路的 `GLB_IDLE` 应答经回调表的 `GlbEvents`。
 3. 有任何位就调用 `KeSetEvent(&Dev->IrqEvent)`，唤醒 `GpuWaitIrq` 的等待者。
-4. 显示源待报的垂直同步并入同一个 DPC，归[垂直同步中断](../../../display/scanout/vsync/README.md)。
+4. 按回调表 `Domain[]` 的次序（与 ISR 同序）调两个域的 `Dpc`：显示源待报的垂直同步并入同一个 DPC，归[垂直同步中断](../../../display/scanout/vsync/README.md)；视频的作业判定与各单元的 DPC（`RkgVidDpcAll`）见[中断分派的设计](../../../video/platform/interrupts/design.md)。
 5. 最后无条件调用 `DxgkCbNotifyDpc`，本次没有位也调用。
 
 每路的处理：
 
 | 路 | 动作 |
 |---|---|
-| 全部 | 先由 `RkgEngineOnIrq` 把事件转给调度线程；引擎不在 `OFF` 时日志限速 |
-| job | `GLOBAL_IF` 位交 `GpuIfaceGlbEvents` 应答 `GLB_IDLE`；其余位在引擎不接受时记一行 |
+| 全部 | 先由回调表的 `EngineLine`（`RkgEngineOnIrq`）把事件转给调度线程，在 `HwRundown` 之外；引擎不在 `OFF` 时日志限速 |
+| job | `GLOBAL_IF` 位交回调表的 `GlbEvents`（`GpuIfaceGlbEvents`）应答 `GLB_IDLE`，在 `HwRundown` 之内；其余位在引擎不接受时记一行 |
 | mmu | 低 16 位的每个 AS 故障位读 `AS_FAULTSTATUS`、`AS_FAULTADDRESS`、`AS_FAULTEXTRA` 并解码 |
 | gpu | `GPU_FAULT` 读状态与地址；`PROTM_FAULT` 只记一行 |
 
@@ -54,6 +54,25 @@ WDDM 只给驱动两个回调：`DxgkDdiInterruptRoutine` 与 `DxgkDdiDpcRoutine
 - 日志限速：引擎不在 `OFF` 时，三路合计每秒最多 16 行 `irq` 日志，多出的只计数，下一秒补一行省略数。窗口用 `Interlocked` 切换，竞态最多多放或少放一两行。
 - 访问寄存器前后持 `HwRundown`。无法获得时说明拆除已经开始，这一段跳过。
 - mmu 路的位含义与后续处理归[进程地址空间](../../memory/process-vm/README.md)，本模块只解码并打印。
+
+## 回调上层的表
+
+`driver/hw.c` 回调上层只经一张表 `RKG_IRQ_SINKS`（`driver/irq_sink.h`），不点名调用显示、视频、调度、固件接口与 vop_mmu 的函数，`hw.c` 因此不进驱动的调用大环。`driver/device.c` 的 `AddDevice` 经 `GpuIrqInitLines` 登记一份静态常量表 `kRkgIrqSinks`，存进 `Dev->IrqSinks`。写法照运行时电源的执行端登记表 `RKG_RTPM_SINKS`。
+
+| 项 | 指向 | 谁在什么位置调 | IRQL |
+|---|---|---|---|
+| `Domain[0]`（`disp`）的 `Isr`、`Dpc` | `driver/dispout_irq.c` 的 `RkgDispIsr`、`RkgDispDpc` | ISR 第 1 步排第一；DPC 第 4 步排第一 | `DIRQL`；`DISPATCH` |
+| `Domain[1]`（`vid`）的 `Isr`、`Dpc` | `driver/video_hw.c` 的 `RkgVidIsrAll`、`RkgVidDpcAll` | ISR 第 1 步排第二；DPC 第 4 步排第二 | `DIRQL`；`DISPATCH` |
+| `EngineLine` | `driver/engine.c` 的 `RkgEngineOnIrq` | `GpuIrqDpcLine` 开头，`HwRundown` 之外 | `DISPATCH` |
+| `GlbEvents` | `driver/iface.c` 的 `GpuIfaceGlbEvents` | `GpuIrqDpcLine` 的 job 路有 `GLOBAL_IF` 位时，`HwRundown` 之内 | ≤ `DISPATCH` |
+| `GlbStop` | `driver/iface.c` 的 `GpuIfaceStop` | `GpuEnterBroken`，在 `HwState` 记 `BROKEN` 之前 | ≤ `DISPATCH` |
+| `GpuPowerNote` | `driver/vopmmu.c` 的 `RkgVopMmuNoteGpuPower` | `GpuPowerSeqOff` 在电源域还开着时（`0`）、`GpuPowerSeqOn` 在总线接回之后（`1`），诊断只读 | 同上下电序列 |
+
+- `Domain[]` 的次序就是 ISR 认领与 DPC 处理的次序。ISR 每个域都调、不短路（各自清自己的电平源），返回值合成一个量。
+- 登记时机：`AddDevice` 里早于 `RkgEngineInit` 与把设备上下文交给 dxgkrnl（`*MiniportDeviceContext = Dev`），之后在设备生命期内不变。ISR 在 `DIRQL` 无锁读表；`hw.c` 不判表指针为空，与 `RtpmHub.Sinks` 一样由 `AddDevice` 保证。
+- `GlbStop` 与 `GpuPowerNote` 不是中断，但同属"`hw.c` 回调上层"（`GpuEnterBroken` 与上下电序列都在 `hw.c`），一并进表。
+- 新增与 GPU 不同电源域的域：`RKG_IRQ_SINK_COUNT` 加一，在 `device.c` 的表里按优先级插一项，ISR 与 DPC 不动。
+- 不按域在各自初始化时登记：ISR 在 `DIRQL` 无锁读表；表里每个入口本来就能在域没起来时安全返回（显示没有上下文时返回 `FALSE`，视频不在运行的单元不读窗口，引擎 `OFF` 时 `RkgEngineOnIrq` 什么都不做，`GpuIfaceGlbEvents` 看 `IfaceReady`，vop_mmu 没有窗口时只写 `not read`），固定表与原来的点名调用逐字等价；按域登记要另做发布与撤回的同步，中断路径的回归面大。
 
 ## 等待
 
@@ -121,7 +140,7 @@ WDDM 只给驱动两个回调：`DxgkDdiInterruptRoutine` 与 `DxgkDdiDpcRoutine
   - mmu 路取 `AsLock`：引擎运行时调度线程在 `HwGate` 共享加 `AsLock` 下经 `RkgMmuIrqSet` 先读后写 MMU 屏蔽里用户 AS 的位。
   - gpu 路取 `Dev->FlushLock`：软复位 `GpuGpuReset` 在这把锁下改写 GPU 屏蔽；别的清缓存也持它，并在进锁时按屏蔽里有没有清缓存完成位选择等中断还是轮询 `RAWSTAT`。gpu 路的加位、清缓存、去位在同一次持 `HwGate` 共享加 `FlushLock` 里做，等待上限是清缓存的 100 ms（`GPU_TIMEOUT_FLUSH_MS`），与用户 AS 路径持 `HwGate` 共享清缓存相同。
   - job 路不取内层锁：JOB 屏蔽的写入方都持 `CtlLock` 或 `HwGate` 独占，IRQ_TEST 持 `CtlLock` 与 `HwGate` 共享时它们进不来。
-- 锁序：`CtlLock` → `HwGate` → `AsLock` 或 `FlushLock`，与引擎的锁序（`driver/group.c` 文件头）和 Escape 的硬件计数器采样（`CtlLock` → `HwGate`）一致。job 与 mmu 两路的锁不跨中断等待：加位与去位各取一次，中间等 ISR 时不持锁。
+- 锁序：`CtlLock` → `HwGate` → `AsLock` 或 `FlushLock`，与引擎的锁序（全序见 `driver/wddmif.h` 第 10 节）和 Escape 的硬件计数器采样（`CtlLock` → `HwGate`）一致。job 与 mmu 两路的锁不跨中断等待：加位与去位各取一次，中间等 ISR 时不持锁。
 - 加位时以等待 0 取 `HwGate` 共享，取不到就拒绝、不改屏蔽，不等复位做完；去位时等待取得，这一位不会留在屏蔽里。持独占的路径要么同时持 `CtlLock`（引擎停止、挂起与恢复、调度线程的复位，IRQ_TEST 持锁期间它们进不来），要么是不取 `CtlLock`、在一个调用内放门的单引擎复位，等待有界。加位时取不到 `HwGate` 共享，原因只会是单引擎复位。整卡 TDR 的 `ResetFromTimeout` 同样不取 `CtlLock`，但它按第三级同步调用，IRQ_TEST 是第二级 Escape（带 `HardwareAccess`），两级都保证驱动里只有调用它的这一个线程，两者不会同时运行 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-third-level.md:15、28-30]` `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-second-level.md:15、19、29]`。
 - 引擎对象不存在时不取 `HwGate` 与 `AsLock`；引擎 `OFF` 时同样取：`HwGate` 与 `AsLock` 在 `AddDevice` 建引擎上下文时初始化，`RemoveDevice` 才释放。
 
@@ -146,12 +165,13 @@ WDDM 只给驱动两个回调：`DxgkDdiInterruptRoutine` 与 `DxgkDdiDpcRoutine
 | AS0 停用 `GpuMmuSuspend` | mmu | `CtlLock` |
 
 - `RestartFromTimeout` 是唯一不持驱动锁的写入方。它与 IRQ_TEST 不会同时运行：它按 WDDM 第三级同步调用，IRQ_TEST 是第二级的 Escape（带 `HardwareAccess`），两级都保证驱动里只有调用它的这一个线程 [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-third-level.md:13-15、30] [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/threading-and-synchronization-second-level.md:13-19、29]。
-- `AddDevice` 的 `GpuIrqInitLines` 把三份 `Info.Mask` 置 0，此时还没有别的线程。
+- `AddDevice` 的 `GpuIrqInitLines` 把三份 `Info.Mask` 置 0 并登记回调表，此时还没有别的线程。
 
 ## 依赖
 
 - 依赖[上电与时钟](../power-clock/README.md)：只有 `HwOn` 为真时才读 GPU 寄存器；上电完成之前中断不可用，等待只能轮询。
-- 依赖引擎上下文：`RkgEngineOnIrq` 需要引擎已经建立，引擎在 `OFF` 时只返回"没有接受"。
+- 依赖引擎上下文：回调表的 `EngineLine`（`RkgEngineOnIrq`）需要引擎已经建立，引擎在 `OFF` 时只返回"没有接受"。
+- 依赖 `driver/device.c` 的 `AddDevice` 登记回调表（见[回调上层的表](#回调上层的表)）。
 
 ## 设计选择
 

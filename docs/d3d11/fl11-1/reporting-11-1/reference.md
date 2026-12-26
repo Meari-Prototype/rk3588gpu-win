@@ -54,9 +54,9 @@
 
 | 位置 | 内容 |
 |---|---|
-| `UmdPolicy.h` | `PipelineSupportCaps`、`Extract3DPipelineLevel`、`Fl3DPipelineLevelName`、`Fl11SwitchIsOn` |
+| `common/UmdPolicy.h` | `PipelineSupportCaps`、`Extract3DPipelineLevel`、`Fl3DPipelineLevelName`、`Fl11SwitchIsOn` |
 | `Adapter.cpp` | `GetCaps` 的类型 130 与 129 分支、预核说明行 |
-| `X3Smoke.cpp` | `d3d10umd_fl11_enabled` 与开关行 |
+| `common/X3Smoke.cpp` | `d3d10umd_fl11_enabled` 与开关行 |
 | `Device.cpp` | `CreateDevice` 的等级取出、接口行与等级行 |
 
 以上路径相对 mesa 源码根目录的 `src/gallium/frontends/d3d10umd/`。

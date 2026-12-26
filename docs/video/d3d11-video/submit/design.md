@@ -17,7 +17,7 @@ pipe_screen、pipe_context、pipe_resource 三种对象，而提交与同步要�
 
 ## 公共层
 
-与 D3D 无关的解码一侧收在 `src/rockchip/vcore/vcore_decode.h`、`vcore_decode.cpp`（静态库
+与 D3D 无关的解码一侧收在 `src/rockchip/vcore/vcore_decode.h`、`vcore_decode.cpp` 与按格式分开的结束帧 `vcore_decode_<格式>.cpp`（静态库
 `rkvcore`），提交与视频处理绘制一侧收在 `VideoCore.h`、`VideoCore.cpp`（`d3d10umd` 目录），
 `VIDEO_STATE` 的信封与解析、能力查询的汇总行在 `src/rockchip/vcore/vcore_state.h`（`VideoCore.h`
 包含它）。D3D11 的视频接口与 D3D9 的 DXVA2 解码共用同一份实现：
@@ -50,9 +50,11 @@ C 层直接给出格式串，因此输出与本层一致。设备丢失的上报
 走（`lost_ctx`），调用方没有给上报口时 C 层什么都不做，与回调内判"已上报"同一口径。
 作业槽环的记账（`JobSlotCommit` 与它失败时那一行）是 C++ 的 `JobSlotRing`，留在
 `VideoCore.cpp`：C 层的提交入口回出本帧的栅栏值，调用方先记作业槽、回出结果，次序与
-本层一致。前端的 C++ 文件不包含 kmod 的头（要 WDK 的 `D3DKMT` 类型），`VideoKmod.h` 里
-是 C 层两个结构（节点上下文 `vd_node_ctx`、回调表 `vd_core_log`）的等大小镜像，字段
-偏移由 `static_assert` 锁住。
+本层一致。前端的 C++ 文件直接包含 kmod 的轻头（`VideoKmod.h` 只做包含：`pan_wddm_fence.h`、
+`pan_wddm_kmod_video.h`、`pan_wddm_kmod_video_core.h` 与 panfrost 的 `pan_wddm_video.h`，都只含
+标准头与契约头，带 `extern "C"` 守卫），与 C 层共用节点上下文 `pan_wddm_kmod_video_core_ctx`、
+回调表 `pan_wddm_kmod_video_core_log` 等同一份类型与原型；公共层的 `VideoNodeCtx` 与
+`pan_wddm_kmod_video_core_ctx` 的字段偏移由 `static_assert` 锁住，栅栏按 `struct pan_wddm_fence` 传。
 
 入参只取 `pipe_screen`、`pipe_context`、`pipe_resource`、kmod 设备、视频节点上下文
 （`VideoNodeCtx`，含命令缓冲与监视栅栏）与 kmod 栅栏。D3D 一侧的类型留在调用方：
@@ -95,7 +97,7 @@ C 层直接给出格式串，因此输出与本层一致。设备丢失的上报
 - 亮度地址：给解码单元的亮度地址等于表面基址加「层距 × 层号」，再加层内偏移。NV12 的
   层内偏移是亮度平面的偏移；P010 是紧凑亮度的偏移（解码单元写紧凑区，见
   [10 位输出](../ten-bit/README.md)）。偏移取 `VideoB10State.h` 的 `b10DecodeTarget`，层距
-  取 `VideoFormat.h` 的布局。结束帧用这个地址填当前帧的表面项；输出视图或资源销毁时按
+  取 `VideoFormatLayout.h` 的布局。结束帧用这个地址填当前帧的表面项；输出视图或资源销毁时按
   同一个地址清表面号表的项。
 - 作业槽：写码流要用作业槽的码流块，因此槽在开始帧定下。选槽前按视频栅栏的当前值回收
   已完成的槽；四槽都忙时 CPU 等最早完成的那一槽，等到了再回收。等待经公共层的
@@ -182,7 +184,7 @@ DDI 文档：它既没有返回码，也不列出可经 `pfnSetErrorCb` 交回�
 `VideoCoreFrameIn`（作业槽、帧序号、本帧四类缓冲的落点与记账、片数上限）与一份 `VideoCoreFrameSink`（取输出目标、P010 转换、色度填充、记栅栏值、旧格式的两个拷贝回调与设备丢失的上报口）。D3D9 的 DXVA2
 解码走同一个入口，各条骨架与日志行只有一份。公共层要用的 gallium 与 kmod 入口不在这里
 每帧交，而是建解码器时定下的接点表 `VideoCoreOps`（与解码器对象一起存，表在
-`src/gallium/frontends/d3d10umd/VideoCoreDecodeOps.cpp` 一份，D3D11 与 D3D9 共用）：
+`src/gallium/frontends/d3d10umd/video/VideoCoreDecodeOps.cpp` 一份，D3D11 与 D3D9 共用）：
 建块与放块、CPU 映射与解映射、读栅栏、CPU 等栅栏、两向等待、写表提交、两个节点之间的
 接力、写一行与限频。`VideoCoreFrameSink` 里与 D3D 对象有关的部分每帧交一次：
 
@@ -615,8 +617,8 @@ video: EndFrame slice[0] at 0+512 -> 0+444 chopping=0
 
 ## panfrost 侧的取数入口
 
-入口在 `drivers/panfrost/pan_wddm_video.c` 与 `pan_wddm_video.h`，前端在 `Video.h` 声明、
-经 `/alternatename` 弱链接。返回口径与上下文同步口 `panfrost_wddm_context_sync` 一致：
+入口在 `drivers/panfrost/pan_wddm_video.c` 与 `pan_wddm_video.h`，前端经 `VideoKmod.h` 包含 `pan_wddm_video.h`、
+直接链接（panfrost 档缺了真入口就链接失败）。返回口径与上下文同步口 `panfrost_wddm_context_sync` 一致：
 指针型取不到回 NULL，整型回 `-ENOSYS` 或 `-EINVAL`，失败时出参一律清零。三处各取一类
 值，逐条写清从屏、从资源、从上下文取的理由与返回内容。
 
@@ -652,6 +654,7 @@ pipe_context 内的 panfrost_context 里，前端够不到。非 CSF 架构、�
 ## 纯软件构建下的空实现
 
 三个入口只在 panfrost 构建里有实现。纯软件构建（panfrost 没编入、前端静态库照样链进
-DLL）经 `/alternatename` 落到 `VideoFuncs.cpp` 的空实现，分别回 NULL 或 `-ENOSYS`，写法
-照共享表面同步口 `d3d10umd_no_wddm_context_sync`。软件屏建设备时既不交出子对象入口、
-也不建视频设备，这三个取数入口没有调用者，空实现只保证链接通过。
+DLL）由 meson 把前端的 `PanfrostStubs.c` 编进去，其中以真入口的名字写的空实现分别回 NULL
+或 `-ENOSYS`（包含 `pan_wddm_video.h` 核对签名），与共享表面同步口
+`panfrost_wddm_context_sync` 的空实现同在一个文件。panfrost 档不编这个文件。软件屏建设备时
+既不交出子对象入口、也不建视频设备，这三个取数入口没有调用者，空实现只保证链接通过。

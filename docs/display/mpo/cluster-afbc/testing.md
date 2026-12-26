@@ -2,7 +2,7 @@
 
 ## 单元测试
 
-- 组名 `DSP-MPO-AFBC cluster`，在 `test/hosttest_mpo.c`，随 `test/run-disp.ps1` 的 `hosttest_mpo` 一支编译运行（`TestMpoCluster`）。
+- 组名 `DSP-MPO-AFBC cluster`，在 `test/disp/mpo_cluster.c`，随 `test/run-disp.ps1` 的 `hosttest_mpo` 一支编译运行（`TestMpoCluster`）。
 - 覆盖：
   - CLUSTER1、CLUSTER2、CLUSTER3 各按 1920×1080、行距 7680 打开一次，13 笔写清单逐笔核对偏移、掩码与值，含
     `CLUSTER_CTRL` 的总线位（CLUSTER1 为 0，CLUSTER2、CLUSTER3 为 1）、`WIN_TRANSFORM_OFFSET` = 0 与 `AFBCD_CTRL`
@@ -165,7 +165,7 @@ AFBC 写表本身在 `dispout_mpo_calc.c`，`hosttest_disp` 不链它：单测�
   CLUSTER0 上放行。10 位 AFBC 只在 Cluster 窗口上扫；两个口的桌面/叠加窗口记录不含 CLUSTER0，`DSP-MPO-AFBC` 的集合仍是
   CLUSTER1～3（`DSP-MPO-AFBC` 的 CLUSTER0 一条断言这一点）。
 
-`test/hosttest_mpo.c` 另有两处锁住写表本身的 `WIN_CTRL1` 一笔：
+`test/disp/mpo_cluster.c` 另有两处锁住写表本身的 `WIN_CTRL1` 一笔：
 
 - `DSP-MPO-AFBC cluster`（`TestMpoCluster`）：线性表 1:1 时掩码 `0x3000F000`、值 0；CLUSTER1 2560×1440 缩到 720×404 隔 1 行取时掩码
   `0x3000F000`、值 `0x1000A000`；同一窗口不隔行取时掩码不变、bit28/29 写 0。

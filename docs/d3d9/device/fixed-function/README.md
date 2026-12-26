@@ -2,14 +2,14 @@
 id: D9-DEV-FF
 title: 固定功能
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ShaderScan.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ShaderTranslate.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NonLegacyMath.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ShaderScan_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NonLegacyMath_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderScan.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderTranslate.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NonLegacyMath.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderScan_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NonLegacyMath_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable_test.cpp
 ---
 # 固定功能
 
@@ -153,9 +153,9 @@ D3D10/11 前端经同一个回调传输收回，栅栏值同样在 `S_OK` 时被
 
 | 测什么 | 在哪 | 怎么运行 |
 |---|---|---|
-| `$FF` 注释识别、版本解析、首个不支持的操作码、字节码哈希；电脑上截下的两份运行时实发着色器（聚光灯 vs_2_0、漫反射直通 ps_2_0）；开发板实收的 16 个 `$FF` 着色器按日志原文的前 16 个令牌核类型、版本与 `$FF` 识别，两份电脑样本的整段哈希、令牌数与前 16 个令牌对照板上收到的同一着色器 | `src/gallium/frontends/d3d10umd/D3D9ShaderScan_test.cpp` | mesa 单测（x64 主机档），登记在 `src/panfrost/lib/kmod/meson.build` |
-| 翻译器的 `rcp`、`pow` 钳位；按运行时聚光灯着色器逐条复算探针 `-ff2` 的聚光灯（期望 0x0000ff00）与多光源（期望 0x00ffffff）两相、Falloff 2 的锥内与锥外，与 D3D9 光照公式比对；IEEE 规则复算得到 NaN、读回 0x00000000 | `src/gallium/frontends/d3d10umd/D3D9NonLegacyMath_test.cpp` | 同上 |
-| 运行时回调诊断包装的槽号（GPU 等待 33、GPU 信号 34、建分页队列 35、提交 45，锚点 `pfnLogUMDMarkerCb` 28）与两个参数结构镜像的 x64 偏移、32 位总长 | `src/gallium/frontends/d3d10umd/D3D9FuncTable_test.cpp` 第 6 组 | 同上 |
+| `$FF` 注释识别、版本解析、首个不支持的操作码、字节码哈希；电脑上截下的两份运行时实发着色器（聚光灯 vs_2_0、漫反射直通 ps_2_0）；开发板实收的 16 个 `$FF` 着色器按日志原文的前 16 个令牌核类型、版本与 `$FF` 识别，两份电脑样本的整段哈希、令牌数与前 16 个令牌对照板上收到的同一着色器 | `src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderScan_test.cpp` | mesa 单测（x64 主机档），登记在 `src/panfrost/lib/kmod/meson.build` |
+| 翻译器的 `rcp`、`pow` 钳位；按运行时聚光灯着色器逐条复算探针 `-ff2` 的聚光灯（期望 0x0000ff00）与多光源（期望 0x00ffffff）两相、Falloff 2 的锥内与锥外，与 D3D9 光照公式比对；IEEE 规则复算得到 NaN、读回 0x00000000 | `src/gallium/frontends/d3d10umd/d3d9/D3D9NonLegacyMath_test.cpp` | 同上 |
+| 运行时回调诊断包装的槽号（GPU 等待 33、GPU 信号 34、建分页队列 35、提交 45，锚点 `pfnLogUMDMarkerCb` 28）与两个参数结构镜像的 x64 偏移、32 位总长 | `src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable_test.cpp` 第 6 组 | 同上 |
 | 收回回调的槽号（48、52）、参数结构镜像的 x64 偏移与 32 位总长和栅栏偏移；栅栏值修正：开发板实测的 `S_OK` 带 45547712 清 0，`E_PENDING` 原样保留，失败码清 0 | 同上，第 7 组 | 同上 |
 
 ## 依赖的原因

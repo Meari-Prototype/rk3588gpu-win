@@ -28,7 +28,7 @@ pwsh -NoProfile -File test\run-core.ps1
 6. 窗口号 0（未知）：按非 Cluster 降级。
 7. 原有的 8 位用例一条不删：宽、高、行距、格式各差一点，旋转，记录未填，入参为空。
 
-### `DSP-MPO-CHECK check`（`test/hosttest_mpo.c`）
+### `DSP-MPO-CHECK check`（`test/disp/mpo_check.c`）
 
 第 3 版核对的 10 位与 AFBC 平面用例（`TestMpoCheck`）：
 

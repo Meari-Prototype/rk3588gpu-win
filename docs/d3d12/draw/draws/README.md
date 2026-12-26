@@ -5,6 +5,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_cmd_shader.c
   - mesa:src/panfrost/d3d12/d3d12_draw_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
@@ -13,6 +14,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_va_map.h
   - mesa:src/panfrost/d3d12/d3d12_cmd_list.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_device_panvk.c
 ---
 # 绘制与输入装配

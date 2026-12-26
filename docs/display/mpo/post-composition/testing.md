@@ -11,7 +11,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 ```
 
 结果须为 `SELFTEST-DISP: PASS`，`hosttest_mpo` 是 0 FAIL。
-本模块的用例是 `hosttest_mpo` 里的两组（`test/hosttest_mpo.c`，被测函数都在 `driver/dispout_mpo_calc.c`）：
+本模块的用例是 `hosttest_mpo` 里的两组（`test/disp/mpo_check.c`，被测函数都在 `driver/dispout_mpo_calc.c`）：
 
 - `DSP-MPO-PSCL post composition switch`（`TestMpoPostCompSwitch`），共 18 条，被测函数是 `RkgDispCalcMpoPostCompSwitch`。
 - `DSP-MPO-PSCL post composition fold`（`TestMpoPostCompFold`），共 70 条，被测函数是 `RkgDispCalcMpoPostCompJudge`、

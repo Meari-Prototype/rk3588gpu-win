@@ -2,6 +2,7 @@
 # HRX-CAP-AVS-DRV 的资源解析（hdmirx\hrx_calc.h 的 HrxParseResources 与自映射块表 HrxBlockDesc）；
 # 快照解码、步骤表执行器、EDID 生成、5V 去抖等纯函数进入 hrx_calc.h / hrx_edid.h 后加进本文件。
 # EDID 那一组另编译 driver\dispout_edid.c（只编译、不修改），用 RkgDispEdidParseEx 解析生成的 EDID。
+# 源文件是 test\hosttest_hrx.c（检查骨架、共用夹具与 main）加 test\hrx\ 下全部 test_*.c（各组用例，共用声明在 test\hrx\hosttest_hrx.h），按文件名取，新加一组不用改本脚本。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
 # 文档：HRX-CAP
@@ -37,7 +38,9 @@ $null = Import-VcVars64 -CacheDir (Join-Path $PSScriptRoot 'out\vcvars')
 # 纯函数都在 hdmirx\ 的头文件里；格式转换 hrx_conv.c 与 hrx_conv_neon.c（在 HRX_HOSTTEST 下经
 # 同语义内联兼容头编译同一份 NEON 源码）一并编译；EDID 的核对另编译 driver\dispout_edid.c 与它调用的
 # driver\dispout_s3d_calc.c（不修改它们）。
-$srcs = @('test\hosttest_hrx.c', 'hdmirx\hrx_conv.c', 'hdmirx\hrx_conv_neon.c', 'driver\dispout_edid.c', 'driver\dispout_s3d_calc.c') | ForEach-Object { Join-Path $root $_ }
+$srcs = @('test\hosttest_hrx.c') + @(Get-ChildItem -LiteralPath (Join-Path $root 'test\hrx') -Filter 'test_*.c' -File |
+  Sort-Object Name | ForEach-Object { "test\hrx\$($_.Name)" }) +
+  @('hdmirx\hrx_conv.c', 'hdmirx\hrx_conv_neon.c', 'driver\dispout_edid.c', 'driver\dispout_s3d_calc.c') | ForEach-Object { Join-Path $root $_ }
 $clArgs = @('/nologo', '/W4', '/WX', '/utf-8', '/O2', '/Zi', '/D_CRT_SECURE_NO_WARNINGS', '/DHRX_HOSTTEST',
   "/I$root\hdmirx", "/I$root\driver", "/Fe$bin\hosttest_hrx.exe", "/Fo$bin\", "/Fd$bin\hosttest_hrx.pdb") + $srcs
 $clOut = Invoke-HostCl $clArgs

@@ -6,7 +6,7 @@
 
 屏障的纯逻辑在电脑上单测。带设备的入口要 panfrost 上下文与运行时，由开发板测试验证。
 
-- 组名：`D3D-RES-SHR`（文件 `src/gallium/frontends/d3d10umd/SharedSync_test.cpp`，目标 `d3d10umd_shared_sync_test`，suite `panfrost`，注册在 `src/panfrost/lib/kmod/meson.build`）。
+- 组名：`D3D-RES-SHR`（文件 `src/gallium/frontends/d3d10umd/common/SharedSync_test.cpp`，目标 `d3d10umd_shared_sync_test`，suite `panfrost`，注册在 `src/panfrost/lib/kmod/meson.build`）。
 - 命令：`pwsh -File mesa\build.ps1 -Arch x64 -Test`。明细在 `mesa/build/x64/meson-logs/testlog.txt`。
 - 屏障本身（排信号包再 CPU 等）的单测在 kmod 的 `pan_wddm_kmod_paging_test.c` 第 11b 组，用假回调传输。
 
@@ -24,8 +24,10 @@
 | 9a | 假 KMT 队列：每 0.5 ms 交一批、每批 2 ms（任何时刻 3～4 批在途），每 1 ms 轮询一次、共 200 次，按改前的纪律每次轮询排一个新包 | 200 次轮询排 200 个包、一次也不放行——活锁原样复现（这一组会随代码一起改掉，留着当对照） |
 | 9b | 同一队列，按改后的纪律走 `NowaitPoll` / `NowaitIssued` / `NowaitReused` / `NowaitPassed` | 3 次轮询内放行（第一次排的包，在途 4 批约 2 ms 后到点）；包数 ≤ 4 且小于轮询次数；`submits` 等于包数、`reuses` ≥ 1、`passed` = 1、`pending` 为假 |
 | 9c | 队列在 200 ms 内一直不到底（一批 100 ms） | 一次也不放行（这份资源确实还在被 GPU 用）；包数以 32 ms 的重排窗口为界（≤ 8，改前是 200）；`reuses` = 轮询次数 − 包数 |
+| 10 | 两台设备各持一份 `NowaitBarrier`（`Device::nowait`，函数 `TestNowaitTwoDevicesIndependent`）：A 排包（提交点 100、完成点 96）→ B 排包（10、6）→ A 查询（完成点 97）→ B 查询（完成点 10）；对照组让两台共用一份（改前 8 槽表满或抢槽的样子）；另有地址复用（旧设备留下未到点的包后整块清零）与两份 `SyncStats` | 各一份时 A 判复用、B 判到点，各自的 `pending`、提交点与计数只随自己的调用变；共用一份时 A 按 B 的提交点误判到点、B 的 `pending` 被清掉（对照，留着说明为什么要每设备一份）；清零后按"没有未到点的包"排新包；两份累计互不影响 |
 
 - 改动前的对照：同一份 `SharedSync_test.cpp` 在加 `NowaitBarrier` 之前跑第 9 组，末行是 `d3d10umd_shared_sync_test: FAIL (1 checks failed)`，失败点是 `main` 里那组占位断言；改后 `d3d10umd_shared_sync_test: PASS (0 checks failed)`。
+- 第 10 组的反证：把 10a 的两份状态改成共用一份（`NowaitBarrier &dev_b = dev_a;`，即改前表满或抢槽时的样子）再跑，末行是 `d3d10umd_shared_sync_test: FAIL (7 checks failed)`，失败点全在 10a（B 排包后 A 的包被改写、A 按 B 的提交点判到点等）；还原后 `PASS (0 checks failed)`。
 - 同进程共享分配句柄的引用与归属（`SharedDesc.h` 的 `OwnHandles`、`OwnOfOpen`、`OwnReleaseOf`）在 `SharedDesc_test.cpp` 的"同进程共享分配句柄"一组：开发板实测的两个句柄（创建方 0x80000540、打开方 0x40001a80）分别走空表、创建方登记、创建方 + 打开自己建（创建方先销毁 → `OWN_RELEASE_DISOWN`，打开来的那份 → `OWN_RELEASE_BORROWED`）、反向次序（打开方先销毁 → 创建方仍 `OWN_RELEASE_OWNED`）、跨进程只打开来、句柄 0、多放的引用、表满 32 槽共 8 条，单测目标 `d3d10umd_shared_desc_test`（同 suite）。改动前那一组编不过（`error: unknown type name 'OwnHandles'`），改后 `d3d10umd_shared_desc_test: PASS (0 checks failed)`。判据接在 `Resource.cpp` 的建 / 开 / 毁三处之后，真正的交接用假 KMT 回调在 kmod 的单测里验：`pan_wddm_kmod_bo_import_test.c` 第 11 组（目标 `pan_wddm_kmod_bo_import_test`，suite `panfrost+kmod`，`#include "pan_wddm_xport_d3dddi.c"` 的假回调表 + `libpankmod_lib` 的真实现，`pfnDeallocate2Cb` 记 `hResource` 与句柄表），两个次序都用开发板实测的句柄（创建方 0x80000540、打开方 0x40001a80）：
   - 11a 创建方先销毁：自有导入 + 本进程打开同一句柄（引用 2）→ 创建方放引用后不销毁 → `pan_wddm_kmod_dev_forget_rt_resource` 回 1 且 BO 的销毁句柄清空（交还归属）→ 最后一次放 `Deallocate2` 次数不变（只 `Unlock2`）；
   - 11b 打开方先销毁：打开的那份先放，创建方仍是最后一次放，`Deallocate2` 恰好一次且 `hResource` = 创建方的 `hRTResource`。
@@ -35,21 +37,21 @@
 
 另有两组，用同一命令、同一 suite 运行：
 
-- 共享路线的形状判定（`UmdPolicy.h` 的 `SharedAllocShapeOk`，`UmdPolicy_test.cpp` 中共享路线的形状判定一节）：三组组合逐项输入（保证可共享的 1 mip、1 层；ERS=1 的多 mip、多层与 7x4 组合、上限 15/2048 取满；不能共享的多重采样 2/4/8/16），gallium target 全表 0..8 扫描一遍（只有 2D 与 2D 数组过），mip / 层数的 0 与越界，板上 dwm 的共享面 1920x1080（1 mip、1 层）必须仍走共享路线。
+- 共享路线的形状判定（`UmdPolicy.h` 的 `SharedAllocShapeOk`，`UmdPolicyResource_test.cpp` 中共享路线的形状判定一节）：三组组合逐项输入（保证可共享的 1 mip、1 层；ERS=1 的多 mip、多层与 7x4 组合、上限 15/2048 取满；不能共享的多重采样 2/4/8/16），gallium target 全表 0..8 扫描一遍（只有 2D 与 2D 数组过），mip / 层数的 0 与越界，板上 dwm 的共享面 1920x1080（1 mip、1 层）必须仍走共享路线。
 - kmod 私有数据核对的两种口径（`pan_wddm_kmod_share_open_test` 第 13、14 组）：NT 导入档照旧拒 7 mip 与 4 层（Vulkan、OpenCL 的路，拒绝后关掉这次打开）；D3D 打开档对同批输入放行，上限恰好取满收、越界拒，板上 dwm 的 1 mip、1 层原样仍收，魔数、版本、采样数、行距非 64 B 倍数、非线性、长度不足逐项拒。
 
 另有一组，用同一命令、同一 suite 运行：
 
-- 共享纹理的打开方目标还原（`UmdPolicy.h` 的 `SharedOpenShapeOf`，`UmdPolicy_test.cpp` 中共享纹理的打开方目标还原一节）：四组合（1 层 / 4 层 × 1 mip / 7 mip）逐个输入，逐项核目标、层数与 mip 级数，并与创建方的口径对照（层数 > 1 → `PIPE_TEXTURE_2D_ARRAY`）；单 mip、单层的三个值为 `PIPE_TEXTURE_2D`、层数 1、末级序号（`last_level`）0；层数 0、mip 0 与上限（2048 层 / 15 级）也输入。板上输入为 64x64、格式 R8G8B8A8_UNORM 的四个组合（`sharex_base` / `sharex_mips` / `sharex_array` / `sharex_mips_array`）。
+- 共享纹理的打开方目标还原（`UmdPolicy.h` 的 `SharedOpenShapeOf`，`UmdPolicyResource_test.cpp` 中共享纹理的打开方目标还原一节）：四组合（1 层 / 4 层 × 1 mip / 7 mip）逐个输入，逐项核目标、层数与 mip 级数，并与创建方的口径对照（层数 > 1 → `PIPE_TEXTURE_2D_ARRAY`）；单 mip、单层的三个值为 `PIPE_TEXTURE_2D`、层数 1、末级序号（`last_level`）0；层数 0、mip 0 与上限（2048 层 / 15 级）也输入。板上输入为 64x64、格式 R8G8B8A8_UNORM 的四个组合（`sharex_base` / `sharex_mips` / `sharex_array` / `sharex_mips_array`）。
 
-共享与主表面分配的分类（`UmdPolicy.h` 的 `SharedAllocPlanFor`，`UmdPolicy_test.cpp` 第 16 节），同一命令、同一 suite 运行：
+共享与主表面分配的分类（`UmdPolicy.h` 的 `SharedAllocPlanFor`，`UmdPolicyResource_test.cpp` 第 16 节），同一命令、同一 suite 运行：
 
 - 开发板实测的四类资源原样输入：应用的翻页交换链缓冲（`B8G8R8A8_UNORM`、`MiscFlags` 0x20002、主表面描述 `Flags` 0x1、源号 0）得私有标志 0x21、置 `Primary`、源号 0；源号 0xFFFFFFFF 改填 0 并记下改过；dwm 的交换链缓冲（0x0、没有描述）普通共享、不置 `Primary`；dwm 的主表面（0x20000、带描述）`F_SCANOUT` 并置 `Primary`；`R16G16B16A16_FLOAT` 与 `R10G10B10A2_UNORM` 的可显示纹理普通共享、置 `Primary`、回 `NO_SCANOUT`，10 位按 AFBC 建时进显示类。
 - 合成交换链的缓冲（可显示位、没有描述）进显示类、不置 `Primary`；带描述、不带可显示位的共享缓冲（接口低于 2.0）按 rosumd 置 `Primary`；间接呈现不置；SDK 头的未定取值（描述 `Flags` 全 1、格式 0、`MiscFlags` 全 1）逐个输入。
 - 六个能扫描的 32 位 RGB 格式进显示类；`NV12`、`YUY2`、`R10G10B10A2`、`R16G16B16A16`、`R32G32B32A32_UINT` 与 0（未定取值）按普通共享建并回 `NO_SCANOUT`；不共享的主表面不看格式。
 - `DisplayableFormatOk`：报可显示位的四种 RGB（`B8G8R8A8`、`R8G8B8A8`、`R16G16B16A16`、`R10G10B10A2`，开发板实测后两种缺这一位时运行库按 `E_OUTOFMEMORY` 拒建）；`B8G8R8X8`、三个 `_SRGB`、`NV12`、`YUY2`、`P010`、0（未定）与 0xffffffff（未指定）都不报。
 
-带共享标志的不可共享组合（`UmdPolicy.h` 的 `SharedRejectFor` 与 `SharedRejectDdiError`，`UmdPolicy_test.cpp` 第 28 节），同一命令、同一 suite 运行：
+带共享标志的不可共享组合（`UmdPolicy.h` 的 `SharedRejectFor` 与 `SharedRejectDdiError`，`UmdPolicyResource_test.cpp` 第 28 节），同一命令、同一 suite 运行：
 
 - 开发板实测的输入原样输入：`vkinterop -ext d3d11` 的 `fmt_d16_unorm`，`MiscFlags=0x2`、`BindFlags=0x40`、`Usage=0`、`SampleDesc.Count=1`、`Format=55`（`D16_UNORM`）。判为深度模板一类，交出的错误码是 `0x8007000E`（`E_OUTOFMEMORY`），不是 `0x80070057`（`E_INVALIDARG`）也不是 `0x887B0002`（`DXGI_DDI_ERR_UNSUPPORTED`）。
 - 多重采样（`SampleDesc.Count=4`）与 `DYNAMIC` 用法（`Usage=2`）各一例，交出同一个码；七类拒绝逐类核对都是这个码，两个入口因此一致。不拒时回 0；同一组字段不带共享标志时不拒。
@@ -101,7 +103,7 @@ AFBC 的纯逻辑（建与打开用的头 `AfbcPrimary.h`，开关判定在 `Umd
 
 ### -sharex 的数组项、UAV 项与缓冲项
 
-1. **打开方还原的资源类型**：创建方按 `ArraySize` 取目标（二维且层数 > 1 → `PIPE_TEXTURE_2D_ARRAY`），打开方按同一个 `ArraySize` 还原同一个目标（`UmdPolicy.h` 的 `SharedOpenShapeOf`，`UmdPolicy_test.cpp` 中共享纹理的打开方目标还原一节）。两边目标必须一致：当打开方的目标与创建方不同时，`ResourceCopy` 的 `assert(dst_resource->target == src_resource->target)` 触发，子进程 abort（开发板实测：打开方固定取 `PIPE_TEXTURE_2D` 时，ARM64 与 x64 的两个数组项都有这一断言并 FAIL）。单层时还原为 `PIPE_TEXTURE_2D`，布局路线不变。开发板实测：ARM64 与 x64 的 `sharex_array`、`sharex_mips_array` 都是 PASS。
+1. **打开方还原的资源类型**：创建方按 `ArraySize` 取目标（二维且层数 > 1 → `PIPE_TEXTURE_2D_ARRAY`），打开方按同一个 `ArraySize` 还原同一个目标（`UmdPolicy.h` 的 `SharedOpenShapeOf`，`UmdPolicyResource_test.cpp` 中共享纹理的打开方目标还原一节）。两边目标必须一致：当打开方的目标与创建方不同时，`ResourceCopy` 的 `assert(dst_resource->target == src_resource->target)` 触发，子进程 abort（开发板实测：打开方固定取 `PIPE_TEXTURE_2D` 时，ARM64 与 x64 的两个数组项都有这一断言并 FAIL）。单层时还原为 `PIPE_TEXTURE_2D`，布局路线不变。开发板实测：ARM64 与 x64 的 `sharex_array`、`sharex_mips_array` 都是 PASS。
 2. **`sharex_uav`（设备功能等级低于 11_0）**：D3D11 不许 11_0 以下的二维纹理带 `BIND_UNORDERED_ACCESS`，运行时在调驱动之前就回 `E_INVALIDARG`（开发板实测：ARM64 与 x64 都是 `step=create hr=0x80070057`）。电脑上运行 `d3d11probe -warp -sharex -sharexfl 10_1`，以 10_1 建 WARP 设备，得到同一答复：
 
    ```

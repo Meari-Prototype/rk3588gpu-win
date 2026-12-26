@@ -28,11 +28,12 @@
 
 ## 后端表的九项
 
-函数指针在 `struct d3d12_device_backend`（mesa 的 `src/panfrost/d3d12/d3d12_device.h`），实现在 `src/panfrost/d3d12/d3d12_memory_panvk.c`，由 `d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。签名与九个内部入口对应，只有句柄类型不同：内存对象与缓冲按 `void *` 传递，前端只存与传；后端经 `d3d12_panvk_backend.h` 的 `D3D12_PANVK_TO_VK` 与 `D3D12_PANVK_FROM_VK` 显式换算（32 位目标上句柄是 `uint64_t`）。
+函数指针在 `struct d3d12_device_backend`（mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h`），实现在 `src/panfrost/d3d12/d3d12_memory_panvk.c`，由 `d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。签名与九个内部入口对应，只有句柄类型不同：内存对象与缓冲按 `void *` 传递，前端只存与传；后端经 `d3d12_panvk_backend.h` 的 `D3D12_PANVK_TO_VK` 与 `D3D12_PANVK_FROM_VK` 显式换算（32 位目标上句柄是 `uint64_t`）。
 
 | 项 | 入参要点 | 交出 | 返回 |
 |---|---|---|---|
 | `memory_import` | 分配句柄、运行时堆资源句柄、大小、GPU 地址对齐、Vulkan 属性位、`runtime_residency`、三个输出 | 内存对象、GPU 地址、分配管理权 | 成功 `S_OK`；内存不足 `E_OUTOFMEMORY`；其余失败 `E_FAIL` |
+| `memory_import_ex`（表末尾） | 同 `memory_import`，在大小之后加 `address`（0 表示自选），末尾加 `bool app_data` 与 `struct d3d12_memory_import_info *out_info`（可空） | 内存对象、GPU 地址、分配管理权；`out_info` 非空时另交地址来自哪本账、失败原因与两个地址堆的统计 | 同 `memory_import`；给定地址取不到（PanVK 回 `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`）折成 `E_INVALIDARG`。转发 `panvk_d3d12_internal_memory_import_ex`，`app_data` 为真时交 `PANVK_D3D12_VA_APP_DATA`（地址从数据窗取），否则交 `PANVK_D3D12_VA_INTERNAL`（首窗） |
 | `memory_open` | 分配句柄、大小、GPU 地址对齐、Vulkan 属性位、`no_mmap`、两个输出 | 内存对象、GPU 地址 | 成功 `S_OK`；内存不足 `E_OUTOFMEMORY`；其余失败 `E_FAIL` |
 | `memory_free` | 内存对象 | 无 | 无 |
 | `memory_map` | 内存对象、输出指针 | CPU 指针 | 成功 `S_OK`；参数为空 `E_FAIL`；映射失败 `E_FAIL` |
@@ -45,6 +46,21 @@
 - 返回码经 `d3d12_panvk_backend.h` 的 `d3d12_panvk_hr` 折算：`VK_SUCCESS` 折算成 `S_OK`，`VK_ERROR_OUT_OF_HOST_MEMORY` 与 `VK_ERROR_OUT_OF_DEVICE_MEMORY` 折算成 `E_OUTOFMEMORY`，其余非 `VK_SUCCESS` 折算成 `E_FAIL`。
 - 内部逻辑设备为空时写一行 `d3d12_panvk_<入口>: cannot use the internal PanVK device: …` 并回 `E_FAIL`；同一入口只写第一次。其余拒绝的日志行由 PanVK 一侧写出，见下面"日志行"。
 - 后端表另有 `address_range` 一项，不属于内存九项：读出逻辑设备的地址堆区间，建堆前判定堆放不放得下，实现在 `d3d12_device_panvk.c`，见 [GPU 地址的参考](../gpu-va/reference.md)的"实现位置"。
+- 后端表另有 `address_stats` 一项（表末尾），同样不属于内存九项：读出首窗与数据堆的统计（`struct d3d12_address_stats`），建堆前按它决定应用堆的容纳口径，导入失败行与跨档行写它的水位，建设备时按 `data_window_size` 决定预留范围的口径；实现在 `d3d12_device_panvk.c`，转发 `panvk_d3d12_internal_address_stats`，见 [GPU 地址的参考](../gpu-va/reference.md)的"统计与导入结果"。表项为空或返回假时前端走首窗口径。
+- `d3d12_heap_allocate` 在 `memory_import_ex` 非空时自选地址与给定地址两种导入都经它；为空（单测自带的后端表、编译设备）时照旧分 `memory_import` 与 `memory_import_at`，失败行只写 `reason=unknown`。
+
+### BO 大小与取址长度不等
+
+导入时 kmod 对同一个分配句柄去重：同进程打开自己建的分配时运行时可能回同一个 `hAllocation`，`pan_kmod_bo_import` 交回已有的 BO 并加引用，这块 BO 的大小可以与本次的 `size` 不同。新建的 BO 大小就等于调用方给的 `size`，所以只在去重命中时两者才可能不等。
+
+`panvk_d3d12_memory_object_create` 在 BO 导入之后比较 `pan_kmod_bo_size(bo)` 与取址长度，不等时：
+
+1. 先按原长度把刚取的地址还回原来那本账（`panvk_as_free`）。
+2. 再按 BO 大小从同一条路重取一次：自选地址按原来的 `kind`（应用堆走数据窗、其余走首窗），给定地址按 BO 大小重新 `panvk_as_alloc_at`。
+3. 重取成功就照常映射，取址、映射与归还（`panvk_FreeMemory` 按 BO 大小）三处都是 BO 大小。
+4. 重取失败按失败处理：原因 `BO_SIZE`，写一行 `the kmod BO import returned an existing BO of 0x… bytes for a 0x…-byte request, and the GPU address range taken for the request could not be taken again at the BO size`；收尾放掉这次加的 BO 引用，`out_allocation_owned` 照旧为真，前端不调 `pfnDeallocateCb`（分配归已有的 BO 管）。
+
+不再无条件用 BO 大小覆盖映射长度而不重取：取址、映射、归还三处必须同一长度，否则数据堆会被按错误长度归还、把别人的地址还回去。也不采用"长度不等就失败"：打开入口在同进程打开自己建的分配时正常命中去重，一律失败会让共享资源的打开回归。
 
 ## 复用的 PanVK 入口
 
@@ -87,7 +103,8 @@
 | `VK_SUCCESS` | 导入或打开成功；建缓冲成功；映射或解除映射成功 |
 | `VK_ERROR_INITIALIZATION_FAILED` | 导入或打开的参数不合法；没有含有所要求属性位的内存类型；映射或解除映射的参数为空；建缓冲的参数为空；偏移加大小超过内存对象 |
 | `VK_ERROR_OUT_OF_HOST_MEMORY` | 内存对象建不成；建缓冲对象时主机内存不足 |
-| `VK_ERROR_OUT_OF_DEVICE_MEMORY` | BO 导入失败；地址堆取不到范围；`pan_kmod_vm_bind` 失败；缓冲大小超过 `PANVK_MAX_BUFFER_SIZE` |
+| `VK_ERROR_OUT_OF_DEVICE_MEMORY` | BO 导入失败；地址堆取不到范围（应用堆是数据堆与首窗都取不到）；自选地址时 BO 大小与取址长度不等、按 BO 大小重取失败；`pan_kmod_vm_bind` 失败；缓冲大小超过 `PANVK_MAX_BUFFER_SIZE` |
+| `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` | 只在按给定地址导入（`_import_at`、`_import_ex` 的 `address` 非 0）时：给定地址取不到，或 BO 大小与取址长度不等时按 BO 大小在原地址重取失败；前端折成 `E_INVALIDARG` |
 | `VK_ERROR_MEMORY_MAP_FAILED` | 映射失败（已映射、映射调用失败） |
 | 建缓冲或绑定失败的原 `VkResult` | 原样返回，不折算成别的码 |
 
@@ -99,11 +116,12 @@
 |---|---|---|
 | `panvk_d3d12: memory import rejected: device is <…>, out_memory is <…>, out_address is <…>, hAllocation <值>, size <值>, alignment <值>, the call needs a non-zero allocation handle and size and a power-of-two alignment` | 导入参数不合法 | 每种原因写第一次 |
 | `panvk_d3d12: memory open rejected: device is <…>, out_memory is <…>, out_address is <…>, hAllocation <值>, size <值>, alignment <值>, the call needs a non-zero allocation handle and size and a power-of-two alignment` | 打开参数不合法 | 每种原因写第一次 |
-| `panvk_d3d12: memory import rejected: hAllocation <值> size <值>: no memory type has property bits 0x<值>` | 没有含有所要求属性位的内存类型 | 同上 |
-| `panvk_d3d12: memory import rejected: hAllocation <值> size <值> memory type <值>: creating the memory object failed` | 内存对象建不成 | 同上 |
-| `panvk_d3d12: memory import rejected: hAllocation <值> size <值> hResource <指针>: the kmod BO import failed` | BO 导入失败 | 同上 |
-| `panvk_d3d12: memory import rejected: hAllocation <值> size <值> alignment <值>: no free range in the GPU address heap 0x<起点> + 0x<长度>` | 地址堆取不到范围 | 同上 |
-| `panvk_d3d12: memory import rejected: hAllocation <值> size <值> va 0x<地址>: pan_kmod_vm_bind failed (ret <值>)` | 映射失败 | 同上 |
+| `panvk_d3d12: memory allocation rejected: hAllocation <值> size <值>: no memory type has property bits 0x<值>` | 没有含有所要求属性位的内存类型 | 同上 |
+| `panvk_d3d12: memory allocation rejected: hAllocation <值> size <值> memory type <值>: creating the memory object failed` | 内存对象建不成 | 同上 |
+| `panvk_d3d12: memory allocation rejected: hAllocation <值> size <值> hResource <指针> owned <0\|1> flags 0x<值>: the kmod BO import failed` | BO 导入失败 | 同上 |
+| `panvk: out of device memory: D3D12 heap import needs 0x<字节数> bytes (align 0x<值>): GPU VA heap has no free block that large (util_vma_heap_alloc returned 0); GPU VA used 0x<值> of 0x<值> [0x<起点>, 0x<终点>), largest free block 0x<值>; first va_heap failure on this device, later ones are counted; data VA heap used 0x<值> of 0x<值> (<n> window(s)), largest free 0x<值>` | 自选地址取不到范围：应用堆先数据堆后首窗都取不到，驱动自建的堆首窗取不到（`panvk_report_alloc_failure`，计入设备的 `alloc_diag`；数据堆一段只在开过数据窗时写）。前端的导入失败行另写每一次的 `reason=va_heap` 与两个地址堆的水位（[GPU 地址的参考](../gpu-va/reference.md)） | 每台设备第一次，之后只计数 |
+| `panvk_d3d12: memory allocation rejected: hAllocation <值> hResource <指针>: the kmod BO import returned an existing BO of 0x<值> bytes for a 0x<值>-byte request, and the GPU address range taken for the request could not be taken again at the BO size (<given address\|application data heap, then the first window\|first window>, address 0x<16 位>)` | kmod 对同一个 hAllocation 去重、交回大小不同的已有 BO，按 BO 大小从同一条路重取地址失败（原因 `BO_SIZE`，见上面"BO 大小与取址长度不等"一节第 4 条） | 第一次 |
+| `panvk_d3d12: memory allocation rejected: hAllocation <值> size <值> va 0x<地址>: pan_kmod_vm_bind failed (ret <值>)` | 映射失败 | 同上 |
 | `panvk_d3d12: memory map rejected: device is <…>, memory is 0x<值>, out_ptr is <…>` | 映射参数为空 | 第一次 |
 | `panvk_d3d12: memory unmap rejected: device is <…>, memory is 0x<值>` | 解除映射参数为空 | 第一次 |
 | `panvk_d3d12: buffer create rejected: device is <…>, memory is 0x<值>, out_buffer is <…>, out_address is <…>, size <值>, offset <值>, the call needs a valid device, a memory object, both output pointers and a non-zero size` | 建缓冲参数为空 | 每种原因写第一次 |

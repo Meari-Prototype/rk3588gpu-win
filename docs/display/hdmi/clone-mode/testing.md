@@ -2,7 +2,7 @@
 
 ## 主机单测
 
-复制模式的纯函数与状态机都在 `test/hosttest_disp.c` 与 `test/hosttest_mpo.c` 的主机单测里。命令：
+复制模式的纯函数与状态机都在 `test/hosttest_disp.c` 与 `hosttest_mpo`（`test/disp/mpo_pool.c`）的主机单测里。命令：
 
 ```
 pwsh -NoProfile -File test\run-disp.ps1
@@ -31,7 +31,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 - `DSP-HDMI-CLONE` 的交集按表 A（Linkr）的顺序输出（原有交集规则仍保留其纯函数与用例）；并集先取 Linkr 表的条目，再取 Pixio 独有的尺寸，同宽高只留一条，1920×1080 挪到第一条。
 - `DSP-HDMI-CLONE` 的输入全部取开发板实测：两份 EDID 原文；`gpudiag disp` 读回的 `DeskCluster 3`、`FirstPortModeset 1`（两个口的桌面窗口都是 Cluster）；扩展转复制并保留目标模式时系统送来的目标 1 = 3840×2160、目标 0 = 1920×1080 与两条路径的缩放 1、4；已提交的复制（源 1920×1080）；路径旋转 1 与 254。判据按系统列模式的规则（同宽高要 Identity 位，不同宽高要任一种非 Identity 位），并保留改动前的一条对照：按第一条源模式 1920×1080 与第一条目标模式 3840×2160 计算得到的 `0x0e` 没有 Identity。
 - `DSP-HDMI-CLONE` 的开发板输入与 `DSP-HDMI-CLONE` 相同（两份 EDID 建表、保留两个目标模式时的 1920×1080 与 3840×2160）；判据按系统选复制源的规则（两台显示器各自最大宽、高逐维取小），开发板上系统在这组输入下选的源是 1920×1080。构造的两组表分别核对"两维分开取最大"与"超出的那一维由哪个目标限住"。
-- `hosttest_mpo.c` 的 `DSP-MPO-POOL pool` 另有复制的一例：源接两个目标（`TargetMask` `0x3`）时第一个口仍报本口池（该用例三个平面），
+- `test/disp/mpo_pool.c` 的 `DSP-MPO-POOL pool` 另有复制的一例：源接两个目标（`TargetMask` `0x3`）时第一个口仍报本口池（该用例三个平面），
   第二个口只报桌面一个平面（原因 `RKG_DISP_MPO_R_DUAL_TARGET`）；源接单个目标（`0x1`、`0x2`）时按本口的池回答。
   `DSP-MPO-CHECK path map` 核复制源含叠加层时 `RkgDispCalcMpoCloneReject` 返回拒绝，仅桌面层与单目标叠加放行；
   两个 VP 仍各取各的目标，拒绝 MPO 不等于 VP1 停止扫描。
@@ -74,10 +74,15 @@ pwsh -NoProfile -File test\run-disp.ps1
 
 ### 上板切片 `mode-switch`
 
-切片写在同目录 `board-checks.psd1`，上板判据写 `DSP-HDMI-CLONE:mode-switch`。不需要人在场，约 2 分钟；屏幕上是桌面，换分辨率时第一个口可能黑约 1 s，不绘制测试画面。
+切片写在同目录 `board-checks.psd1`，上板判据写 `DSP-HDMI-CLONE:mode-switch`。不需要人在场，约 4 分钟；屏幕上是桌面，进复制、换分辨率与片末恢复时第一个口可能黑约 1 s，不绘制测试画面。
 
-- 前提：两台显示器都在桌面里，系统处于复制拓扑（`display-mode.ps1 -Query` 有两条活动路径、同一个源、目标号是 0 与 1）。`Needs` 先核对控制台会话与活动路径数（少于两条判 SKIP）；`-Query` 没有两条同源路径时 `before` 的两个 Capture 判 INVALID，后续步骤不运行。
-- 切换次数：一片只换两次（换到一个不同的桌面尺寸、再换回原来的尺寸），不换拓扑；P0 不闪烁。
+- 前提：两台显示器都在桌面里（目标 0 与 1 各有一条活动路径）。`Needs` 先核对控制台会话与活动路径数（少于两条判 SKIP，例如 Pixio 关着）。开发板的标准拓扑是扩展，切片自己进复制，开跑时不必已是复制。
+- 进复制（第一步 `clone`）：照 `DSP-HDMI-P0SW:clone-flip-window`，先 `display-topo.ps1 -Mode query` 读目标 0、1 的桌面尺寸，`-Mode save` 存下当前拓扑，再 `display-topo.ps1 -Mode clone -Width <W> -Height <H> -KeepTargetModes`（两个目标保留各自时序），等 5 秒进 `before`。
+  - `<W>×<H>` 是两台桌面尺寸逐维取小，也就是系统选复制源的规则。两台都是 1080p，或第一个口是较小的一台时，它就是第一个口的桌面尺寸。第一个口是 4K 显示器时，3840×2160 超过复制源的共同上限，按它进复制是 `VERIFY mismatch`（上文“两台不同分辨率复制”第 2 步）。
+  - 目标 0 或 1 没有活动路径时写 `CLONE-ENTER none`、不改拓扑，前提 `enter` 判 INVALID。开始时两个目标已同源时写 `CLONE-ENTER already`，不改拓扑，片末也不恢复。
+  - 进复制之后 `-Query` 仍没有两条同源路径时，`before` 的 Capture 判 INVALID，后续步骤不运行（片末恢复照样运行）。
+- 恢复（末步 `restore`，`Finally = $true`，前序成败都运行）：`clone` 切过拓扑才恢复，按它存下的文件 `display-topo.ps1 -Mode restore`。恢复没有交上去时退到 `display-topo.ps1 -Mode extend -Targets 0,1 -KeepTargetModes`（源用进复制时的尺寸）：VALIDATE 不过时不 APPLY、画面不变，所以两种情形画面都只变一次。切片自己恢复，不等批末运行器按 `topo.saved` 的恢复：批末那一下在整批跑完才做，同批排在这片之后的切片会在复制里跑。
+- 切换次数：一片换 4 次，依次是进复制、换到一个不同的桌面尺寸、换回原来的尺寸、恢复。每两次之间至少隔一个控制台步骤（10 s 以上），任何 1 秒内至多 1 次亮暗变化，在[测试画面的防闪烁规则](../../../testing/display-safety.md)的界限（1 秒内不超过 3 次）之内；P0 不闪烁。换回那一次照旧在复制里单独判，不拿恢复扩展顶替：它是改大分辨率的方向，下文验证记录里改小、改大两个方向都出过错乱帧。
 - 换哪个尺寸、换的是哪台显示器都不写死：`before` 从 `-Query` 读出第一个口的 GDI 名、当前桌面宽高、目标时序，从 `-ListModes` 的模式表里取第一个宽高既不同于桌面也不同于目标时序的模式（排除隔行）；一个都没有时整片判 SKIP（`CLONE-REQ none`）。模式表由驱动的复制源模式集给出，已按共同上限筛过。
 - 判据（来源是切换前后的两次 `-Query`、`gpudiag.ps1 link` 与两次切换的内核日志）：
   - `copied`、`target0`、`target1`：`-Query` 的两条路径是同一个源、两个目标，源尺寸与目标时序都读得到。
@@ -88,7 +93,7 @@ pwsh -NoProfile -File test\run-disp.ps1
   - `after2-source`、`after2-second`、`second-table2`、`second-unbind2`、`second-switch2`、`first-table2`、`first-switch2`、`written2`：换回原来的桌面尺寸后同样成立，源尺寸回到切换前的宽高。
   - `link0`、`link1`：两个口的 `pixel_khz` 与切换前相同（只改桌面尺寸，不改目标时序）。切换前的值由 `link0` 的读数代入。
   - `clean1`、`clean2`：两次切换的内核日志都没有 E 行。
-- 只记录：`paths`（切换前的活动路径原文）、`request`（请求的模式）、`sw1`/`sw2`（`display-mode.ps1` 的 RESULT 与 request 行）、两张 Linkr 连拍（`snap1`、`snap2` 的 INFO 行）。
+- 只记录：`enter`（进复制前读到的两台桌面尺寸、存拓扑与进复制的 RESULT 行）、`restore`（恢复或退到扩展的 RESULT 行）、`paths`（切换前的活动路径原文）、`request`（请求的模式）、`sw1`/`sw2`（`display-mode.ps1` 的 RESULT 与 request 行）、两张 Linkr 连拍（`snap1`、`snap2` 的 INFO 行）。
 - 画面判读不需要人看屏：第一个口的错乱帧由“整张窗口表与地址同一笔写、2 秒守护没有写出”判；第二个口由“不先解绑、整张表由翻页写入”判。Linkr 连拍只留在证据里，供排障时对照。
 - `-Query` 的路径行里 `targetMode` 写成 `WxH total=… vsync=…`（`Format-CcdPath`），切片按宽高比对；刷新率只在取请求模式时从 `-ListModes` 的 `MODE WxH@Hz` 取。
 

@@ -6,6 +6,19 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_rt.h
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_cmd.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_image.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_video.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_sparse.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_raytrace.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_priv.h
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_cmd.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_image.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_queue.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_raytrace.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_shader.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_sparse.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_video.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_kmod_queue.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_kmod_queue.h
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_kmod.c
@@ -19,7 +32,7 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_versions_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_log_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_policy_test.c
-  - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
 ---
 # 单测框架
 
@@ -115,7 +128,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_rt.c`、`d3d12_fake_rt.h` | 模拟的回调、调用记录、预设应答与按次序调用的辅助函数 |
-| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend.c`、`d3d12_fake_backend.h` | 假的后端表：设备五步（第五步是内部绑定布局）的次序与失败注入，内存九项的调用次序与参数（导入与打开的内核分配句柄、大小、地址对齐、属性位、`no_mmap`，内存对象、缓冲与 CPU 地址的哨兵），着色器四项的调用与参数（建拆布局、编译与销毁着色器，编译可注入失败），队列五项（`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info`、`device_lost`）的调用次序与参数（运行时命令队列句柄、优先级、队列、命令缓冲与信号点）；队列五项在锁内记录，可注入失败。绑定四项记调用次序与参数（套号、GPU 地址、CPU 映射、个数、三套集合与推常量的双字数），建立可按第几次调用注入失败。命令十九项：建、复位与拆池，取用与结束命令缓冲，录屏障、拷贝、更新与填充，建拆查询池、在主机上复位查询池的一段，录时间戳、一次查询的开始与结束、查询结果复制，绑计算着色器，录直接与间接派发；记全部参数（池、命令缓冲与查询池的哨兵，屏障的四个 64 位掩码，拷贝的缓冲与偏移长度，更新与填充的偏移大小与取值，查询的类型、个数与统计位，主机复位的首下标与个数，池与下标，开始与结束的精确位与复位位，复制的首查询、条数与步长，着色器句柄，派发的三维组数，间接派发的缓冲与偏移），复用句柄原样返回，建池、取用、建查询池、查询池的主机复位、开始查询与结束查询可注入失败，另经 `d3d12_fake_backend_table` 交出假表本体供用例直接逐项调用。纹理、视图与格式能力七项记调用次序与参数（四项图像调用记建图像参数、内存对象、偏移、平面与 mip 与层号，图像句柄是哨兵；格式能力一项记 pipe 格式与交回的四组量；视图两项记视图参数与视图句柄），查询交回可设的大小、对齐、布局类别、平面数、修饰符与"布局与共用函数相同"，建立可注入失败，格式能力的四组量可设，建视图交回两份按位置递增的 32 字节描述、可注入失败。绘制十三项记调用次序与全部入参（渲染参数逐字段、清除的附件与矩形、顶点与索引缓冲、拓扑、视口与裁剪框、混合系数、模板参考值、深度模板写入与两类绘制，见上面的"绘制十三项"一节），开通道可注入失败 |
+| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend.c`、`d3d12_fake_backend_cmd.c`、`d3d12_fake_backend_image.c`、`d3d12_fake_backend_queue.c`、`d3d12_fake_backend_raytrace.c`、`d3d12_fake_backend_shader.c`、`d3d12_fake_backend_sparse.c`、`d3d12_fake_backend_video.c`、`d3d12_fake_backend_priv.h`，总头 `d3d12_fake_backend.h` 及子头 `d3d12_fake_backend_cmd.h`、`d3d12_fake_backend_image.h`、`d3d12_fake_backend_video.h`、`d3d12_fake_backend_sparse.h`、`d3d12_fake_backend_raytrace.h` | 假的后端表（按族拆分，`_priv.h` 放跨文件原型与 extern，子头只经总头 `d3d12_fake_backend.h` 包含）：核心留设备五步（第五步是内部绑定布局）、零顶点缓冲与内存九项；`_shader.c` 放着色器与注释；`_queue.c` 放队列五项（锁内记录）、时间戳、设备丢失、提交点完成、跨队列 GPU 等待、呈现与 blit；`_cmd.c` 放绑定四项、命令十九项、绘制十三项及解析、谓词与流输出；`_image.c` 放图像、格式能力、视图、图形/着色器能力与适配器硬件信息；`_video.c`、`_sparse.c`、`_raytrace.c` 分放视频、稀疏、光追三族。另经 `d3d12_fake_backend_table` 交出假表本体供用例直接逐项调用。假表的六个按域子表（`d3d12_fake_cmd_backend`、`d3d12_fake_present_backend`、`d3d12_fake_shader_backend`、`d3d12_fake_video_backend`、`d3d12_fake_sparse_backend`、`d3d12_fake_raytrace_backend`，见[后端表的组织](../../backend/device-mode/design.md#后端表的组织)）在各族文件里导出、仍为 `const`（主表 `fake_backend` 为 `static const`）：用例要改子表里的一项时多拷一层，先拷主表、再拷子表（`fail_cmd = *fail_backend.cmd;`），改子表的拷贝，最后把主表拷贝的子表指针指向它（`fail_backend.cmd = &fail_cmd;`），子表拷贝的生命期不短于主表拷贝；不经拷贝构造的表，子表指针也要指向一份子表（没有本域表项的指向全空的子表） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_kmod_queue.c`、`d3d12_fake_kmod_queue.h` | 假 kmod 设备的队列与同步部分：建拆上下文、提交、监视栅栏、GPU 与 CPU 的信号和等待、tiler heap 与组状态的 Escape、按分配的内存映射；计数、复位与失败注入 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_kmod.c`、`d3d12_fake_kmod.h` | 假的 kmod 设备本体：`DEV_QUERY` 应答按开发板实测值（GPU 号 `0xa8670005`、核掩码 `0x50005` 与其余字段），建拆设备与分配，供需要真 PanVK 设备的用例使用 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_compiler_rt.c`、`d3d12_fake_compiler_rt.h` | 假的编译运行时：打开插件、协商版本、取两张表、设缓存回调表；内存里的缓存会话与回调记账 |
@@ -126,7 +139,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_versions_test.c` | 版本协商的用例（`D12-LOAD-VER`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_log_test.c` | 日志的用例（`D12-LOAD-LOG`，不经本模块的模拟运行时） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_policy_test.c` | 开关与放行的用例（`D12-LOAD-POL`，不经本模块的模拟运行时） |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 测试的登记 |
+| mesa 的 `src/panfrost/d3d12/tests/meson.build` | 测试的登记 |
 
 ## 依赖
 

@@ -9,6 +9,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_istat.c
   - mesa:src/panfrost/d3d12/d3d12_indirect_area.c
   - mesa:src/panfrost/d3d12/tests/d3d12_indirect_test.c
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
 ---
 # 间接派发
 
@@ -37,6 +38,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_istat.c`、`.h` | 改列表状态的计算签名与光追派发签名：补丁表、后端调用与执行之后的置脏 |
 | mesa 的 `src/panfrost/d3d12/d3d12_indirect_area.c` | `d3d12_ddi_area_indirect` 写设备核心表的下标 71～73 与命令列表表的下标 16 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_indirect_test.c` | 单测 `D12-CMD-DINDR`（五种动作签名、三支执行与改列表状态的补丁表都在这个用例里） |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` | 设备后端表的 cmd 子表 `struct d3d12_cmd_backend`：本模块的 `cmd_dispatch_indirect`、`cmd_dispatch_indirect_state`、`cmd_draw_indirect`、`cmd_draw_indirect_state` |
 
 ## 本目录的文件
 

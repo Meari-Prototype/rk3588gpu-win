@@ -92,7 +92,7 @@
 | 表类型与表号被拒绝 | `pfnFillDDITable: invalid size:`、`invalid argument: pTable is NULL`、`command list table number out of range:`、`video command list table number out of range:` | 不应出现；出现时取日志里的取值 |
 | 占位槽位 | `pfnUnused` 与 `pfnUnused2` | 日志里不应出现这两项 |
 | 着色器与管线状态的参数行 | `ddi trace: device core <成员名>: call <N> ...` 与 ` (continued):` 续行（写这一行的是着色器的 14 个入口与管线状态的 3 个入口，见 [design.md](design.md) 的"pipelines 区"） | 建成设备后运行时调用 `pfnCalcPrivateShaderSize`、`pfnCreateComputeShader`、`pfnCalcPrivatePipelineStateSize`、`pfnCreatePipelineState`、`pfnDestroyShader`（`pfnDestroyPipelineState` 在拆设备时调用），每项前 8 次都有参数全文；着色器代码段是 `code=DXIL program`、`code=DXBC container` 或 `code=unknown` 之一；没有 `ddi stub` 与 `not implemented` 字样 |
-| 着色器与管线状态的对象 | `pfnCreateComputeShader: shader <句柄> created: ...`、`pfnCreatePipelineState: pipeline state <句柄> created: ...` | 每建一个对象一行；没有 `rejected:`、`translate failed`、`compile failed` 的行；参数行不再把代码落盘，需要取运行时给的程序时用 `RK_D3D12_DUMP_SHADERS`（[DXIL 转 NIR](../../shaders/dxil-to-nir/reference.md)） |
+| 着色器与管线状态的对象 | `pfnCreateComputeShader: shader <句柄> created: ...`、`pfnCreatePipelineState: pipeline state <句柄> created: ...` | 每建一个对象一行（开发板运行器给 `-umd12` 步骤开详细开关，管线状态的建成行第 9 个起是详细行、文字不变；缺省口径下第 9 个起只计数，见[日志](../logging/README.md)）；没有 `rejected:`、`translate failed`、`compile failed` 的行；参数行不再把代码落盘，需要取运行时给的程序时用 `RK_D3D12_DUMP_SHADERS`（[DXIL 转 NIR](../../shaders/dxil-to-nir/reference.md)） |
 | 参数行入口的次数 | `summary CloseAdapter: ddi_trace:<成员名> x<次数>` | 次数不小于参数行里 `call <N>` 的最大值；第 9 次起只在这里计数 |
 
 - `pfnFillDDITable` 与 `pfnGetOptionalDDITables` 已实现；填表的行见 [reference.md](reference.md) 的"日志行"。

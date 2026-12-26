@@ -289,7 +289,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 
 ### scdc relink tdr gate
 
-测的是整卡复位期间链路重建延后的纯函数 `RkgDispCalcScdcRelinkGate`（`test/disp/test_link.c` 的 `TestScdcRelinkTdrGate`）。这一项只做代码审查与主机单测，开发板上不做插拔：复现要在整卡复位的那几百毫秒到几秒里让第二台显示器停在“不解扰”，只能靠拔插或换显示器。锁的次序（复位一段取锁在清队列之前、放锁在关窗之后与放显示组件的引用之前，重启一段在放锁之前清标记）由 `test/hosttest_hwfq.c` 的“tdr display order”一节按 `driver/ddi.c` 的源文本核对。
+测的是整卡复位期间链路重建延后的纯函数 `RkgDispCalcScdcRelinkGate`（`test/disp/test_link.c` 的 `TestScdcRelinkTdrGate`）。这一项只做代码审查与主机单测，开发板上不做插拔：复现要在整卡复位的那几百毫秒到几秒里让第二台显示器停在“不解扰”，只能靠拔插或换显示器。锁的次序（复位一段取锁在清队列之前、放锁在关窗之后与放显示组件的引用之前，重启一段在放锁之前清标记）由 `test/hosttest_hwfq.c` 的“tdr display order”一节按 `driver/ddi_tdr.c` 的源文本核对。
 
 | 用例 | 期望 |
 |---|---|

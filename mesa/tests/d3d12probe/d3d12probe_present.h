@@ -54,7 +54,7 @@
  * 读数：每个子测试结束时写一行 after 行（句柄数与私有字节数，口径与 present_loop 的汇总行
  * 相同）。present_loop 的测量区间取自 4 次预热之后与 50 次建拆之后，两处各写一份句柄类型表
  * （point=start 与 point=end），再写一份两表之差（只列有差的类型，没有差时写 none）。统计用
- * d3d12probe.c 的 d12p_handle_types：GetProcessHandleCount 取个数，句柄值从 4 起按 4 递增，
+ * d3d12probe_core.c 的 d12p_handle_types：GetProcessHandleCount 取个数，句柄值从 4 起按 4 递增，
  * GetHandleInformation 判有效，有效的用 ntdll 的 NtQueryObject（ObjectTypeInformation）取
  * 类型名，ntdll 的导出经 GetProcAddress 取 [SDK: um/processthreadsapi.h、um/handleapi.h、
  * um/winternl.h]。
@@ -224,7 +224,7 @@ d12p_present_need_window(char *why, size_t why_sz)
 }
 
 /* ---- 句柄类型表与子测试之后的读数 --------------------------------------------
- * 统计函数是 d3d12probe.c 的 d12p_handle_types（-gfx 的 gfx_loop 也用它）：GetProcessHandleCount
+ * 统计函数是 d3d12probe_core.c 的 d12p_handle_types（-gfx 的 gfx_loop 也用它）：GetProcessHandleCount
  * 取个数，句柄值从 4 起按 4 递增，GetHandleInformation 判有效，有效的用 ntdll 的
  * NtQueryObject（ObjectTypeInformation）取类型名；ntdll 的导出经 GetProcAddress 取，不加
  * 链接库 [SDK: um/processthreadsapi.h、um/handleapi.h、um/winternl.h]。类型名里的空格已在

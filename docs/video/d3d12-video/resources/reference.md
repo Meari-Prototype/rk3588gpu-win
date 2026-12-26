@@ -127,5 +127,5 @@ video texture <资源指针> format=<NV12|P010|YUY2|AYUV> <宽>x<高> layers=<�
 | `d3d12_video_caps_classes(dev, out)` | `d3d12_video_caps.h` | 本设备的三类判定，与 `FEATURE_AREA`、VIDEO 扩展特性同一份 |
 | `d3d12_texture_rules_video_planar_valid(desc, err)` | `d3d12_texture_rules.h` | 四种视频格式的描述限制（名字里的 planar 沿用两平面的叫法，单平面打包格式同一组规则） |
 | `d3d12_layout_rules_video_params(desc, recon, out)` | `d3d12_layout_rules.h` | 视频格式的建图像参数（含编码只供参考的层距放大；打包格式的图像是平面 0 的取样别名） |
-| `vfmtComputeD3d12Layout(info, w, h, layers, out)` | `src/rockchip/vcore/VideoFormat.h` | D3D12 的布局公式（64 行对齐、无紧凑区），与 D3D11 的解码布局同一处公式 |
+| `vfmtComputeD3d12Layout(info, w, h, layers, out)` | `src/rockchip/vcore/VideoFormatLayout.h` | D3D12 的布局公式（64 行对齐、无紧凑区），与 D3D11 的解码布局同一处公式 |
 | `vfmtIsDecoderOutputForDevice(format, decode_reported, yuy2_reported)` | `src/rockchip/vcore/VideoFormat.h` | 判定一种格式在本设备上是否报告 `DECODER_OUTPUT` 位；D3D12 的两个实参取三类判定的 `decode_reported` 与 `decode_yuy2_reported` |

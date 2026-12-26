@@ -9,7 +9,7 @@ Bundle 是 D3D12 的一类命令列表：它不提交到队列，只能被直接
 | 部分 | 做什么 | 位置 |
 |---|---|---|
 | 建立、复位、关闭、销毁 | 建列表时建出空的命令包对象；复位清空命令包、保留块；关闭冻结；销毁释放块 | `src/panfrost/d3d12/d3d12_cmd_list.c` |
-| 录制入口 | 允许的调用把参数的一份副本追加成命令包；不允许的调用写一行原因、不录 | `d3d12_cmd_list.c` 的分派与 `src/panfrost/d3d12/d3d12_cmd_bundle.c` 的各录制函数 |
+| 录制入口 | 允许的调用把参数的一份副本追加成命令包；不允许的调用写一行原因、不录 | `d3d12_cmd_list_state.c` 的分派与 `src/panfrost/d3d12/d3d12_cmd_bundle.c` 的各录制函数 |
 | 命令包与块链 | 按 256 KiB 的块增长，包按 8 字节对齐，遍历按块内的长度 | `d3d12_cmd_bundle.c` |
 | 重放 | 直接列表的 `pfnExecuteBundle` 按包次序调与直接列表相同的内部函数 | `d3d12_cmd_bundle.c` 的 `d3d12_cmd_bundle_execute` |
 | 表项 | 建列表的 `Type` 收 0 与 1；命令列表表下标 15 装重放入口 | `d3d12_cmd_rules.h`、`d3d12_cmd_area.c` |

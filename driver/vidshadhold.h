@@ -4,7 +4,7 @@
 // Copyright (c) 2026 Meari
 //
 // 编译约束同 vmgate.h：不引用 ntddk.h，内核（vmmu.c）与主机单测（test/hosttest_core.c）编同一份；不分配内存、不加锁，
-// 链由调用方的锁保护（内核里是 Dev->Vid.VidShadHeldLock）。
+// 链由调用方的锁保护（内核里是 Dev->Vid->VidShadHeldLock）。
 //
 // 规则（docs\video\iommu\shadow-tables\design.md"扣留与归还"）：
 //  - 清队列清掉某个引擎正在执行的队首时登记一项 {引擎、影子格式、归属键、进程号、栅栏号}；同一进程在几个引擎上各有一项，
@@ -25,7 +25,7 @@
 
 #define RKG_VID_HELD_ENG_ALL 0xFFFFFFFFu   // 摘下 / 查询全部引擎（与 video.h 的 RKG_VID_SHAD_ENG_ALL 同值）
 
-// 一份影子页表的格式，也是一个引擎访存用哪一份（vdec.c 的引擎描述 ShadFmt）：vdec0、编码核 0、vdec1 与编码核 1 共用
+// 一份影子页表的格式，也是一个引擎访存用哪一份（引擎描述的 ShadFmt，video_eng.h 的 RKG_VID_ENG_DESC）：vdec0、编码核 0、vdec1 与编码核 1 共用
 //   每进程那一份第 2 版，AV1 用 VSI 那一份
 #define RKG_VID_HELD_FMT_V2  0u
 #define RKG_VID_HELD_FMT_VSI 1u

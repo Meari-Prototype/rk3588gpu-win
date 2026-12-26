@@ -5,11 +5,13 @@ paths:
   - driver/hw.c
   - driver/engine.c
   - driver/vm.c
+  - driver/vmfault.h
   - driver/group.c
   - driver/submit.c
   - driver/hwq.c
   - driver/hwq_calc.c
   - driver/ddi.c
+  - driver/report.c
 ---
 # 页错误处理
 
@@ -18,7 +20,7 @@ GPU 访问无效的 GPU VA 时，MMU 报故障。本模块判定出错的地址�
 ## 职责
 
 - 收 MMU 中断的故障位，读故障状态与故障地址（`RkgDxgkInterruptRoutine`、`GpuIrqDpcLine`、`GpuLogAsFaults`）。
-- 按 AS 号找到占用它的 VM，形成故障现场（`RkgVmHandleFaults`）。
+- 按 AS 号找到占用它的 VM，形成故障现场（处置次序在 `group.c` 的 `RkgSchedHandleMmuFaults`；读寄存器、填现场、关 AS 在 `vm.c` 的 `RkgVmFaultsTake`）。
 - 终止该 VM 在 CSG 槽上的任务组，取肇事包的 fence（`RkgGroupKillVm`）。
 - 填充并上报 `DXGK_INTERRUPT_DMA_PAGE_FAULTED`；已声明硬件调度时报 `DXGK_INTERRUPT_HWQUEUE_PAGE_FAULTED`，没有肇事作业时载组的硬件上下文（`RkgSchedReportFaults`、`RkgHwqFaultPlan`、`RkgHwqReportPageFaulted`）。
 - 上报的 fence 号计入节点 0 的"最后上报值"：系统按 `FaultedFenceId` 抬节点完成值，驱动之后不得报更小的编号（`RkgFenceReportFaulted`）。
@@ -44,19 +46,20 @@ GPU 访问无效的 GPU VA 时，MMU 报故障。本模块判定出错的地址�
 |---|---|
 | `driver/hw.c` | ISR 认领 MMU 中断并清 `INT_CLEAR`；DPC 记 `mmu:` 行（`RkgDxgkInterruptRoutine`、`GpuIrqDpcLine`、`GpuLogAsFaults`）。 |
 | `driver/engine.c` | 把故障位记进 `PendingMmu` 并唤醒调度线程（`RkgEngineOnIrq`）。 |
-| `driver/vm.c` | `RkgVmHandleFaults`：读 AS 寄存器、填现场、关 AS。 |
-| `driver/group.c` | `RkgGroupKillVm`、`RkgGroupKillLocked`：终止组、取肇事 fence。 |
-| `driver/submit.c` | `RkgSchedReportFaults`：填字段、上报、计数。 |
-| `driver/hwq.c`、`driver/hwq_calc.c` | `RkgHwqFaultPlanFor`、`RkgHwqFaultPlan`、`RkgHwqReportPageFaulted`：硬件队列故障的归属与上报。 |
-| `driver/ddi.c` | `RkgNotifyInterrupt`：经同步例程调 `DxgkCbNotifyInterrupt`。 |
-| `driver/vm.c` | `RkgVmHandleFaults` 对每个出错的 AS 调一次 `RkgCpuEvPost(Dev, Vm->Process, RKG_CPUEV_KIND_PAGE_FAULT, 0)`：注册了页错误 CPU 事件的对象由工作项随后置位（见[内核态 CPU 事件](../../uapi/cpu-event/design.md)的"置位路径"）。 |
+| `driver/vmfault.h` | 处置入口 `RkgSchedHandleMmuFaults` 与 `vm.c` 分段入口的原型，各自的锁与 IRQL 前提。 |
+| `driver/vm.c` | 分段入口：`RkgVmFaultsTake` 读 AS 寄存器、填现场、关 AS（出错地址记在 VM 上）；`RkgVmFaultDiag` 写归属行与现场扫描行；`RkgVmFaultHwOk`、`RkgVmFaultScanVms`、`RkgVmPfScanClaim` 是门的判定与现场扫描的登记。 |
+| `driver/group.c` | `RkgSchedHandleMmuFaults`：处置次序（现场扫描、读现场、归属行、硬件队列归属、杀组、放引用）；`RkgGroupKillVm`、`RkgGroupKillLocked`：终止组、取肇事 fence。 |
+| `driver/submit.c` | `RkgSchedReportFaults`：填字段、上报、计数；`RkgHwqFaultPlanFor`：杀组之前取肇事作业的归属。 |
+| `driver/hwq.c`、`driver/hwq_calc.c` | `RkgHwqFaultPlan`、`RkgHwqReportPageFaulted`：硬件队列故障的归属与上报。 |
+| `driver/report.c` | `RkgNotifyInterrupt`：经同步例程调 `DxgkCbNotifyInterrupt`。 |
+| `driver/vm.c` | `RkgVmFaultsTake` 对每个出错的 AS 调一次 `RkgCpuEvPost(Dev, Vm->Process, RKG_CPUEV_KIND_PAGE_FAULT, 0)`：注册了页错误 CPU 事件的对象由工作项随后置位（见[内核态 CPU 事件](../../uapi/cpu-event/design.md)的"置位路径"）。 |
 
 ## 依赖
 
 - 依赖 `engine.c` 的事件交接：DPC 记位，调度线程取位。
 - 依赖 `vm.c` 的 AS 与 VM 绑定：读 AS 寄存器要持 `AsLock`。
 - 依赖 `group.c` 的杀组：页错误只给出要杀的 VM 与故障现场。
-- 依赖 `ddi.c` 的通知例程：通知必须在 `RetireLock` 下、在锁外段发出。
+- 依赖 `report.c` 的通知例程：通知必须在 `RetireLock` 下、在锁外段发出。
 - 被 `submit.c` 的调度线程调用，不持有调度锁。
 
 ## 本目录的文件

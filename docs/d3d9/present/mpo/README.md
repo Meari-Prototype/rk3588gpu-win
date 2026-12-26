@@ -2,16 +2,16 @@
 id: D9-PRES-MPO
 title: 直接翻转、叠加与呈现时长
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Mpo.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Mpo.cpp
-  - mesa:src/gallium/frontends/d3d10umd/MpoKernel.cpp
-  - mesa:src/gallium/frontends/d3d10umd/MpoKernel.h
-  - mesa:src/gallium/frontends/d3d10umd/MpoPresent.h
-  - mesa:src/panfrost/lib/kmod/pan_wddm_display.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Mpo_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Mpo.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Mpo.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoKernel.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoKernel.h
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoPresent.h
+  - mesa:src/panfrost/win32_umd_common/pan_wddm_display.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Mpo_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 直接翻转、叠加与呈现时长
@@ -61,7 +61,7 @@ D3D9 的四个呈现入口与 `pfnGetCaps` 的两个叠加能力类型。四个�
 | 四个入口、能力类型 47 与 49 的系统侧 | `D3D9Mpo.cpp` 的 `D3D9CheckDirectFlipSupport`、`D3D9CheckMultiPlaneOverlaySupport`、`D3D9PresentMultiPlaneOverlay`、`D3D9CheckPresentDurationSupport`、`D3D9MpoCapsQuery`、`D3D9MpoGroupCapsQuery` |
 | 内核查询（与 D3D11 一侧共用） | `MpoKernel.cpp`、`MpoKernel.h` 的 `MpoKmtFnsResolve`、`MpoKernelCaps`、`MpoKernelCheck3` |
 | 能力折算、属性换算与呈现清单（与 D3D11 一侧共用） | `MpoPresent.h` 的 `CapsFor`、`GroupCapsFor`、`CheckSupportedFor`、`BuildPresentList`、`ColorSpaceFromPlaneAttributes` |
-| 直接翻转与组能力的规则（与 D3D11、D3D12 一侧共用） | `src/panfrost/lib/kmod/pan_wddm_display.h` 的 `pan_wddm_dflip_check`、`pan_wddm_mpo_group_caps_for` |
+| 直接翻转与组能力的规则（与 D3D11、D3D12 一侧共用） | `src/panfrost/win32_umd_common/pan_wddm_display.h` 的 `pan_wddm_dflip_check`、`pan_wddm_mpo_group_caps_for` |
 | 能力类型的路由 | `D3D9Adapter.cpp` 的 `D3D9GetCaps` |
 | `D3DDDIFORMAT` 到 DXGI 格式的换算 | `D3D9Alloc.h` 的 `format_to_dxgi` |
 | 处置表 | `D3D9FuncTable.h` |

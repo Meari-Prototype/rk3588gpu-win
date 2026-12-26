@@ -52,9 +52,9 @@
 
 | 日志行（原文） | 含义 | 出现条件 |
 |---|---|---|
-| `pfnCreateRootSignature: root signature <地址> created, Version=<版本> (0x<取值>) NumParameters=<个数> NumStaticSamplers=<个数> Flags=0x<8 位> NodeMask=<掩码>, push-constant dwords=<占用>/64, private size=<字节数> bytes, heap_indexing=<none|views|samplers|views+samplers>, live=<存活数>` | 根签名已建出，写出运行时的版本号、参数数与推常量占用，以及两个直接索引标志的组合 | 每次创建 |
+| `pfnCreateRootSignature: root signature <地址> created, Version=<版本> (0x<取值>) NumParameters=<个数> NumStaticSamplers=<个数> Flags=0x<8 位> NodeMask=<掩码>, push-constant dwords=<占用>/64, private size=<字节数> bytes, heap_indexing=<none|views|samplers|views+samplers>, live=<存活数>` | 根签名已建出，写出运行时的版本号、参数数与推常量占用，以及两个直接索引标志的组合 | 本进程前 8 个写关键行，之后详细开关下写详细行（级别 `V`，文字不变），关闭时只计数；计数行 `pfnCreateRootSignature:root signature x<次数> so far, …` 与汇总给次数（`d3d12_log_first_n`，见[日志的参考](../../loading/logging/reference.md)） |
 | `<调用点>: invalid argument: Flags=0x<8 位> combines LOCAL_ROOT_SIGNATURE with <标志名>, which the shader model 6.6 dynamic resources forbid on local root signatures, reject with E_INVALIDARG (0x80070057)` | 本地根签名与直接索引标志同用，拒绝 | 只写第一次，之后计数 |
-| `pfnCreateRootSignature: root signature <地址> static sampler set created: set 3, <个数> samplers, <字节数> bytes, gpu 0x<地址>, cpu <指针>, set <指针>` | 静态采样器集合已建出：第 3 套，N 个采样器、N × 32 字节的内嵌 GPU 内存、GPU 地址与映射、集合句柄 | 有静态采样器时，每次创建 |
+| `pfnCreateRootSignature: root signature <地址> static sampler set created: set 3, <个数> samplers, <字节数> bytes, gpu 0x<地址>, cpu <指针>, set <指针>` | 静态采样器集合已建出：第 3 套，N 个采样器、N × 32 字节的内嵌 GPU 内存、GPU 地址与映射、集合句柄 | 有静态采样器时：本进程前 8 个写关键行，之后详细开关下每次都写详细行（绑定一侧换根签名时从详细日志对出根签名与集合），关闭时只计数；计数行 `pfnCreateRootSignature:static sampler set x<次数> so far, …` 与汇总给次数 |
 | `pfnDestroyRootSignature: root signature <地址> static sampler set destroyed: set 3, <个数> samplers, set <指针>` | 静态采样器集合已拆（先于销毁关键行） | 有集合时，每次销毁 |
 | `pfnDestroyRootSignature: root signature <地址> destroyed, Version=<版本> (0x<取值>) NumParameters=<个数>, live=<存活数>` | 根签名已销毁 | 每次销毁 |
 | `pfnCalcPrivateRootSignatureSize: Version=<版本> (0x<取值>) NumParameters=<个数> NumStaticSamplers=<个数> Flags=0x<8 位>, push-constant dwords=<占用>/64, private size=<字节数> bytes` | 求大小的结论 | 详细开关打开时，每次求大小 |

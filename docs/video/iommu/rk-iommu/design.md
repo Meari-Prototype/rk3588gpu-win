@@ -6,7 +6,7 @@
 
 vdec0 有两组 IOMMU，分别在窗口的 `+0x700` 与 `+0x740`，各 `0x40` 字节，共用一路中断。编码核 0、1 各有一个 IOMMU 组窗口，两组在同一个窗口的 `+0x00` 与 `+0x40`，各 `0x40` 字节，每组各有一路中断 `[参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4916-4992]`。两组的作用相同，本模块对每一组执行同一套步骤，先组 0 后组 1，任一组失败时整条失败。
 
-组基址与寄存器组是步骤表的入参：`driver/video_calc.h` 的 `RKG_VID_MMU_BANK` 给出一份组基址表（窗口内偏移）与执行器访问的寄存器组，`RkgVidMmuOnTable`、`RkgVidMmuOffTable`、`RkgVidMmuSwitchTable` 按它建表，三个 `*RunBank` 入口按它执行。vdec0 的一份是 `RkgVidMmuBankVdec0`（`0x700`、`0x740`，寄存器组 `RKG_VID_SP_VDEC0`）；编码核的一份是 `RkgVidVencMmuBank`（`0x00`、`0x40`，寄存器组 `RKG_VID_SP_VENC_MMU`，在 `driver/video_venc_calc.h`）；vdec1 的一份是 `driver/video_vdec1_hw.c` 的 `vidVdec1MmuBank`（`0x700`、`0x740`，寄存器组 `RKG_VID_SP_VDEC1`，与 vdec0 同基址不同窗口）；VDPU121 的一份是 `driver/video_v121_calc.h` 的 `RkgVidMmuBankV121`（`0x800`，寄存器组 `RKG_VID_SP_VDPU121`，一组）；显示侧（VOP2 的 `vop_mmu`）的一份是 `driver/vopmmu_calc.c` 的 `RkgVopMmuBank`（`0x000`、`0x100`，寄存器组 `RKG_VID_SP_VOP_MMU`）。表本身对各个单元是同一份：组内偏移与判定不变，只有组基址、寄存器组与下面三项不同。显示侧的休眠恢复要按逐组的分类只写一组，另有单组的入口（`RkgVopMmuPagingOnGroupCb`、`RkgVopMmuDirSwitchGroupCb`，`driver/vopmmu_calc.c`）执行同一张表的一组。
+组基址与寄存器组是步骤表的入参：`driver/rk_iommu_v2.h` 的 `RKG_VID_MMU_BANK` 给出一份组基址表（窗口内偏移）与执行器访问的寄存器组，`RkgVidMmuOnTable`、`RkgVidMmuOffTable`、`RkgVidMmuSwitchTable` 按它建表，三个 `*RunBank` 入口按它执行。vdec0 的一份是 `RkgVidMmuBankVdec0`（`0x700`、`0x740`，寄存器组 `RKG_VID_SP_VDEC0`）；编码核的一份是 `RkgVidVencMmuBank`（`0x00`、`0x40`，寄存器组 `RKG_VID_SP_VENC_MMU`，在 `driver/video_venc_calc.h`）；vdec1 的一份是 `driver/video_vdec1_hw.c` 的 `vidVdec1MmuBank`（`0x700`、`0x740`，寄存器组 `RKG_VID_SP_VDEC1`，与 vdec0 同基址不同窗口）；VDPU121 的一份是 `driver/video_v121_calc.h` 的 `RkgVidMmuBankV121`（`0x800`，寄存器组 `RKG_VID_SP_VDPU121`，一组）；显示侧（VOP2 的 `vop_mmu`）的一份是 `driver/vopmmu_calc.c` 的 `RkgVopMmuBank`（`0x000`、`0x100`，寄存器组 `RKG_VID_SP_VOP_MMU`）。表本身对各个单元是同一份：组内偏移与判定不变，只有组基址、寄存器组与下面三项不同。显示侧的休眠恢复要按逐组的分类只写一组，另有单组的入口（`RkgVopMmuPagingOnGroupCb`、`RkgVopMmuDirSwitchGroupCb`，`driver/vopmmu_calc.c`）执行同一张表的一组。
 
 `RKG_VID_MMU_BANK` 另有三项按单元给出：
 
@@ -45,7 +45,7 @@ vdec0 有两组 IOMMU，分别在窗口的 `+0x700` 与 `+0x740`，各 `0x40` �
 - 目录项有效位置 1；无效项的整字为 0。
 - `DTE_ADDR` 寄存器用同一编码写页目录的物理地址，最高 40 位。
 - 可读与可写位属于[影子页表](../shadow-tables/README.md)（`VID-MMU-SHAD`）；打开分页时写入的空页目录没有有效项，不需要这两种位，作业开始后由影子页表的表项使用。
-- 编码与解码写成纯函数，放 `driver/video_calc.h`，主机单测直接包含。编码之后解码必须回到原值，输入含 4 GiB 以上的两个物理地址与一个 4 GiB 以下的物理地址。
+- 编码与解码写成纯函数，放 `driver/rk_iommu_v2.h`，主机单测直接包含。编码之后解码必须回到原值，输入含 4 GiB 以上的两个物理地址与一个 4 GiB 以下的物理地址。
 
 ## 空页目录
 
@@ -55,7 +55,7 @@ vdec0 有两组 IOMMU，分别在窗口的 `+0x700` 与 `+0x740`，各 `0x40` �
 | 内容 | 全部为 0，即 1024 项都无效 |
 | 分配 | 沿用 [GPU 页表与分页操作的设计](../../../kmd/memory/page-tables/design.md) 的预留区叶表做法：表页缓存分配，写合并映射 |
 | 清零之后 | 执行一次 `dsb sy`，再把物理地址写进 `DTE_ADDR`；不做 DC 清理 |
-| 释放 | 拆除设备时释放，在 `device.c` 的 `GpuVidUnmap` 加一处调用 |
+| 释放 | 拆除设备时释放，在 `video_hw.c` 的 `RkgVidUnmapAll` 里调 |
 | 分配时机 | vdec0 窗口识别成功之后第一次需要时（打开分页之前） |
 
 - 不做 DC 清理的原因：表页是写合并映射，写入不经过数据缓存；`dsb sy` 之后 IOMMU 从内存读到的是清零后的整页。GPU 页表的 KMD 叶表页同样在写合并映射上写表项，写完只做 `dsb sy`、不做 DC 清理，做法见 [GPU 页表与分页操作的设计](../../../kmd/memory/page-tables/design.md) 的"DC 清理"一节。
@@ -82,7 +82,7 @@ vdec0 有两组 IOMMU，分别在窗口的 `+0x700` 与 `+0x740`，各 `0x40` �
 - 第 3、9 步只在分页已打开时执行：分页没有打开时硬件不接受进入停顿的命令，主线与厂商驱动都跳过这条命令，主线的注释写"Stall can only be enabled if paging is enabled" `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:417-419][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:460-462]`。退出停顿同样先看停顿位，不在停顿中时不写命令 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:452-453][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:493-494]`。硬复位之后两组寄存器已被清过一次，`STATUS` 的 bit0 为 0，打开分页时第 3 步跳过，第 9 步随之跳过。
 - 第 3、8、9 步的轮询与重发见"超时与命令重发"。
 - 第 4 步的写值与第 6 步的取值按组各写一次，两组的写值相同（同一张页目录）。
-- 第 4 步的读回核对只比较 `[31:4]`。硬件不保存写入值的低 4 位。写入值在 bit0 置有效位，该位读回为 0。当按整字比较写值与读回值时，这一步必然判为失败。核对的掩码取 `0xFFFFFFF0`（`RKG_VID_MMU_DTE_RD_MASK`，`driver/video_calc.h`），期望值取写值与该掩码相与的结果；写入值不变。开发板实测：写 `0x4BF1D401` 读回 `0x4BF1D400`、写 `0x08E67101` 读回 `0x08E67100`，读回的其余各位正确。主线的写入与读回核对用的形式不同：写入用 `mk_dtentries`（即 `rk_mk_dte_v2`，带有效位），读回核对用 `pt_address` 得到的地址形式（不带有效位），地址掩码 `RK_DTE_PT_ADDRESS_MASK_V2` 为 `GENMASK_ULL(31, 4)` `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:198、:233、:524-527、:959]`。主线在发强制复位命令之前把地址写进 `DTE_ADDR` 再轮询读回，确认这一寄存器能读出写入的地址编码 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:519-531]`。
+- 第 4 步的读回核对只比较 `[31:4]`。硬件不保存写入值的低 4 位。写入值在 bit0 置有效位，该位读回为 0。当按整字比较写值与读回值时，这一步必然判为失败。核对的掩码取 `0xFFFFFFF0`（`RKG_VID_MMU_DTE_RD_MASK`，`driver/rk_iommu_v2.h`），期望值取写值与该掩码相与的结果；写入值不变。开发板实测：写 `0x4BF1D401` 读回 `0x4BF1D400`、写 `0x08E67101` 读回 `0x08E67100`，读回的其余各位正确。主线的写入与读回核对用的形式不同：写入用 `mk_dtentries`（即 `rk_mk_dte_v2`，带有效位），读回核对用 `pt_address` 得到的地址形式（不带有效位），地址掩码 `RK_DTE_PT_ADDRESS_MASK_V2` 为 `GENMASK_ULL(31, 4)` `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:198、:233、:524-527、:959]`。主线在发强制复位命令之前把地址写进 `DTE_ADDR` 再轮询读回，确认这一寄存器能读出写入的地址编码 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:519-531]`。
 - 第 6 步固定写 0：打开分页只清屏蔽，不打开页错误与总线错两位。这两位的打开放在上电链第 9 步，在置"视频在运行"标志之后，见[中断分派的设计](../../platform/interrupts/design.md)的"屏蔽与标志的先后"。
 - 第 7 步沿用读改写：主线读到 `AUTO_GATING` 之后置 bit31 再写回，注释称该位缺省为 1、置 1 关闭取页目录的时限 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:964-967]`。写值不变，bit1:0（自动门控与 `mmu_cfg_mode`）保持寄存器里的现值。显示侧的 Bank 把 `GateNoCheck` 置 1：这一步只写不核，因为 VOP2 的这个 MMU 在 Windows 下固件交来时读回 `0x00000003`（bit31 为 0，开发板实测），按读回判失败会把正确的打开判成失败；视频各单元的 Bank 仍核对 bit31。
 - 强制复位命令（命令 6）按 Bank 的 `ForceReset` 决定：vdec0、编码核与 vdec1 不发，VDPU121 与 rkjpegd 的 IOMMU 发。厂商驱动只对没有 `rockchip,disable-mmu-reset` 的节点发强制复位 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:585-592、:1654-1655]`。vdec0 的 IOMMU 节点带这个属性，硬复位已经把两组寄存器清过一次。编码核 0、1 的 IOMMU 节点同样带这个属性 `[参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4916-4992]`；编码核的软复位只写编码核窗口的控制段，两组 `DTE_ADDR` 与分页位由打开分页的表自己写。VDPU121 与 rkjpegd 的 IOMMU 节点没有这个属性，步骤见"强制复位"。
@@ -126,8 +126,8 @@ Bank 的 `ForceReset` 为 1 时，`RkgVidMmuOnTable` 在每组"打开分页"表�
 - 第 1 步的 `D` 行：`video: <序列名> step 1 <寄存器组> 0x<STATUS 的偏移> = 0x<读数>: paging is not enabled; the stall and paging-off commands are skipped and the group counts as closed`。这一行由执行器的说明步（`RKG_VID_SEQ_NOTE`）经回调的 `Note` 写出：说明步只读不写，不落盘，之后第 3 步的写之前仍然写一行 `D` 并落盘；运行时电源的静默链（`Quiet`）不写。
 - 停顿已生效（bit2 为 1）时不再写命令 2：主线 `rk_iommu_enable_stall` 先看停顿位，已停顿即返回，残留页错误的应答也一并跳过。分页已开、没有停顿而有残留页错误时先写命令 5：这样的组忽略进入停顿的命令（与"打开分页"第 2 步同一依据）；主线写完命令 5 不等待，本步同样不轮询 `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:421-432]`。
 - 第 5 步按它之前读到的停顿位决定：第 1 步进了停顿，或进入时已在停顿中（包括分页没开而停顿位为 1），都写命令 3。
-- 状态位取 `driver/video_calc.h` 的 `RKG_VID_MMU_ST_*`，与主线的 `RK_MMU_STATUS_*` 一致：bit0 `PAGING_ENABLED`、bit1 `PAGE_FAULT_ACTIVE`、bit2 `STALL_ACTIVE`、bit3 `IDLE`、bit4 `REPLAY_BUFFER_EMPTY`、bit5 `PAGE_FAULT_IS_WRITE` `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:51-57]`。
-- 表是 `driver/video_calc.h` 的 `RkgVidMmuOffTable`，一组 11 个子步：说明步、两个记录步（`RKG_VID_SEQ_RECNE`：一个记"不是分页已开且没有停顿"，一个记"不是分页已开、没有停顿且有残留页错误"）、命令 5、命令 2、记录分页位、命令 1、`INT_MASK`、`DTE_ADDR`、记录停顿位、命令 3。各单元（vdec0、编码核、vdec1、VDPU121、rkjpegd、VEPU121 四核）共用这一张表：入口是 `RkgVidMmuOffGroupBank` 与 `RkgVidMmuOffRunBank`（按 Bank 的组数先组 1 后组 0），`RkgVidMmuOnRunBank` 打开失败时关掉已打开的组、vdec0 硬复位之后的确认失败（`RkgVidSeqResetHard`）也走它。分页没开的组按已关闭返回，因此复位之后分页状态不明时也可以直接调用。
+- 状态位取 `driver/rk_iommu_v2.h` 的 `RKG_VID_MMU_ST_*`，与主线的 `RK_MMU_STATUS_*` 一致：bit0 `PAGING_ENABLED`、bit1 `PAGE_FAULT_ACTIVE`、bit2 `STALL_ACTIVE`、bit3 `IDLE`、bit4 `REPLAY_BUFFER_EMPTY`、bit5 `PAGE_FAULT_IS_WRITE` `[参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:51-57]`。
+- 表是 `driver/rk_iommu_v2.h` 的 `RkgVidMmuOffTable`，一组 11 个子步：说明步、两个记录步（`RKG_VID_SEQ_RECNE`：一个记"不是分页已开且没有停顿"，一个记"不是分页已开、没有停顿且有残留页错误"）、命令 5、命令 2、记录分页位、命令 1、`INT_MASK`、`DTE_ADDR`、记录停顿位、命令 3。各单元（vdec0、编码核、vdec1、VDPU121、rkjpegd、VEPU121 四核）共用这一张表：入口是 `RkgVidMmuOffGroupBank` 与 `RkgVidMmuOffRunBank`（按 Bank 的组数先组 1 后组 0），`RkgVidMmuOnRunBank` 打开失败时关掉已打开的组、vdec0 硬复位之后的确认失败（`RkgVidSeqResetHard`）也走它。分页没开的组按已关闭返回，因此复位之后分页状态不明时也可以直接调用。
 - 顺序与厂商驱动、主线的关闭路径相同：先停顿，再关分页，再清中断屏蔽与页目录地址，最后退出停顿 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:1137-1150][参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:922-937]`。厂商的 `rk_iommu_enable_stall` 同样在停顿已生效或分页没开时不写命令，但不先应答残留的页错误 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:448-482]`；本表照主线应答。
 - 关闭分页之前视频中断已经屏蔽，`STATUS` 与命令的读写不会与 ISR 交错。
 - 关闭分页的每一笔写之前写一行 `D` 级日志并调用 `GpuLogPersist` 落盘，与上电链的规则相同：下电链关闭分页之后紧接着下电，卡在其中的写入时日志文件的最后一行指出停在哪一步。
@@ -135,7 +135,7 @@ Bank 的 `ForceReset` 为 1 时，`RkgVidMmuOnTable` 在每组"打开分页"表�
 
 ## 切换页目录
 
-每个解码作业写启动位之前，把两组的 `DTE_ADDR` 换成该作业所属进程的[影子页目录](../shadow-tables/README.md)。两组各按同一张表执行，先组 0 后组 1；步骤表与执行在 `driver/video_calc.h` 的 `RkgVidMmuSwitchTable` 与 `RkgVidMmuSwitchRun`，调用者是 `driver/vdec.c` 的启动作业。
+每个解码作业写启动位之前，把两组的 `DTE_ADDR` 换成该作业所属进程的[影子页目录](../shadow-tables/README.md)。两组各按同一张表执行，先组 0 后组 1；步骤表与执行在 `driver/rk_iommu_v2.h` 的 `RkgVidMmuSwitchTable` 与 `RkgVidMmuSwitchRun`，调用者是 `driver/vdec.c` 的启动作业。
 
 | 步 | 动作 | 判定 |
 |---|---|---|

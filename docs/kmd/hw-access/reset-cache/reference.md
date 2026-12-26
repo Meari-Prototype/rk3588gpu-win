@@ -11,10 +11,10 @@
 | `GpuGpuReset(Dev, Cmd, TimeoutMs, Poll, &ByIrq)` | `HwOn`；调用者持 `CtlLock`（TDR 路径不持，见 TDR 文档）；函数内持 `Dev->FlushLock` | 发 `GPU_CMD`，等复位完成位；成功后清 MMU 无响应标记 | 成功；超时 `STATUS_IO_TIMEOUT` |
 | `GpuCruHardReset(Dev)` | 只要 CRU 已映射，不看 `HwState` | 脉冲 `SRST_GPU`，并把簿记修成可重试的状态 | 成功；CRU 未映射 `STATUS_DEVICE_NOT_READY` |
 | `GpuL2Power(Dev, On, TimeoutUs)` | `HwOn`；调用者持 `CtlLock`（TDR 路径不持，见 TDR 文档） | 给 L2 上电或下电 | 成功；超时 `STATUS_IO_TIMEOUT` |
-| `GpuFlushCaches(Dev)` | `HwOn`；调用者持 `CtlLock`（TDR 路径不持，见 TDR 文档） | 调 `driver/vm.c` 的 `GpuDevFlushCaches`（持 `Dev->FlushLock`，100 ms），成功写一行 `I` | 成功；超时 `STATUS_DEVICE_HARDWARE_ERROR` |
+| `GpuFlushCaches(Dev)` | `HwOn`；调用者持 `CtlLock`（TDR 路径不持，见 TDR 文档） | 调本文件（`driver/hw.c`）的 `GpuDevFlushCaches`（持 `Dev->FlushLock`，100 ms），成功写一行 `I` | 成功；超时 `STATUS_DEVICE_HARDWARE_ERROR` |
 | `GpuReprogramMasks(Dev)` | `HwOn` | 按 `Irq->Info.Mask` 重写三组屏蔽；复位之后用 | 无 |
 | `GpuDumpState(Dev, Why)` | `HwOn` | 失败现场：MCU、GPU、中断、故障寄存器、全局接口。`RAWSTAT` 行末尾 `mmu pagefault-as 0x…` 是 MMU 原始值低 16 位（每位一个 AS 的页错误），`done-as 0x…` 是高 16 位（每位一个 AS 的命令完成，不是总线错误）[参考: linux/panthor/panthor_mmu.c:661-665] | 无 |
-| `GpuOpReset(Dev, &In, &Out)` | `HwState` 为 `ON` 或 `FW_LOADED`；调用者持 `CtlLock` | 包装：可选先清缓存，再发软复位或 GPU 内部硬复位 | 写 `Out->Result`，不返回值 |
+| `GpuOpReset(Dev, &In, &Out)`（`driver/fw.c`） | `HwState` 为 `ON` 或 `FW_LOADED`；调用者持 `CtlLock` | 包装：可选先清缓存，再发软复位或 GPU 内部硬复位 | 写 `Out->Result`，不返回值 |
 | `GpuOpL2Power(Dev, &In, &Out)` | `HwState` 为 `ON`；调用者持 `CtlLock` | 包装：给 L2 上电或下电，带回四个寄存器的读值 | 写 `Out->Result`，不返回值 |
 
 TDR 路径的调用者不持 `CtlLock`：慢复位先拿 `CtlLock` 再拿 `HwGate` 独占，TDR 已持 `HwGate` 时再拿它会反序。该路径靠 dxgkrnl 的互斥与 `HwGate` 独占，见[TDR 复位与重启](../../recovery/tdr/design.md)。

@@ -3,11 +3,11 @@ id: VRT-GST-D3D
 title: D3D 用户态驱动
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/AdapterPvQuery.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/AdapterPvQuery.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
   - tools/virt/new-guest-vm.ps1
 ---
 # D3D 用户态驱动
@@ -86,17 +86,17 @@ paths:
 | 位置 | 做什么 |
 |---|---|
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `AdapterPvKmtResolve` | 从 gdi32 按名字取 `D3DKMTEnumAdapters2`、`D3DKMTQueryAdapterInfo`、`D3DKMTCloseAdapter`；由 `InitOnceExecuteOnce` 每进程取一次 |
-| `src/gallium/frontends/d3d10umd/AdapterPvQuery.h` 的 `AdapterPvQueryEntry`（`Adapter.cpp` 与 `D3D9Adapter.cpp` 共用） | 查一个适配器的 `KMTQAITYPE_ADAPTERTYPE` 与 `KMTQAITYPE_UMDRIVERPRIVATE` 应答头 |
+| `src/gallium/frontends/d3d10umd/common/AdapterPvQuery.h` 的 `AdapterPvQueryEntry`（`Adapter.cpp` 与 `D3D9Adapter.cpp` 共用） | 查一个适配器的 `KMTQAITYPE_ADAPTERTYPE` 与 `KMTQAITYPE_UMDRIVERPRIVATE` 应答头 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `AdapterPvScanAll` | 枚举所有适配器、逐个查、查完关句柄；失败时写原因 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `AdapterPvScanAndLog` | 每次打开适配器调用；写 `pv adapter scan:` 与 `pv adapter:` 两行，把结果留在进程内，重复的枚举结果不重写 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `d3d10umd_adapter_pv` | 读最近一次的结果（`PvAdapterState`） |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `AdapterReadFl100Registry` | 打开适配器时读一次适配器键的 `RK_UMD_FL100`，写一行，把结果交给 `OpenAdapterCommon` 存进适配器（`Adapter::fl100_registry`） |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `AdapterRereadFl100Registry` | `GetSupportedVersions` 里再读一次，读到值就重判 `fl101`；仍是 `0x88760873` 时写 `not set` |
-| `src/gallium/frontends/d3d10umd/X3Smoke.cpp` 的 `x3_fl100_switch` | 判四处来源，前一处赢；适配器结果作为参数传进来，排在环境变量之后（第二处） |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `ClassifyPvAdapterEntry`、`SelectPvAdapter` | 逐个适配器的判定与选法（纯函数） |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `PvAdapterEntryLogText`、`PvAdapterPickLogText`、`PvAdapterScanFailLogText` | 识别日志的文本（纯函数） |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`、`RegSwitchLogText` | 注册表回执的解析与那一行日志的文本（纯函数） |
-| `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp` 中"半虚拟化适配器的识别"与"开关的第四处来源：宿主驱动的注册表"两节 | 适配器识别与选法、注册表回执解析的主机单测 |
+| `src/gallium/frontends/d3d10umd/common/X3Smoke.cpp` 的 `x3_fl100_switch` | 判四处来源，前一处赢；适配器结果作为参数传进来，排在环境变量之后（第二处） |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `ClassifyPvAdapterEntry`、`SelectPvAdapter` | 逐个适配器的判定与选法（纯函数） |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `PvAdapterEntryLogText`、`PvAdapterPickLogText`、`PvAdapterScanFailLogText` | 识别日志的文本（纯函数） |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`、`RegSwitchLogText` | 注册表回执的解析与那一行日志的文本（纯函数） |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp` 中"半虚拟化适配器的识别"与"开关的第四处来源：宿主驱动的注册表"两节 | 适配器识别与选法、注册表回执解析的主机单测 |
 | `tools/virt/new-guest-vm.ps1` 的 `guest-rock5t-dir` 一步 | 建盘时在来宾硬盘上建 `C:\rock5t\tmp` |
 
 ## 依赖

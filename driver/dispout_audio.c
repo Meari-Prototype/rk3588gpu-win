@@ -14,7 +14,7 @@
 // 打开条件（三路视频时钟与音频时钟都开、EDID 的 CTA 扩展块头声明基本音频）不满足时只写原因与取值；显示器不收音频
 // 而本口不是确知关着时，按关闭计划清三个音频包使能位（时钟关着与本口没点亮时一笔不写）。
 // 回调对象每口留一份状态快照（mStatusLock 保护），状态变化时把设备启动时预先分配的一份 IO_WORKITEM 排进系统工作
-// 队列（IoQueueWorkItemEx），工作项在 PASSIVE 调 ExNotifyCallback；发出时不持 Disp->Lock 与 Disp->DdcLock[]。设备停止
+// 队列（IoQueueWorkItemEx），工作项在 PASSIVE 调 ExNotifyCallback；发出时不持 Disp->Lock 与 Disp->Ddc.DdcLock[]。设备停止
 // 先置停止标志、不设超时地等"没有工作项在排队或执行"的空闲事件，再发 Flags = 0 的末条状态并注销。音频配置两个口
 // 共用；第一个口的每一笔读写经 dispout_hdmiqp.c 的 hdmi0 白名单。
 // 状态快照按三个口各一份：0、1 是两个 HDMI 口，2 是目标 2（DP0）。口 2 的 ELD 连接类型写 DP，音频状态取
@@ -413,7 +413,7 @@ RkgDispAudioPort0Ensure (_Inout_ PRKG_DISP Disp, _In_ uint32_t Point, _In_ uint3
     return FALSE;
   }
   In.FirstPortModeset = (Disp->FirstPortModeset != 0u) ? 1u : 0u;
-  In.Lit = (Disp->Port0AppliedValid != 0u && Disp->PortPowerOff[RKG_DISP_PORT0] == 0u) ? 1u : 0u;
+  In.Lit = (Disp->Port0.Port0AppliedValid != 0u && Disp->Mon.PortPowerOff[RKG_DISP_PORT0] == 0u) ? 1u : 0u;
   In.Connected = RkgDispPort0Connected(Disp) ? 1u : 0u;
   In.CharRateKhz = CharRateKhz;
   In.PktOpen = (mPktOpen[RKG_DISP_PORT0] != 0u) ? 1u : 0u;
@@ -467,7 +467,7 @@ RkgDispAudioPort0Hotplug (_Inout_ PRKG_DISP Disp, _In_ ULONG Connected)
 
 // ---- 回调对象 \Callback\RkHdmiAudio：状态消息、查询应答 ----------------------------------------------------------------
 // 约定见 dispout_audio.h 的"回调对象与消息"与 docs/display/audio/design.md 的"驱动间接口"。要点：
-//   * 只在 PASSIVE 访问回调对象与消息；通知在系统工作项里发出，发出时不持 Disp->Lock 与 Disp->DdcLock[]。
+//   * 只在 PASSIVE 访问回调对象与消息；通知在系统工作项里发出，发出时不持 Disp->Lock 与 Disp->Ddc.DdcLock[]。
 //   * 状态在 Disp->Lock 内按 Tgt[Port] 的快照造好并存进本模块；工作项只复制这份快照，不读显示上下文。
 //   * 查询由本驱动登记的回调在同一缓冲内作答：先比 Size 与 Version，再看 Type 与 Port；不是查询（包括本驱动
 //     自己广播的状态）一律不动消息。音频驱动不在或本驱动不在时，Type 保持 2，音频驱动按基本播放工作。

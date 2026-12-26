@@ -4,6 +4,7 @@ title: 第一个口接管
 paths:
   - driver/dispout_core.c
   - driver/dispout_vop2.c
+  - driver/dispout_port0.c
   - driver/dispout_regs.h
   - driver/dispout_calc.c
   - driver/escape.c
@@ -52,10 +53,11 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/dispout_core.c` | 上下文建立与释放；接管 `RkgDispStart`；交还 `RkgDispStop` 与 `RkgDispStopHandover`；换回固件扫描地址 `RkgDispPort0ScanToFw`；报数目 `RkgDispCounts` |
+| `driver/dispout_port0.c` | 第一个口输出状态（`Port0LeftOff`、`Port0VpStandby`）的唯一写者 `RkgDispPort0OutSet`；就绪掩码 `RkgDispReadyMask` |
 | `driver/dispout_vop2.c` | 寄存器访问层与软件缓存；唯一写点 `RkgDispIssueBaseLayout`；接管用的只读快照 `RkgDispVop2ReadPort0`；慢路径换基址 `RkgDispSwitchScanBase`；换桌面窗口 `RkgDispPort0DeskSwitchTo` |
 | `driver/dispout_regs.h` | 端口表：VP 号、MST 偏移、CFG_DONE 提交值 |
 | `driver/dispout_calc.c` | 纯函数：写清单、地址可用性、时序换算、换窗计划与换回写清单 |
-| `driver/escape.c` | 0xE03 出参末尾的桌面窗口块（换窗的次数与最近一次结果） |
+| `driver/escape.c` | 0xE03 块表里桌面窗口块的一项（换窗的次数与最近一次结果；结构 `RKG_DISP_DESK_STATE` 在 `driver/dispout_diagout.h`，填充 `RkgDispDeskStateFill` 在 `driver/dispout_vop2.c`） |
 | `driver/dispout_vidpn.c` | 目标 0 离开拓扑：`RkgDispCommitPort0Left` |
 | `driver/device.c` | 挂钩点：`RkgDispCreate` 与 `RkgDispDestroy` |
 

@@ -10,7 +10,7 @@
   Minutes = 6
   # 探针离屏解码，屏幕上不绘制任何内容。
   Visible = 'none'
-  Paths   = @('driver/video_mcore_calc.h', 'driver/vdec.c', 'driver/video_rtpm.c', 'driver/video_calc.h', 'mesa/tests/vdecprobe/')
+  Paths   = @('driver/video_mcore_calc.h', 'driver/vdec.c', 'driver/vid_mcore.c', 'driver/video_rtpm.c', 'driver/video_calc.h', 'driver/video_node_calc.h', 'driver/video_rst_calc.h', 'driver/vid_ids.h', 'mesa/tests/vdecprobe/')
   Slices  = @(
     # rtpm-pair：VideoEnable、VideoDec1（缺省 1）与 VideoRtpm（缺省 2，驱动自管按需上下电）均已随驱动缺省开启
     # （INF 写入缺省值，缺项同样按缺省生效），本切片不再写任何 Switches 也不重启 GPU 设备，改由 Preflight 核对

@@ -8,6 +8,7 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
 ---
 # 查询
 
@@ -45,7 +46,7 @@ D3D 的 8 种查询各翻成一种 gallium 查询，结果由 panfrost 从 GPU �
 
 | 字段 | 来源 | 精度 | 代码 |
 |---|---|---|---|
-| `IAVertices`、`VSInvocations` | 每笔绘制由 libpan 的输入装配统计内核（`panlib_increment_ia`，带图元重启时 `panlib_increment_ia_restart`）在 GPU 上读这一笔的数量，加顶点数 × 实例数（照 asahi 的 `agx_ia_update` 与 PanVK） | 直接、间接与 `DrawAuto` 都精确；带图元重启时只数不是切断值的索引 | `pan_cmdstream.c` 的 `panfrost_ia_stats` |
+| `IAVertices`、`VSInvocations` | 每笔绘制由 libpan 的输入装配统计内核（`panlib_increment_ia`，带图元重启时 `panlib_increment_ia_restart`）在 GPU 上读这一笔的数量，加顶点数 × 实例数（照 asahi 的 `agx_ia_update` 与 PanVK） | 直接、间接与 `DrawAuto` 都精确；带图元重启时只数不是切断值的索引 | `pan_cmdstream_gs.c` 的 `panfrost_ia_stats` |
 | `IAPrimitives` | 同一个内核按拓扑分解算图元数 × 实例数；带图元重启时按切断值分段算；补丁拓扑按补丁数（顶点数 ÷ 每补丁控制点数），不按细分出来的三角形数 | 细分出来的图元数进 C 的两格 | 同上 |
 | `GSInvocations`、`GSPrimitives` | 几何着色器前级在 GPU 上累加 | 只统计经过几何着色器的绘制，其余记 0 | `pan_context.c` |
 | `CInvocations`、`CPrimitives` | 每笔绘制只由一个写者在 GPU 上累加：顶点着色器的输出直接进光栅化器时是输入装配统计内核（IA 图元数），经几何链时是前级（pre-GS）的输出图元数，细分且没有几何着色器时是细分链的前缀和内核（索引数 ÷ 每图元顶点数，点不除） | 按送进光栅化器的图元数计，裁剪掉的仍计入；两者同值 | `pan_context.c` |

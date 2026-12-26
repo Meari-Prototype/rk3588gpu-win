@@ -8,7 +8,7 @@
 - `DXGK_CREATECONTEXTFLAGS` 的位：bit0 `SystemContext`、bit1 `GdiContext`、bit2 `VirtualAddressing`、bit3 `SystemProtectedContext`、bit4 `HwQueueSupported` `[SDK: d3dkmddi.h:1512-1544]`。
 - 驱动回填的 `ContextInfo` 由 dxgkrnl 用来建 DMA 缓冲、校验分配列表和补丁列表 `[SDK: d3dkmddi.h:1567-1581]`。
 - GDI 上下文的 `AllocationListSize` 必须是 `DXGK_ALLOCATION_LIST_SIZE_GDICONTEXT`，值为 256 `[SDK: d3dkmddi.h:1546]`。
-- 段集合的位号与段号的关系见[分配与共享的系统行为](../../memory/allocations/platform.md#段集合与首选段)。普通、空、视频与系统上下文的 DMA 缓冲段集合都是光圈段 1 的位 `0x1`（`1u << (RKG_SEG_APERTURE - 1u)`，`driver/ddi.c` 用 `C_ASSERT` 钉住）：`VidMmInitDmaPool` 要求段带 Aperture 标志，本适配器只有光圈段一个带该标志；就绪后上屏的主表面分配与光圈段自检都在这一段上完成。
+- 段集合的位号与段号的关系见[分配与共享的系统行为](../../memory/allocations/platform.md#段集合与首选段)。普通、空、视频与系统上下文的 DMA 缓冲段集合都是光圈段 1 的位 `0x1`（`1u << (RKG_SEG_APERTURE - 1u)`，`driver/ddi_ctx.c` 用 `C_ASSERT` 钉住）：`VidMmInitDmaPool` 要求段带 Aperture 标志，本适配器只有光圈段一个带该标志；就绪后上屏的主表面分配与光圈段自检都在这一段上完成。
 - 本适配器只有一个节点。dxgkrnl 传 `NodeOrdinal = 0`；其他值驱动返回 `STATUS_INVALID_PARAMETER`。
 
 ### 本驱动看到的三种 flags
@@ -22,7 +22,7 @@
 - GDI 上下文建在 `GdiDevice` 设备上，设备 flags 为 `0x2`；上下文 flags 为 `0x6`，私有数据 0 B。开发板实测。
 - 每次启动 dxgkrnl 只建一个系统上下文，建在第二个系统设备上，节点 0、affinity `0x1`。开发板实测。
 - 系统上下文上的提交有两类：`Flags.Paging = 1` 的分页包，以及 `ContextSwitch = 1` 或 `DmaBufferSize = 0` 的空包。其他非分页提交驱动返回 `STATUS_NOT_SUPPORTED`（`RkgSubmitUser`）。
-- 分页包是否只发给系统上下文：SDK 与 WDK 文档都没有写明（未查明，搜索过 `Flags.Paging`、`SystemContext`、`BuildPagingBuffer`）。驱动按约定执行，不看上下文种类；到达非系统上下文时每个上下文记一行 `W ddi: paging submission fence <n> on a non-system context <p> (kind <种类>, create flags <x>, …)`，句柄不是本适配器的上下文时只记第一次（`driver/ddi.c` 的 `RkgPagingNoteContext`），不拒绝。上板确认这一行从不出现之后，再定是否改为拒绝。
+- 分页包是否只发给系统上下文：SDK 与 WDK 文档都没有写明（未查明，搜索过 `Flags.Paging`、`SystemContext`、`BuildPagingBuffer`）。驱动按约定执行，不看上下文种类；到达非系统上下文时每个上下文记一行 `W ddi: paging submission fence <n> on a non-system context <p> (kind <种类>, create flags <x>, …)`，句柄不是本适配器的上下文时只记第一次（`driver/ddi_submit.c` 的 `RkgPagingNoteContext`），不拒绝。上板确认这一行从不出现之后，再定是否改为拒绝。
 
 ### 句柄与生命周期
 

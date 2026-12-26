@@ -62,7 +62,7 @@
 | 项 | 内容 |
 |---|---|
 | 用例名 | `diag: 0xE10 disp wb` |
-| 源文件 | `test/kshim/test_kmd_diag.c`；纯函数在 `driver/dispout_calc.c`，处理函数在 `driver/dispout_wb.c` |
+| 源文件 | `test/kshim/test_kmd_diag.c`；纯函数在 `driver/dispout_wb_calc.c`，处理函数在 `driver/dispout_wb.c` |
 | 命令 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_diag` |
 | 通过时的末行 | `SELFTEST-KSHIM: PASS (<n> ok, 0 warnings)` |
 
@@ -113,7 +113,7 @@
 | `wb-hdr4k` | 切片 | `DSP-HDR-HDR10:wb-hdr4k` | — |
 | `wb-nv12` | 切片 | `DSP-MPO-YUV:wb-nv12` | — |
 
-- `源码` 只写执行层与 Escape 0xE10 的 `driver/dispout_wb.c`，和文件头写明归本模块的 `driver/dispout_wb.h`（计划与尾段结构、极性码、校准结论码与拒绝原因码）。纯函数的实现在各显示模块共用的 `driver/dispout_calc.c`，寄存器位在共用头 `driver/dispout_regs.h`，取帧缓冲的固定 IOVA 在 `driver/vopmmu.h`，0xE10 的分发与码表在 `driver/escape.c` 与 `driver/rk3588gpu_wddm.h`，画面判读在 `mesa/tests/capprobe/cap_wb.c`：都归别的模块，写进来之后它们一改就让本模块的读数变旧。纯函数由 `unit` 判，0xE10 的前提与读出由 `kshim` 判。
+- `源码` 只写执行层与 Escape 0xE10 的 `driver/dispout_wb.c`，和文件头写明归本模块的 `driver/dispout_wb.h`（计划与尾段结构、极性码、校准结论码与拒绝原因码）。纯函数的实现在 `driver/dispout_wb_calc.c`，寄存器位在共用头 `driver/dispout_regs.h`，取帧缓冲的固定 IOVA 在 `driver/vopmmu.h`，0xE10 的分发与码表在 `driver/escape.c` 与 `driver/rk3588gpu_wddm.h`，画面判读在 `mesa/tests/capprobe/cap_wb.c`：都归别的模块，写进来之后它们一改就让本模块的读数变旧。纯函数由 `unit` 判，0xE10 的前提与读出由 `kshim` 判。
 - `unit` 运行 `hosttest_disp`、`hosttest_wb` 等几支，本模块的是 `hosttest_wb` 的 `DSP-SCAN-WB plan` 与 `DSP-SCAN-WB arm writes` 两组；别的组失败时这一项同样不通过。
 - `kshim` 运行 `test_kmd_diag`，本模块的是 `diag: 0xE10 disp wb` 一组（见上文“执行层的单测”）；同一份用例另有注册表开关与 0x811 的组，它们失败时这一项同样不通过。
 - 三个切片都运行 `capture-check.ps1 -Scene <场景> -Method wb -NonPrimary`，画面由 `capprobe` 经 0xE10 取帧判，结论行是 `CAPCHECK … verdict=PASS`；取帧行的原因码、尾段哨兵与欠载由 `capprobe` 判，内核日志要干净。三片合起来覆盖写回的三种几何：1920×1080 不缩放（`wb-hdr1080`），3840×2160 横向缩一半、隔行丢行（`wb-hdr4k`，x 缩放位的极性由校准请求判出），以及叠加 NV12 平面时每秒一帧连拍 12 帧（`wb-nv12`）。切片按能力与主屏认 Pixio，不插拔、不看屏，都不带 `Attended`。

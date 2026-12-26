@@ -370,6 +370,40 @@ static VOID TestMutexes(VOID)
   kshim_case_end();
 }
 
+// 生产代码的持锁断言（rk3588gpu.h 的 RkgLockAssertHeld、render.h 的 RkgHwGateAssert*）在持锁时放行：没放行会以 70 退出，
+// 走到末尾那条 CHECK 本身就证明前面 5 次断言都放行了。违例的两种情形在死亡用例 lock-not-held、lock-held-shared。
+static VOID TestLockAssertHeld(VOID)
+{
+  kshim_case_begin("lock-assert");
+  RKG_LOCK l;
+  RkgLockInit(&l);
+  kshim_lock_name(&l, "SchedLock");
+  RkgLockAcquire(&l);
+  RkgLockAssertHeld(&l);
+  RkgLockAcquire(&l);                                 // 递归持有同样放行
+  RkgLockAssertHeld(&l);
+  RkgLockRelease(&l);
+  RkgLockRelease(&l);
+
+  ERESOURCE r;
+  ExInitializeResourceLite(&r);
+  kshim_lock_name(&r, "HwGate");
+  KeEnterCriticalRegion();
+  (VOID)ExAcquireResourceSharedLite(&r, TRUE);
+  kshim_lock_assert_held(&r, FALSE, __FUNCTION__, "&r");   // RkgHwGateAssertHeld 的一支：只共享持有也算持有
+  ExReleaseResourceLite(&r);
+  (VOID)ExAcquireResourceExclusiveLite(&r, TRUE);
+  kshim_lock_assert_held(&r, FALSE, __FUNCTION__, "&r");
+  kshim_lock_assert_held(&r, TRUE, __FUNCTION__, "&r");    // RkgHwGateAssertExclusive 的一支
+  ExReleaseResourceLite(&r);
+  KeLeaveCriticalRegion();
+  ExDeleteResourceLite(&r);
+  CHECK(!kshim_lock_held_by_current(&l) && !kshim_lock_held_by_current(&r),
+    "sync: kshim_lock_assert_held passes for a KMUTEX held once and twice and for an ERESOURCE held shared (shared allowed) "
+    "and exclusive (both modes)");
+  kshim_case_end();
+}
+
 typedef struct {
   PERESOURCE Res;
   ERESOURCE_THREAD Owner;
@@ -935,6 +969,32 @@ static VOID DeathTimerFreed(BOOLEAN Defect)
   ExFreePool(s);
 }
 
+// 调用名字以 Locked 结尾的函数之前没取锁：入口的 RkgLockAssertHeld（rk3588gpu.h）报违例。
+static VOID DeathLockNotHeld(BOOLEAN Defect)
+{
+  RKG_LOCK l;
+  RkgLockInit(&l);
+  kshim_lock_name(&l, "SchedLock");
+  if (!Defect) RkgLockAcquire(&l);   // 缺陷：没取锁就调
+  RkgLockAssertHeld(&l);
+  if (!Defect) RkgLockRelease(&l);
+}
+
+// 要求独占的入口（RkgHwGateAssertExclusive）遇到只共享持有的 ERESOURCE。
+static VOID DeathLockHeldShared(BOOLEAN Defect)
+{
+  ERESOURCE r;
+  ExInitializeResourceLite(&r);
+  kshim_lock_name(&r, "HwGate");
+  KeEnterCriticalRegion();
+  if (Defect) (VOID)ExAcquireResourceSharedLite(&r, TRUE);      // 缺陷：只取了共享
+  else (VOID)ExAcquireResourceExclusiveLite(&r, TRUE);
+  kshim_lock_assert_held(&r, TRUE, __FUNCTION__, "&r");
+  ExReleaseResourceLite(&r);
+  KeLeaveCriticalRegion();
+  ExDeleteResourceLite(&r);
+}
+
 static VOID DeathWaitForever(BOOLEAN Defect)
 {
   KEVENT ev;
@@ -970,6 +1030,8 @@ static const DEATH kDeath[] = {
     "KSHIM-VERIFIER: MDL: IoFreeMdl(" },
   { "timer-freed",       DeathTimerFreed,     KSHIM_EXIT_VIOLATION, "KSHIM-VERIFIER: freeing pool: ExFreePoolWithTag frees" },
   { "wait-forever",      DeathWaitForever,    KSHIM_EXIT_VIOLATION, "KSHIM-VERIFIER: deadlock: KeWaitForSingleObject: thread 1 waits forever" },
+  { "lock-not-held",     DeathLockNotHeld,    KSHIM_EXIT_VIOLATION, "KSHIM-VERIFIER: lock not held: DeathLockNotHeld requires &l (" },
+  { "lock-held-shared",  DeathLockHeldShared, KSHIM_EXIT_VIOLATION, "KSHIM-VERIFIER: lock held shared: DeathLockHeldShared requires &r (ERESOURCE 'HwGate'" },
 };
 
 static int RunDeath(const char *Name, const char *Mode)
@@ -1010,6 +1072,7 @@ int main(int argc, char **argv)
   TestCacheObserve();
   TestIrqlAndSpin();
   TestMutexes();
+  TestLockAssertHeld();
   TestThreads();
   TestMmio();
   TestClock();

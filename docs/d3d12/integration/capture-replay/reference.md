@@ -50,7 +50,10 @@
 | `struct d3d12_shader_comment_pipeline` | `stage_count` 与 `stages` | 段表由前端在栈上建好，只在本次调用期间有效；`stage_count` 不小于 1 |
 | `struct d3d12_shader_comment_stage` | `name`、`hash`、`shader` | `shader` 是 PanVK 着色器对象的不透明指针，前端只存与传 |
 | `struct d3d12_shader_comment_sink` | `context` 与 `stage`、`stat`、`assembly` 三个回调 | 缓冲归前端；后端不分配前端的内存；每个段之后调一次 `assembly` |
-| `panvk_d3d12_internal_pipeline_describe` | `VkResult (struct panvk_device *device, const struct d3d12_shader_comment_pipeline *pipeline, struct d3d12_shader_comment_sink *sink)` | 参数或着色器对象为空、取统计或内部表示失败 `VK_ERROR_INITIALIZATION_FAILED` 并写一行原因；数组分配失败 `VK_ERROR_OUT_OF_HOST_MEMORY` |
+| `D3D12_SHADER_COMMENT_STAGES` | 5 | 段表的长度上限（顶点、外壳、域、几何、片段），定义在 `d3d12_shader_comment.h`；桥换算段表的栈上数组也按它定长 |
+| `struct panvk_d3d12_comment_stage`、`_pipeline`、`_sink` | 与上面三个前端结构逐项同名同型 | PanVK 一侧自有的同形结构（`panvk_d3d12.h` 的子头 `panvk_d3d12_api_shader.h`），只用标准 C 类型；PanVK 一侧不包含前端的头 |
+| 桥 `d3d12_panvk_pipeline_describe` | 装在设备后端表的 `pipeline_describe` | 先过设备检查；把前端的段表逐字段换算成 PanVK 的同形结构，sink 的 `context` 与三个回调直接赋值（签名不一致时编译失败）；段表、sink 为空或段数为 0 时原样转给 PanVK；段数超过 `D3D12_SHADER_COMMENT_STAGES` 时写一行原因、回 `E_FAIL` |
+| `panvk_d3d12_internal_pipeline_describe` | `VkResult (struct panvk_device *device, const struct panvk_d3d12_comment_pipeline *pipeline, struct panvk_d3d12_comment_sink *sink)` | 参数或着色器对象为空、取统计或内部表示失败 `VK_ERROR_INITIALIZATION_FAILED` 并写一行原因；数组分配失败 `VK_ERROR_OUT_OF_HOST_MEMORY` |
 
 - PanVK 一侧取第 0 个可执行文件的统计；统计值按 `VkPipelineExecutableStatisticKHR` 的格式换成文本（布尔 0/1、整数原值、浮点 `%g`）。
 - 反汇编取内部表示里名为 `Assembly` 的一项；没留反汇编时给 sink 传空指针，前端写未捕获的那一行。
@@ -62,11 +65,12 @@
 |---|---|
 | 名称 | `RK_D3D12_SHADER_ASM` |
 | 取值 | 恰好 `1` 为开；其余取值（含未设）为关 |
-| 生效时机 | `OpenAdapter12` 成功之后读一次，存进本进程的快照；建管线状态时读快照 |
-| 打开时的行为 | 建管线状态带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`；PanVK 生成 `asm_str`，从缓存取回时读回 |
+| 生效时机 | `OpenAdapter12` 成功之后读一次，存进本进程的快照；建管线状态时由桥（`d3d12_shader_panvk.c` 的两个编译项）读快照，经 PanVK 两个编译入口的 `capture_ir` 参数交给 PanVK |
+| 打开时的行为 | `capture_ir` 为真，各段编译带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`；PanVK 生成 `asm_str`，从缓存取回时读回 |
 | 关键行 | 适配器打开行的末尾写 `shader_asm=<0\|1>` |
 
 - 开关改变的是建管线状态的标志；未打开时标志与没有这一项时相同。
+- PanVK 一侧不读前端的快照：取值只经 `capture_ir` 参数传下去（单测直接调编译入口时传 `false` 或按用例给）。
 - 限制：管线状态建好之后再改环境变量，不改变它的注释。
 
 ## 按 GPU 地址重建的回答
@@ -80,7 +84,7 @@
 | `panvk_d3d12_internal_memory_import_at` | `VkResult (struct panvk_device *, uint32_t h_allocation, void *h_rt_resource, uint64_t size, uint64_t address, uint64_t va_alignment, uint32_t vk_memory_properties, bool runtime_residency, VkDeviceMemory *, uint64_t *out_address, bool *out_allocation_owned)` | 地址非 0；整段落在一条预留范围里从预留池取，整段不与预留范围相交从主地址堆取，跨过边界时取不到 |
 
 - `RecreateAtTier` 是外部规范里的 `D3D12_RECREATE_AT_TIER`：0 不支持，1 支持。按 GPU 地址重建的外部接口与 DDI 0111 的门槛见 [platform.md](platform.md)。
-- 后端表项的签名与前端读的 `d3d12_device.h` 一致；装表在 `d3d12_device_panvk.c`，转接在 `d3d12_memory_panvk.c`。
+- 后端表项的签名与前端读的 `d3d12_device_backend.h`（主表）一致；装表在 `d3d12_device_panvk.c`，转接在 `d3d12_memory_panvk.c`。
 - 预留结果只对 PanVK 自己的地址分配器有效：整窗由 GPU 内核驱动向 VidMm 预留，运行时不在整窗里另放分配。
 
 ## 应用特定驱动状态
@@ -147,10 +151,15 @@
 | `pfnCreateHeapAndResource: heap <地址> created at a given GPU address: create_at=1, address=0x<16 位>, hResource=<句柄>` | 按给定地址建成的堆；建成行本身不变 | 每个这样的堆一行，详细开关下 |
 | `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the range is not free in the reserve pool` | 地址在预留范围里，但预留池里这一段已被分配 | 同一原因一次 |
 | `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the range crosses the edge of a reserved range` | 这一段跨过预留范围的边界 | 同一原因一次 |
-| `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the range is not free in the GPU address heap 0x<16 位> + 0x<16 位>` | 地址在主地址堆里取不到 | 同一原因一次 |
+| `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the range is not free in the first-window GPU address heap 0x<16 位> + 0x<16 位>` | 地址在首窗里取不到 | 同一原因一次 |
 | `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the device's VM picks GPU addresses itself, so the given address cannot be reserved` | 内部逻辑设备的 VM 带 `PAN_KMOD_VM_FLAG_AUTO_VA`，地址由 GPU 内核驱动自选 | 同一原因一次 |
+| `panvk_d3d12: memory allocation at a given GPU VA rejected: hAllocation <句柄> size <字节数> address 0x<16 位>: the range is neither inside the first-window GPU address heap 0x<16 位> + 0x<16 位> nor inside any reserved range (<n> reserved range(s)); an address in a data window can only be taken at a given address after the runtime reserved it when the device was created` | 数据窗口径下给定地址既不在首窗里、也不在任何预留范围里（例如建设备时那个数据窗开不了） | 同一原因一次 |
 | `panvk_d3d12: GPU address range StartAddress=0x<16 位> SizeInBytes=0x<16 位> clipped to 0x<16 位> + 0x<16 位>: ...` | 预留范围裁掉了地址堆之外的部分 | 同一原因一次 |
-| `panvk_d3d12: cannot reserve GPU address range StartAddress=0x<16 位> SizeInBytes=0x<16 位>: <原因>, the range stays unreserved` | 预留不成：地址堆里没有可用的部分、这一段已被分配、或表的容量扩不出内存 | 每种原因一次 |
+| `panvk_d3d12: GPU address range [0x<16 位>, 0x<16 位>) of StartAddress=0x<16 位> SizeInBytes=0x<16 位> <clipped to …\|dropped: …>` | 数据窗口径下按 4 GiB 窗切出的一段被裁剪或丢弃：首窗那段裁到首窗地址堆、首窗底部 32 MiB 丢弃、按地址开不了数据窗时丢弃（原因与四种失败码见 [GPU 地址的参考](../../memory/gpu-va/reference.md)的"预留与取用的日志"） | 同一原因一次 |
+| `panvk_d3d12: GPU address range StartAddress=0x<16 位> SizeInBytes=0x<16 位> dropped: the start must be non-zero, the size non-zero and the end must not wrap` | 数据窗口径下整条范围无效，丢弃、不让建设备失败 | 同一原因一次 |
+| `pan_wddm_kmod: reserved GPU VA data window #<k> [0x<十六进制>, 0x<十六进制>) at the requested address for VM (replay at a given GPU address); its first-window heap stays [0x<十六进制>, 0x<十六进制>)` | 按地址开成一个数据窗 | 每开一个窗一行 |
+| `pfnCreateDevice: reserve ranges: <n> range(s) are rounded, sorted and merged over the whole GPU address space (data-window mode: ...)` | 数据窗口径下合并预留范围的说明，代替"the backend did not report the GPU address heap"那一行 | 每次建设备一行 |
+| `panvk_d3d12: cannot reserve GPU address range StartAddress=0x<16 位> SizeInBytes=0x<16 位>: <原因>, the range stays unreserved` | 预留不成：地址堆里没有可用的部分、这一段已被分配（数据窗口径下写 `the range is not free in the <first-window GPU address heap\|data heap>`）、或表的容量扩不出内存 | 每种原因一次 |
 | `panvk: freed GPU address 0x<16 位> size 0x<16 位> crosses the edge of a reserved range; the range went back to the main GPU address heap` | 释放的段跨过预留范围边界，按主地址堆退回 | 一次 |
 | `pfnGetCaps: Type=1094 DataSize=4 answer=Supported=TRUE` | 应用特定驱动状态的能力回答 | 第一次，之后只在详细开关下写 |
 | `pfnGetApplicationSpecificDriverStateBlobSize: device <地址>, return 48` | 取大小 | 一次 |

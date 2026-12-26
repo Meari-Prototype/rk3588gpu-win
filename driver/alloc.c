@@ -76,7 +76,7 @@
 #include "surfdesc.h"
 #include "stdalloc.h"         // 标准分配的尺寸、行距与受理判定（纯逻辑，主机单测编同一份）
 #include "dispout.h"          // 读 Disp->GpuDisplay（StartDevice 缓存的开关结果）
-#include "vopmmu.h"           // 光圈段就绪位 RkgVopMmuReady：就绪后全部可上屏的分配放段 1，测试分配不再要求预留块
+#include "core_hooks.h"       // RKG_CORE_HOOKS：光圈段就绪位与页表目录（VopReady、VopTableDirPa）、描述分配的刷新率与旋转
 #include "histbuf.h"          // 历史缓冲的分配判定（RkgHistAllocVerdict，纯函数、有主机单测）
 
 // =====================================================================================================================
@@ -86,7 +86,7 @@
 #define RKG_ALLOC_MAGIC        0x41474B52u     // 'R','K','G','A'
 #define RKG_ALLOC_OPEN_MAGIC   0x4F474B52u     // 'R','K','G','O'
 #define RKG_ALLOC_PAGE         0x1000ull       // 4 KiB：Size 取整与缺省对齐
-#define RKG_ALLOC_SEGMENT      RKG_SEG_APERTURE  // 光圈段 Id 1 = 系统内存（vopmmu.h 的段号，全驱动一份）
+#define RKG_ALLOC_SEGMENT      RKG_SEG_APERTURE  // 光圈段 Id 1 = 系统内存（rk_seg.h 的段号，全驱动一份）
 // 读/写段集合 = 0x1：位号 = 段 Id − 1 = 驱动第 i 个段描述符——dxgmms2 26100 的
 // VIDMM_GLOBAL::VerifySegmentSet 先用掩码 (1 << count) − 1 核对、再按位号取适配器段表的第 i 项；ROS RosKmdAdapter.cpp
 // `SupportedReadSegmentSet = 1 << (ROSD_SEGMENT_VIDEO_MEMORY - 1)`、COS GPUVA `1 << (IMPLICIT_SYSTEM_MEMORY_SEGMENT_ID - 1)`。
@@ -839,7 +839,7 @@ NTSTATUS APIENTRY RkgDxgkCreateAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKA
       St = STATUS_INVALID_PARAMETER;
       break;
     }
-    if (Test && RkgVopMmuReady() == 0) {
+    if (Test && Dev->CoreHooks->VopReady() == 0) {
       // 退役连续块之后光圈是唯一可扫描段；vop_mmu 未就绪时光圈不可用，扫描测试分配没法上屏，宁可拒绝也不放到
       // 普通系统内存段。
       InterlockedIncrement(&Dev->Diag.AllocRejected);
@@ -895,21 +895,21 @@ NTSTATUS APIENTRY RkgDxgkCreateAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXGKA
     SegIn.ScanoutFlag = ((Priv.Base.Flags & RKG_ALLOC_PRIV_F_SCANOUT) != 0) ? 1u : 0u;
     SegIn.Resource = Args->Flags.Resource ? 1u : 0u;
     SegIn.DdiLevel = RKG_DDI_LEVEL;
-    SegIn.VopMmuReady = RkgVopMmuReady();               // 就绪后全部可上屏的分配放光圈段（段 1），只报一个段
+    SegIn.VopMmuReady = Dev->CoreHooks->VopReady();     // 就绪后全部可上屏的分配放光圈段（段 1），只报一个段
     (VOID)RkgDispCalcAllocSegPlan(&SegIn, &SegPlan);     // 入参都在栈上，不会返回 0
     // 光圈的页表没建（接管时跳过或失败）：MAP_APERTURE_SEGMENT 没有表可写，渲染页表也不能把段 1 的页地址换成物理页，
     // 而 BuildPagingBuffer 没有可回的失败码，VidMm 会认为映射已经生效。置 AccessedPhysically 的分配不放进光圈：清掉
     // 这一位，VidMm 把它放隐式系统内存段（段 0 的页表项是物理页号，渲染仍然）；ExplicitResidencyNotification 只能与
     // AccessedPhysically 同置，一起清。这种分配不能上屏，翻页在光圈未就绪时本来就被拒绝。表在而就绪为 0（显示引擎
     // 复位期间）不在此列：MAP/UNMAP 仍然写表。
-    if (SegPlan.AccessedPhysically != 0u && RkgVopMmuTableDirPa() == 0u) {
+    if (SegPlan.AccessedPhysically != 0u && Dev->CoreHooks->VopTableDirPa() == 0u) {
       if (InterlockedIncrement(&RkgAllocNoApTableSeq) == 1) {
         GpuLog('W', "alloc: create %u/%u: FlagsWddm2.AccessedPhysically 1 -> 0 and ExplicitResidencyNotification %u -> 0 "
                "(primary %u, displayable %u, format %u, priv flags %x, pid %p): the vop_mmu page table is not built "
                "(vop_mmu ready %u), so the aperture segment has no table to map pages into; the allocation goes to the "
                "implicit system memory segment and cannot be scanned out; later ones are only counted", i,
                Args->NumAllocations, SegPlan.ExplicitResidency, SegIn.Primary, SegIn.Displayable, SegIn.Format,
-               (ULONG)Priv.Base.Flags, PsGetCurrentProcessId(), RkgVopMmuReady());
+               (ULONG)Priv.Base.Flags, PsGetCurrentProcessId(), Dev->CoreHooks->VopReady());
       }
       SegPlan.AccessedPhysically = 0u;
       SegPlan.ExplicitResidency = 0u;
@@ -1216,8 +1216,9 @@ NTSTATUS APIENTRY RkgDxgkDestroyAllocation(IN_CONST_HANDLE hAdapter, IN_CONST_PD
 
 /* d3dkmddi.h 的 DXGKDDI_DESCRIBEALLOCATION（PASSIVE）
  * 返回表面描述。标准分配（StdType ≠ 0）返回 CreateAllocation 记下的宽高格式、无多重采样、
- * 刷新率（类型 1 才有）、旋转 IDENTITY。UMD 建的共享表面（Surf ≠ 0，RkgAllocNoteSurf 从 RKG_SURF_PRIV 记下的）同样回；
- * 共享表面的刷新率按分配的宽高取当前提交模式的 VSyncFreq（RkgDispCommitRefreshRate）；
+ * 刷新率（类型 1 才有）、旋转 -1（不报，见 RkgDispDescribeRotation）。UMD 建的共享表面（Surf ≠ 0，RkgAllocNoteSurf 从
+ * RKG_SURF_PRIV 记下的）同样回；共享表面的刷新率按分配的宽高取当前提交模式的 VSyncFreq（RkgDispCommitRefreshRate，
+ * 经 RKG_CORE_HOOKS.DispRefreshRate）；旋转经 RKG_CORE_HOOKS.DispRotation；
  * 其余分配（普通 UMD 分配、没有或不合格的 RKG_SURF_PRIV、不认的句柄）仍返回 STATUS_NOT_SUPPORTED。
  * 依据：learn DxgkDdiDescribeAllocation Remarks——驱动必须能描述"可能是 Present 源（DXGKARG_PRESENT.hSource）的分配"和主表面类分配；
  * Format 是 D3DDDIFORMAT（d3dkmddi.h 的 DXGKARG_DESCRIBEALLOCATION），CreateAllocation 已把 DXGI 值转好。 */
@@ -1243,13 +1244,13 @@ NTSTATUS APIENTRY RkgDxgkDescribeAllocation(IN_CONST_HANDLE hAdapter, INOUT_PDXG
   D->MultisampleMethod.NumSamples = 0;
   D->MultisampleMethod.NumQualityLevels = 0;
   // 共享表面的刷新率按当前提交模式现算；标准分配仍用创建时记的值（类型 1 才有，其余为 0/0）。
-  D->RefreshRate = (A->Surf != 0) ? RkgDispCommitRefreshRate(Dev->Disp, A->Width, A->Height) : A->RefreshRate;
+  D->RefreshRate = (A->Surf != 0) ? Dev->CoreHooks->DispRefreshRate(Dev->Disp, A->Width, A->Height) : A->RefreshRate;
   D->PrivateDriverFormatAttribute = 0;
   // 旋转回 -1（不报）。dxgkrnl 的 DXGDEVICE::SetDisplayMode 把这一格与显示模式的旋转比较，-1 时
   // 跳过比较；主表面在内存里从不旋转，驱动在描述分配这一刻也看不到这次请求的角度。依据见
   // dispout_vidpn.c 的 RkgDispDescribeRotation。按"最近一次提交的角度"回答时，转 90/270 的第一次尝试
   // 与请求不等，主表面被丢一次。
-  D->Rotation = RkgDispDescribeRotation();
+  D->Rotation = Dev->CoreHooks->DispRotation();
   // 这一行是开发板确认旋转那一环的依据（宽、高、格式、刷新率、旋转都写全）。这个 DDI 每帧都可能被调，
   // 普通分配前 RKG_ALLOC_DESC_LOG_FIRST 次逐条，之后每 RKG_ALLOC_DESC_LOG_EVERY 次一条（原来是每 256 次，板上噪声太大）。
   // 主表面（标准分配类型 1）与共享主表面（UMD 建的共享表面）每一条都记。转 90/270 时系统没有建

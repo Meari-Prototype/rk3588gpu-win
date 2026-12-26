@@ -35,6 +35,6 @@ GPUP 与 PARAV 的设备接口独立注册。成功启用 GPUP 后，分区列�
 
 ## 当前驱动保持不变
 
-`RkgDxgkQueryInterface`（`driver/ddi.c`）对分区 GUID 返回 `STATUS_NOT_SUPPORTED`。开发板实测：系统仍继续启动适配器，并保留可用 PARAV 路径。
+`RkgDxgkQueryInterface`（`driver/ddi_misc.c`）对分区 GUID 返回 `STATUS_NOT_SUPPORTED`。开发板实测：系统仍继续启动适配器，并保留可用 PARAV 路径。
 
 本小模块不新增开关与代码。完整 DDI 调用顺序、失败影响与未确认项见 [platform.md](platform.md)。结论为不实施，因此不写 `design.md`。

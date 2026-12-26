@@ -122,11 +122,14 @@
 #   -Set omm      只给 -omm 组用的光线追踪库：omm_lib.hlsl 按 lib_6_3 编成一个 DXIL 库，
 #                 库里的光线生成、未命中、任意命中与最近命中都是导出，写
 #                 d3d12probe_omm_dxil.h；-HlslDir 给本目录下的 hlsl 目录。库档不带 -E。
+#   -Set gva      只给 -gva 组用的计算着色器：gva_root_copy 按 cs_6_0 编，根 SRV t0 读、
+#                 根 UAV u0 写（高地址上的根描述符），写 d3d12probe_gva_dxil.h；-HlslDir
+#                 给本目录下的 hlsl 目录。
 #
 # -Set dxbc 与 -Set inputdxbc 全套用 fxc 编 SM 5.0/5.1，-Set gts 只有四份用 fxc（名单与
 # 档在 $FxcNames 给出），其余各套全用 dxc，两种都写容器全文。
 # 用法：
-#   pwsh -NoProfile -File gen-pso-dxil.ps1 -Dxc <dxc.exe> [-Dxc69 <dxc.exe>] -HlslDir <HLSL 目录> [-Set <pso|compute|gfx|gsh|dxbc|draw|sm6|qry|gts|ebar|hang|vres|indir|pred|input|inputdxbc|x12|istat|tile|fl|dbt|sfb|rpl|rq|mesh|rtp|rtp11|omm>]
+#   pwsh -NoProfile -File gen-pso-dxil.ps1 -Dxc <dxc.exe> [-Dxc69 <dxc.exe>] -HlslDir <HLSL 目录> [-Set <pso|compute|gfx|gsh|dxbc|draw|sm6|qry|gts|ebar|hang|vres|indir|pred|input|inputdxbc|x12|istat|tile|fl|dbt|sfb|rpl|rq|mesh|rtp|rtp11|omm|gva>]
 #   pwsh -NoProfile -File gen-pso-dxil.ps1 -Fxc <fxc.exe> -HlslDir <HLSL 目录> -Set dxbc
 #   pwsh -NoProfile -File gen-pso-dxil.ps1 -Fxc <fxc.exe> -HlslDir <HLSL 目录> -Set inputdxbc
 #   pwsh -NoProfile -File gen-pso-dxil.ps1 -Dxc <dxc.exe> -Fxc <fxc.exe> -HlslDir <HLSL 目录> -Set gts
@@ -142,7 +145,7 @@ param(
     [string]$Fxc,
     [Parameter(Mandatory = $true)]
     [string]$HlslDir,
-    [ValidateSet('pso', 'compute', 'gfx', 'gsh', 'dxbc', 'draw', 'sm6', 'qry', 'gts', 'ebar', 'hang', 'vres', 'indir', 'pred', 'input', 'inputdxbc', 'x12', 'istat', 'tile', 'fl', 'dbt', 'sfb', 'rpl', 'rq', 'mesh', 'rtp', 'rtp11', 'omm')]
+    [ValidateSet('pso', 'compute', 'gfx', 'gsh', 'dxbc', 'draw', 'sm6', 'qry', 'gts', 'ebar', 'hang', 'vres', 'indir', 'pred', 'input', 'inputdxbc', 'x12', 'istat', 'tile', 'fl', 'dbt', 'sfb', 'rpl', 'rq', 'mesh', 'rtp', 'rtp11', 'omm', 'gva')]
     [string]$Set = 'pso'
 )
 
@@ -764,6 +767,14 @@ if ($Set -eq 'omm') {
     $Stem = 'omm'
 }
 
+if ($Set -eq 'gva') {
+    # 一项：gva_root_copy 按 cs_6_0 编，根 SRV t0 与根 UAV u0 都取应用堆里的高地址
+    $Names = @('gva_root_copy')
+    $OutName = 'd3d12probe_gva_dxil.h'
+    $Guard = 'D12PROBE_GVA_DXIL_H'
+    $Stem = 'gva'
+}
+
 function Die([string]$Msg) {
     [Console]::Error.WriteLine("gen-pso-dxil.ps1: $Msg")
     exit 1
@@ -1027,6 +1038,13 @@ try {
         Append ' * 子对象（NumExports 为 0，库里全部函数都是导出）。本文件不取出 DXIL 部分。'
         Append ' * HLSL 在本目录的 hlsl 下。'
         Append ' * 重新生成时在本目录运行 gen-pso-dxil.ps1，参数为 -Dxc、-HlslDir 与 -Set omm。'
+    } elseif ($Set -eq 'gva') {
+        Append ' * d3d12probe 的 -gva 组使用的计算着色器容器。由 gen-pso-dxil.ps1 生成。'
+        Append ' *'
+        Append ' * 一项是 dxc -T cs_6_0 -E main -Fo 写出的 DXBC 容器全文：gva_root_copy 经根 SRV t0'
+        Append ' * 读一个缓冲、经根 UAV u0 写另一个缓冲，两个地址都在应用堆的高地址上（gva_high）。'
+        Append ' * CreateComputePipelineState 接收容器。本文件不取出 DXIL 部分。'
+        Append ' * 重新生成时在本目录运行 gen-pso-dxil.ps1，参数为 -Dxc、-HlslDir 与 -Set gva。'
     } else {
         Append ' * d3d12probe 使用的计算着色器容器。由 gen-pso-dxil.ps1 生成。'
         Append ' *'
@@ -1109,6 +1127,9 @@ try {
     }
     if ($Set -eq 'omm') {
         Append ' * 本文件是 -Set omm 的一套：HLSL 在本目录的 hlsl 下。'
+    }
+    if ($Set -eq 'gva') {
+        Append ' * 本文件是 -Set gva 的一套：HLSL 在本目录的 hlsl 下。'
     }
     Append ' */'
     Append ('#ifndef {0}' -f $Guard)

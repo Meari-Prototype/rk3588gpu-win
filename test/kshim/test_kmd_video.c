@@ -1,4 +1,5 @@
-// test_kmd_video.c：视频的运行时电源与两核分派（video_rtpm.c、vdec.c 的分派与队列、qai.c 的节点表与组件表，
+// test_kmd_video.c：视频的运行时电源与两核分派（video_rtpm.c、vid_mcore.c 的分派与 vdec.c 的队列、video_hw.c 的节点表、资源表与诊断取数、
+//   qai.c 的组件表编排，
 //   与驱动其余源文件整份链接）。
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
@@ -13,10 +14,11 @@
 //   的状态照 RkgVidRtpmNodeDown 的结果摆：两个单元不在运行、两个引擎 RtpmOff = 1、组件 Cur = F1。上下文与提交走真实
 //   的 DDI（CreateProcess、CreateDevice、CreateContext、SubmitCommandVirtual）。
 #include "kmd_test.h"
-#include "video.h"
+#include "../../driver/video.h"  // 驱动的 GPU_VIDEO：包含次序里 WDK 的 km\video.h 排在 driver\ 之前（run-kshim.ps1 的 $kshimInc），写 "video.h" 取到 WDK 的头
 #include "hwq.h"
 #include "dispout.h"      // RKG_DISP / RKG_DISP_GAMMA_DIAG：0xE03 追加块与 VOP2 可读判定
 #include "rk3588gpu.h"    // RkgDriverObject / RkgSetDriverObject：DriverEntry 登记的本驱动对象（工作项的 IoObject）
+#include "vmmu.h"         // 分页执行路径的影子页表钩子 RkgVidShadHook（实现在 vmmu.c，原型只在这个头里）
 #include <stdio.h>
 #include <string.h>
 
@@ -61,20 +63,20 @@ static VOID VidRigUp(VID_RIG *R, PDRIVER_OBJECT Drv)
   RkgVidInflightReset(Dev);
   RkgVidRtpmInit(Dev);
   RkgVidRstInit(Dev, (ULONG)RKG_VID_ENGINE_VDEC0);   // 上电链为引擎 0 建超时定时器与复位工作项
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 1;
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable = 1;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 1;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Enable = 1;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, TRUE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, TRUE);
   RkgVidNodesSet(Dev);
   uint32_t rep = 0, disp = 0, inv = 0;
-  uint32_t n = RkgRtpmCompBuildAll(RKG_VID_RTPM_MODE_DRIVER, RKG_RTPM_DISPLAY_OFF, &Dev->Vid.NodeTable, &rep, &disp, &inv, Dev->Vid.Rtpm.Comp);
-  RkgGpuRtpmCompMerge(Dev->GpuRtpm.Mode, &n, &rep, Dev->Vid.Rtpm.Comp);
-  Dev->Vid.Rtpm.Mode = RKG_VID_RTPM_MODE_DRIVER;
-  Dev->Vid.Rtpm.Count = n;
-  Dev->Vid.Rtpm.Reported = rep;
+  uint32_t n = RkgRtpmCompBuildAll(RKG_VID_RTPM_MODE_DRIVER, RKG_RTPM_DISPLAY_OFF, &Dev->Vid->NodeTable, &rep, &disp, &inv, Dev->RtpmHub.Tab.Comp);
+  RkgGpuRtpmCompMerge(Dev->GpuRtpm.Mode, &n, &rep, Dev->RtpmHub.Tab.Comp);
+  Dev->Vid->RtpmMode = RKG_VID_RTPM_MODE_DRIVER;
+  Dev->RtpmHub.Tab.Count = n;
+  Dev->RtpmHub.Tab.Reported = rep;
   R->Comp = MAXULONG;
   for (ULONG k = 0; k < n; k++) {
-    if (Dev->Vid.Rtpm.Comp[k].Node == RKG_VID_NODE_DECODE) R->Comp = k;
+    if (Dev->RtpmHub.Tab.Comp[k].Node == RKG_VID_NODE_DECODE) R->Comp = k;
   }
   ULONG eng1 = (ULONG)RkgVidJobEngineOfNode(RkgVidNodeTableGet(Dev), RKG_VID_NODE_DECODE);
   KCHECK(RkgVidNodes(Dev) >= 1 && eng1 == RKG_VID_ENGINE_VDEC0 && R->Comp != MAXULONG,
@@ -188,13 +190,6 @@ static const VID_FRAME k_vidFrameBoard = { "vdec-f1-dispatch-board-frame", 65536
 static const VID_FRAME k_vidFrameAssumed = { "vdec-f1-dispatch-both-cores", 4096u, RKG_VID_SUB_FMT_H264,
   (USHORT)(sizeof k_vidBoardJob32 / sizeof k_vidBoardJob32[0]), k_vidBoardJob32, 1u };
 
-// 分页执行路径的影子页表钩子（实现在 vmmu.c，原型按 paging.c 的约定写在该调用点：render.h 只放字段，这里再声明一次给
-//   本文件用，形参与 paging.c 的逐字相同）
-_IRQL_requires_(PASSIVE_LEVEL)
-VOID RkgVidShadHook(_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_PROCESS P, _In_ UINT32 Op, _In_ ULONG64 FirstVa, _In_ UINT32 Count,
-                    _In_ UINT32 Level, _In_opt_ const volatile ULONG64 *Tab, _In_ UINT32 StartIndex,
-                    _In_opt_ const VOID *Src, _In_opt_ const VOID *Dst);
-
 // 把这一帧写表里的地址条目按一条页一条的叶级记录映射进本进程的影子页表。影子只比"这一页在不在"，不看指向哪一页，
 //   描述符取一个假物理页。生产里做同一件事的是分页执行路径：页表更新在提交之前执行，作业提交时影子里已经有这些页
 static VOID
@@ -257,9 +252,9 @@ static VOID VidNodeToF1(VID_RIG *R)
   PGPU_DEVICE Dev = R->Dev;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, FALSE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, FALSE);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 1);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 1);
-  Dev->Vid.Rtpm.Comp[R->Comp].Cur = RKG_VID_RTPM_F1;
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 1);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 1);
+  Dev->RtpmHub.Tab.Comp[R->Comp].Cur = RKG_VID_RTPM_F1;
 }
 
 static VOID VidRigDown(VID_RIG *R)
@@ -300,19 +295,19 @@ static VOID TestF1DispatchBothCores(const VID_FRAME *F)
     HANDLE h = VidCtxCreate(&R);
     st[i] = h ? VidSubmit(&R, h, F, F->Fence0 + i) : STATUS_UNSUCCESSFUL;
   }
-  LONG d0 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
-  LONG d1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  LONG d0 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
+  LONG d1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
   KCHECK(st[0] == STATUS_SUCCESS && st[1] == STATUS_SUCCESS && st[2] == STATUS_SUCCESS && st[3] == STATUS_SUCCESS,
     "4 contexts submit one frame each while node 1 is in F1: status 0x%08lx 0x%08lx 0x%08lx 0x%08lx", st[0], st[1], st[2], st[3]);
   KCHECK(d0 == 2 && d1 == 2,
     "queue depth after dispatch in F1: vdec0 %ld, vdec1 %ld (want 2 and 2: an engine powered off by runtime power still takes jobs)", d0, d1);
-  KCHECK(Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running == FALSE && Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running == FALSE &&
-    kshim_work_pending() >= 1 && Dev->Vid.Rtpm.Comp[R.Comp].ArrivedInF1 == 4,
+  KCHECK(Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running == FALSE && Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running == FALSE &&
+    kshim_work_pending() >= 1 && Dev->RtpmHub.Tab.Comp[R.Comp].ArrivedInF1 == 4,
     "jobs only queue in F1: units running %u/%u, power-up work item queued (%lu pending), arrivals in F1 %lu (want 4)",
-    (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running, (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running, kshim_work_pending(),
-    (ULONG)Dev->Vid.Rtpm.Comp[R.Comp].ArrivedInF1);
-  const RKG_VID_JOB_ENG *e0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  const RKG_VID_JOB_ENG *e1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
+    (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running, (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running, kshim_work_pending(),
+    (ULONG)Dev->RtpmHub.Tab.Comp[R.Comp].ArrivedInF1);
+  const RKG_VID_JOB_ENG *e0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  const RKG_VID_JOB_ENG *e1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
   LONG rej0 = 0, rej1 = 0;
   for (ULONG k = 0; k < RKG_VID_REJ_TOTAL; k++) {
     rej0 += e0->VidReject[k];
@@ -353,8 +348,8 @@ static VOID TestWorkItemsDriverObject(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  PIO_WORKITEM Rtpm = Dev->Vid.RtpmWork;
-  PIO_WORKITEM Rst = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRstWork;
+  PIO_WORKITEM Rtpm = Dev->Vid->RtpmWork;
+  PIO_WORKITEM Rst = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRstWork;
   KCHECK(Rtpm != NULL && Rst != NULL,
     "with a driver object registered: runtime power work item %p, engine 0 reset work item %p (want both non-NULL)",
     Rtpm, Rst);
@@ -379,10 +374,10 @@ static VOID TestWorkItemsDriverObject(VOID)
   ULONG mark = KmdLogMark();
   VidRigUp(&R, NULL);
   Dev = R.Dev;
-  KCHECK(Dev->Vid.RtpmWork == NULL && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRstWork == NULL &&
+  KCHECK(Dev->Vid->RtpmWork == NULL && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRstWork == NULL &&
     KmdLogFind(mark, "no driver object registered") != NULL,
     "without a registered driver object: runtime power work item %p, engine 0 reset work item %p (want both NULL), "
-    "the line 'no driver object registered' is written", Dev->Vid.RtpmWork, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRstWork);
+    "the line 'no driver object registered' is written", Dev->Vid->RtpmWork, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRstWork);
   VidRigDown(&R);
   KCHECK(kshim_mem_outstanding() == 0,
     "after the teardown without a driver object: %lu pool or page block(s) outstanding (want 0)", kshim_mem_outstanding());
@@ -400,7 +395,7 @@ static VOID TestNodeDownUnitNotRunning(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, FALSE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, FALSE);
   uint32_t tof1 = C->ToF1;
@@ -409,8 +404,8 @@ static VOID TestNodeDownUnitNotRunning(VOID)
   RkgLockAcquire(&Dev->CtlLock);
   BOOLEAN ok = RkgVidRtpmNodeDown(Dev, R.Comp);
   RkgLockRelease(&Dev->CtlLock);
-  LONG off0 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff;
-  LONG off1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff;
+  LONG off0 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff;
+  LONG off1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff;
   KCHECK(ok == TRUE, "node down with both units already off: RkgVidRtpmNodeDown returned %u (want TRUE %u: a unit that is "
     "not running and not broken is in the target state)", (UINT)ok, (UINT)TRUE);
   KCHECK(off0 == 1 && off1 == 1, "engines powered off after the node went to F1: vdec0 %ld, vdec1 %ld (want 1 and 1)",
@@ -438,17 +433,17 @@ static VOID TestNodeDownVdec0Broken(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, FALSE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, FALSE);
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
   uint32_t fail = C->Fail;
   ULONG mark = KmdLogMark();
   RkgLockAcquire(&Dev->CtlLock);
   BOOLEAN ok = RkgVidRtpmNodeDown(Dev, R.Comp);
   RkgLockRelease(&Dev->CtlLock);
-  LONG off0 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff;
-  LONG off1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff;
+  LONG off0 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff;
+  LONG off1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff;
   KCHECK(ok == FALSE, "node down with vdec0 broken: RkgVidRtpmNodeDown returned %u (want FALSE %u)", (UINT)ok, (UINT)FALSE);
   KCHECK(off0 == 0 && off1 == 1,
     "engines powered off after the switch: vdec0 %ld (want 0: its unit failed), vdec1 %ld (want 1)", off0, off1);
@@ -486,9 +481,9 @@ static VOID TestRtpmReadersAtDispatch(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  Dev->Vid.Rtpm.Comp[R.Comp].Cur = RKG_VID_RTPM_F1;
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 1);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 1);
+  Dev->RtpmHub.Tab.Comp[R.Comp].Cur = RKG_VID_RTPM_F1;
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 1);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 1);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, FALSE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, FALSE);
   g_VidBusyComp = g_VidBusyNode = g_VidBusyEng = g_VidBusyKind = 0;
@@ -503,23 +498,23 @@ static VOID TestRtpmReadersAtDispatch(VOID)
     "the idle edge saw F1 and left everything alone: %lu work item(s) pending (want %lu)", kshim_work_pending(), pending);
 
   // 正在切换（RtpmSwitching）：Kind = 1
-  InterlockedExchange(&Dev->Vid.RtpmSwitchComp, (LONG)R.Comp);
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 1);
+  InterlockedExchange(&Dev->Vid->RtpmSwitchComp, (LONG)R.Comp);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 1);
   kshim_run_at_irql(DISPATCH_LEVEL, VidBusyDetailAtDispatch, Dev);
   KCHECK(g_VidBusyRet == 1 && g_VidBusyComp == R.Comp && g_VidBusyNode == RKG_VID_NODE_DECODE && g_VidBusyKind == 1,
     "busy detail during switching: return %lu (want 1), comp %lu (want %lu), node %lu (want %lu), kind %lu (want 1)",
     g_VidBusyRet, g_VidBusyComp, R.Comp, g_VidBusyNode, (ULONG)RKG_VID_NODE_DECODE, g_VidBusyKind);
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 0);
-  InterlockedExchange(&Dev->Vid.RtpmSwitchComp, -1);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 0);
+  InterlockedExchange(&Dev->Vid->RtpmSwitchComp, -1);
 
   // 引擎被 RtpmHold 扣着：Kind = 3
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 1);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 1);
   kshim_run_at_irql(DISPATCH_LEVEL, VidBusyDetailAtDispatch, Dev);
   KCHECK(g_VidBusyRet == 1 && g_VidBusyEng == RKG_VID_ENGINE_VDEC0 && g_VidBusyNode == RKG_VID_NODE_DECODE &&
     g_VidBusyKind == 3,
     "busy detail on RtpmHold: return %lu (want 1), eng %lu (want 0), node %lu (want %lu), kind %lu (want 3)",
     g_VidBusyRet, g_VidBusyEng, g_VidBusyNode, (ULONG)RKG_VID_NODE_DECODE, g_VidBusyKind);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 0);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 0);
 
   // 任一视频单元仍在运行：Kind = 2
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, TRUE);
@@ -545,35 +540,35 @@ static VOID TestWorkItemReuse(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   ULONG mark = KmdLogMark();
   ULONG pending = kshim_work_pending();
   KCHECK(C->Cur == RKG_VID_RTPM_F0, "decode component %lu starts in F state %u (want F0 %u)", R.Comp, C->Cur,
     RKG_VID_RTPM_F0);
-  InterlockedExchange(&Dev->Vid.RtpmWantUp[R.Comp], 1);
+  InterlockedExchange(&Dev->Vid->RtpmWantUp[R.Comp], 1);
   RkgVidRtpmKick(Dev);
-  KCHECK(kshim_work_pending() == pending + 1 && Dev->Vid.RtpmQueued == 1,
+  KCHECK(kshim_work_pending() == pending + 1 && Dev->Vid->RtpmQueued == 1,
     "the first request queues the work item: %lu pending (want %lu), RtpmQueued %ld (want 1)",
-    kshim_work_pending(), pending + 1, Dev->Vid.RtpmQueued);
+    kshim_work_pending(), pending + 1, Dev->Vid->RtpmQueued);
   RkgVidRtpmSuspend(Dev);                            // 等满上限返回：工作项仍留在队列里
-  KCHECK(Dev->Vid.RtpmQueued == 1 && Dev->Vid.RtpmStopping == 1,
+  KCHECK(Dev->Vid->RtpmQueued == 1 && Dev->Vid->RtpmStopping == 1,
     "stop device gives up on the queued work item after the limit: RtpmQueued %ld (want 1), RtpmStopping %ld (want 1)",
-    Dev->Vid.RtpmQueued, Dev->Vid.RtpmStopping);
+    Dev->Vid->RtpmQueued, Dev->Vid->RtpmStopping);
   RkgVidRtpmInit(Dev);                               // 下一次启动设备复用，不清"已排队"
-  KCHECK(Dev->Vid.RtpmQueued == 1 && Dev->Vid.RtpmStopping == 0 && Dev->Vid.RtpmRequeue == 0,
+  KCHECK(Dev->Vid->RtpmQueued == 1 && Dev->Vid->RtpmStopping == 0 && Dev->Vid->RtpmRequeue == 0,
     "start device reuses the work item and keeps it queued: RtpmQueued %ld (want 1), RtpmStopping %ld (want 0), "
-    "RtpmRequeue %ld (want 0)", Dev->Vid.RtpmQueued, Dev->Vid.RtpmStopping, Dev->Vid.RtpmRequeue);
+    "RtpmRequeue %ld (want 0)", Dev->Vid->RtpmQueued, Dev->Vid->RtpmStopping, Dev->Vid->RtpmRequeue);
   const char *line = KmdLogFind(mark, "still queued; it is reused");
   KCHECK(line != NULL, "one line says the work item of the previous start is still queued: %s", line ? line : "(none)");
-  InterlockedExchange(&Dev->Vid.RtpmWantUp[R.Comp], 1);
+  InterlockedExchange(&Dev->Vid->RtpmWantUp[R.Comp], 1);
   RkgVidRtpmKick(Dev);                               // 只置"收尾再排一次"，不重复排同一个工作项
-  KCHECK(kshim_work_pending() == pending + 1 && Dev->Vid.RtpmRequeue == 1,
+  KCHECK(kshim_work_pending() == pending + 1 && Dev->Vid->RtpmRequeue == 1,
     "the second request asks for one more run instead of queueing the work item again: %lu pending (want %lu), "
-    "RtpmRequeue %ld (want 1)", kshim_work_pending(), pending + 1, Dev->Vid.RtpmRequeue);
+    "RtpmRequeue %ld (want 1)", kshim_work_pending(), pending + 1, Dev->Vid->RtpmRequeue);
   ULONG runs = kshim_work_run_all();
-  KCHECK(runs == 2 && kshim_work_pending() == pending && Dev->Vid.RtpmQueued == 0,
+  KCHECK(runs == 2 && kshim_work_pending() == pending && Dev->Vid->RtpmQueued == 0,
     "both runs of the routine happen: %lu run(s) (want 2), %lu pending (want %lu), RtpmQueued %ld (want 0)",
-    runs, kshim_work_pending(), pending, Dev->Vid.RtpmQueued);
+    runs, kshim_work_pending(), pending, Dev->Vid->RtpmQueued);
   VidRigDown(&R);
   KmdCaseEnd();
 }
@@ -592,8 +587,8 @@ static VOID VidRigOnDemand(VID_RIG *R)
 {
   PGPU_DEVICE Dev = R->Dev;
 
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Enable = 1u;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, FALSE);
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC1, FALSE);
   RkgLockAcquire(&Dev->CtlLock);
@@ -609,11 +604,11 @@ static VOID VidRigNodeUp(VID_RIG *R)
 {
   PGPU_DEVICE Dev = R->Dev;
 
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 0);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 0);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 0);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmHold, 0);
-  Dev->Vid.Rtpm.Comp[R->Comp].Cur = RKG_VID_RTPM_F0;
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 0);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 0);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmHold, 0);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmHold, 0);
+  Dev->RtpmHub.Tab.Comp[R->Comp].Cur = RKG_VID_RTPM_F0;
   RkgVidUnitReadyLog(Dev, RKG_VID_UNIT_VDEC0, TRUE, 214u, 0x53813f05u, 0u, NULL, 0u, 0u, 0u);
 }
 
@@ -623,23 +618,23 @@ static VOID TestOnDemandFirstUse(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   VidRigOnDemand(&R);
-  RKG_VID_UNIT_READY *U0 = &Dev->Vid.Ready[RKG_VID_UNIT_VDEC0];
-  RKG_VID_UNIT_READY *U1 = &Dev->Vid.Ready[RKG_VID_UNIT_VDEC1];
-  KCHECK(C->Cur == RKG_VID_RTPM_F1 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1 && U0->Have == 0 && U1->Have == 0,
+  RKG_VID_UNIT_READY *U0 = &Dev->Vid->Ready[RKG_VID_UNIT_VDEC0];
+  RKG_VID_UNIT_READY *U1 = &Dev->Vid->Ready[RKG_VID_UNIT_VDEC1];
+  KCHECK(C->Cur == RKG_VID_RTPM_F1 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1 && U0->Have == 0 && U1->Have == 0,
     "start device leaves the decode node in F1 with no unit powered on: F state %u (want F1 %u), RtpmOff %ld/%ld "
     "(want 1/1), conclusions %ld/%ld (want 0/0)", C->Cur, RKG_VID_RTPM_F1,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, U0->Have, U1->Have);
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, U0->Have, U1->Have);
 
   ULONG pending = kshim_work_pending();
   HANDLE h = VidCtxCreate(&R);
-  KCHECK(h != NULL && kshim_work_pending() == pending + 1 && Dev->Vid.RtpmWantUp[R.Comp] == 1 &&
+  KCHECK(h != NULL && kshim_work_pending() == pending + 1 && Dev->Vid->RtpmWantUp[R.Comp] == 1 &&
     C->ArrivedInF1 == 0,
     "opening the first video context queues the power-up work item without counting a submission: hContext %p, "
     "%lu work item(s) pending (want %lu), want up %ld (want 1), arrivals in F1 %u (want 0)", h, kshim_work_pending(),
-    pending + 1, Dev->Vid.RtpmWantUp[R.Comp], C->ArrivedInF1);
+    pending + 1, Dev->Vid->RtpmWantUp[R.Comp], C->ArrivedInF1);
 
   ULONG runs = kshim_work_run_all();
   KCHECK(runs >= 1 && C->Cur == RKG_VID_RTPM_F0 && C->ToF0 == 0 && C->Fail == 2,
@@ -656,13 +651,13 @@ static VOID TestOnDemandFirstUse(VOID)
   VidRigOnDemand(&R);
   pending = kshim_work_pending();
   NTSTATUS st = VidSubmit(&R, h, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
-  LONG d0 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
-  LONG d1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
-  KCHECK(NT_SUCCESS(st) && C->ArrivedInF1 == 1 && Dev->Vid.RtpmWantUp[R.Comp] == 1 &&
+  LONG d0 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
+  LONG d1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  KCHECK(NT_SUCCESS(st) && C->ArrivedInF1 == 1 && Dev->Vid->RtpmWantUp[R.Comp] == 1 &&
     kshim_work_pending() == pending + 1 && (d0 + d1) == 1,
     "the first submission in F1 is queued and asks for the power-up: status 0x%08lx, arrivals in F1 %u (want 1), "
     "want up %ld (want 1), %lu work item(s) pending (want %lu), queue depth %ld + %ld (want 1)", st, C->ArrivedInF1,
-    Dev->Vid.RtpmWantUp[R.Comp], kshim_work_pending(), pending + 1, d0, d1);
+    Dev->Vid->RtpmWantUp[R.Comp], kshim_work_pending(), pending + 1, d0, d1);
   VidRigDown(&R);
   KmdCaseEnd();
 }
@@ -678,10 +673,10 @@ static VOID TestOnDemandIdleDown(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   VidRigOnDemand(&R);
   VidRigNodeUp(&R);
-  RKG_VID_UNIT_READY *U0 = &Dev->Vid.Ready[RKG_VID_UNIT_VDEC0];
+  RKG_VID_UNIT_READY *U0 = &Dev->Vid->Ready[RKG_VID_UNIT_VDEC0];
   char line[sizeof(U0->Line)];
   RtlStringCchCopyA(line, ARRAYSIZE(line), U0->Line);
   uint32_t tof1 = C->ToF1;
@@ -692,13 +687,13 @@ static VOID TestOnDemandIdleDown(VOID)
   ULONG dpcsLeft = kshim_dpc_run_all();                     // 计时器到期时 DPC 多半已在推进虚拟时间时跑过
   ULONG runs = kshim_work_run_all();
   KCHECK(runs >= 1 && C->Cur == RKG_VID_RTPM_F1 && C->ToF1 == tof1 + 1 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
     "the idle timer brings the node back to F1: %lu run(s) (%lu dpc(s) left), F state %u (want F1 %u), ToF1 %u "
     "(want %u), RtpmOff %ld/%ld (want 1/1)", runs, dpcsLeft, C->Cur, RKG_VID_RTPM_F1, C->ToF1, tof1 + 1,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
-  KCHECK(Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running == FALSE && Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running == FALSE,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
+  KCHECK(Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running == FALSE && Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running == FALSE,
     "both units are off after the idle switch: vdec0 running %u, vdec1 running %u (want 0 and 0)",
-    (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running, (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running);
+    (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running, (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running);
   KCHECK(U0->Have == 1 && U0->Ready == 1 && U0->Powered == 0 && U0->ElapsedMs == 214 &&
     strcmp(U0->Line, line) == 0,
     "the conclusion keeps ready and the elapsed time and now says not powered: have %ld ready %ld powered %ld "
@@ -718,7 +713,7 @@ static VOID TestOnDemandStopDuringUp(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   VidRigOnDemand(&R);
   HANDLE h = VidCtxCreate(&R);
   KCHECK(h != NULL && kshim_work_pending() >= 1 && C->ArrivedInF1 == 0,
@@ -726,12 +721,12 @@ static VOID TestOnDemandStopDuringUp(VOID)
     "arrivals in F1 %u (want 0)", h, kshim_work_pending(), C->ArrivedInF1);
   RkgVidRtpmSuspend(Dev);
   ULONG runs = kshim_work_run_all();
-  KCHECK(runs >= 1 && C->Cur == RKG_VID_RTPM_F1 && Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running == FALSE &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have == 0,
+  KCHECK(runs >= 1 && C->Cur == RKG_VID_RTPM_F1 && Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running == FALSE &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have == 0,
     "the work item leaves the hardware alone while the device is stopping: %lu run(s), F state %u (want F1), "
     "vdec0 running %u (want 0), RtpmOff %ld (want 1), conclusion %ld (want 0)", runs, C->Cur,
-    (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff,
-    Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have);
+    (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff,
+    Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have);
   KCHECK(C->ToF0 == 0 && C->Fail == 0,
     "no switch was counted as an attempt: ToF0 %u (want 0), Fail %u (want 0)", C->ToF0, C->Fail);
   VidRigDown(&R);
@@ -748,23 +743,23 @@ static VOID TestOnDemandResetDuringUp(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   VidRigOnDemand(&R);
   HANDLE h = VidCtxCreate(&R);
   InterlockedExchange(&Dev->Eng->Tdr.Active, 1);       // 整卡复位进行中
   ULONG runs = kshim_work_run_all();
   KCHECK(h != NULL && runs >= 1 && C->Cur == RKG_VID_RTPM_F1 && C->ToF0 == 0 && C->Fail == 0 &&
-    Dev->Vid.RtpmWantUp[R.Comp] == 1 && Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running == FALSE,
+    Dev->Vid->RtpmWantUp[R.Comp] == 1 && Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running == FALSE,
     "the request is deferred while the adapter is being reset: %lu run(s), F state %u (want F1), ToF0 %u "
     "(want 0), Fail %u (want 0), want up %ld (want 1 kept), vdec0 running %u (want 0)", runs, C->Cur, C->ToF0,
-    C->Fail, Dev->Vid.RtpmWantUp[R.Comp], (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Running);
+    C->Fail, Dev->Vid->RtpmWantUp[R.Comp], (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Running);
   InterlockedExchange(&Dev->Eng->Tdr.Active, 0);       // 复位结束：RkgVidTdrRestart 末尾会 Kick
   RkgVidRtpmKick(Dev);
   runs = kshim_work_run_all();
-  KCHECK(runs >= 1 && C->Fail >= 1 && Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have == 1,
+  KCHECK(runs >= 1 && C->Fail >= 1 && Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have == 1,
     "after the reset the deferred request runs the node up: %lu run(s), Fail %u (want at least 1: the chain refused "
     "without a window), conclusion of unit 0 %ld (want 1)", runs, C->Fail,
-    Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have);
+    Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have);
   VidRigDown(&R);
   KmdCaseEnd();
 }
@@ -855,21 +850,21 @@ static VOID TestVideoStateRunningOnDemand(VOID)
     Vs.VideoEnable, Vs.Running, (UINT)RkgVidIsRunning(Dev));
 
   // 4) 开关关：VideoEnable == 0 -> 0xE08 Running == 0
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 0u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 0u;
   St = VidCallVideoState(Dev, &Vs);
   KCHECK(NT_SUCCESS(St) && Vs.VideoEnable == 0u && Vs.Running == 0u,
     "switch off: 0xE08 VideoEnable %u Running %u (want 0/0)", Vs.VideoEnable, Vs.Running);
 
   // 5) 单元判失效：开关为 1 但 State == BROKEN -> 0xE08 Running == 0
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
   St = VidCallVideoState(Dev, &Vs);
   KCHECK(NT_SUCCESS(St) && Vs.VideoEnable == 1u && Vs.Running == 0u,
     "unit broken: 0xE08 VideoEnable %u Running %u (want 1/0)", Vs.VideoEnable, Vs.Running);
 
   // 6) 混合调度（HwSch=1）下不再抑制视频节点：重建节点表仍报 vdec0，0xE08 Running == 1；
   //    而节点表确实没有 vdec0（例如启动时开关为 0 未入表，之后再把开关改为 1 但表未重建）-> 0xE08 Running == 0
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_OK;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_OK;
   Dev->Eng->HwSch = RKG_HWSCH_ON;
   Dev->Eng->HwSchActive = 1u;
   RkgVidNodesSet(Dev);
@@ -877,9 +872,9 @@ static VOID TestVideoStateRunningOnDemand(VOID)
   KCHECK(NT_SUCCESS(St) && Vs.Nodes == 2u && Vs.VdecNode == RKG_VID_NODE_DECODE && Vs.Running == 1u,
     "HwSch on keeps vdec0 node: 0xE08 Nodes %u VdecNode %u Running %u (want 2/1/1)",
     Vs.Nodes, Vs.VdecNode, Vs.Running);
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 0u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 0u;
   RkgVidNodesSet(Dev);
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].Enable = 1u;
   St = VidCallVideoState(Dev, &Vs);
   KCHECK(NT_SUCCESS(St) && Vs.Nodes == 1u && Vs.VdecNode == 0u && Vs.Running == 0u,
     "no vdec0 node in table: 0xE08 Nodes %u VdecNode %u Running %u (want 1/0/0)",
@@ -932,17 +927,17 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   RgaNode = (ULONG)RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_0);
   RgaSet = (RgaNode != 0u) ? RkgVidNodeEngines(Tab, (uint32_t)RgaNode) : 0u;
   St = VidCallVideoUnits(Dev, &Vu);
-  KCHECK(NT_SUCCESS(St) && Dev->Vid.JpegeEnable == 1u && Dev->Vid.JpegeCores == 0xFu &&
-    Dev->Vid.RgaEnable == 1u && Dev->Vid.RgaCores == 0x3u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Enable == 1u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Enable == 1u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE2].Enable == 1u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE3].Enable == 1u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable == 1u && Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable == 1u,
+  KCHECK(NT_SUCCESS(St) && Dev->Vid->JpegeEnable == 1u && Dev->Vid->JpegeCores == 0xFu &&
+    Dev->Vid->RgaEnable == 1u && Dev->Vid->RgaCores == 0x3u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Enable == 1u && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Enable == 1u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE2].Enable == 1u && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE3].Enable == 1u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable == 1u && Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable == 1u,
     "[board] default masks: JpegeEnable %lu mask 0x%x (en %lu/%lu/%lu/%lu), RgaEnable %lu mask 0x%x (en %lu/%lu)",
-    Dev->Vid.JpegeEnable, Dev->Vid.JpegeCores,
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Enable, Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Enable,
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE2].Enable, Dev->Vid.Unit[RKG_VID_UNIT_JPEGE3].Enable,
-    Dev->Vid.RgaEnable, Dev->Vid.RgaCores,
-    Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable);
+    Dev->Vid->JpegeEnable, Dev->Vid->JpegeCores,
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Enable, Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Enable,
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE2].Enable, Dev->Vid->Unit[RKG_VID_UNIT_JPEGE3].Enable,
+    Dev->Vid->RgaEnable, Dev->Vid->RgaCores,
+    Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable);
   KCHECK(RkgVidNodes(Dev) == 12u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGE0) != 0u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGE1) != 0u &&
@@ -1001,8 +996,8 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   RkgLockRelease(&Dev->CtlLock);
   Tab = RkgVidNodeTableGet(Dev);
   St = VidCallVideoUnits(Dev, &Vu);
-  KCHECK(NT_SUCCESS(St) && Dev->Vid.RgaEnable == 1u && Dev->Vid.RgaCores == 0x2u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
+  KCHECK(NT_SUCCESS(St) && Dev->Vid->RgaEnable == 1u && Dev->Vid->RgaCores == 0x2u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
     RkgVidNodes(Dev) == 11u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_0) == 0u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_1) == 0u &&
@@ -1011,7 +1006,7 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
     KmdLogCount(Mark, "vdec: RGA3 not reported: Parameters\\VideoRgaCores 0x2 does not select core 0") == 1u &&
     KmdLogCount(Mark, "vdec: RGA3 not reported: the unit is marked broken") == 0u,
     "VideoRgaCores=0x2 (core 1 only): nodes %lu (want 11: no RGA3 node), en %lu/%lu (want 0/0), 0xE11 flags 0x%x/0x%x, log count %lu",
-    RkgVidNodes(Dev), Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable,
+    RkgVidNodes(Dev), Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable,
     Vu.Unit[RKG_VID_UNIT_RGA3_0].flags, Vu.Unit[RKG_VID_UNIT_RGA3_1].flags,
     KmdLogCount(Mark, "vdec: RGA3 not reported: Parameters\\VideoRgaCores 0x2 does not select core 0"));
   KmdDevRemove(Dev);
@@ -1029,11 +1024,11 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
   Tab = RkgVidNodeTableGet(Dev);
-  KCHECK(Dev->Vid.JpegeEnable == 0u && Dev->Vid.JpegeCores == 0u &&
-    Dev->Vid.RgaEnable == 0u && Dev->Vid.RgaCores == 0u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Enable == 0u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Enable == 0u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE2].Enable == 0u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE3].Enable == 0u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
+  KCHECK(Dev->Vid->JpegeEnable == 0u && Dev->Vid->JpegeCores == 0u &&
+    Dev->Vid->RgaEnable == 0u && Dev->Vid->RgaCores == 0u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Enable == 0u && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Enable == 0u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE2].Enable == 0u && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE3].Enable == 0u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
     RkgVidNodes(Dev) == 7u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGE0) == 0u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_0) == 0u &&
@@ -1056,7 +1051,7 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   KmdRegSetDword(KMD_REG_PARAMETERS, L"VideoRga", 1u);
   KmdRegSetDword(KMD_REG_PARAMETERS, L"VideoRgaCores", 0x2u);
   Dev = KmdDevAdd();
-  Dev->Vid.IrqResCount = (ULONG)RKG_VID_IRQ_RES_RGA3;
+  Dev->Vid->IrqResCount = (ULONG)RKG_VID_IRQ_RES_RGA3;
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidSwitchesRead(Dev);
   RkgVidNodesSet(Dev);
@@ -1065,12 +1060,12 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   ULONG Jpe1Node = (ULONG)RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGE1);
   ULONG Jpe1Comp = MAXULONG;
   BOOLEAN HasRgaComp = FALSE;
-  for (ULONG Ck = 1u; Ck < Dev->Vid.Rtpm.Count; Ck++) {
-    if (Dev->Vid.Rtpm.Comp[Ck].Node == Jpe1Node) {
+  for (ULONG Ck = 1u; Ck < Dev->RtpmHub.Tab.Count; Ck++) {
+    if (Dev->RtpmHub.Tab.Comp[Ck].Node == Jpe1Node) {
       Jpe1Comp = Ck;
     }
-    if (Dev->Vid.Rtpm.Comp[Ck].Kind != RKG_RTPM_KIND_DISPLAY &&
-        (RkgVidNodeEngines(Tab, (uint32_t)Dev->Vid.Rtpm.Comp[Ck].Node) &
+    if (Dev->RtpmHub.Tab.Comp[Ck].Kind != RKG_RTPM_KIND_DISPLAY &&
+        (RkgVidNodeEngines(Tab, (uint32_t)Dev->RtpmHub.Tab.Comp[Ck].Node) &
          ((1u << RKG_VID_ENGINE_RGA3_0) | (1u << RKG_VID_ENGINE_RGA3_1))) != 0u) {
       HasRgaComp = TRUE;
     }
@@ -1079,27 +1074,27 @@ static VOID TestCoreMaskSwitchesAndNodes(VOID)
   BOOLEAN Jpe1Up = (Jpe1Comp != MAXULONG) ? RkgVidRtpmNodeUp(Dev, Jpe1Comp) : FALSE;
   RkgLockRelease(&Dev->CtlLock);
   St = VidCallVideoUnits(Dev, &Vu);
-  KCHECK(NT_SUCCESS(St) && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Enable == 0u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Enable == 1u &&
+  KCHECK(NT_SUCCESS(St) && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Enable == 0u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Enable == 1u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGE0) == 0u && Jpe1Node != 0u && Jpe1Comp != MAXULONG &&
     Jpe1Up == FALSE &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].WinRefused == 0u &&
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].WinRefused == 1u &&
-    Dev->Vid.Ready[RKG_VID_UNIT_JPEGE1].Step == (LONG)RKG_VID_UNIT_STEP_PREREQ &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].WinRefused == 0u &&
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].WinRefused == 1u &&
+    Dev->Vid->Ready[RKG_VID_UNIT_JPEGE1].Step == (LONG)RKG_VID_UNIT_STEP_PREREQ &&
     KmdLogCount(Mark, "video: jpe0 power-on chain skipped:") == 0u &&
     KmdLogCount(Mark, "video: jpe1 power-on chain skipped: the jpege window is not mapped") == 1u,
     "VideoJpegeCores=0x2 (core 1 only): node %lu comp %lu, core0 WinRefused %lu (want 0), core1 WinRefused %lu (want 1) "
-    "step %ld (want prereq %u)", Jpe1Node, Jpe1Comp, Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].WinRefused,
-    Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].WinRefused, Dev->Vid.Ready[RKG_VID_UNIT_JPEGE1].Step,
+    "step %ld (want prereq %u)", Jpe1Node, Jpe1Comp, Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].WinRefused,
+    Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].WinRefused, Dev->Vid->Ready[RKG_VID_UNIT_JPEGE1].Step,
     (UINT)RKG_VID_UNIT_STEP_PREREQ);
-  KCHECK(Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
+  KCHECK(Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable == 0u && Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable == 0u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_0) == 0u &&
     RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_1) == 0u &&
     HasRgaComp == FALSE &&
     (Vu.Unit[RKG_VID_UNIT_RGA3_0].flags & RKGPU_VIDEO_UNITS_FLAG_SWITCH) == 0u &&
     (Vu.Unit[RKG_VID_UNIT_RGA3_1].flags & RKGPU_VIDEO_UNITS_FLAG_SWITCH) == 0u,
     "VideoRgaCores=0x2 (core 1 only): no RGA3 node or component (HasRgaComp %u), en %lu/%lu, 0xE11 flags 0x%x/0x%x",
-    (UINT)HasRgaComp, Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Enable,
+    (UINT)HasRgaComp, Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable, Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Enable,
     Vu.Unit[RKG_VID_UNIT_RGA3_0].flags, Vu.Unit[RKG_VID_UNIT_RGA3_1].flags);
   KmdDevRemove(Dev);
 
@@ -1118,41 +1113,41 @@ static VOID TestPowerCycleRefusedKeepsF1(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   RK3588GPU_POWER_CYCLE_OUT PcOut;
 
   VidRigOnDemand(&R);
   Dev->PowerCycleTest = 0u;
   NTSTATUS stPc = RkgPowerCycleTest(Dev, 10u, RK3588GPU_PC_MODE_WARM, &PcOut);
   KCHECK(!NT_SUCCESS(stPc) && PcOut.Result.Step == RK3588GPU_PC_STEP_REFUSED &&
-    Dev->Vid.RtpmStopping == 0 && C->Cur == RKG_VID_RTPM_F1 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
+    Dev->Vid->RtpmStopping == 0 && C->Cur == RKG_VID_RTPM_F1 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
     "refused POWER_CYCLE keeps F1 and RtpmOff: st 0x%08lx step %lu, stopping %ld (want 0), F state %u (want F1 %u), "
-    "RtpmOff %ld/%ld (want 1/1)", stPc, PcOut.Result.Step, Dev->Vid.RtpmStopping, C->Cur, RKG_VID_RTPM_F1,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
+    "RtpmOff %ld/%ld (want 1/1)", stPc, PcOut.Result.Step, Dev->Vid->RtpmStopping, C->Cur, RKG_VID_RTPM_F1,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
 
   // 紧接着新建上下文并提交一帧：若被误记成 F0，WantOnOpen 会跳过且提交会在 Running=0, Off=0 时被拒
   ULONG pending = kshim_work_pending();
   HANDLE h = VidCtxCreate(&R);
   NTSTATUS stSub = VidSubmit(&R, h, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
-  LONG d0 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
-  LONG d1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
-  KCHECK(h != NULL && NT_SUCCESS(stSub) && C->ArrivedInF1 == 1 && Dev->Vid.RtpmWantUp[R.Comp] == 1 &&
+  LONG d0 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth;
+  LONG d1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  KCHECK(h != NULL && NT_SUCCESS(stSub) && C->ArrivedInF1 == 1 && Dev->Vid->RtpmWantUp[R.Comp] == 1 &&
     kshim_work_pending() > pending && (d0 + d1) == 1,
     "submission right after refused POWER_CYCLE still queues power-up: st 0x%08lx, ArrivedInF1 %u (want 1), "
     "wantUp %ld (want 1), pending %lu (was %lu), depth %ld+%ld (want 1)",
-    stSub, C->ArrivedInF1, Dev->Vid.RtpmWantUp[R.Comp], kshim_work_pending(), pending, d0, d1);
+    stSub, C->ArrivedInF1, Dev->Vid->RtpmWantUp[R.Comp], kshim_work_pending(), pending, d0, d1);
 
   // 另一支（拿不到 CtlLock 时只做 Suspend + Unsuspend）：同样保持 F1 与 RtpmOff = 1
   VidRigOnDemand(&R);
   RkgVidRtpmSuspend(Dev);
-  KCHECK(Dev->Vid.RtpmStopping == 1, "suspend sets RtpmStopping=1 (got %ld)", Dev->Vid.RtpmStopping);
+  KCHECK(Dev->Vid->RtpmStopping == 1, "suspend sets RtpmStopping=1 (got %ld)", Dev->Vid->RtpmStopping);
   RkgVidRtpmUnsuspend(Dev);
-  KCHECK(Dev->Vid.RtpmStopping == 0 && C->Cur == RKG_VID_RTPM_F1 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
+  KCHECK(Dev->Vid->RtpmStopping == 0 && C->Cur == RKG_VID_RTPM_F1 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 1,
     "unsuspend keeps F1 and RtpmOff: stopping %ld (want 0), F state %u (want F1 %u), RtpmOff %ld/%ld (want 1/1)",
-    Dev->Vid.RtpmStopping, C->Cur, RKG_VID_RTPM_F1,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
+    Dev->Vid->RtpmStopping, C->Cur, RKG_VID_RTPM_F1,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff);
 
   VidRigDown(&R);
   KmdCaseEnd();
@@ -1160,7 +1155,7 @@ static VOID TestPowerCycleRefusedKeepsF1(VOID)
 
 // ---- 10. 0xE11 结论记录的 Seq 保护：Line 与 Reason 必须在奇数窗口内写入 -----------------------------------------------
 // 写线程高频交替写入两组不同的 (ElapsedMs, Hwid, Reason, Line)，保持 Ready == TRUE 且 Seq > 4 以跳过日志写入；
-//   读线程按 escape.c:2405-2418 同款无锁 Seq 协议（偶数 Before == After）及 Escape 0xE11 并发读取。若 Line 或 Reason
+//   读线程按 video_hw.c 的 RkgVidUnitsFill 同款无锁 Seq 协议（偶数 Before == After）及 Escape 0xE11 并发读取。若 Line 或 Reason
 //   写在 Seq 自增之前，读者会在偶数 Seq 下抓到新旧混杂或截断的 Line/Reason；全部移入奇数窗口后零撕裂。
 typedef struct {
   PGPU_DEVICE   Dev;
@@ -1189,7 +1184,7 @@ static VOID TestVideoUnitsReadyLogSeqLock(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_UNIT_READY *Rec = &Dev->Vid.Ready[RKG_VID_UNIT_VDEC0];
+  RKG_VID_UNIT_READY *Rec = &Dev->Vid->Ready[RKG_VID_UNIT_VDEC0];
   SEQ_WRITER_CTX W;
   ULONG ValidReads = 0u;
   ULONG EscapeReads = 0u;
@@ -1301,20 +1296,20 @@ static VOID TestHwSchMixedNodesAndSubmit(VOID)
   Dev->Eng->HwSch = RKG_HWSCH_ON;
   Dev->Eng->HwSchActive = 1u;
   for (ULONG u = 0; u < (ULONG)RKG_VID_UNIT_COUNT; u++) {
-    Dev->Vid.Unit[u].Enable = 1u;
-    Dev->Vid.Unit[u].State = RKG_VID_ST_OK;
+    Dev->Vid->Unit[u].Enable = 1u;
+    Dev->Vid->Unit[u].State = RKG_VID_ST_OK;
   }
-  Dev->Vid.JpegeEnable = 1u;
-  Dev->Vid.JpegeCores = 0xFu;
-  Dev->Vid.RgaEnable = 1u;
-  Dev->Vid.RgaCores = 0x3u;
+  Dev->Vid->JpegeEnable = 1u;
+  Dev->Vid->JpegeCores = 0xFu;
+  Dev->Vid->RgaEnable = 1u;
+  Dev->Vid->RgaCores = 0x3u;
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
   ULONG nodes = RkgVidNodes(Dev);
-  KCHECK(nodes == RKG_VID_NODE_COUNT_MAX && Dev->Vid.Rtpm.Count == RKG_VID_NODE_COUNT_MAX,
+  KCHECK(nodes == RKG_VID_NODE_COUNT_MAX && Dev->RtpmHub.Tab.Count == RKG_VID_NODE_COUNT_MAX,
     "HwSch=1 reports all %u nodes and %u rtpm components (got nodes %lu, comps %lu)",
-    (UINT)RKG_VID_NODE_COUNT_MAX, (UINT)RKG_VID_NODE_COUNT_MAX, nodes, (ULONG)Dev->Vid.Rtpm.Count);
+    (UINT)RKG_VID_NODE_COUNT_MAX, (UINT)RKG_VID_NODE_COUNT_MAX, nodes, (ULONG)Dev->RtpmHub.Tab.Count);
 
   // QAI DRIVERCAPS 与 PHYSICALADAPTERCAPS 在 HwSch=1 下均报 12 个节点
   DXGK_DRIVERCAPS dCaps;
@@ -1392,9 +1387,9 @@ static VOID TestHwSchMixedNodesAndSubmit(VOID)
   NTSTATUS stHwq1 = RkgDxgkCreateContext(R.hDevice, &ccBad);
   NTSTATUS stHwq2 = RkgDxgkCreateContext(R.hDevice, &ccBad);
   KCHECK(stHwq1 == STATUS_NOT_SUPPORTED && stHwq2 == STATUS_NOT_SUPPORTED &&
-    Dev->Vid.CtxHwQueue == 2 && ccBad.hContext == NULL,
+    Dev->Vid->CtxHwQueue == 2 && ccBad.hContext == NULL,
     "video CreateContext with HwQueueSupported=1 refused twice: 0x%08lx / 0x%08lx, CtxHwQueue %ld (want 2)",
-    stHwq1, stHwq2, Dev->Vid.CtxHwQueue);
+    stHwq1, stHwq2, Dev->Vid->CtxHwQueue);
 
   HANDLE hCtx = VidCtxCreate(&R);
   KCHECK(hCtx != NULL, "video CreateContext with HwQueueSupported=0 succeeds under HwSch=1: hContext %p", hCtx);
@@ -1402,8 +1397,8 @@ static VOID TestHwSchMixedNodesAndSubmit(VOID)
   // SubmitCommandVirtual 与 PreemptCommand：HwSchActive=1 下向视频上下文提交一帧照常入队，节点 1 抢占照常成功
   VidNodeToF1(&R);
   NTSTATUS stSub = VidSubmit(&R, hCtx, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
-  LONG okTot = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidSubmitOk + Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidSubmitOk;
-  LONG depTot = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth + Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  LONG okTot = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidSubmitOk + Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidSubmitOk;
+  LONG depTot = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth + Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
   DXGKARG_PREEMPTCOMMAND pre;
   RtlZeroMemory(&pre, sizeof pre);
   pre.NodeOrdinal = RKG_VID_NODE_DECODE;
@@ -1488,17 +1483,17 @@ static VOID TestHwSchOnDemandPower(VOID)
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
   R.Comp = MAXULONG;
-  for (ULONG k = 0; k < Dev->Vid.Rtpm.Count; k++) {
-    if (Dev->Vid.Rtpm.Comp[k].Node == RKG_VID_NODE_DECODE) {
+  for (ULONG k = 0; k < Dev->RtpmHub.Tab.Count; k++) {
+    if (Dev->RtpmHub.Tab.Comp[k].Node == RKG_VID_NODE_DECODE) {
       R.Comp = k;
       break;
     }
   }
   KCHECK(RkgVidNodes(Dev) >= 2u && R.Comp != MAXULONG,
     "HwSch=1 node & rtpm table ready: nodes %lu, decode comp %lu of %lu",
-    RkgVidNodes(Dev), R.Comp, (ULONG)Dev->Vid.Rtpm.Count);
+    RkgVidNodes(Dev), R.Comp, (ULONG)Dev->RtpmHub.Tab.Count);
 
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   VidRigOnDemand(&R);
   rkgpu_video_state Vs;
   rkgpu_video_units_out Vu;
@@ -1506,7 +1501,7 @@ static VOID TestHwSchOnDemandPower(VOID)
   NTSTATUS stU = VidCallVideoUnits(Dev, &Vu);
   KCHECK(NT_SUCCESS(stS) && NT_SUCCESS(stU) && C->Cur == RKG_VID_RTPM_F1 &&
     Vs.VideoEnable == 1u && Vs.Running == 1u && Vs.VdecNode == RKG_VID_NODE_DECODE &&
-    Vu.powered == 0u && Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have == 0,
+    Vu.powered == 0u && Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have == 0,
     "HwSch=1 on-demand armed: F state %u (want F1), 0xE08 Running %u VdecNode %u (want 1/1), 0xE11 powered %u (want 0)",
     C->Cur, Vs.Running, Vs.VdecNode, Vu.powered);
 
@@ -1514,37 +1509,37 @@ static VOID TestHwSchOnDemandPower(VOID)
   HANDLE hCtx = VidCtxCreate(&R);
   ULONG runs = kshim_work_run_all();
   KCHECK(hCtx != NULL && runs >= 1u &&
-    Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Have == 1 &&
-    Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Step == (LONG)RKG_VID_UNIT_STEP_PREREQ &&
-    Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Step != (LONG)RKG_VID_UNIT_STEP_HWSCH,
+    Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Have == 1 &&
+    Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Step == (LONG)RKG_VID_UNIT_STEP_PREREQ &&
+    Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Step != (LONG)RKG_VID_UNIT_STEP_HWSCH,
     "HwSch=1 vdec0 chain not skipped by HwSch: runs %lu, step %ld (want PREREQ %u, not HWSCH %u)",
-    runs, Dev->Vid.Ready[RKG_VID_UNIT_VDEC0].Step, (UINT)RKG_VID_UNIT_STEP_PREREQ, (UINT)RKG_VID_UNIT_STEP_HWSCH);
+    runs, Dev->Vid->Ready[RKG_VID_UNIT_VDEC0].Step, (UINT)RKG_VID_UNIT_STEP_PREREQ, (UINT)RKG_VID_UNIT_STEP_HWSCH);
 
   // 直接核对 venc0 / rga3 / iep2 三条上电链在 HwSch=1 下均不因 HwSch 跳过，而落到真实前置条件（WIN / IRQ）
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
-  Dev->Vid.RgaEnable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Enable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
+  Dev->Vid->RgaEnable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Enable = 1u;
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidVencLifeUp(Dev);
   RkgVidRga3LifeUp(Dev);
   RkgVidIep2ChainUp(Dev);
   RkgLockRelease(&Dev->CtlLock);
-  KCHECK(Dev->Vid.EncSkipCount[RKG_VID_VENC_SKIP_HWSCH] == 0u &&
-    Dev->Vid.EncSkipCount[RKG_VID_VENC_SKIP_WIN] == 1u &&
-    Dev->Vid.RgaIrqRefused == 1u && Dev->Vid.Iep2IrqRefused == 1u,
+  KCHECK(Dev->Vid->EncSkipCount[RKG_VID_VENC_SKIP_HWSCH] == 0u &&
+    Dev->Vid->EncSkipCount[RKG_VID_VENC_SKIP_WIN] == 1u &&
+    Dev->Vid->RgaIrqRefused == 1u && Dev->Vid->Iep2IrqRefused == 1u,
     "HwSch=1 venc/rga3/iep2 chains bypass HwSch and reach real prereqs: venc hwsch=%lu win=%lu, rga irq=%lu, iep2 irq=%lu",
-    Dev->Vid.EncSkipCount[RKG_VID_VENC_SKIP_HWSCH], Dev->Vid.EncSkipCount[RKG_VID_VENC_SKIP_WIN],
-    Dev->Vid.RgaIrqRefused, Dev->Vid.Iep2IrqRefused);
+    Dev->Vid->EncSkipCount[RKG_VID_VENC_SKIP_HWSCH], Dev->Vid->EncSkipCount[RKG_VID_VENC_SKIP_WIN],
+    Dev->Vid->RgaIrqRefused, Dev->Vid->Iep2IrqRefused);
 
   // 第一笔 F1 提交入队并排上电工作项；置 F0 后空闲计时器将其带回 F1，0xE08 Running 保持 1
   VidRigOnDemand(&R);
   ULONG pend = kshim_work_pending();
   NTSTATUS stSub = VidSubmit(&R, hCtx, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
-  KCHECK(NT_SUCCESS(stSub) && C->ArrivedInF1 == 1u && Dev->Vid.RtpmWantUp[R.Comp] == 1 &&
+  KCHECK(NT_SUCCESS(stSub) && C->ArrivedInF1 == 1u && Dev->Vid->RtpmWantUp[R.Comp] == 1 &&
     kshim_work_pending() == pend + 1u,
     "HwSch=1 first submit in F1 queues power-up: st 0x%08lx, ArrivedInF1 %u, wantUp %ld, pending %lu",
-    stSub, C->ArrivedInF1, Dev->Vid.RtpmWantUp[R.Comp], kshim_work_pending());
+    stSub, C->ArrivedInF1, Dev->Vid->RtpmWantUp[R.Comp], kshim_work_pending());
   (VOID)RkgVidJobPurge(Dev, 0ull, TRUE, "hwsch idle test clear");
   (VOID)kshim_work_run_all();
   VidRigNodeUp(&R);
@@ -1557,7 +1552,7 @@ static VOID TestHwSchOnDemandPower(VOID)
   ULONG idleRuns = kshim_work_run_all();
   stS = VidCallVideoState(Dev, &Vs);
   KCHECK(idleRuns >= 1u && C->Cur == RKG_VID_RTPM_F1 && C->ToF1 == tof1 + 1u &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && NT_SUCCESS(stS) && Vs.Running == 1u,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1 && NT_SUCCESS(stS) && Vs.Running == 1u,
     "HwSch=1 idle power-down returns to F1 while 0xE08 Running stays 1: runs %lu, Cur %u, ToF1 %u (want %u), Running %u",
     idleRuns, C->Cur, C->ToF1, tof1 + 1u, Vs.Running);
 
@@ -1579,9 +1574,9 @@ static VOID TestEncRejectUnpoweredCountsImmediately(VOID)
   PGPU_DEVICE Dev = R.Dev;
 
   // 打开 VEPU580 并重建节点表与按需 F1 状态（UpCount 保持 0、Running 为 FALSE）
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].State = RKG_VID_ST_OK;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount = 0ul;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].State = RKG_VID_ST_OK;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount = 0ul;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VENC0, FALSE);
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
@@ -1591,13 +1586,13 @@ static VOID TestEncRejectUnpoweredCountsImmediately(VOID)
   const RKG_VID_NODE_TABLE *Tab = RkgVidNodeTableGet(Dev);
   ULONG encNode = (ULONG)RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VENC0);
   KCHECK(encNode != RKG_VID_NODE_3D &&
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Running == FALSE &&
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].RtpmOff == 1,
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Running == FALSE &&
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VENC0].RtpmOff == 1,
     "venc0 armed unpowered in F1: encNode %lu, running %u, upCount %lu, RtpmOff %ld",
-    encNode, (UINT)Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Running,
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].RtpmOff);
+    encNode, (UINT)Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Running,
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VENC0].RtpmOff);
 
   // 建编码上下文（不跑上电工作项，复现开发板异步上电尚未完成时的窗口）
   RKG_VID_CTX_PRIV cpriv;
@@ -1642,11 +1637,11 @@ static VOID TestEncRejectUnpoweredCountsImmediately(VOID)
   NTSTATUS stSub1 = RkgDxgkSubmitCommandVirtual(Dev, &sub1);
   NTSTATUS st1 = VidCallVideoState(Dev, &Vs1);
   KCHECK(NT_SUCCESS(stSub1) && NT_SUCCESS(st1) &&
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
     Vs1.EncSubmit == 1u && Vs1.EncReject == 1u,
     "reject_short_priv while unpowered (UpCount=%lu) must count immediately: sub 0x%08lx esc 0x%08lx "
     "EncSubmit %u EncReject %u (want 1/1)",
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount, stSub1, st1, Vs1.EncSubmit, Vs1.EncReject);
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount, stSub1, st1, Vs1.EncSubmit, Vs1.EncReject);
 
   // 2) reject_magic：16408 字节编码写表带坏魔数，单元仍未上电 -> 计数从 1 增到 2（不出现 0 -> 2）
   static RKG_VID_SUB_ENC_PRIV badMagic;
@@ -1667,14 +1662,14 @@ static VOID TestEncRejectUnpoweredCountsImmediately(VOID)
   NTSTATUS stSub2 = RkgDxgkSubmitCommandVirtual(Dev, &sub2);
   NTSTATUS st2 = VidCallVideoState(Dev, &Vs2);
   KCHECK(NT_SUCCESS(stSub2) && NT_SUCCESS(st2) &&
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount == 0ul &&
     Vs2.EncSubmit == 2u && Vs2.EncReject == 2u,
     "reject_magic while unpowered (UpCount=%lu) advances EncReject 1->2: sub 0x%08lx esc 0x%08lx "
     "EncSubmit %u EncReject %u (want 2/2)",
-    Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount, stSub2, st2, Vs2.EncSubmit, Vs2.EncReject);
+    Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount, stSub2, st2, Vs2.EncSubmit, Vs2.EncReject);
 
   // 3) 随后单元上电（UpCount 0 -> 1）：累计计数保持 2，不重算也不跳变
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount = 1ul;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].UpCount = 1ul;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VENC0, TRUE);
   NTSTATUS st3 = VidCallVideoState(Dev, &Vs3);
   KCHECK(NT_SUCCESS(st3) && Vs3.EncSubmit == 2u && Vs3.EncReject == 2u,
@@ -1695,7 +1690,7 @@ static VOID TestPowerCycleSuspendWindowSubmitWakesOnUnsuspend(VOID)
   VID_RIG R;
   VidRigUp(&R, &g_VidDrv);
   PGPU_DEVICE Dev = R.Dev;
-  RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[R.Comp];
+  RKG_VID_RTPM_COMP *C = &Dev->RtpmHub.Tab.Comp[R.Comp];
   HANDLE h = VidCtxCreate(&R);
   KCHECK(h != NULL, "create video context before F1");
 
@@ -1705,45 +1700,45 @@ static VOID TestPowerCycleSuspendWindowSubmitWakesOnUnsuspend(VOID)
 
   // 1) 进入 POWER_CYCLE 挂起窗口（RtpmStopping = 1）
   RkgVidRtpmSuspend(Dev);
-  KCHECK(Dev->Vid.RtpmStopping == 1 && C->Cur == RKG_VID_RTPM_F1,
-    "in suspend window: stopping %ld (want 1), F state %u (want F1)", Dev->Vid.RtpmStopping, C->Cur);
+  KCHECK(Dev->Vid->RtpmStopping == 1 && C->Cur == RKG_VID_RTPM_F1,
+    "in suspend window: stopping %ld (want 1), F state %u (want F1)", Dev->Vid->RtpmStopping, C->Cur);
 
   // 2) 挂起窗口内向 F1 节点提交一帧开发板实测作业：作业入队（OPEN），不立即排工作项，但留住 RtpmWantUp
   NTSTATUS stSub = VidSubmit(&R, h, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
-  LONG depthDuring = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth +
-                     Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  LONG depthDuring = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth +
+                     Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
   KCHECK(NT_SUCCESS(stSub) && depthDuring == 1 && C->ArrivedInF1 == 1 &&
-    kshim_work_pending() == pendBefore && Dev->Vid.RtpmWantUp[R.Comp] == 1,
+    kshim_work_pending() == pendBefore && Dev->Vid->RtpmWantUp[R.Comp] == 1,
     "submit during suspend keeps wantUp without queueing: st 0x%08lx, depth %ld (want 1), ArrivedInF1 %u (want 1), "
     "pending %lu (want %lu), wantUp %ld (want 1)",
-    stSub, depthDuring, C->ArrivedInF1, kshim_work_pending(), pendBefore, Dev->Vid.RtpmWantUp[R.Comp]);
+    stSub, depthDuring, C->ArrivedInF1, kshim_work_pending(), pendBefore, Dev->Vid->RtpmWantUp[R.Comp]);
 
   // 3) POWER_CYCLE 被拒后调 RkgVidRtpmUnsuspend：清停止中、Kick 排工作项，工作项把节点带回 F0 并处置排着的作业
   RkgVidRtpmUnsuspend(Dev);
-  KCHECK(Dev->Vid.RtpmStopping == 0 && kshim_work_pending() > pendBefore,
+  KCHECK(Dev->Vid->RtpmStopping == 0 && kshim_work_pending() > pendBefore,
     "unsuspend kicks queued wake work item: stopping %ld (want 0), pending %lu (was %lu)",
-    Dev->Vid.RtpmStopping, kshim_work_pending(), pendBefore);
+    Dev->Vid->RtpmStopping, kshim_work_pending(), pendBefore);
   ULONG runs = kshim_work_run_all();
-  LONG depthAfter = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth +
-                    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  LONG depthAfter = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth +
+                    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
   KCHECK(runs >= 1 && C->Cur == RKG_VID_RTPM_F0 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 0 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 0 &&
-    Dev->Vid.RtpmWantUp[R.Comp] == 0 && depthAfter == 0,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 0 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff == 0 &&
+    Dev->Vid->RtpmWantUp[R.Comp] == 0 && depthAfter == 0,
     "after unsuspend work runs, node returns to F0 and queued job is no longer stranded: runs %lu, Cur %u (want F0), "
     "RtpmOff %ld/%ld (want 0/0), wantUp %ld (want 0), depth %ld (want 0)",
-    runs, C->Cur, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff,
-    Dev->Vid.RtpmWantUp[R.Comp], depthAfter);
+    runs, C->Cur, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff,
+    Dev->Vid->RtpmWantUp[R.Comp], depthAfter);
 
   // 4) 真停止 / D3 路径：挂起窗口内留下的 RtpmWantUp 必须被 RkgVidRtpmResync 清零，后续 Kick 不会误唤醒
   VidRigOnDemand(&R);
   RkgVidRtpmSuspend(Dev);
   stSub = VidSubmit(&R, h, &k_vidFrameBoard, k_vidFrameBoard.Fence0 + 1u);
-  KCHECK(NT_SUCCESS(stSub) && Dev->Vid.RtpmWantUp[R.Comp] == 1,
-    "second suspend-window submit also records wantUp: st 0x%08lx, wantUp %ld", stSub, Dev->Vid.RtpmWantUp[R.Comp]);
+  KCHECK(NT_SUCCESS(stSub) && Dev->Vid->RtpmWantUp[R.Comp] == 1,
+    "second suspend-window submit also records wantUp: st 0x%08lx, wantUp %ld", stSub, Dev->Vid->RtpmWantUp[R.Comp]);
   (VOID)RkgVidJobPurge(Dev, 0ull, TRUE, "stop device teardown");
   RkgVidRtpmResync(Dev);
-  KCHECK(Dev->Vid.RtpmWantUp[R.Comp] == 0,
-    "resync on stop/D3 clears preserved wantUp: got %ld (want 0)", Dev->Vid.RtpmWantUp[R.Comp]);
+  KCHECK(Dev->Vid->RtpmWantUp[R.Comp] == 0,
+    "resync on stop/D3 clears preserved wantUp: got %ld (want 0)", Dev->Vid->RtpmWantUp[R.Comp]);
 
   VidRigDown(&R);
   KmdCaseEnd();
@@ -1778,57 +1773,57 @@ static VOID TestVideoRtpmDefaultOnStateMachine(VOID)
   // 1) 缺省态下 mode 为 2、Reported 为 0、组件 1 对应节点 1 且初始在 F1；0xE08 回填 RtpmMode=2、RtpmIdleMs=100
   rkgpu_video_state Vs;
   NTSTATUS stVs = VidCallVideoState(Dev, &Vs);
-  KCHECK(NT_SUCCESS(stVs) && Dev->Vid.Rtpm.Mode == RKG_VID_RTPM_MODE_DRIVER &&
-    Dev->Vid.Rtpm.Reported == 0u && Dev->Vid.Rtpm.Count >= 2u &&
-    Dev->Vid.Rtpm.Comp[1].Node == RKG_VID_NODE_DECODE && Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F1 &&
+  KCHECK(NT_SUCCESS(stVs) && Dev->Vid->RtpmMode == RKG_VID_RTPM_MODE_DRIVER &&
+    Dev->RtpmHub.Tab.Reported == 0u && Dev->RtpmHub.Tab.Count >= 2u &&
+    Dev->RtpmHub.Tab.Comp[1].Node == RKG_VID_NODE_DECODE && Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F1 &&
     Vs.RtpmMode == RKG_VID_RTPM_MODE_DRIVER && Vs.RtpmIdleMs == RKG_VID_RTPM_IDLE_MS &&
-    Vs.RtpmComps == Dev->Vid.Rtpm.Count && Vs.RtpmSeg[1].FState == RKG_VID_RTPM_F1,
+    Vs.RtpmComps == Dev->RtpmHub.Tab.Count && Vs.RtpmSeg[1].FState == RKG_VID_RTPM_F1,
     "default-on mode 2: st 0x%08lx, mode %u/%u (want 2/2), reported %u (want 0), idle %u (want 100), comp1 F%u",
-    stVs, Dev->Vid.Rtpm.Mode, Vs.RtpmMode, Dev->Vid.Rtpm.Reported, Vs.RtpmIdleMs, Dev->Vid.Rtpm.Comp[1].Cur);
+    stVs, Dev->Vid->RtpmMode, Vs.RtpmMode, Dev->RtpmHub.Tab.Reported, Vs.RtpmIdleMs, Dev->RtpmHub.Tab.Comp[1].Cur);
 
   // 2) 置 F0（与 VidRigNodeUp 同口径：本装置无 MMIO 窗口，Running 保持 FALSE）并经空闲计时器（100 ms）自动回 F1
-  Dev->Vid.Rtpm.Comp[1].Cur = RKG_VID_RTPM_F0;
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 0);
-  InterlockedExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 0);
-  uint32_t tof1 = Dev->Vid.Rtpm.Comp[1].ToF1;
+  Dev->RtpmHub.Tab.Comp[1].Cur = RKG_VID_RTPM_F0;
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff, 0);
+  InterlockedExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].RtpmOff, 0);
+  uint32_t tof1 = Dev->RtpmHub.Tab.Comp[1].ToF1;
   RkgVidRtpmIdleEdge(Dev, RKG_VID_NODE_DECODE);
   kshim_clock_advance_us((ULONG64)RKG_VID_RTPM_IDLE_MS * 1000ull + 50000ull);
   (VOID)kshim_dpc_run_all();
   ULONG runs = kshim_work_run_all();
-  KCHECK(runs >= 1u && Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F1 &&
-    Dev->Vid.Rtpm.Comp[1].ToF1 == tof1 + 1u && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1,
+  KCHECK(runs >= 1u && Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F1 &&
+    Dev->RtpmHub.Tab.Comp[1].ToF1 == tof1 + 1u && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 1,
     "default-on idle edge brings node 1 to F1: runs %lu, Cur %u (want F1), ToF1 %u (want %u), RtpmOff %ld",
-    runs, Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.Rtpm.Comp[1].ToF1, tof1 + 1u,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff);
+    runs, Dev->RtpmHub.Tab.Comp[1].Cur, Dev->RtpmHub.Tab.Comp[1].ToF1, tof1 + 1u,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff);
 
   // 3) TDR 交错：Tdr.Active=1 期间 F1 拒绝且 F0 推迟（保留 RtpmWantUp），TDR 结束 Kick 后回到 F0
   InterlockedExchange(&Dev->Eng->Tdr.Active, 1);
   (VOID)RkgVidRtpmWantOn(Dev, RKG_VID_NODE_DECODE);
   runs = kshim_work_run_all();
-  KCHECK(runs >= 1u && Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F1 && Dev->Vid.RtpmWantUp[1] == 1,
+  KCHECK(runs >= 1u && Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F1 && Dev->Vid->RtpmWantUp[1] == 1,
     "TDR defers F1->F0 under default mode 2: runs %lu, Cur %u (want F1), wantUp %ld (want 1)",
-    runs, Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.RtpmWantUp[1]);
-  KCHECK(Dev->Vid.RtpmSwitching == 0 && Dev->Vid.RtpmSwitchComp == -1,
+    runs, Dev->RtpmHub.Tab.Comp[1].Cur, Dev->Vid->RtpmWantUp[1]);
+  KCHECK(Dev->Vid->RtpmSwitching == 0 && Dev->Vid->RtpmSwitchComp == -1,
     "vidRtpmEndSwitch clears the switch state after the TDR refusal: switching %ld (want 0), comp %ld (want -1)",
-    Dev->Vid.RtpmSwitching, Dev->Vid.RtpmSwitchComp);
+    Dev->Vid->RtpmSwitching, Dev->Vid->RtpmSwitchComp);
   InterlockedExchange(&Dev->Eng->Tdr.Active, 0);
   RkgVidRtpmKick(Dev);
   runs = kshim_work_run_all();
-  KCHECK(runs >= 1u && Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F0 && Dev->Vid.RtpmWantUp[1] == 0,
+  KCHECK(runs >= 1u && Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F0 && Dev->Vid->RtpmWantUp[1] == 0,
     "post-TDR kick completes deferred F0 under default mode 2: runs %lu, Cur %u (want F0), wantUp %ld (want 0)",
-    runs, Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.RtpmWantUp[1]);
+    runs, Dev->RtpmHub.Tab.Comp[1].Cur, Dev->Vid->RtpmWantUp[1]);
 
   // 4) TDR 期间从 F0 尝试空闲下电必须被拒（Refused 增加，留在 F0）
-  uint32_t refBefore = Dev->Vid.Rtpm.Comp[1].Refused;
+  uint32_t refBefore = Dev->RtpmHub.Tab.Comp[1].Refused;
   InterlockedExchange(&Dev->Eng->Tdr.Active, 1);
   RkgVidRtpmIdleEdge(Dev, RKG_VID_NODE_DECODE);
   kshim_clock_advance_us((ULONG64)RKG_VID_RTPM_IDLE_MS * 1000ull + 50000ull);
   (VOID)kshim_dpc_run_all();
   runs = kshim_work_run_all();
-  KCHECK(runs >= 1u && Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F0 &&
-    Dev->Vid.Rtpm.Comp[1].Refused == refBefore + 1u,
+  KCHECK(runs >= 1u && Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F0 &&
+    Dev->RtpmHub.Tab.Comp[1].Refused == refBefore + 1u,
     "TDR refuses idle F0->F1 under default mode 2: runs %lu, Cur %u (want F0), Refused %u (want %u)",
-    runs, Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.Rtpm.Comp[1].Refused, refBefore + 1u);
+    runs, Dev->RtpmHub.Tab.Comp[1].Cur, Dev->RtpmHub.Tab.Comp[1].Refused, refBefore + 1u);
   InterlockedExchange(&Dev->Eng->Tdr.Active, 0);
 
   // 5) 停设备交错：F1 下排上电后立刻 Suspend，工作项不动硬件，Resync 清空请求
@@ -1838,14 +1833,14 @@ static VOID TestVideoRtpmDefaultOnStateMachine(VOID)
   (VOID)RkgVidRtpmWantOn(Dev, RKG_VID_NODE_DECODE);
   RkgVidRtpmSuspend(Dev);
   (VOID)kshim_work_run_all();
-  KCHECK(Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F1 && Dev->Vid.RtpmStopping == 1,
+  KCHECK(Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F1 && Dev->Vid->RtpmStopping == 1,
     "stop device during wake keeps F1 untouched: Cur %u (want F1), stopping %ld (want 1)",
-    Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.RtpmStopping);
+    Dev->RtpmHub.Tab.Comp[1].Cur, Dev->Vid->RtpmStopping);
   RkgVidRtpmResync(Dev);
-  KCHECK(Dev->Vid.Rtpm.Comp[1].Cur == RKG_VID_RTPM_F0 && Dev->Vid.RtpmWantUp[1] == 0 &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 0,
+  KCHECK(Dev->RtpmHub.Tab.Comp[1].Cur == RKG_VID_RTPM_F0 && Dev->Vid->RtpmWantUp[1] == 0 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff == 0,
     "stop device resync clears state: Cur %u (want F0), wantUp %ld (want 0), RtpmOff %ld (want 0)",
-    Dev->Vid.Rtpm.Comp[1].Cur, Dev->Vid.RtpmWantUp[1], Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].RtpmOff);
+    Dev->RtpmHub.Tab.Comp[1].Cur, Dev->Vid->RtpmWantUp[1], Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].RtpmOff);
 
   RkgVidRstDone(Dev, (ULONG)RKG_VID_ENGINE_VDEC0);
   (VOID)RkgVidJobPurge(Dev, 0ull, TRUE, "default-on test teardown");
@@ -1860,7 +1855,7 @@ static VOID TestVideoRtpmDefaultOnStateMachine(VOID)
 // ---- 15. 按 IOVA 清 TLB 与下电链的锁序（A11.5）--------------------------------------------------------------------------
 // 判据见 docs\video\iommu\shadow-tables\design.md 的"按 IOVA 清 TLB"：判定与写寄存器都在本引擎的 VidJobLock 内
 //   （vmmu.c 的 RkgVidShadZapEng），下电链在关闭分页与下电之前经 RkgVidEngPowerDownStop 清本引擎的整队，清队列那段取的
-//   是同一把锁（vdec.c 的 vidJobPurgeSel）、顺序上排在"清在运行"之后、"关闭分页"与"下电表"之前（video_hw.c 的
+//   是同一把锁（vid_reset.c 的 vidJobPurgeSel）、顺序上排在"清在运行"之后、"关闭分页"与"下电表"之前（video_hw.c 的
 //   vidVdec0Down）。用例把"一个作业正在执行"摆出来（VidJobBusy = 1、单元在运行），然后用两个线程把一个交接钉死：
 //   - ZAP 线程取 VidJobLock、按 vmmu.c 的同一组输入判定（YES）并写一行 TLB，然后**一直持锁**，直到主线程放行；
 //   - 停单元线程在主线程放行之前就进入调用，它必然堵在那把锁上：此刻它还没返回、队列还没清（VidJobBusy 仍为 1）；
@@ -1934,30 +1929,30 @@ static VOID TestZapAfterDown(VOID)
     VID_RIG R;
     VidRigUp(&R, &g_VidDrv);
     PGPU_DEVICE         Dev = R.Dev;
-    RKG_VID_JOB_ENG    *E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+    RKG_VID_JOB_ENG    *E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
     VID_ZAP_RACE        Z;
     uint32_t            Iova[1];
     RKG_VID_SHAD_ZAP_WR Wr;
     ULONG64             Limit;
 
     // vdec0 的窗口：资源识别在 kshim 里不做，自己映射一段（复位与停单元都要它已映射）
-    Dev->Vid.Vdec0 = kshim_mmio_add("vdec0", RKG_VID_WIN_VDEC0_PHYS, RKG_VID_WIN_VDEC0_LEN, NULL, NULL, NULL);
-    Dev->Vid.HaveWindow = TRUE;
+    Dev->Vid->Vdec0 = kshim_mmio_add("vdec0", RKG_VID_WIN_VDEC0_PHYS, RKG_VID_WIN_VDEC0_LEN, NULL, NULL, NULL);
+    Dev->Vid->HaveWindow = TRUE;
     RkgVidJobInit(Dev);
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VDEC0, TRUE);
     Iova[0] = 0x10200000u;                           // 清 TLB 的一行：影子里一页的 IOVA（本例只看写序）
     Wr = RkgVidShadZapWrite(&RkgVidMmuBankVdec0, Iova, 1u, 0u);
-    KCHECK(Dev->Vid.Vdec0 != NULL && E->VidJobReady != 0 && Wr.Off == 0x710u &&
+    KCHECK(Dev->Vid->Vdec0 != NULL && E->VidJobReady != 0 && Wr.Off == 0x710u &&
       RkgVidEngRunning(Dev, (ULONG)RKG_VID_ENGINE_VDEC0) != FALSE,
       "[%lu] vdec0 window %p, engine 0 queue ready %ld, TLB line at +0x%03x (want 0x710), the unit is running",
-      Round, Dev->Vid.Vdec0, E->VidJobReady, Wr.Off);
+      Round, Dev->Vid->Vdec0, E->VidJobReady, Wr.Off);
 
     // "一个作业正在执行"：判定为 ZAP 的条件全都在（有在执行的作业、队首用的就是这份影子、单元在运行、窗口已映射）
     InterlockedExchange(&E->VidJobBusy, 1);
     RtlZeroMemory(&Z, sizeof Z);
     Z.Dev = Dev;
     Z.E = E;
-    Z.Win = Dev->Vid.Vdec0;
+    Z.Win = Dev->Vid->Vdec0;
     Z.Off = Wr.Off;
     Z.Iova = Iova[0];
     Z.Key = 0x44BF0000ull;
@@ -2057,10 +2052,10 @@ static BOOLEAN VidT5Vdec0WinWr(PVOID Ctx, ULONG64 Pa, ULONG Width, ULONG64 Value
 static volatile UCHAR *VidT5AddVdec0Win(PGPU_DEVICE Dev)
 {
   volatile UCHAR *Win = kshim_mmio_add("vdec0", RKG_VID_WIN_VDEC0_PHYS, RKG_VID_WIN_VDEC0_LEN, NULL, VidT5Vdec0WinWr, NULL);
-  Dev->Vid.Vdec0 = Win;
-  Dev->Vid.Vdec0Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC0_PHYS;
-  Dev->Vid.Vdec0Len = RKG_VID_WIN_VDEC0_LEN;
-  Dev->Vid.HaveWindow = TRUE;
+  Dev->Vid->Vdec0 = Win;
+  Dev->Vid->Vdec0Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC0_PHYS;
+  Dev->Vid->Vdec0Len = RKG_VID_WIN_VDEC0_LEN;
+  Dev->Vid->HaveWindow = TRUE;
   return Win;
 }
 
@@ -2069,13 +2064,13 @@ static VOID VidT5SingleDecodeNode(VID_RIG *R)
 {
   PGPU_DEVICE Dev = R->Dev;
 
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable = 0u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Enable = 0u;
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
   R->Comp = MAXULONG;
-  for (ULONG k = 0; k < Dev->Vid.Rtpm.Count; k++) {
-    if (Dev->Vid.Rtpm.Comp[k].Node == RKG_VID_NODE_DECODE) R->Comp = k;
+  for (ULONG k = 0; k < Dev->RtpmHub.Tab.Count; k++) {
+    if (Dev->RtpmHub.Tab.Comp[k].Node == RKG_VID_NODE_DECODE) R->Comp = k;
   }
 }
 
@@ -2107,7 +2102,7 @@ static NTSTATUS VidT5SubmitDecSeq(VID_RIG *R, HANDLE hCtx, const VID_FRAME *F, U
 
 static VOID VidT5CompleteVdec0Job(PGPU_DEVICE Dev, LONG StatusWord)
 {
-  InterlockedExchange(&Dev->Vid.IrqPendVdec0, StatusWord);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec0, StatusWord);
   RkgVidJobDpc(Dev);
 }
 
@@ -2115,7 +2110,7 @@ static RKG_VID_ENC_RES_RING *VidT5FindRing(PGPU_DEVICE Dev, PRKG_CONTEXT Ctx, ui
 {
   PLIST_ENTRY L;
 
-  for (L = Dev->Vid.EncRes.Rings.Flink; L != &Dev->Vid.EncRes.Rings; L = L->Flink) {
+  for (L = Dev->Vid->EncRes.Rings.Flink; L != &Dev->Vid->EncRes.Rings; L = L->Flink) {
     RKG_VID_ENC_RES_RING *Ring = CONTAINING_RECORD(L, RKG_VID_ENC_RES_RING, Link);
 
     if (Ring->Ctx == (PVOID)Ctx && Ring->Kind == Kind) {
@@ -2147,11 +2142,11 @@ static VOID TestVideoJobPumpResetResume(VOID)
   Dev = R.Dev;
   Win = VidT5AddVdec0Win(Dev);
   hCtx = VidCtxCreate(&R);
-  E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   Pa = RKG_VID_WIN_VDEC0_PHYS;
-  KCHECK(Win != NULL && hCtx != NULL && Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable == 0u,
+  KCHECK(Win != NULL && hCtx != NULL && Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Enable == 0u,
     "single decode node rig ready: window %p, hContext %p, vdec1 Enable %lu", (PVOID)Win, hCtx,
-    Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable);
+    Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Enable);
 
   LastIndex = RkgVidJobSteps(&RkgVidJobVdec0, k_vidFrameBoard.Count) - 1u;
   (VOID)RkgVidJobStep(&RkgVidJobVdec0, LastIndex, k_vidFrameBoard.Ent, k_vidFrameBoard.Count, &StStart);
@@ -2223,10 +2218,10 @@ static VOID TestVideoJobPumpResetResume(VOID)
 
   // Broken unit: vidEngBroken is TRUE through the engine state, pump refuses the new job and counts the reason.
   RefBefore = E->VidRefused[RKG_VID_JOB_GO_BROKEN];
-  Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
+  Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State = RKG_VID_ST_BROKEN;
   kshim_mmio_trace_clear();
   st3 = VidSubmit(&R, hCtx, &k_vidFrameBoard, k_vidFrameBoard.Fence0 + 2u);
-  KCHECK(NT_SUCCESS(st3) && Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN &&
+  KCHECK(NT_SUCCESS(st3) && Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN &&
     E->VidRefused[RKG_VID_JOB_GO_BROKEN] == RefBefore + 1 && E->VidQueueDepth == 1 && E->VidJobStart == 2 &&
     E->VidJobBusy == 0 && kshim_mmio_find_write(PaStart, 0xFFFFFFFFull, 0ul) < 0,
     "broken unit submit status 0x%08lx, refused[broken] %ld (want %ld), depth %ld (want 1), start %ld (want 2), "
@@ -2263,7 +2258,7 @@ static VOID TestVideoJobPreemptAnswer(VOID)
   Dev = R.Dev;
   (VOID)VidT5AddVdec0Win(Dev);
   hCtx = VidCtxCreate(&R);
-  E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   st = VidSubmit(&R, hCtx, &k_vidFrameBoard, k_vidFrameBoard.Fence0);
   stp = VidSubmit(&R, hCtx, &k_vidFrameBoard, k_vidFrameBoard.Fence0 + 1u);
   KCHECK(NT_SUCCESS(st) && NT_SUCCESS(stp) && E->VidJobStart == 1 && E->VidQueueDepth == 2 && E->VidJobBusy == 1,
@@ -2370,19 +2365,19 @@ static VOID TestVideoDecResultRing(VOID)
 
   // Direct vidResFind/RingPut coverage: fill the 16-entry decode ring and cross the overwrite boundary.
   if (DecRing != NULL) {
-    put0 = Dev->Vid.EncRes.Put;
-    over0 = Dev->Vid.EncRes.Overwrites;
-    drops0 = Dev->Vid.EncRes.Drops;
+    put0 = Dev->Vid->EncRes.Put;
+    over0 = Dev->Vid->EncRes.Overwrites;
+    drops0 = Dev->Vid->EncRes.Drops;
     for (i = 0u; i < 20u; i++) {
       uint64_t s = 1000ull + (uint64_t)i;
       RtlZeroMemory(&DecItem, sizeof DecItem);
       RkgpuVdecResultFill(&DecItem, 100u + i, 1u + (i % 4u), 1u, 0xA000u + i, 0xB000u + i);
       RkgVidDecResPut(Dev, Ctx, DecRing->VmSeq, DecRing->RingSeq, s, &DecItem);
     }
-    KCHECK(DecRing->Head == 6u && DecRing->Count == 16u && Dev->Vid.EncRes.Put == put0 + 20 &&
-      Dev->Vid.EncRes.Overwrites == over0 + 6,
+    KCHECK(DecRing->Head == 6u && DecRing->Count == 16u && Dev->Vid->EncRes.Put == put0 + 20 &&
+      Dev->Vid->EncRes.Overwrites == over0 + 6,
       "decode ring after 20 puts: Head %u (want 6), Count %u (want 16), Put %ld (want %ld), Overwrites %ld (want %ld)",
-      DecRing->Head, DecRing->Count, Dev->Vid.EncRes.Put, put0 + 20, Dev->Vid.EncRes.Overwrites, over0 + 6);
+      DecRing->Head, DecRing->Count, Dev->Vid->EncRes.Put, put0 + 20, Dev->Vid->EncRes.Overwrites, over0 + 6);
     RtlZeroMemory(&DecOut, sizeof DecOut);
     uint32_t gNew = RkgVidDecResGet(Dev, Ctx, 1019ull, &DecOut);
     KCHECK(gNew != 0u && DecOut.Found == 1u && DecOut.Fence == 119u && DecOut.Verdict == 1u + (19u % 4u) &&
@@ -2403,15 +2398,15 @@ static VOID TestVideoDecResultRing(VOID)
       DecOut.Found == 0u,
       "overwritten 1003 and absent 0xDEAD both return 0/found=0: got %u found %u", gOver, DecOut.Found);
     // vidResFind must reject a mismatched RingSeq (drop counted, ring unchanged).
-    put0 = Dev->Vid.EncRes.Put;
-    drops0 = Dev->Vid.EncRes.Drops;
+    put0 = Dev->Vid->EncRes.Put;
+    drops0 = Dev->Vid->EncRes.Drops;
     RtlZeroMemory(&DecItem, sizeof DecItem);
     RkgpuVdecResultFill(&DecItem, 999u, 1u, 1u, 1u, 2u);
     RkgVidDecResPut(Dev, Ctx, DecRing->VmSeq, DecRing->RingSeq + 0x55ull, 77777ull, &DecItem);
-    KCHECK(Dev->Vid.EncRes.Put == put0 && Dev->Vid.EncRes.Drops == drops0 + 1 &&
+    KCHECK(Dev->Vid->EncRes.Put == put0 && Dev->Vid->EncRes.Drops == drops0 + 1 &&
       RkgVidDecResGet(Dev, Ctx, 77777ull, &DecOut) == 0u,
       "wrong RingSeq is dropped: Put %ld (want %ld), Drops %ld (want %ld), lookup %u (want 0)",
-      Dev->Vid.EncRes.Put, put0, Dev->Vid.EncRes.Drops, drops0 + 1, RkgVidDecResGet(Dev, Ctx, 77777ull, &DecOut));
+      Dev->Vid->EncRes.Put, put0, Dev->Vid->EncRes.Drops, drops0 + 1, RkgVidDecResGet(Dev, Ctx, 77777ull, &DecOut));
   }
 
   // Encode ring: attach a second ring kind to the same context, fill across the 16-entry boundary.
@@ -2421,8 +2416,8 @@ static VOID TestVideoDecResultRing(VOID)
     "encode ring attach status 0x%08lx, ring %p, kind %u, RingSeq %llu", ast, (PVOID)EncRing,
     EncRing ? EncRing->Kind : 0u, EncRing ? (unsigned long long)EncRing->RingSeq : 0ull);
   if (EncRing != NULL) {
-    put0 = Dev->Vid.EncRes.Put;
-    over0 = Dev->Vid.EncRes.Overwrites;
+    put0 = Dev->Vid->EncRes.Put;
+    over0 = Dev->Vid->EncRes.Overwrites;
     for (i = 0u; i < 17u; i++) {
       uint32_t k;
       for (k = 0u; k < RKGPU_VENC_RAW_COUNT; k++) raw[k] = 0x3000u + i * 0x20u + k;
@@ -2430,10 +2425,10 @@ static VOID TestVideoDecResultRing(VOID)
       RkgpuVencResultFill(&EncItem, 200u + i, 1u, 1u, raw);
       RkgVidEncResPut(Dev, Ctx, EncRing->VmSeq, EncRing->RingSeq, 2000ull + (uint64_t)i, &EncItem);
     }
-    KCHECK(EncRing->Head == 1u && EncRing->Count == 16u && Dev->Vid.EncRes.Put == put0 + 17 &&
-      Dev->Vid.EncRes.Overwrites == over0 + 1,
+    KCHECK(EncRing->Head == 1u && EncRing->Count == 16u && Dev->Vid->EncRes.Put == put0 + 17 &&
+      Dev->Vid->EncRes.Overwrites == over0 + 1,
       "encode ring after 17 puts: Head %u (want 1), Count %u (want 16), Put %ld (want %ld), Overwrites %ld (want %ld)",
-      EncRing->Head, EncRing->Count, Dev->Vid.EncRes.Put, put0 + 17, Dev->Vid.EncRes.Overwrites, over0 + 1);
+      EncRing->Head, EncRing->Count, Dev->Vid->EncRes.Put, put0 + 17, Dev->Vid->EncRes.Overwrites, over0 + 1);
     RtlZeroMemory(&EncOut, sizeof EncOut);
     uint32_t eNew = RkgVidEncResGet(Dev, Ctx, 2016ull, &EncOut);
     KCHECK(eNew != 0u && EncOut.UserSeq == 2016ull && EncOut.Fence == 216u && EncOut.Verdict == 1u &&
@@ -2453,11 +2448,11 @@ static VOID TestVideoDecResultRing(VOID)
     KCHECK(eOver == 0u && RkgVidEncResGet(Dev, Ctx, 9999ull, &EncOut) == 0u,
       "overwritten 2000 and absent 9999 return 0: got %u", eOver);
   }
-  LONG detBefore = Dev->Vid.EncRes.Detached;
+  LONG detBefore = Dev->Vid->EncRes.Detached;
   RkgVidEncResDetach(Dev, Ctx);
   RkgVidEncResDetach(Dev, Ctx);
-  KCHECK(Dev->Vid.EncRes.Detached == detBefore + 2,
-    "two rings detached: Detached %ld (want %ld)", Dev->Vid.EncRes.Detached, detBefore + 2);
+  KCHECK(Dev->Vid->EncRes.Detached == detBefore + 2,
+    "two rings detached: Detached %ld (want %ld)", Dev->Vid->EncRes.Detached, detBefore + 2);
 
   VidRigDown(&R);
   KmdCaseEnd();
@@ -2474,13 +2469,13 @@ static VOID TestVideoJobNodeMapping(VOID)
   uint32_t bad = 0u;
 
   for (ULONG u = 0; u < (ULONG)RKG_VID_UNIT_COUNT; u++) {
-    Dev->Vid.Unit[u].Enable = 1u;
-    Dev->Vid.Unit[u].State = RKG_VID_ST_OK;
+    Dev->Vid->Unit[u].Enable = 1u;
+    Dev->Vid->Unit[u].State = RKG_VID_ST_OK;
   }
-  Dev->Vid.JpegeEnable = 1u;
-  Dev->Vid.JpegeCores = 0xFu;
-  Dev->Vid.RgaEnable = 1u;
-  Dev->Vid.RgaCores = 0x3u;
+  Dev->Vid->JpegeEnable = 1u;
+  Dev->Vid->JpegeCores = 0xFu;
+  Dev->Vid->RgaEnable = 1u;
+  Dev->Vid->RgaCores = 0x3u;
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
@@ -2534,14 +2529,14 @@ static VOID TestVideoJobNodeMapping(VOID)
 
     // Preempt answer on node 2 (AV1, single engine, no job) exercises vidJobNodeOf to report node 2.
     ULONG n0 = KmdNotifyCount();
-    LONG doneBefore = Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidPreemptDone;
+    LONG doneBefore = Dev->Vid->Eng[RKG_VID_ENGINE_AV1].VidPreemptDone;
     NTSTATUS stOk = RkgVidPreempt(Dev, 2u, 0x6789u, 0u);
     const DXGKARGCB_NOTIFY_INTERRUPT_DATA *d = KmdNotifyAt(n0);
-    KCHECK(NT_SUCCESS(stOk) && Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidPreemptDone == doneBefore + 1 &&
+    KCHECK(NT_SUCCESS(stOk) && Dev->Vid->Eng[RKG_VID_ENGINE_AV1].VidPreemptDone == doneBefore + 1 &&
       KmdNotifyCount() == n0 + 1u && d != NULL && d->InterruptType == DXGK_INTERRUPT_DMA_PREEMPTED &&
       d->DmaPreempted.NodeOrdinal == 2u && d->DmaPreempted.PreemptionFenceId == 0x6789u,
       "preempt via node 2 mapping: status 0x%08lx, done %ld (want %ld), notify count delta %lu, node %u, fence 0x%x",
-      stOk, Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidPreemptDone, doneBefore + 1, KmdNotifyCount() - n0,
+      stOk, Dev->Vid->Eng[RKG_VID_ENGINE_AV1].VidPreemptDone, doneBefore + 1, KmdNotifyCount() - n0,
       (d != NULL) ? d->DmaPreempted.NodeOrdinal : 0xFFFFFFFFu,
       (d != NULL) ? d->DmaPreempted.PreemptionFenceId : 0u);
   }
@@ -2560,7 +2555,7 @@ static VOID TestReportPreemptedDirect(VOID)
   KmdCaseBegin("ddi RkgReportPreempted: callback payload node/fence/last completed");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidLastFence = 44;
+  Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidLastFence = 44;
   n0 = KmdNotifyCount();
   ok = RkgReportPreempted(Dev, RKG_VID_NODE_DECODE, 0x1234u, &last);
   const DXGKARGCB_NOTIFY_INTERRUPT_DATA *d0 = KmdNotifyAt(n0);
@@ -2573,7 +2568,7 @@ static VOID TestReportPreemptedDirect(VOID)
     d0 ? (int)d0->InterruptType : -1, d0 ? d0->DmaPreempted.NodeOrdinal : 9u,
     d0 ? d0->DmaPreempted.PreemptionFenceId : 0u, d0 ? d0->DmaPreempted.LastCompletedFenceId : 0u);
 
-  Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidLastFence = 50;
+  Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidLastFence = 50;
   last = 0u;
   ok = RkgReportPreempted(Dev, RKG_VID_NODE_DECODE, 0x1235u, &last);
   const DXGKARGCB_NOTIFY_INTERRUPT_DATA *d1 = KmdNotifyAt(n0 + 1u);
@@ -3017,6 +3012,19 @@ static VOID TestEscDiagSegmentsAndFill(VOID)
   KmdCaseEnd();
 }
 
+// FNV-1a 散列：0xE03 的整块金样（下一例）与 7b 节的搬家金样共用
+#define VID_FNV_INIT 0x811C9DC5u
+
+static uint32_t VidFnv1a(uint32_t H, const VOID *P, size_t N)
+{
+  const UCHAR *B = (const UCHAR *)P;
+  for (size_t k = 0; k < N; k++) {
+    H ^= B[k];
+    H *= 0x01000193u;
+  }
+  return H;
+}
+
 static VOID TestEscDispReadableAndVideoSecondEngine(VOID)
 {
   static UCHAR Buf[8192];
@@ -3061,6 +3069,19 @@ static VOID TestEscDispReadableAndVideoSecondEngine(VOID)
     "0xE03 at D0 with mapped VOP2 reads the gamma block: st 0x%08lx hdr %d valid %u regsValid %u lutPortSel %u "
     "p0 %u/%u p1 %u/%u (want 1/1/3 and 1/1,1/0)", st, Hdr ? Hdr->status : -1, G->Valid, G->RegsValid, G->LutPortSel,
     G->Port[0].LutEn, G->Port[0].GammaUpdate, G->Port[1].LutEn, G->Port[1].GammaUpdate);
+  // 0xE03 整块金样：GPU_DEVICE.Vid 由值改指针后，Vid 之后的字段整体前移；0xE03 按名字读 GPU_DEVICE，
+  //   出参必须逐字节不变。长度与散列是在驱动改动之前量的，之后只许比对、不许改；
+  //   连跑两次相同，没有清零任何字段
+  {
+    static const ULONG    kE03ArgsSize = 1276u;
+    static const uint32_t kE03Hash = 0x06bdc7f1u;
+    ULONG    ArgsSize = (Hdr != NULL) ? (ULONG)Hdr->args_size : 0u;
+    uint32_t H = (ArgsSize <= sizeof Buf - RKGPU_ESC_ARGS_OFFSET)
+                   ? VidFnv1a(VID_FNV_INIT, Buf + RKGPU_ESC_ARGS_OFFSET, ArgsSize) : 0u;
+    KCHECK(NT_SUCCESS(st) && ArgsSize == kE03ArgsSize && H == kE03Hash,
+      "0xE03 at D0 output block unchanged: st 0x%08lx args_size %lu (want %lu) hash 0x%08x (want 0x%08x)",
+      (ULONG)st, ArgsSize, kE03ArgsSize, H, kE03Hash);
+  }
 
   Dev->PowerState = PowerDeviceD3;
   mark = KmdLogMark();
@@ -3075,17 +3096,17 @@ static VOID TestEscDispReadableAndVideoSecondEngine(VOID)
   Dev->PowerState = PowerDeviceD0;
   if (DevObj != NULL) DevObj->IsAdmin = FALSE;
 
-  // 0xE08: enable every unit so the encode node has both cores; RkgEscVidSecondEngine must pick VENC1 (4), not VDEC0.
+  // 0xE08: enable every unit so the encode node has both cores; vidDiagSecondEngine must pick VENC1 (4), not VDEC0.
   for (ULONG u = 0; u < (ULONG)RKG_VID_UNIT_COUNT; u++) {
-    Dev->Vid.Unit[u].Enable = 1u;
-    Dev->Vid.Unit[u].State = RKG_VID_ST_OK;
+    Dev->Vid->Unit[u].Enable = 1u;
+    Dev->Vid->Unit[u].State = RKG_VID_ST_OK;
   }
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
   RkgLockRelease(&Dev->CtlLock);
-  Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidSubmit = 0x11111111;
-  Dev->Vid.Eng[RKG_VID_ENGINE_VENC1].VidSubmit = 0x22222222;
-  Dev->Vid.Eng[RKG_VID_ENGINE_VENC1].VidJobDone = 0x33;
+  Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidSubmit = 0x11111111;
+  Dev->Vid->Eng[RKG_VID_ENGINE_VENC1].VidSubmit = 0x22222222;
+  Dev->Vid->Eng[RKG_VID_ENGINE_VENC1].VidJobDone = 0x33;
   RtlZeroMemory(&Vs, sizeof Vs);
   stV = VidCallVideoState(Dev, &Vs);
   KCHECK(NT_SUCCESS(stV) && Vs.EncNode != 0u && Vs.Ve1Node == Vs.EncNode &&
@@ -3094,6 +3115,847 @@ static VOID TestEscDispReadableAndVideoSecondEngine(VOID)
     "Ve1Submit 0x%x (want 0x22222222, not vdec0 0x11111111) Ve1Done 0x%x",
     stV, Vs.EncNode, Vs.Ve1Node, Vs.Ve1Submit, Vs.Ve1Done);
   VidRigDown(&R);
+  KmdCaseEnd();
+}
+
+// ---- 7b. 搬家金样：0xE08、0xE11 的出参与 RkgVidNodesSet 的整段日志 ------------------------------------------------
+// 0xE08/0xE11 的取数与节点表的建表、发布从 escape.c、qai.c 搬进 video_hw.c（RkgVidDiagFill、RkgVidUnitsFill、
+//   RkgVidNodeTableBuild、RkgVidNodeTablePublish）。纯搬移：出参与日志必须逐字节不变。下面的常量是在搬移之前、
+//   驱动一个字都没改时量的散列，之后只许比对、不许改：对不上就是
+//   搬移改了行为。日志散列取每行 "] " 之后的部分（级别加正文，行首时刻会变）加一个换行。散列函数 VidFnv1a 与初值
+//   VID_FNV_INIT 在前面（已挪到 0xE03 那一例之前）。
+
+// 按容量 Cap 发 0xE08（缓冲总长 RKGPU_ESC_ARGS_OFFSET + Cap），其余照 VidCallVideoState；回调用方缓冲与头里的状态
+static NTSTATUS VidCallVideoStateCap(PGPU_DEVICE Dev, ULONG Cap, UCHAR **OutBuf, LONG *HdrStatus)
+{
+  static UCHAR     Buf[RKGPU_ESC_ARGS_OFFSET + sizeof(rkgpu_video_state)];
+  rkgpu_esc_hdr   *Hdr = (rkgpu_esc_hdr *)Buf;
+  DXGKARG_ESCAPE   Esc;
+  NTSTATUS         St;
+
+  RtlZeroMemory(Buf, sizeof Buf);
+  Hdr->magic = RKGPU_ESC_MAGIC;
+  Hdr->abi = RKGPU_WDDM_ABI_VERSION;
+  Hdr->total_size = (uint32_t)(RKGPU_ESC_ARGS_OFFSET + Cap);
+  Hdr->code = RKGPU_ESC_VIDEO_STATE;
+  Hdr->args_size = 0u;
+  RtlZeroMemory(&Esc, sizeof Esc);
+  Esc.pPrivateDriverData = Buf;
+  Esc.PrivateDriverDataSize = (UINT)(RKGPU_ESC_ARGS_OFFSET + Cap);
+  St = RkgDxgkEscape(Dev, &Esc);
+  *OutBuf = Buf + RKGPU_ESC_ARGS_OFFSET;
+  *HdrStatus = (LONG)Hdr->status;
+  return St;
+}
+
+// 一组单元开关与失效状态：位 u 对应 Unit[u]（RKG_VID_UNIT_*）。Dis 里的单元 Enable = 0，其余 Enable = 1；Broken 里的
+//   单元 State = BROKEN，其余 OK。JPEG 编码与 RGA3 的共用开关恒为 1，核掩码按组给（核的 Enable 已按 Dis 摆成与掩码相符）
+typedef struct {
+  ULONG    Dis;
+  ULONG    Broken;
+  uint32_t JpegeCores;
+  uint32_t RgaCores;
+} VID_GOLDEN_GROUP;
+
+#define VGU(u) (1ul << (u))
+
+static VOID VidGoldenUnits(PGPU_DEVICE Dev, const VID_GOLDEN_GROUP *G)
+{
+  for (ULONG u = 0; u < (ULONG)RKG_VID_UNIT_COUNT; u++) {
+    Dev->Vid->Unit[u].Enable = ((G->Dis & VGU(u)) != 0ul) ? 0u : 1u;
+    Dev->Vid->Unit[u].State = ((G->Broken & VGU(u)) != 0ul) ? RKG_VID_ST_BROKEN : RKG_VID_ST_OK;
+  }
+  Dev->Vid->JpegeEnable = 1u;
+  Dev->Vid->JpegeCores = G->JpegeCores;
+  Dev->Vid->RgaEnable = 1u;
+  Dev->Vid->RgaCores = G->RgaCores;
+}
+
+// 持 CtlLock 调一次 RkgVidNodesSet，散列其间写出的每一行（"] " 之后的部分加换行），*Lines 回行数
+static uint32_t VidGoldenNodesHash(PGPU_DEVICE Dev, ULONG *Lines)
+{
+  uint32_t H = VID_FNV_INIT;
+  ULONG    m0, m1;
+
+  m0 = KmdLogMark();
+  RkgLockAcquire(&Dev->CtlLock);
+  RkgVidNodesSet(Dev);
+  RkgLockRelease(&Dev->CtlLock);
+  m1 = KmdLogMark();
+  *Lines = 0;
+  for (ULONG i = m0; i < m1; i++) {
+    const char *L = KmdLogFind(i, "");
+    const char *B = (L != NULL) ? strchr(L, ']') : NULL;
+    if (B == NULL || B[1] == '\0') {
+      continue;
+    }
+    B += 2;
+    H = VidFnv1a(H, B, strlen(B));
+    H = VidFnv1a(H, "\n", 1u);
+    (*Lines)++;
+  }
+  return H;
+}
+
+static VOID TestVideoDiagGolden(VOID)
+{
+  // 第 1 组全开；第 2 组按下列失效组合（vdec0、venc1、iep2 失效，AV1 关，JPEG 编码只选核 0/2，RGA3 只选核 1）；第 3～6 组补齐
+  //   其余原因行：AV1/编码核 0/VDPU121/rkjpegd/VEPU121 核 2/vdec1/RGA3 核 1 失效；AV1 关而编码在、RGA3 核 0 失效；
+  //   AV1 与两个编码核都关；全关（节点数 1 一行）
+  static const VID_GOLDEN_GROUP kGroups[] = {
+    { 0ul, 0ul, 0xFu, 0x3u },
+    { VGU(RKG_VID_UNIT_AV1) | VGU(RKG_VID_UNIT_JPEGE1) | VGU(RKG_VID_UNIT_JPEGE3) | VGU(RKG_VID_UNIT_RGA3_0),
+      VGU(RKG_VID_UNIT_VDEC0) | VGU(RKG_VID_UNIT_VENC1) | VGU(RKG_VID_UNIT_IEP2), 0x5u, 0x2u },
+    { 0ul, VGU(RKG_VID_UNIT_AV1) | VGU(RKG_VID_UNIT_VENC0) | VGU(RKG_VID_UNIT_VDPU121) | VGU(RKG_VID_UNIT_JPEGD) |
+      VGU(RKG_VID_UNIT_JPEGE2) | VGU(RKG_VID_UNIT_VDEC1) | VGU(RKG_VID_UNIT_RGA3_1), 0xFu, 0x3u },
+    { VGU(RKG_VID_UNIT_AV1), VGU(RKG_VID_UNIT_RGA3_0), 0xFu, 0x3u },
+    { VGU(RKG_VID_UNIT_AV1) | VGU(RKG_VID_UNIT_VENC0) | VGU(RKG_VID_UNIT_VENC1), 0ul, 0xFu, 0x3u },
+    { VGU(RKG_VID_UNIT_COUNT) - 1ul, 0ul, 0xFu, 0x3u },
+  };
+#define VID_GOLDEN_GROUPS (sizeof kGroups / sizeof kGroups[0])
+  static const ULONG kCaps[] = {
+    RKGPU_VIDEO_STATE_SIZE_V3, RKGPU_VIDEO_STATE_SIZE_V4, RKGPU_VIDEO_STATE_SIZE_V5, RKGPU_VIDEO_STATE_SIZE_V6,
+    RKGPU_VIDEO_STATE_SIZE_V7, RKGPU_VIDEO_STATE_SIZE_V8, RKGPU_VIDEO_STATE_SIZE_V9, RKGPU_VIDEO_STATE_SIZE_V10,
+  };
+#define VID_GOLDEN_CAPS (sizeof kCaps / sizeof kCaps[0])
+  static const uint32_t kNodeHash[VID_GOLDEN_GROUPS] = { 0xfd1b47feu, 0x8208e9d9u, 0xe2ee6983u, 0xdf9f110bu, 0x3d64b42cu,
+                                                          0xf683ccb5u };
+  static const ULONG    kNodeLines[VID_GOLDEN_GROUPS] = { 17u, 15u, 17u, 16u, 15u, 7u };
+  static const uint32_t kStateHash[VID_GOLDEN_CAPS] = { 0x79d7a844u, 0xaefffeabu, 0xc9f502b3u, 0x3e7c1d81u, 0x39948cc1u,
+                                                       0xf2d2523au, 0x5874c76bu, 0x89b4b34fu };
+  static const uint32_t kUnitsHash = 0x7e6f50a2u;
+  static RKG_VID_JOB_ENG SavedEng[RKG_VID_ENGINE_COUNT];
+  static RKG_VID_MC_CNT  SavedCnt[RKG_VID_NODE_COUNT_MAX];
+  VID_RIG R;
+  PGPU_DEVICE Dev;
+  rkgpu_video_units_out Vu;
+  NTSTATUS St;
+
+  KmdCaseBegin("video diag escapes and node lines unchanged by the move to video_hw.c");
+  VidRigUp(&R, &g_VidDrv);
+  Dev = R.Dev;
+
+  for (ULONG g = 0; g < VID_GOLDEN_GROUPS; g++) {
+    ULONG Lines = 0;
+    uint32_t H;
+
+    VidGoldenUnits(Dev, &kGroups[g]);
+    H = VidGoldenNodesHash(Dev, &Lines);
+    KCHECK(H == kNodeHash[g] && Lines == kNodeLines[g],
+      "RkgVidNodesSet log of group %lu: hash 0x%08x (want 0x%08x), %lu line(s) (want %lu)",
+      g, H, kNodeHash[g], Lines, kNodeLines[g]);
+  }
+  VidGoldenUnits(Dev, &kGroups[0]);
+  {
+    ULONG Lines = 0;
+    (VOID)VidGoldenNodesHash(Dev, &Lines);
+  }
+
+  // 0xE08：每个引擎的十四项计数各填一个可由引擎号与字段序号推出的值，两核调度计数也各填一个；八种容量各发一次
+  RtlCopyMemory(SavedEng, Dev->Vid->Eng, sizeof SavedEng);
+  for (ULONG n = 0; n < RKG_VID_NODE_COUNT_MAX; n++) SavedCnt[n] = Dev->Vid->McNode[n].Cnt;
+  for (ULONG e = 0; e < RKG_VID_ENGINE_COUNT; e++) {
+    RKG_VID_JOB_ENG *E = &Dev->Vid->Eng[e];
+    LONG Base = (LONG)((e + 1u) * 0x01000000u);
+    E->VidSubmit = Base + 0x10000 * 1;
+    E->VidSubmitOk = Base + 0x10000 * 2;
+    E->VidJobStart = Base + 0x10000 * 3;
+    E->VidJobDone = Base + 0x10000 * 4;
+    E->VidJobFail = Base + 0x10000 * 5;
+    E->VidTimeout = Base + 0x10000 * 6;
+    E->VidRecover = Base + 0x10000 * 7;
+    E->VidQueueDepth = Base + 0x10000 * 8;
+    E->VidPreemptDone = Base + 0x10000 * 9;
+    E->VidLastStatus = Base + 0x10000 * 10;
+    E->VidPfReported = Base + 0x10000 * 11;
+    E->VidInflightMax = Base + 0x10000 * 12;
+    for (ULONG i = 0; i < RKG_VID_REJ_TOTAL; i++) E->VidReject[i] = Base + 0x10000 * 13 + (LONG)i;
+    for (ULONG i = 0; i < RKG_VID_JOB_GO_TOTAL; i++) E->VidRefused[i] = Base + 0x10000 * 14 + (LONG)i;
+  }
+  for (ULONG n = 0; n < RKG_VID_NODE_COUNT_MAX; n++) {
+    Dev->Vid->McNode[n].Cnt.NodeInflightMax = 0x0A000000u + n * 0x100u + 1u;
+    Dev->Vid->McNode[n].Cnt.PairStart = 0x0A000000u + n * 0x100u + 2u;
+    Dev->Vid->McNode[n].Cnt.OrderHeld = 0x0A000000u + n * 0x100u + 3u;
+    Dev->Vid->McNode[n].Cnt.OrderHeldMax = 0x0A000000u + n * 0x100u + 4u;
+  }
+  for (ULONG c = 0; c < VID_GOLDEN_CAPS; c++) {
+    UCHAR *Out = NULL;
+    LONG HdrSt = -1;
+    uint32_t H;
+
+    St = VidCallVideoStateCap(Dev, kCaps[c], &Out, &HdrSt);
+    H = VidFnv1a(VID_FNV_INIT, &HdrSt, sizeof HdrSt);
+    H = VidFnv1a(H, Out, kCaps[c]);
+    KCHECK(NT_SUCCESS(St) && H == kStateHash[c],
+      "0xE08 with capacity %lu: st 0x%08lx header status %ld, hash 0x%08x (want 0x%08x)",
+      kCaps[c], (ULONG)St, HdrSt, H, kStateHash[c]);
+  }
+  RtlCopyMemory(Dev->Vid->Eng, SavedEng, sizeof SavedEng);
+  for (ULONG n = 0; n < RKG_VID_NODE_COUNT_MAX; n++) Dev->Vid->McNode[n].Cnt = SavedCnt[n];
+
+  // 0xE11：查询时刻 query_ms 清 0 后散列整个出参
+  RtlZeroMemory(&Vu, sizeof Vu);
+  St = VidCallVideoUnits(Dev, &Vu);
+  Vu.query_ms = 0u;
+  {
+    uint32_t H = VidFnv1a(VID_FNV_INIT, &Vu, sizeof Vu);
+    KCHECK(NT_SUCCESS(St) && H == kUnitsHash, "0xE11: st 0x%08lx, hash 0x%08x (want 0x%08x)", (ULONG)St, H, kUnitsHash);
+  }
+#undef VID_GOLDEN_GROUPS
+#undef VID_GOLDEN_CAPS
+  VidRigDown(&R);
+  KmdCaseEnd();
+}
+
+// ---- 7b2. 显示诊断出参的非零夹具金样 ----------------------------------------------------------------------------
+// RKG_DISP 的 433 个成员收进 28 个子结构（成员名不变、引用只加一级）前后，0xE03、0xE04、0xE0E 三个出参按名字读
+//   RKG_DISP，必须逐字节不变。上面 0xE03 那一例的夹具是清零的 RKG_DISP，喂不到要改名的成员；这一例另用一份夹具
+//   FakeDispG，按名字给三个出参读到的成员（三个出参按名字读到的成员的并集）赋互不相同的非零值：
+//   作下标、窗口号、枚举、位图用的取合法值；指针、映射窗口（Vop2 除外，它照上一例映射）、Hwfq、Owner、Link、Src
+//   不填，Tgt 只置三个目标的 Connected；锁照驱动的初始化写法。改名脚本把这里的 FakeDispG.<成员> 一并改成
+//   FakeDispG.<子结构>.<成员>，A 段前后喂进去的值一一对应。
+// 取法：0xE03、0xE0E 经 RkgDxgkEscape（Flags 0，设备带管理员位，0xE03 才写九个追加块）。0xE04 是管理级码，kshim 的
+//   SeCaptureSubjectContext 不给令牌，经 Escape 一律被拒，这里直接调查询体 RkgDispLinkQuery2（Regs = TRUE，与 Escape
+//   在 D0、VOP2 已映射时传的相同；Escape 层只多一步 RkgEscDispLinkFillDeep，它只读 Vop2、Vop2Len 与固定物理地址）。
+// 散列之前把不取自 RKG_DISP 的字段清 0：虚拟时钟算的量（0xE03 多平面 DDI 块的 Now、0xE0E 的 query_ms 与每口 AgeMs）
+//   与模块级、设备级的统计（0xE03 头里的光圈与页错误计数、测试分配，Gamma 块的 RegsSkipped），它们随前面用例的次序变。
+// 覆盖判据：同一份 VOP2 窗口与设备状态，把 FakeDispG 整个清零、只恢复 Vop2/Vop2Len（锁照样初始化）再取一遍，三个出参
+//   各自与它不同；0xE03 的头与九个追加块逐块不同，0xE04 每口一组（28 个每口两格的字段取本口那一格，加位深诊断两格，
+//   第二个口另加 SCDC 错误计数四格）与三个目标的诊断段逐段不同，0xE0E 逐口不同。
+// 喂不到的：Port0SnapClockKhz 只在 Port0AppliedValid 为 0 时进 0xE04（夹具取 1 以喂 Port0Applied）；HdmiTest* 只在
+//   0xE03 读到 SYS_GRF 时才走到（kshim 映射不到 SYS_GRF，按连接报）；DdcLock、DdcI2cmReady、DdcScdcFail* 只在 0xE04
+//   发 SCDC 读事务时用（第二个口在 kshim 里读不到 HDMI 控制器窗的时钟状态，按"时钟关着"跳过）；HpdForceMask 与
+//   HpdForceBadSt 每次查询按注册表重读（kshim 读不到，回缺省 0）。它们照样喂值，出参不随它们变。
+// 常量是在驱动一个字都没改时量的，连跑两次相同；之后只许比对、不许改。
+#define VID_T531_E03_SIZE 1276u
+#define VID_T531_E03_BLOCKS 10u                    // 固定头 + 九个追加块
+
+static RKG_DISP FakeDispG;
+
+// 按种子填一段字节（每个字节非 0）：标量数组与内部布局不变的嵌套结构用，每个成员一个种子。成员多是 volatile，
+//   这里按 volatile 写，调用处不用去掉限定符
+static VOID VidT531Fill(volatile VOID *P, size_t N, uint32_t Seed)
+{
+  volatile UCHAR *B = (volatile UCHAR *)P;
+  uint32_t        X = Seed * 2654435761u + 0x5Au;
+
+  for (size_t k = 0; k < N; k++) {
+    X = X * 1103515245u + 12345u;
+    B[k] = (UCHAR)((X >> 16) | 1u);
+  }
+}
+
+static VOID VidT531Str(CHAR *Dst, size_t Cap, const char *Src)
+{
+  size_t k = 0;
+
+  for (; k + 1u < Cap && Src[k] != '\0'; k++) Dst[k] = Src[k];
+  for (; k < Cap; k++) Dst[k] = '\0';
+}
+
+// 给三个出参读到的成员赋值，每个成员一条语句（或一个填充调用）。分组照 RKG_DISP 的子结构，写的是改名前的路径。
+static VOID VidT531Feed(VOID)
+{
+  ULONG p;
+
+  // 开关缓存与端口（留直属）：只为打开按端口、按开关走的那几支
+  FakeDispG.GpuDisplay = 1u;
+  FakeDispG.HwCursor = 1u;
+  FakeDispG.FirstPortModeset = 1u;
+  FakeDispG.Port0ScdcWatch = 1u;
+  FakeDispG.HpdForceMask = 0x4;
+  FakeDispG.DpPort = 1u;
+  FakeDispG.PortMask = 0x7u;                       // 两个口加目标 2
+  for (p = 0; p < RKG_DISP_TGT_COUNT; p++) {
+    FakeDispG.Tgt[p].Connected = 1u;               // 三个目标都接着：0xE04 的诊断段才按下面的成员映射（没接时整段只报没接）
+  }
+  // Vop2Io：两个层序寄存器都按记下的值读（开发板读回的那一对），不读硬件
+  FakeDispG.Vop2Io.OvlValid = 0x3u;
+  FakeDispG.Vop2Io.OvlLayerSel = 0x76543210u;
+  FakeDispG.Vop2Io.OvlPortSel = 0xa5a47738u;
+  // Desk：DeskCluster 两位都开；桌面窗口取合法窗口号；方向取 1
+  FakeDispG.Desk.DeskCluster = RKG_DISP_DESK_CL_VP0 | RKG_DISP_DESK_CL_VP1;
+  FakeDispG.Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
+  FakeDispG.Desk.DeskWin[RKG_DISP_PORT1] = RKG_DISP_WIN_CLUSTER1;
+  VidT531Fill(FakeDispG.Desk.DeskSwTries, sizeof FakeDispG.Desk.DeskSwTries, 101u);
+  VidT531Fill(FakeDispG.Desk.DeskSwOk, sizeof FakeDispG.Desk.DeskSwOk, 102u);
+  FakeDispG.Desk.DeskSwLastDir = 1;
+  FakeDispG.Desk.DeskSwLastResult = 0x00A10007;
+  VidT531Str(FakeDispG.Desk.DeskSwLastWhy, sizeof FakeDispG.Desk.DeskSwLastWhy, "t531 desk why");
+  for (p = 0; p < RKG_DISP_PORT_COUNT; p++) {
+    FakeDispG.Desk.VpEntry[p].Stage = RKG_DISP_VP_ST_CRU | RKG_DISP_VP_ST_IF | RKG_DISP_VP_ST_VP;
+    FakeDispG.Desk.VpEntry[p].ClkSel112 = 0x00A20000u + p;
+  }
+  // Color：Gamma 与 3D 表
+  VidT531Fill(FakeDispG.Color.GammaPortOn, sizeof FakeDispG.Color.GammaPortOn, 111u);
+  VidT531Fill(FakeDispG.Color.GammaPortCount, sizeof FakeDispG.Color.GammaPortCount, 112u);
+  VidT531Fill(FakeDispG.Color.GammaPortLast, sizeof FakeDispG.Color.GammaPortLast, 113u);
+  VidT531Fill(FakeDispG.Color.TgtGammaCount, sizeof FakeDispG.Color.TgtGammaCount, 114u);
+  VidT531Fill(FakeDispG.Color.TgtGamma, sizeof FakeDispG.Color.TgtGamma, 115u);
+  FakeDispG.Color.Ctm.Enable = 1u;
+  for (p = 0; p < RKG_DISP_PORT_COUNT; p++) {
+    FakeDispG.Color.Ctm.Port[p].On = 1u;
+    FakeDispG.Color.Ctm.Port[p].Valid = 1u;
+    VidT531Fill(&FakeDispG.Color.Ctm.Port[p].Matrix, sizeof FakeDispG.Color.Ctm.Port[p].Matrix, 116u + p);
+  }
+  // Ddc：锁照驱动初始化（RkgDispCreate），其余计数与位图
+  for (p = 0; p < RKG_DISP_PORT_COUNT; p++) {
+    RkgLockInit(&FakeDispG.Ddc.DdcLock[p]);
+  }
+  VidT531Fill(FakeDispG.Ddc.DdcI2cmReady, sizeof FakeDispG.Ddc.DdcI2cmReady, 121u);
+  VidT531Fill(FakeDispG.Ddc.DdcScdcFailSeen, sizeof FakeDispG.Ddc.DdcScdcFailSeen, 122u);
+  VidT531Fill(FakeDispG.Ddc.DdcScdcFailCount, sizeof FakeDispG.Ddc.DdcScdcFailCount, 123u);
+  // Irq
+  FakeDispG.Irq.VsyncCount = 0x00C1000000000031ull;
+  FakeDispG.Irq.IsrCount = 0x00C10032u;
+  VidT531Fill(FakeDispG.Irq.BusErrCount, sizeof FakeDispG.Irq.BusErrCount, 131u);
+  VidT531Fill(FakeDispG.Irq.BusErrStatus, sizeof FakeDispG.Irq.BusErrStatus, 132u);
+  // Pwr：Cluster 域记成关着（窗口块不读），两项"跳过"计数
+  FakeDispG.Pwr.PwrPdOff = 1;
+  FakeDispG.Pwr.PwrWinSkipSeen = 0x00C2000000000041ll;
+  FakeDispG.Pwr.PwrWinSkips = 0x00C20042;
+  // Mon：第一个口按显示器电源关停，第二个口开着（它的出图另看 VpEntry）
+  FakeDispG.Mon.PortPowerOff[RKG_DISP_PORT0] = 1u;
+  FakeDispG.Mon.PortPowerOff[RKG_DISP_PORT1] = 0u;
+  // Hpd：线程采两个口，连接态序号 7、掩码 0x2
+  FakeDispG.Hpd.HpdPorts = 0x3u;
+  FakeDispG.Hpd.ConnState = 0x0000000700000002ll;
+  FakeDispG.Hpd.HpdForceBadSt = (LONG)0xC0000034;
+  FakeDispG.Hpd.Port0HpdMapFails = 0x00C30051;
+  // Port0Disc：第一个口因上电失败已断开上报
+  FakeDispG.Port0Disc.Port0PwrDisc = 1u;
+  // Test：测试开关已读过（查询不再读注册表）
+  FakeDispG.Test.HdmiTestMask = 0x2;
+  FakeDispG.Test.HdmiTestMaskRead = 1;
+  FakeDispG.Test.HdmiTestBadSt = (LONG)0xC000000D;
+  FakeDispG.Test.HdmiTestBadCount = 0x00C40061;
+  // Port0、Port1：生效模式
+  FakeDispG.Port0.Port0AppliedValid = 1u;
+  FakeDispG.Port0.Port0Applied.ClockKhz = 148500u;
+  FakeDispG.Port0.Port0Applied.HDisplay = 1920u;
+  FakeDispG.Port0.Port0Applied.VDisplay = 1080u;
+  FakeDispG.Port0.Port0Applied.HTotal = 2200u;
+  FakeDispG.Port0.Port0Applied.VTotal = 1125u;
+  FakeDispG.Port0.Port0SnapClockKhz = 148350u;
+  FakeDispG.Port1.Port1AppliedValid = 1u;
+  FakeDispG.Port1.Port1Applied.ClockKhz = 594000u;
+  FakeDispG.Port1.Port1Applied.HDisplay = 3840u;
+  FakeDispG.Port1.Port1Applied.VDisplay = 2160u;
+  FakeDispG.Port1.Port1Applied.HTotal = 4400u;
+  FakeDispG.Port1.Port1Applied.VTotal = 2250u;
+  // DpTgt：控制器的软件记录（锁与指针不填）、连接器绑定、DpStats
+  FakeDispG.DpTgt.Dp.Powered = TRUE;
+  FakeDispG.DpTgt.Dp.CapsValid = TRUE;
+  FakeDispG.DpTgt.Dp.Caps.IsBranch = 1u;
+  FakeDispG.DpTgt.Dp.Dpcd[0] = 0x14u;
+  FakeDispG.DpTgt.Dp.MaxRate = 810000u;
+  FakeDispG.DpTgt.Dp.MaxLanes = 4u;
+  FakeDispG.DpTgt.Dp.Rate = 540000u;
+  FakeDispG.DpTgt.Dp.Lanes = 2u;
+  FakeDispG.DpTgt.Dp.Trained = TRUE;
+  FakeDispG.DpTgt.Dp.StreamOn = TRUE;
+  VidT531Fill(FakeDispG.DpTgt.Dp.LinkStatus, sizeof FakeDispG.DpTgt.Dp.LinkStatus, 141u);
+  FakeDispG.DpTgt.Dp.Timing.ClockKhz = 241500u;
+  FakeDispG.DpTgt.Dp.Timing.HActive = 2560u;
+  FakeDispG.DpTgt.Dp.Timing.VActive = 1440u;
+  FakeDispG.DpTgt.Dp.EdidLen = 256u;
+  FakeDispG.DpTgt.Dp.AuxLastAddress = 0x00000202u;
+  FakeDispG.DpTgt.Dp.AuxLastStatus = 0x00C50071u;
+  FakeDispG.DpTgt.Dp.AuxLastResult = 0x00C50072u;
+  FakeDispG.DpTgt.DpConn.Bound = TRUE;
+  FakeDispG.DpTgt.DpConn.Binds = 0x00C50073u;
+  FakeDispG.DpTgt.DpStats.SnapValid = 1u;
+  FakeDispG.DpTgt.DpStats.Available = 0x00C60001u;
+  FakeDispG.DpTgt.DpStats.DpConfigured = 0x00C60002u;
+  FakeDispG.DpTgt.DpStats.PinAssignment = 0x00C60003u;
+  FakeDispG.DpTgt.DpStats.DpLanes = 4u;
+  FakeDispG.DpTgt.DpStats.HpdHigh = 0x00C60005u;
+  FakeDispG.DpTgt.DpStats.HpdSeq = 0x00C60006u;
+  FakeDispG.DpTgt.DpStats.IrqHpdSeq = 0x00C60007u;
+  FakeDispG.DpTgt.DpStats.PhyFailed = 0x00C60008u;
+  FakeDispG.DpTgt.DpStats.Connects = 0x00C60009;
+  FakeDispG.DpTgt.DpStats.Disconnects = 0x00C6000A;
+  FakeDispG.DpTgt.DpStats.TrainOk = 0x00C6000B;
+  FakeDispG.DpTgt.DpStats.TrainFail = 0x00C6000C;
+  FakeDispG.DpTgt.DpStats.Retrains = 0x00C6000D;
+  FakeDispG.DpTgt.DpStats.AuxFails = 0x00C6000E;
+  FakeDispG.DpTgt.DpStats.FailStage = 0x00C6000Fu;
+  FakeDispG.DpTgt.DpStats.FailRead = 0x00C60010u;
+  // LightUp：每口就绪结论（Seq 偶数 = 完整一份）与 SCDC 错误计数的跳过次数
+  for (p = 0; p < RKG_DISP_PORT_COUNT; p++) {
+    FakeDispG.LightUp.Ready[p].Seq = 4;
+    FakeDispG.LightUp.Ready[p].Valid = 1;
+    FakeDispG.LightUp.Ready[p].Ready = (p == RKG_DISP_PORT0) ? 1u : 0u;
+    FakeDispG.LightUp.Ready[p].ElapsedMs = 0x00C70001u + p;
+    FakeDispG.LightUp.Ready[p].At100ns = 0x00C7000000000002ull + p;
+    FakeDispG.LightUp.Ready[p].Connected = 1u;
+    FakeDispG.LightUp.Ready[p].ScanOk = (p == RKG_DISP_PORT0) ? 1u : 0u;
+    FakeDispG.LightUp.Ready[p].HasEdid = 1u;
+    FakeDispG.LightUp.Ready[p].PreferredW = 1920u + 1920u * p;
+    FakeDispG.LightUp.Ready[p].PreferredH = 1080u + 1080u * p;
+    FakeDispG.LightUp.Ready[p].PreferredHz = 60u - 10u * p;
+    FakeDispG.LightUp.Ready[p].CommittedW = 1280u + 640u * p;
+    FakeDispG.LightUp.Ready[p].CommittedH = 720u + 360u * p;
+    FakeDispG.LightUp.Ready[p].CommittedHz = 59u - 9u * p;
+    FakeDispG.LightUp.Ready[p].Step = (p == RKG_DISP_PORT0) ? RKGPU_DISP_READY_STEP_NONE : RKGPU_DISP_READY_STEP_APPLY;
+    VidT531Str(FakeDispG.LightUp.Ready[p].Receiver, sizeof FakeDispG.LightUp.Ready[p].Receiver, (p == 0u) ? "T531-P0" : "T531-P1");
+    VidT531Str(FakeDispG.LightUp.Ready[p].Reason, sizeof FakeDispG.LightUp.Ready[p].Reason, (p == 0u) ? "" : "t531 port 1 not ready");
+  }
+  VidT531Fill(FakeDispG.LightUp.LinkErrSkipSeq, sizeof FakeDispG.LightUp.LinkErrSkipSeq, 151u);
+  // Output：每口线路编码（合法编码与位深）与 AVI 内容位
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT0].Valid = 1u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT0].Encoding = RKG_DISP_WIRE_YUV444;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT0].Bits = 10u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT0].ContentItc = 1u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT0].ContentCn = 0x20u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT1].Valid = 1u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT1].Encoding = RKG_DISP_WIRE_YUV420;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT1].Bits = 12u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT1].ContentItc = 1u;
+  FakeDispG.Output.Wire.Port[RKG_DISP_PORT1].ContentCn = 0x30u;
+  // Flip
+  FakeDispG.Flip.FlipCount = 0x00C80001;
+  FakeDispG.Flip.FlipReject = 0x00C80002;
+  // Plane：开关取 1；源号与层号的数组按源下标取（Tgt[].Feed 为 0）
+  FakeDispG.Plane.Mpo = 1u;
+  VidT531Fill(FakeDispG.Plane.MpoCapsCalls, sizeof FakeDispG.Plane.MpoCapsCalls, 161u);
+  VidT531Fill(FakeDispG.Plane.MpoCheckCalls, sizeof FakeDispG.Plane.MpoCheckCalls, 162u);
+  FakeDispG.Plane.MpoCapsOn = 0x00C90003;
+  VidT531Fill(FakeDispG.Plane.MpoOverlayOn, sizeof FakeDispG.Plane.MpoOverlayOn, 164u);
+  VidT531Fill(FakeDispG.Plane.MpoScanId, sizeof FakeDispG.Plane.MpoScanId, 165u);
+  VidT531Fill(FakeDispG.Plane.MpoScanPa, sizeof FakeDispG.Plane.MpoScanPa, 166u);
+  FakeDispG.Plane.MpoFlipCount = 0x00C90007;
+  VidT531Fill(FakeDispG.Plane.MpoFlipRejects, sizeof FakeDispG.Plane.MpoFlipRejects, 168u);
+  // PlaneDiag：最近一次拒绝（原因码非 0 才报其余几项）、两个 DDI 的计数、完成上报记录
+  FakeDispG.PlaneDiag.MpoCount = 0x00CA0001;
+  FakeDispG.PlaneDiag.MpoOff = 0x00CA0002;
+  FakeDispG.PlaneDiag.MpoReject = 0x00CA0003;
+  FakeDispG.PlaneDiag.Mpo3Count = 0x00CA0004;
+  FakeDispG.PlaneDiag.Mpo3Off = 0x00CA0005;
+  FakeDispG.PlaneDiag.Mpo3Reject = 0x00CA0006;
+  FakeDispG.PlaneDiag.MpoLastRejSrc = 1;
+  FakeDispG.PlaneDiag.MpoLastRejPlane = 2;
+  FakeDispG.PlaneDiag.MpoLastRejLayer = 1;
+  FakeDispG.PlaneDiag.MpoLastRejPort = 1;
+  FakeDispG.PlaneDiag.MpoLastRejWhy = 0x00CA000B;
+  FakeDispG.PlaneDiag.MpoLastRejField = 0x00CA000C;
+  FakeDispG.PlaneDiag.MpoLastRejValue = 0x00CA000D;
+  VidT531Str(FakeDispG.PlaneDiag.MpoLastRejText, sizeof FakeDispG.PlaneDiag.MpoLastRejText, "t531 mpo reject text");
+  VidT531Fill(FakeDispG.PlaneDiag.MpoCheckPass, sizeof FakeDispG.PlaneDiag.MpoCheckPass, 171u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoCheckRejects, sizeof FakeDispG.PlaneDiag.MpoCheckRejects, 172u);
+  FakeDispG.PlaneDiag.MpoCheckEmpty = 0x00CA0011;
+  FakeDispG.PlaneDiag.MpoCheckNoSource = 0x00CA0012;
+  FakeDispG.PlaneDiag.MpoCapsBadSource = 0x00CA0013;
+  VidT531Fill(FakeDispG.PlaneDiag.MpoCapsLast, sizeof FakeDispG.PlaneDiag.MpoCapsLast, 173u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoAccId, sizeof FakeDispG.PlaneDiag.MpoAccId, 174u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoAccT, sizeof FakeDispG.PlaneDiag.MpoAccT, 175u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoDoneId, sizeof FakeDispG.PlaneDiag.MpoDoneId, 176u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoRepId, sizeof FakeDispG.PlaneDiag.MpoRepId, 177u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoRepT, sizeof FakeDispG.PlaneDiag.MpoRepT, 178u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoRepChangeT, sizeof FakeDispG.PlaneDiag.MpoRepChangeT, 179u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoRepKind, sizeof FakeDispG.PlaneDiag.MpoRepKind, 180u);
+  VidT531Fill(FakeDispG.PlaneDiag.MpoWaitLines, sizeof FakeDispG.PlaneDiag.MpoWaitLines, 181u);
+  // Present
+  FakeDispG.Present.PresentCalls = 0x00CB0001;
+  VidT531Fill(FakeDispG.Present.PresentKinds, sizeof FakeDispG.Present.PresentKinds, 191u);
+  FakeDispG.Present.PresentReject = 0x00CB0003;
+}
+
+// 0xE03 出参的块界：固定头与九个追加块，次序同 escape.c 的块表 RkgEscDispTail
+static const ULONG kVidT531E03Block[VID_T531_E03_BLOCKS] = {
+  (ULONG)sizeof(rkgpu_disp_state), (ULONG)sizeof(RKG_DISP_MPO_STATE), (ULONG)sizeof(RKG_DISP_DESK_STATE),
+  (ULONG)sizeof(RKG_DISP_MPO_DDI_STATE), (ULONG)sizeof(RKG_DISP_WIRE_STATE), (ULONG)sizeof(RKG_DISP_PRESENT_STATE),
+  (ULONG)sizeof(RKG_DISP_MPO_COUNT_STATE), (ULONG)sizeof(RKG_DISP_GAMMA_DIAG), (ULONG)sizeof(RKG_DISP_IRQ_STATE),
+  (ULONG)sizeof(RKG_DISP_DP_STATE),
+};
+
+// 把 0xE03 出参里不取自 RKG_DISP 的字段清 0（见本节开头）
+static VOID VidT531MaskE03(UCHAR *A)
+{
+  rkgpu_disp_state *H = (rkgpu_disp_state *)A;
+  ULONG             Off = 0;
+
+  H->ApertureBase = 0;
+  H->ApertureSize = 0;
+  H->MappedBytes = 0;
+  H->MapCount = 0;
+  H->UnmapCount = 0;
+  H->FaultCount = 0;
+  H->TestAllocAddr = 0;
+  H->TestAllocSeg = 0;
+  for (ULONG b = 0; b < VID_T531_E03_BLOCKS; b++) {
+    if (b == 3u) ((RKG_DISP_MPO_DDI_STATE *)(A + Off))->Now = 0;
+    if (b == 7u) ((RKG_DISP_GAMMA_DIAG *)(A + Off))->RegsSkipped = 0;
+    Off += kVidT531E03Block[b];
+  }
+}
+
+// 0xE04 第 Port 口的一组：16～239 字节里 28 个 u32[2] 取本口那一格，加 DeepPack、DeepTmdsKhz；第二个口另加 SCDC 错误计数四格
+static uint32_t VidT531LinkPortHash(const rkgpu_disp_link2 *L, ULONG Port)
+{
+  const UCHAR *B = (const UCHAR *)&L->Link;
+  uint32_t     H = VID_FNV_INIT;
+
+  for (ULONG Off = (ULONG)FIELD_OFFSET(rkgpu_disp_link, Lit); Off < (ULONG)FIELD_OFFSET(rkgpu_disp_link, ScdcErrLane0);
+       Off += 8u) {
+    H = VidFnv1a(H, B + Off + 4u * Port, 4u);
+  }
+  H = VidFnv1a(H, &L->Link.DeepPack[Port], sizeof L->Link.DeepPack[Port]);
+  H = VidFnv1a(H, &L->Link.DeepTmdsKhz[Port], sizeof L->Link.DeepTmdsKhz[Port]);
+  if (Port == RKG_DISP_PORT1) {
+    H = VidFnv1a(H, B + FIELD_OFFSET(rkgpu_disp_link, ScdcErrLane0), 4u * sizeof(uint32_t));
+  }
+  return H;
+}
+
+static VOID TestEscDispFedGolden(VOID)
+{
+  static const ULONG    kE03Size = VID_T531_E03_SIZE;
+  static const uint32_t kE03Hash = 0x1b44646du;
+  static const ULONG    kE0ESize = (ULONG)sizeof(rkgpu_disp_ports_out);
+  static const uint32_t kE0EHash = 0x5604ea50u;
+  static const ULONG    kE04Size = (ULONG)sizeof(rkgpu_disp_link2);
+  static const uint32_t kE04Hash = 0x81074453u;
+  static UCHAR            Buf[8192];
+  static ULONG64          E03W[2][(VID_T531_E03_SIZE + 7u) / 8u];   // [0] 喂值夹具、[1] 全清零夹具；按 8 字节对齐
+  static rkgpu_disp_ports_out E0E[2];
+  static rkgpu_disp_link2 E04[2];
+  VID_RIG          R;
+  PGPU_DEVICE      Dev;
+  PRKG_DEVICE      DevObj;
+  rkgpu_esc_hdr   *Hdr = NULL;
+  const ULONG64    Pa = 0xFDE00000ull;
+  volatile ULONG  *Vop2;
+  NTSTATUS         St03[2], St0E[2];
+  ULONG            Sz03[2], Sz0E[2];
+  uint32_t         H03, H0E, H04;
+  ULONG            SameE03 = 0, SameE04 = 0, SameE0E = 0;
+
+  KmdCaseBegin("escape 0xE03/0xE04/0xE0E outputs from a non-zero RKG_DISP fixture (substructure rename golden)");
+  VidRigUp(&R, &g_VidDrv);
+  Dev = R.Dev;
+  DevObj = (PRKG_DEVICE)R.hDevice;
+  if (DevObj != NULL) DevObj->IsAdmin = TRUE;
+  // VOP2 窗口与寄存器照上面 0xE03 那一例：两遍共用同一份窗口
+  Vop2 = (volatile ULONG *)kshim_mmio_add("vop2t531", Pa, 0x2000u, NULL, NULL, NULL);
+  if (Vop2 != NULL) {
+    kshim_mmio_poke32(Pa + RKG_DISP_VOP2_LUT_PORT_SEL, 0x00003000u);
+    kshim_mmio_poke32(Pa + RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[0].Vp),
+                      RKG_DISP_VOP2_VP_DSP_LUT_EN | RKG_DISP_VOP2_VP_DSP_GAMMA_UPDATE);
+    kshim_mmio_poke32(Pa + RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[1].Vp),
+                      RKG_DISP_VOP2_VP_DSP_LUT_EN);
+  }
+  for (ULONG pass = 0; pass < 2u; pass++) {
+    UCHAR *A = (UCHAR *)E03W[pass];
+
+    RtlZeroMemory(&FakeDispG, sizeof FakeDispG);
+    FakeDispG.Vop2 = Vop2;
+    FakeDispG.Vop2Len = 0x2000u;
+    if (pass == 0u) {
+      VidT531Feed();
+    } else {
+      for (ULONG p = 0; p < RKG_DISP_PORT_COUNT; p++) {
+        RkgLockInit(&FakeDispG.Ddc.DdcLock[p]);
+      }
+    }
+    RkgLockInit(&FakeDispG.Lock);                 // 驱动在 RkgDispCreate 里初始化；0xE0E、0xE04 取它
+    Dev->Disp = &FakeDispG;
+    Dev->PowerState = PowerDeviceD0;
+
+    St03[pass] = VidT8Esc(Dev, R.hDevice, Buf, sizeof Buf, RKGPU_ESC_DISP_STATE, 0u, 0u, &Hdr);
+    Sz03[pass] = (Hdr != NULL && NT_SUCCESS(St03[pass]) && Hdr->status == 0) ? (ULONG)Hdr->args_size : 0u;
+    RtlZeroMemory(A, sizeof E03W[pass]);
+    RtlCopyMemory(A, Buf + RKGPU_ESC_ARGS_OFFSET, (Sz03[pass] <= VID_T531_E03_SIZE) ? Sz03[pass] : VID_T531_E03_SIZE);
+    VidT531MaskE03(A);
+
+    St0E[pass] = VidT8Esc(Dev, R.hDevice, Buf, sizeof Buf, RKGPU_ESC_DISP_PORTS, 0u, 0u, &Hdr);
+    Sz0E[pass] = (Hdr != NULL && NT_SUCCESS(St0E[pass]) && Hdr->status == 0) ? (ULONG)Hdr->args_size : 0u;
+    RtlZeroMemory(&E0E[pass], sizeof E0E[pass]);
+    RtlCopyMemory(&E0E[pass], Buf + RKGPU_ESC_ARGS_OFFSET,
+                  (Sz0E[pass] <= sizeof E0E[pass]) ? Sz0E[pass] : sizeof E0E[pass]);
+    E0E[pass].query_ms = 0u;
+    for (ULONG p = 0; p < RTL_NUMBER_OF(E0E[pass].Port); p++) E0E[pass].Port[p].AgeMs = 0u;
+
+    RtlZeroMemory(&E04[pass], sizeof E04[pass]);
+    RkgDispLinkQuery2(&FakeDispG, &E04[pass], TRUE);
+  }
+
+  H03 = VidFnv1a(VID_FNV_INIT, E03W[0], VID_T531_E03_SIZE);
+  H0E = VidFnv1a(VID_FNV_INIT, &E0E[0], sizeof E0E[0]);
+  H04 = VidFnv1a(VID_FNV_INIT, &E04[0], sizeof E04[0]);
+  KCHECK(NT_SUCCESS(St03[0]) && Sz03[0] == kE03Size && H03 == kE03Hash,
+    "0xE03 from the fed fixture: st 0x%08lx args_size %lu (want %lu) hash 0x%08x (want 0x%08x)",
+    (ULONG)St03[0], Sz03[0], kE03Size, H03, kE03Hash);
+  KCHECK(NT_SUCCESS(St0E[0]) && Sz0E[0] == kE0ESize && H0E == kE0EHash,
+    "0xE0E from the fed fixture: st 0x%08lx args_size %lu (want %lu) hash 0x%08x (want 0x%08x)",
+    (ULONG)St0E[0], Sz0E[0], kE0ESize, H0E, kE0EHash);
+  KCHECK(E04[0].Link.Size == kE04Size && E04[0].Link.Version == RKGPU_DISP_LINK_VERSION_2 && H04 == kE04Hash,
+    "0xE04 (RkgDispLinkQuery2) from the fed fixture: size %u (want %lu) version %u hash 0x%08x (want 0x%08x)",
+    E04[0].Link.Size, kE04Size, E04[0].Link.Version, H04, kE04Hash);
+
+  // 覆盖判据：与全清零夹具逐块、逐口比较（位 = 块号、口号或目标号）
+  {
+    const UCHAR *A0 = (const UCHAR *)E03W[0];
+    const UCHAR *A1 = (const UCHAR *)E03W[1];
+    ULONG        Off = 0;
+
+    for (ULONG b = 0; b < VID_T531_E03_BLOCKS; b++) {
+      if (memcmp(A0 + Off, A1 + Off, kVidT531E03Block[b]) == 0) SameE03 |= 1ul << b;
+      Off += kVidT531E03Block[b];
+    }
+  }
+  for (ULONG p = 0; p < RKGPU_DISP_LINK_PORTS; p++) {
+    if (VidT531LinkPortHash(&E04[0], p) == VidT531LinkPortHash(&E04[1], p)) SameE04 |= 1ul << p;
+  }
+  for (ULONG t = 0; t < RKGPU_DISP_LINK_TGT_COUNT; t++) {
+    if (memcmp(&E04[0].Tgt[t], &E04[1].Tgt[t], sizeof E04[0].Tgt[t]) == 0) SameE04 |= 0x10ul << t;
+  }
+  for (ULONG p = 0; p < RTL_NUMBER_OF(E0E[0].Port); p++) {
+    if (memcmp(&E0E[0].Port[p], &E0E[1].Port[p], sizeof E0E[0].Port[p]) == 0) SameE0E |= 1ul << p;
+  }
+  KCHECK(NT_SUCCESS(St03[1]) && Sz03[1] == kE03Size && SameE03 == 0u,
+    "0xE03 fed vs all-zero fixture: zero-fixture args_size %lu, blocks equal to the zero fixture 0x%03lx "
+    "(bit 0 = head, bits 1-9 = appended blocks; want 0)", Sz03[1], SameE03);
+  KCHECK(SameE04 == 0u,
+    "0xE04 fed vs all-zero fixture: equal groups 0x%02lx (bits 0-1 = port columns, bits 4-6 = target segments; want 0)",
+    SameE04);
+  KCHECK(NT_SUCCESS(St0E[1]) && Sz0E[1] == kE0ESize && SameE0E == 0u,
+    "0xE0E fed vs all-zero fixture: zero-fixture args_size %lu, equal ports 0x%lx (want 0)", Sz0E[1], SameE0E);
+
+  Dev->Disp = NULL;
+  Dev->PowerState = PowerDeviceD0;
+  if (DevObj != NULL) DevObj->IsAdmin = FALSE;
+  VidRigDown(&R);
+  KmdCaseEnd();
+}
+
+// ---- 7c. 资源表：视频窗口的映射与解除、视频中断的登记 -----------------------------------------------------------
+// device.c 的 GpuParseResources 只做分派，视频一半在 video_hw.c（RkgVidWinMapFromRes、RkgVidUnmapAll、RkgVidIrqResBegin、
+//   RkgVidIrqResource、RkgVidIrqResReport）。kshim 不跑 StartDevice，这里按现行测试表的次序（前 7 块 GPU 与显示，之后
+//   14 块视频窗口，acpi/gpu0-ssdt.asl 的 _CRS）直接摆描述符调它们。期望的日志串按搬移前 device.c 的格式串推出，
+//   不从改后的代码抄。
+typedef struct {
+  const char        *Name;      // 日志里的窗口名（vidMapWindow 的 Name 与 vdec0/AV1 两段写开的名字）
+  ULONG64            Pa;
+  ULONG              Len;
+  volatile UCHAR   **Map;
+  PHYSICAL_ADDRESS  *Phys;
+  ULONG             *MapLen;
+  BOOLEAN           *Have;
+} VID_RES_WIN;
+
+#define VID_RES_WINS 14u
+
+static VOID VidResWinTable(PGPU_DEVICE Dev, VID_RES_WIN *W)
+{
+  GPU_VIDEO *V = Dev->Vid;
+  const VID_RES_WIN T[VID_RES_WINS] = {
+    { "vdec0",       RKG_VID_WIN_VDEC0_PHYS,     RKG_VID_WIN_VDEC0_LEN,     &V->Vdec0,    &V->Vdec0Phys,    &V->Vdec0Len,    &V->HaveWindow },
+    { "av1",         RKG_VID_WIN_AV1_DEC_PHYS,   RKG_VID_WIN_AV1_DEC_LEN,   &V->Av1,      &V->Av1Phys,      &V->Av1Len,      &V->HaveAv1 },
+    { "av1 iommu",   RKG_VID_WIN_AV1_MMU_PHYS,   RKG_VID_WIN_AV1_MMU_LEN,   &V->Av1Mmu,   &V->Av1MmuPhys,   &V->Av1MmuLen,   &V->HaveAv1Mmu },
+    { "venc0",       RKG_VID_WIN_VENC0_PHYS,     RKG_VID_WIN_VENC0_LEN,     &V->Venc0,    &V->Venc0Phys,    &V->Venc0Len,    &V->HaveVenc0 },
+    { "venc0 iommu", RKG_VID_WIN_VENC0_MMU_PHYS, RKG_VID_WIN_VENC0_MMU_LEN, &V->Venc0Mmu, &V->Venc0MmuPhys, &V->Venc0MmuLen, &V->HaveVenc0Mmu },
+    { "venc1",       RKG_VID_WIN_VENC1_PHYS,     RKG_VID_WIN_VENC1_LEN,     &V->Venc1,    &V->Venc1Phys,    &V->Venc1Len,    &V->HaveVenc1 },
+    { "venc1 iommu", RKG_VID_WIN_VENC1_MMU_PHYS, RKG_VID_WIN_VENC1_MMU_LEN, &V->Venc1Mmu, &V->Venc1MmuPhys, &V->Venc1MmuLen, &V->HaveVenc1Mmu },
+    { "vdec1",       RKG_VID_WIN_VDEC1_PHYS,     RKG_VID_WIN_VDEC1_LEN,     &V->Vdec1,    &V->Vdec1Phys,    &V->Vdec1Len,    &V->HaveVdec1 },
+    { "vdpu121",     RKG_VID_WIN_VDPU121_PHYS,   RKG_VID_WIN_VDPU121_LEN,   &V->Vdpu121,  &V->Vdpu121Phys,  &V->Vdpu121Len,  &V->HaveVdpu121 },
+    { "jpegd",       RKG_VID_WIN_JPEGD_PHYS,     RKG_VID_WIN_JPEGD_LEN,     &V->Jpegd,    &V->JpegdPhys,    &V->JpegdLen,    &V->HaveJpegd },
+    { "jpege",       RKG_VID_WIN_JPEGE_PHYS,     RKG_VID_WIN_JPEGE_LEN,     &V->Jpege,    &V->JpegePhys,    &V->JpegeLen,    &V->HaveJpege },
+    { "rga3 core0",  RKG_VID_WIN_RGA30_PHYS,     RKG_VID_WIN_RGA30_LEN,     &V->Rga30,    &V->Rga30Phys,    &V->Rga30Len,    &V->HaveRga30 },
+    { "rga3 core1",  RKG_VID_WIN_RGA31_PHYS,     RKG_VID_WIN_RGA31_LEN,     &V->Rga31,    &V->Rga31Phys,    &V->Rga31Len,    &V->HaveRga31 },
+    { "iep2",        RKG_VID_WIN_IEP2_PHYS,      RKG_VID_WIN_IEP2_LEN,      &V->Iep2,     &V->Iep2Phys,     &V->Iep2Len,     &V->HaveIep2 },
+  };
+  RtlCopyMemory(W, T, sizeof T);
+}
+
+// 前 7 块内存（GPU 寄存器与六块显示窗口）：只占块号，视频识别从第 8 块内存起
+static ULONG VidResFront(RKG_DISP_RES *Res)
+{
+  static const ULONG64 kPa[7] = { 0xFB000000ull, 0xFDD90000ull, 0xFDEA0000ull, 0xFDEB0000ull, 0xFED60000ull,
+                                  0xFED70000ull, 0xFDD94000ull };
+  for (ULONG k = 0; k < 7u; k++) {
+    Res[k].Type = RKG_DISP_RES_MEMORY;
+    Res[k].Pa = kPa[k];
+    Res[k].Len = 0x1000u;
+  }
+  return 7u;
+}
+
+static VOID TestVidResourceMapAndIrq(VOID)
+{
+  static const ULONG kGsiv[RKG_VID_IRQ_COUNT] = {
+    RKG_VID_GSIV_VDEC0, RKG_VID_GSIV_IOMMU, RKG_VID_GSIV_AV1, RKG_VID_GSIV_AV1_MMU, RKG_VID_GSIV_VENC0,
+    RKG_VID_GSIV_VENC0_MMU0, RKG_VID_GSIV_VENC0_MMU1, RKG_VID_GSIV_VENC1, RKG_VID_GSIV_VENC1_MMU0,
+    RKG_VID_GSIV_VENC1_MMU1, RKG_VID_GSIV_VDEC1, RKG_VID_GSIV_VDEC1_MMU, RKG_VID_GSIV_VDPU121,
+    RKG_VID_GSIV_VDPU121_MMU, RKG_VID_GSIV_JPEGD, RKG_VID_GSIV_JPEGD_MMU, RKG_VID_GSIV_JPEGE0,
+    RKG_VID_GSIV_JPEGE0_MMU, RKG_VID_GSIV_JPEGE1, RKG_VID_GSIV_JPEGE1_MMU, RKG_VID_GSIV_JPEGE2,
+    RKG_VID_GSIV_JPEGE2_MMU, RKG_VID_GSIV_JPEGE3, RKG_VID_GSIV_JPEGE3_MMU, RKG_VID_GSIV_RGA3_0,
+    RKG_VID_GSIV_RGA3_1, RKG_VID_GSIV_IEP2,
+  };
+  PGPU_DEVICE Dev;
+  RKG_DISP_RES Res[32];
+  VID_RES_WIN W[VID_RES_WINS];
+  CM_PARTIAL_RESOURCE_DESCRIPTOR T;
+  char Want[320];
+  ULONG n, mark, bad;
+  const char *L;
+
+  KmdCaseBegin("video resource list: window map/unmap and interrupt registration moved to video_hw.c");
+  Dev = KmdDevAdd();
+  VidResWinTable(Dev, W);
+
+  // 1) 14 块视频窗口全在、长度都够：逐块映射，每块一行 I；解除之后指针、长度与 Have 都回到 0
+  RtlZeroMemory(Res, sizeof Res);
+  n = VidResFront(Res);
+  for (ULONG k = 0; k < VID_RES_WINS; k++) {
+    (VOID)kshim_mmio_add(W[k].Name, W[k].Pa, W[k].Len, NULL, NULL, NULL);
+    Res[n].Type = RKG_DISP_RES_MEMORY;
+    Res[n].Pa = W[k].Pa;
+    Res[n].Len = W[k].Len;
+    n++;
+  }
+  Res[n++].Type = 2u;                                // 其后是中断描述符：不占内存块号
+  Res[n++].Type = 2u;
+  mark = KmdLogMark();
+  RkgVidWinMapFromRes(Dev, n, Res);
+  bad = 0;
+  for (ULONG k = 0; k < VID_RES_WINS; k++) {
+    (VOID)snprintf(Want, sizeof Want, "] I video: window %s %016llx/%x from the ACPI resource list", W[k].Name,
+                   (unsigned long long)W[k].Pa, (unsigned)W[k].Len);
+    L = KmdLogFind(mark, Want);
+    if (*W[k].Have != TRUE || *W[k].Map == NULL || *W[k].MapLen != W[k].Len ||
+        (ULONG64)W[k].Phys->QuadPart != W[k].Pa || L == NULL) {
+      bad++;
+      KCHECK(FALSE, "window %s: Have %u map %p len 0x%lx (want 0x%lx) phys %016llx (want %016llx), line %s",
+        W[k].Name, (UINT)*W[k].Have, *W[k].Map, *W[k].MapLen, W[k].Len, (unsigned long long)W[k].Phys->QuadPart,
+        (unsigned long long)W[k].Pa, (L != NULL) ? "present" : "missing");
+    }
+  }
+  KCHECK(bad == 0 && KmdLogCount(mark, "video: window ") == VID_RES_WINS &&
+    KmdLogFind(mark, "is not a known video window") == NULL,
+    "RkgVidWinMapFromRes maps all 14 video windows from a %lu-descriptor list, one I line each: %lu bad, "
+    "%lu window line(s) (want 14), unknown-block line %s", n, bad, KmdLogCount(mark, "video: window "),
+    KmdLogFind(mark, "is not a known video window") ? "present" : "absent");
+  RkgVidUnmapAll(Dev);
+  bad = 0;
+  for (ULONG k = 0; k < VID_RES_WINS; k++) {
+    if (*W[k].Have != FALSE || *W[k].Map != NULL || *W[k].MapLen != 0u) {
+      bad++;
+      KCHECK(FALSE, "after RkgVidUnmapAll window %s: Have %u map %p len 0x%lx (want 0/NULL/0)", W[k].Name,
+        (UINT)*W[k].Have, *W[k].Map, *W[k].MapLen);
+    }
+  }
+  KCHECK(bad == 0, "RkgVidUnmapAll unmaps all 14 video windows: %lu still mapped", bad);
+
+  // 2) vdec0 一块长度不足（0x400 < 0x800）：不认、不映射，按序号写一行 W
+  RtlZeroMemory(Res, sizeof Res);
+  n = VidResFront(Res);
+  Res[n].Type = RKG_DISP_RES_MEMORY;
+  Res[n].Pa = RKG_VID_WIN_VDEC0_PHYS;
+  Res[n].Len = 0x400u;
+  n++;
+  mark = KmdLogMark();
+  RkgVidWinMapFromRes(Dev, n, Res);
+  (VOID)snprintf(Want, sizeof Want, "] W video: memory resource %lu at %016llx/%x is not a known video window; ignored",
+                 n, (unsigned long long)RKG_VID_WIN_VDEC0_PHYS, 0x400u);
+  KCHECK(Dev->Vid->HaveWindow == FALSE && Dev->Vid->Vdec0 == NULL && KmdLogFind(mark, Want) != NULL &&
+    KmdLogFind(mark, "video: window vdec0") == NULL,
+    "a short vdec0 block (0x400) is not mapped: HaveWindow %u, map %p, short-block line %s, window line %s",
+    (UINT)Dev->Vid->HaveWindow, Dev->Vid->Vdec0, KmdLogFind(mark, Want) ? "present" : "missing",
+    KmdLogFind(mark, "video: window vdec0") ? "present (wrong)" : "absent");
+  RkgVidUnmapAll(Dev);
+
+  // 3) 二十七路视频中断逐路登记（奇数号带 LATCHED = 边沿），再按 31 个中断资源写登记行：一行路数 + 13 个单元行
+  RkgVidIrqResBegin(Dev);
+  for (ULONG k = 0; k < RKG_VID_IRQ_COUNT; k++) {
+    RtlZeroMemory(&T, sizeof T);
+    T.Type = CmResourceTypeInterrupt;
+    T.Flags = (USHORT)(((k & 1u) != 0u) ? CM_RESOURCE_INTERRUPT_LATCHED : 0u);
+    T.u.Interrupt.Vector = 1000u + k;
+    RkgVidIrqResource(Dev, k, &T);
+  }
+  RtlZeroMemory(&T, sizeof T);
+  T.Type = CmResourceTypeInterrupt;
+  T.u.Interrupt.Vector = 999u;
+  RkgVidIrqResource(Dev, RKG_VID_IRQ_COUNT, &T);    // 越界序号：什么都不做
+  bad = 0;
+  for (ULONG k = 0; k < RKG_VID_IRQ_COUNT; k++) {
+    if (Dev->Vid->IrqGsiv[k] != kGsiv[k] || Dev->Vid->IrqLevel[k] != (((k & 1u) != 0u) ? 0u : 1u) ||
+        Dev->Vid->IrqVector[k] != 1000u + k) {
+      bad++;
+      KCHECK(FALSE, "video interrupt %lu: gsiv %lu (want %lu) level %lu vector %lu (want %lu)", k, Dev->Vid->IrqGsiv[k],
+        kGsiv[k], Dev->Vid->IrqLevel[k], Dev->Vid->IrqVector[k], 1000u + k);
+    }
+  }
+  mark = KmdLogMark();
+  RkgVidIrqResReport(Dev, 31u);
+  L = KmdLogFind(mark, "video: interrupt resources: vdec0 ");
+  (VOID)snprintf(Want, sizeof Want, "I video: interrupt resources: vdec0 (index 0-1): vdec0 gsiv %u (translated vector "
+                 "%u, level), iommu gsiv %u (translated vector %u, edge)", 127u, 1000u, 128u, 1001u);
+  KCHECK(bad == 0 && Dev->Vid->IrqResCount == RKG_VID_IRQ_COUNT &&
+    KmdLogFind(mark, "] I video: interrupt resources: 27 video interrupt(s) of 31 interrupt resource(s); one line per "
+                     "unit follows") != NULL &&
+    KmdLogCount(mark, "video: interrupt resources: ") == 14u && L != NULL && strchr(L, ']') != NULL &&
+    strcmp(strchr(L, ']') + 2, Want) == 0,
+    "27 video interrupts registered and logged: %lu bad, IrqResCount %lu (want 27), %lu line(s) (want 1 + 13), "
+    "vdec0 line '%s' (want '%s')", bad, Dev->Vid->IrqResCount, KmdLogCount(mark, "video: interrupt resources: "),
+    (L != NULL) ? L : "missing", Want);
+
+  // 4) 只有 3 路：ACPI 表遗漏视频中断，一行 W 写出路数与最后一路的 GSIV（第 3 路是 AV1 解码器，GSIV 140）
+  RkgVidIrqResBegin(Dev);
+  for (ULONG k = 0; k < 3u; k++) {
+    RtlZeroMemory(&T, sizeof T);
+    T.Type = CmResourceTypeInterrupt;
+    T.u.Interrupt.Vector = 1000u + k;
+    RkgVidIrqResource(Dev, k, &T);
+  }
+  mark = KmdLogMark();
+  RkgVidIrqResReport(Dev, 7u);
+  KCHECK(Dev->Vid->IrqResCount == 3u &&
+    KmdLogFind(mark, "] W video: the ACPI table has 3 of 27 video interrupt resources (gsiv 140 at the last one): "
+                     "expected 2 (vdec0), 4 (vdec0 and AV1)") != NULL &&
+    KmdLogFind(mark, "video: interrupt resources: ") == NULL,
+    "3 of 27 video interrupts: IrqResCount %lu (want 3), BAD line %s, registration lines %s", Dev->Vid->IrqResCount,
+    KmdLogFind(mark, "video: the ACPI table has 3 of 27") ? "present" : "missing",
+    KmdLogFind(mark, "video: interrupt resources: ") ? "present (wrong)" : "absent");
+
+  KmdDevRemove(Dev);
+  KmdCaseEnd();
+}
+
+// 引擎描述拆进各单元文件之后：十四个引擎的电源单元与拆分前 vdec.c 的 vidEngDesc 逐项相同（金样按拆分前
+//   的表抄下）；越界的引擎号返回 RKG_VID_UNIT_COUNT。描述对象缺一个或接错单元时这里逐项报出
+static VOID TestVidEngDescPwrUnits(VOID)
+{
+  static const ULONG kPwrUnit[RKG_VID_ENGINE_COUNT] = {
+    [RKG_VID_ENGINE_VDEC0] = RKG_VID_UNIT_VDEC0,     [RKG_VID_ENGINE_AV1] = RKG_VID_UNIT_AV1,
+    [RKG_VID_ENGINE_VENC0] = RKG_VID_UNIT_VENC0,     [RKG_VID_ENGINE_VDEC1] = RKG_VID_UNIT_VDEC1,
+    [RKG_VID_ENGINE_VENC1] = RKG_VID_UNIT_VENC1,     [RKG_VID_ENGINE_VDPU121] = RKG_VID_UNIT_VDPU121,
+    [RKG_VID_ENGINE_JPEGD] = RKG_VID_UNIT_JPEGD,     [RKG_VID_ENGINE_JPEGE0] = RKG_VID_UNIT_JPEGE0,
+    [RKG_VID_ENGINE_JPEGE1] = RKG_VID_UNIT_JPEGE1,   [RKG_VID_ENGINE_JPEGE2] = RKG_VID_UNIT_JPEGE2,
+    [RKG_VID_ENGINE_JPEGE3] = RKG_VID_UNIT_JPEGE3,   [RKG_VID_ENGINE_RGA3_0] = RKG_VID_UNIT_RGA3_0,
+    [RKG_VID_ENGINE_RGA3_1] = RKG_VID_UNIT_RGA3_1,   [RKG_VID_ENGINE_IEP2] = RKG_VID_UNIT_IEP2,
+  };
+  ULONG bad = 0u, firstBad = MAXULONG, got = 0u;
+  ULONG over;
+
+  KmdCaseBegin("engine descriptors after the split: power units of all 14 engines unchanged");
+  for (ULONG e = 0; e < (ULONG)RKG_VID_ENGINE_COUNT; e++) {
+    ULONG u = RkgVidUnitOfEngine(e);
+    if (u != kPwrUnit[e]) {
+      if (firstBad == MAXULONG) {
+        firstBad = e;
+        got = u;
+      }
+      bad++;
+    }
+  }
+  over = RkgVidUnitOfEngine((ULONG)RKG_VID_ENGINE_COUNT);
+  KCHECK(bad == 0u && over == (ULONG)RKG_VID_UNIT_COUNT,
+    "RkgVidUnitOfEngine: %lu of %u engines differ from the pre-split table (first engine %lu -> unit %lu, want %lu); "
+    "engine %u -> %lu (want RKG_VID_UNIT_COUNT %u)", bad, (UINT)RKG_VID_ENGINE_COUNT, firstBad, got,
+    (firstBad < (ULONG)RKG_VID_ENGINE_COUNT) ? kPwrUnit[firstBad] : 0ul, (UINT)RKG_VID_ENGINE_COUNT, over,
+    (UINT)RKG_VID_UNIT_COUNT);
   KmdCaseEnd();
 }
 
@@ -3138,40 +4000,40 @@ static VOID TestVdecHelpersAndDpc(VOID)
     RkgVidEngSys(11u) ? RkgVidEngSys(11u)->Kind : "(null)",
     RkgVidEngSys(11u) ? RkgVidEngSys(11u)->StatusUnit : 9u);
 
-  Dev->Vid.Eng[0].VidResetAsk = 1;
-  Dev->Vid.Eng[1].VidResetAsk = 0;
+  Dev->Vid->Eng[0].VidResetAsk = 1;
+  Dev->Vid->Eng[1].VidResetAsk = 0;
   BOOLEAN r1 = RkgVidResettingOf(Dev, 0u);
   BOOLEAN r0 = RkgVidResettingOf(Dev, 1u);
   BOOLEAN rx = RkgVidResettingOf(Dev, (ULONG)RKG_VID_ENGINE_COUNT);
-  Dev->Vid.Eng[0].VidResetAsk = 0;
+  Dev->Vid->Eng[0].VidResetAsk = 0;
   KCHECK(r1 != FALSE && r0 == FALSE && rx == FALSE,
     "RkgVidResettingOf: ask=1 -> %u (want 1), ask=0 -> %u (want 0), out-of-range -> %u (want 0)",
     (UINT)r1, (UINT)r0, (UINT)rx);
 
   for (ULONG e = 0; e < (ULONG)RKG_VID_ENGINE_COUNT; e++) {
-    Dev->Vid.Eng[e].VidInflightMax = (LONG)(e + 5u);
-    Dev->Vid.Eng[e].RcbReplaced = (LONG)(e + 7u);
-    Dev->Vid.Eng[e].RcbReadback = 1;
+    Dev->Vid->Eng[e].VidInflightMax = (LONG)(e + 5u);
+    Dev->Vid->Eng[e].RcbReplaced = (LONG)(e + 7u);
+    Dev->Vid->Eng[e].RcbReadback = 1;
   }
   for (ULONG n = 0; n < (ULONG)RKG_VID_NODE_COUNT_MAX; n++) {
-    Dev->Vid.McNode[n].Cnt.NodeInflightMax = 5u;
-    Dev->Vid.McNode[n].Cnt.PairStart = 6u;
-    Dev->Vid.McNode[n].Cnt.OrderHeld = 7u;
-    Dev->Vid.McNode[n].Cnt.OrderHeldMax = 8u;
-    Dev->Vid.McNode[n].Ask = 1;
-    Dev->Vid.McNode[n].AskFence = 9;
-    Dev->Vid.McNode[n].DbgShown = 10;
+    Dev->Vid->McNode[n].Cnt.NodeInflightMax = 5u;
+    Dev->Vid->McNode[n].Cnt.PairStart = 6u;
+    Dev->Vid->McNode[n].Cnt.OrderHeld = 7u;
+    Dev->Vid->McNode[n].Cnt.OrderHeldMax = 8u;
+    Dev->Vid->McNode[n].Ask = 1;
+    Dev->Vid->McNode[n].AskFence = 9;
+    Dev->Vid->McNode[n].DbgShown = 10;
   }
   RkgVidInflightReset(Dev);
   ULONG dirty = 0u;
   for (ULONG e = 0; e < (ULONG)RKG_VID_ENGINE_COUNT; e++) {
-    if (Dev->Vid.Eng[e].VidInflightMax != 0 || Dev->Vid.Eng[e].RcbReplaced != 0 ||
-        Dev->Vid.Eng[e].RcbReadback != 0) dirty++;
+    if (Dev->Vid->Eng[e].VidInflightMax != 0 || Dev->Vid->Eng[e].RcbReplaced != 0 ||
+        Dev->Vid->Eng[e].RcbReadback != 0) dirty++;
   }
   for (ULONG n = 0; n < (ULONG)RKG_VID_NODE_COUNT_MAX; n++) {
-    if (Dev->Vid.McNode[n].Cnt.NodeInflightMax != 0u || Dev->Vid.McNode[n].Cnt.PairStart != 0u ||
-        Dev->Vid.McNode[n].Cnt.OrderHeld != 0u || Dev->Vid.McNode[n].Cnt.OrderHeldMax != 0u ||
-        Dev->Vid.McNode[n].Ask != 0 || Dev->Vid.McNode[n].AskFence != 0 || Dev->Vid.McNode[n].DbgShown != 0)
+    if (Dev->Vid->McNode[n].Cnt.NodeInflightMax != 0u || Dev->Vid->McNode[n].Cnt.PairStart != 0u ||
+        Dev->Vid->McNode[n].Cnt.OrderHeld != 0u || Dev->Vid->McNode[n].Cnt.OrderHeldMax != 0u ||
+        Dev->Vid->McNode[n].Ask != 0 || Dev->Vid->McNode[n].AskFence != 0 || Dev->Vid->McNode[n].DbgShown != 0)
       dirty++;
   }
   KCHECK(dirty == 0u, "RkgVidInflightReset clears engine inflight/Rcb and node counters: %lu dirty field group(s)",
@@ -3193,7 +4055,7 @@ static VOID TestVdecHelpersAndDpc(VOID)
   cc2.NodeOrdinal = RKG_VID_NODE_DECODE;
   cc2.pPrivateDriverData = &cpriv;
   cc2.PrivateDriverDataSize = sizeof cpriv;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Running = TRUE;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Running = TRUE;
   markQ = KmdLogMark();
   stc2 = NT_SUCCESS(std2) ? RkgDxgkCreateContext(cd2.hDevice, &cc2) : std2;
   hCtx2 = cc2.hContext;
@@ -3210,17 +4072,17 @@ static VOID TestVdecHelpersAndDpc(VOID)
   PRKG_PROCESS P2 = NT_SUCCESS(stp) ? RkgProcessFromHandle(cp2.hKmdProcess) : NULL;
   ULONG64 savedShad = (P2 != NULL) ? P2->VidShadPa : 0ull;
   if (P2 != NULL) P2->VidShadPa = 0ull;
-  baseRef = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR];
+  baseRef = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR];
   mark = KmdLogMark();
   st1 = VidSubmit(&R, hCtx2, &k_vidFrameBoard, 100u);
   st2 = VidSubmit(&R, hCtx2, &k_vidFrameBoard, 101u);
   if (P2 != NULL) P2->VidShadPa = savedShad;
   KCHECK(NT_SUCCESS(st1) && NT_SUCCESS(st2) &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR] == baseRef + 2 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR] == baseRef + 2 &&
     KmdLogCount(mark, "not started:") == 1 && KmdLogFind(mark, "not started:") != NULL,
     "vidJobClaimBit: two no-directory refusals on a fresh VM count 2 and log once: st 0x%08lx/0x%08lx refused %ld "
     "(want %ld), log lines %ld", st1, st2,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR], baseRef + 2,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidRefused[RKG_VID_JOB_GO_NODIR], baseRef + 2,
     KmdLogCount(mark, "not started:"));
 
   RtlZeroMemory(&bad, sizeof bad);
@@ -3228,7 +4090,7 @@ static VOID TestVdecHelpersAndDpc(VOID)
   bad.Table.Version = RKG_VID_SUB_PRIV_VERSION;
   bad.Table.Unit = RKG_VID_SUB_UNIT_VDPU381;
   bad.Table.Count = 1u;
-  baseRej = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC];
+  baseRej = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC];
   mark = KmdLogMark();
   RtlZeroMemory(&a, sizeof a);
   a.hContext = hCtx2;
@@ -3242,18 +4104,18 @@ static VOID TestVdecHelpersAndDpc(VOID)
   a.SubmissionFenceId = 201u;
   stBad2 = RkgDxgkSubmitCommandVirtual(Dev, &a);
   KCHECK(NT_SUCCESS(stBad1) && NT_SUCCESS(stBad2) &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC] == baseRej + 2 &&
+    Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC] == baseRej + 2 &&
     KmdLogCount(mark, "deadbeef != 'WKGR'") == 1 && KmdLogFind(mark, "deadbeef != 'WKGR'") != NULL,
     "vidJobClaimField: two bad-magic refusals count 2 and log once: st 0x%08lx/0x%08lx rejected %ld (want %ld), "
-    "full line count %ld", stBad1, stBad2, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC],
+    "full line count %ld", stBad1, stBad2, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0].VidReject[RKG_VID_REJ_MAGIC],
     baseRej + 2, KmdLogCount(mark, "deadbeef != 'WKGR'"));
   if (hCtx2 != NULL) (VOID)RkgDxgkDestroyContext(hCtx2);
   if (cd2.hDevice != NULL) (VOID)RkgDxgkDestroyDevice(cd2.hDevice);
   if (NT_SUCCESS(stp)) (VOID)RkgDxgkDestroyProcess(Dev, cp2.hKmdProcess);
 
   // RkgVidJobsLog prints the vdec0 summary with all counters.
-  RKG_VID_JOB_ENG *E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  Dev->Vid.NodeCount = 3;
+  RKG_VID_JOB_ENG *E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  Dev->Vid->NodeCount = 3;
   E0->VidSubmit = 11; E0->VidSubmitOk = 10; E0->VidJobStart = 9; E0->VidJobDone = 8; E0->VidJobFail = 2;
   E0->VidTimeout = 1; E0->VidQueueDepth = 4; E0->VidPreemptDone = 5; E0->VidLastStatus = 0xABCD;
   for (ULONG i = 0; i < RKG_VID_REJ_TOTAL; i++) E0->VidReject[i] = (i == 0) ? 10 : ((i == 1) ? 5 : 0);
@@ -3266,55 +4128,55 @@ static VOID TestVdecHelpersAndDpc(VOID)
     KmdLogFind(mark, "vdec: jobs:") ? KmdLogFind(mark, "vdec: jobs:") : "(missing)");
   // The context creation above reset the engine counters/log state; DPC tests use dedicated pending fields.
   for (ULONG e = 0; e < (ULONG)RKG_VID_ENGINE_COUNT; e++) {
-    Dev->Vid.Eng[e].VidJobTakeVdec0 = 0;
-    Dev->Vid.Eng[e].VidJobTakeMmu[0] = 0;
+    Dev->Vid->Eng[e].VidJobTakeVdec0 = 0;
+    Dev->Vid->Eng[e].VidJobTakeMmu[0] = 0;
   }
-  Dev->Vid.IrqPendVdec1 = 1;
-  dpc0 = (LONG)Dev->Vid.IrqVdec1DpcCount;
+  Dev->Vid->IrqPendVdec1 = 1;
+  dpc0 = (LONG)Dev->Vid->IrqVdec1DpcCount;
   RkgVidJobDpc(Dev);
-  KCHECK(Dev->Vid.IrqPendVdec1 == 0 && (LONG)Dev->Vid.IrqVdec1DpcCount == dpc0 + 1,
+  KCHECK(Dev->Vid->IrqPendVdec1 == 0 && (LONG)Dev->Vid->IrqVdec1DpcCount == dpc0 + 1,
     "vidVdec1JobDpc takes IrqPendVdec1: pending %ld (want 0), DpcCount %ld (want %ld)",
-    Dev->Vid.IrqPendVdec1, (LONG)Dev->Vid.IrqVdec1DpcCount, dpc0 + 1);
+    Dev->Vid->IrqPendVdec1, (LONG)Dev->Vid->IrqVdec1DpcCount, dpc0 + 1);
 
-  Dev->Vid.IrqPendV121 = 4;
+  Dev->Vid->IrqPendV121 = 4;
   RkgVidJobDpc(Dev);
-  KCHECK(Dev->Vid.IrqPendV121 == 0 && (Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidJobTakeVdec0 & 4) != 0,
+  KCHECK(Dev->Vid->IrqPendV121 == 0 && (Dev->Vid->Eng[RKG_VID_ENGINE_VDPU121].VidJobTakeVdec0 & 4) != 0,
     "vidV121JobDpc takes IrqPendV121 and hands it to engine 5: pending %ld, take 0x%lx",
-    Dev->Vid.IrqPendV121, (ULONG)Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidJobTakeVdec0);
+    Dev->Vid->IrqPendV121, (ULONG)Dev->Vid->Eng[RKG_VID_ENGINE_VDPU121].VidJobTakeVdec0);
 
-  Dev->Vid.IrqPendJpgd = 8;
+  Dev->Vid->IrqPendJpgd = 8;
   RkgVidJobDpc(Dev);
-  KCHECK(Dev->Vid.IrqPendJpgd == 0 && (Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidJobTakeVdec0 & 8) != 0,
+  KCHECK(Dev->Vid->IrqPendJpgd == 0 && (Dev->Vid->Eng[RKG_VID_ENGINE_JPEGD].VidJobTakeVdec0 & 8) != 0,
     "vidJpgdJobDpc takes IrqPendJpgd and hands it to engine 6: pending %ld, take 0x%lx",
-    Dev->Vid.IrqPendJpgd, (ULONG)Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidJobTakeVdec0);
+    Dev->Vid->IrqPendJpgd, (ULONG)Dev->Vid->Eng[RKG_VID_ENGINE_JPEGD].VidJobTakeVdec0);
 
   for (ULONG c = 0; c < (ULONG)RKG_VID_JPEGE_CORES; c++) {
-    Dev->Vid.IrqPendJpege[c] = (LONG)(1u << (c + 1u));
-    Dev->Vid.IrqPendJpegeMmu[c] = (LONG)(1u << (c + 4u));
+    Dev->Vid->IrqPendJpege[c] = (LONG)(1u << (c + 1u));
+    Dev->Vid->IrqPendJpegeMmu[c] = (LONG)(1u << (c + 4u));
   }
   RkgVidJobDpc(Dev);
   pend = 0u;
   for (ULONG c = 0; c < (ULONG)RKG_VID_JPEGE_CORES; c++) {
-    RKG_VID_JOB_ENG *Ej = &Dev->Vid.Eng[RKG_VID_ENGINE_JPEGE0 + c];
-    if (Dev->Vid.IrqPendJpege[c] != 0 || Dev->Vid.IrqPendJpegeMmu[c] != 0 ||
+    RKG_VID_JOB_ENG *Ej = &Dev->Vid->Eng[RKG_VID_ENGINE_JPEGE0 + c];
+    if (Dev->Vid->IrqPendJpege[c] != 0 || Dev->Vid->IrqPendJpegeMmu[c] != 0 ||
         (Ej->VidJobTakeVdec0 & (LONG)(1u << (c + 1u))) == 0 ||
         (Ej->VidJobTakeMmu[0] & (LONG)(1u << (c + 4u))) == 0) pend++;
   }
   KCHECK(pend == 0u, "vidJpegeJobDpc/vidJpegeCoreJobDpc take all 4 cores: %lu bad core(s)", pend);
 
-  Dev->Vid.IrqPendRga3[0] = 1; Dev->Vid.IrqPendRga3[1] = 2;
-  Dev->Vid.IrqPendRga3Mmu[0] = 4; Dev->Vid.IrqPendRga3Mmu[1] = 8;
+  Dev->Vid->IrqPendRga3[0] = 1; Dev->Vid->IrqPendRga3[1] = 2;
+  Dev->Vid->IrqPendRga3Mmu[0] = 4; Dev->Vid->IrqPendRga3Mmu[1] = 8;
   RkgVidJobDpc(Dev);
-  KCHECK(Dev->Vid.IrqPendRga3[0] == 0 && Dev->Vid.IrqPendRga3[1] == 0 &&
-    Dev->Vid.IrqPendRga3Mmu[0] == 0 && Dev->Vid.IrqPendRga3Mmu[1] == 0,
+  KCHECK(Dev->Vid->IrqPendRga3[0] == 0 && Dev->Vid->IrqPendRga3[1] == 0 &&
+    Dev->Vid->IrqPendRga3Mmu[0] == 0 && Dev->Vid->IrqPendRga3Mmu[1] == 0,
     "vidRga3JobDpc/vidRga3CoreJobDpc take both cores: pend %ld/%ld mmu %ld/%ld",
-    Dev->Vid.IrqPendRga3[0], Dev->Vid.IrqPendRga3[1], Dev->Vid.IrqPendRga3Mmu[0], Dev->Vid.IrqPendRga3Mmu[1]);
+    Dev->Vid->IrqPendRga3[0], Dev->Vid->IrqPendRga3[1], Dev->Vid->IrqPendRga3Mmu[0], Dev->Vid->IrqPendRga3Mmu[1]);
 
-  Dev->Vid.IrqPendIep2 = 0x10; Dev->Vid.IrqPendIep2Mmu = 0x20;
+  Dev->Vid->IrqPendIep2 = 0x10; Dev->Vid->IrqPendIep2Mmu = 0x20;
   RkgVidJobDpc(Dev);
-  KCHECK(Dev->Vid.IrqPendIep2 == 0 && Dev->Vid.IrqPendIep2Mmu == 0,
+  KCHECK(Dev->Vid->IrqPendIep2 == 0 && Dev->Vid->IrqPendIep2Mmu == 0,
     "vidIep2JobDpc takes both pending fields: pend %ld mmu %ld",
-    Dev->Vid.IrqPendIep2, Dev->Vid.IrqPendIep2Mmu);
+    Dev->Vid->IrqPendIep2, Dev->Vid->IrqPendIep2Mmu);
   RkgVidRstDone(Dev, (ULONG)RKG_VID_ENGINE_VDEC1);   // the second engine work item was allocated by vidRstPrepare
   VidRigDown(&R);
   KmdCaseEnd();
@@ -3342,7 +4204,7 @@ static VOID TestVdecLogsTmoClampDecErr(VOID)
   Dev = R.Dev;
   VidT5SingleDecodeNode(&R);
   (VOID)VidT5AddVdec0Win(Dev);
-  E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   kshim_mmio_poke32(Pa + RkgVidMmuBase[0] + RKG_VID_MMU_STATUS, 0x00001111u);
   kshim_mmio_poke32(Pa + RkgVidMmuBase[0] + RKG_VID_MMU_INT_RAWSTAT, 0x00002222u);
   kshim_mmio_poke32(Pa + RkgVidMmuBase[0] + RKG_VID_MMU_INT_MASK, 0x00003333u);
@@ -3381,7 +4243,7 @@ static VOID TestVdecLogsTmoClampDecErr(VOID)
     KmdLogFind(mark, "page directory switched: dte 0x") ? "present" : "missing");
 
   mark = KmdLogMark();
-  InterlockedExchange(&Dev->Vid.IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   KCHECK(E->VidJobDone == 1 && E->VidJobBusy == 0 && E->VidRstT0 == 0ull &&
     KmdLogFind(mark, "decoder 0x384-0x39C = 11111111 22222222 33333333 44444444 55555555 66666666 77777777") != NULL,
@@ -3407,7 +4269,7 @@ static VOID TestVdecJobElapsed(VOID)
   VidT5SingleDecodeNode(&R);
   (VOID)VidT5AddVdec0Win(Dev);
   hCtx = VidCtxCreate(&R);
-  E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   before = RkgVidJobElapsedMsOf(Dev, (ULONG)RKG_VID_ENGINE_VDEC0);
   st = VidSubmit(&R, hCtx, &k_vidFrameBoard, 61u);
   KCHECK(NT_SUCCESS(st) && E->VidJobBusy == 1, "job started for elapsed test: st 0x%08lx busy %ld", st, E->VidJobBusy);
@@ -3417,7 +4279,7 @@ static VOID TestVdecJobElapsed(VOID)
   KCHECK(before == 0u && after >= 200u && after <= 300u && outRange == 0u,
     "RkgVidJobElapsedMsOf: before %u (want 0), after 250 ms %u (want 200..300), out-of-range %u (want 0)",
     before, after, outRange);
-  InterlockedExchange(&Dev->Vid.IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   KCHECK(RkgVidJobElapsedMsOf(Dev, (ULONG)RKG_VID_ENGINE_VDEC0) == 0u && E->VidJobBusy == 0,
     "RkgVidJobElapsedMsOf returns 0 after completion: %u, busy %ld",
@@ -3439,7 +4301,7 @@ static VOID TestVdecRstPrepare(VOID)
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
   hCtx = VidCtxCreate(&R);
-  E1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
+  E1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
   E1->VidJobBlocked = 2;
   E1->VidResetAsk = 1;
   mark = KmdLogMark();
@@ -3487,15 +4349,15 @@ static volatile UCHAR *VidT8AddWin(PGPU_DEVICE Dev, BOOLEAN Vdec1)
     Vdec1 ? RKG_VID_WIN_VDEC1_PHYS : RKG_VID_WIN_VDEC0_PHYS,
     Vdec1 ? RKG_VID_WIN_VDEC1_LEN : RKG_VID_WIN_VDEC0_LEN, NULL, VidT8WinWr, NULL);
   if (Vdec1) {
-    Dev->Vid.Vdec1 = Win;
-    Dev->Vid.Vdec1Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC1_PHYS;
-    Dev->Vid.Vdec1Len = RKG_VID_WIN_VDEC1_LEN;
-    Dev->Vid.HaveVdec1 = TRUE;
+    Dev->Vid->Vdec1 = Win;
+    Dev->Vid->Vdec1Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC1_PHYS;
+    Dev->Vid->Vdec1Len = RKG_VID_WIN_VDEC1_LEN;
+    Dev->Vid->HaveVdec1 = TRUE;
   } else {
-    Dev->Vid.Vdec0 = Win;
-    Dev->Vid.Vdec0Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC0_PHYS;
-    Dev->Vid.Vdec0Len = RKG_VID_WIN_VDEC0_LEN;
-    Dev->Vid.HaveWindow = TRUE;
+    Dev->Vid->Vdec0 = Win;
+    Dev->Vid->Vdec0Phys.QuadPart = (LONGLONG)RKG_VID_WIN_VDEC0_PHYS;
+    Dev->Vid->Vdec0Len = RKG_VID_WIN_VDEC0_LEN;
+    Dev->Vid->HaveWindow = TRUE;
   }
   return Win;
 }
@@ -3514,9 +4376,9 @@ static VOID TestVdecMultiHeldAndOrderFallback(VOID)
   KmdCaseBegin("vdec multicore: dispatch log, PairStart, held order stats, OrderFindCtx fallback");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  E1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
-  M = &Dev->Vid.McNode[RKG_VID_NODE_DECODE];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  E1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
+  M = &Dev->Vid->McNode[RKG_VID_NODE_DECODE];
   volatile UCHAR *w0 = VidT8AddWin(Dev, FALSE);
   volatile UCHAR *w1 = VidT8AddWin(Dev, TRUE);
   HANDLE h1 = VidCtxCreate(&R);
@@ -3537,7 +4399,7 @@ static VOID TestVdecMultiHeldAndOrderFallback(VOID)
     KmdLogFind(mark, "node 1 dispatch 1:") ? "present" : "missing",
     KmdLogFind(mark, "node 1 dispatch 2:") ? "present" : "missing");
 
-  InterlockedExchange(&Dev->Vid.IrqPendVdec1, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec1, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   KCHECK(E1->VidJobDone == 1 && E1->VidJobBusy == 0 && M->Count == 2 &&
     M->Cnt.OrderHeld >= 1u && M->Cnt.OrderHeldMax >= 1u,
@@ -3557,7 +4419,7 @@ static VOID TestVdecMultiHeldAndOrderFallback(VOID)
   LONG pfRep0 = E1->VidPfReported;
   UINT gotPf = 0u, gotPfFence = 0u, gotPfNode = 99u;
   n0 = KmdNotifyCount();
-  InterlockedExchange(&Dev->Vid.IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   n1 = KmdNotifyCount();
   for (ULONG i = n0; i < n1; i++) {
@@ -3617,9 +4479,9 @@ static VOID TestVdecMultiPreemptTakeAndHeld(VOID)
   KmdCaseBegin("vdec multicore preemption: queues taken, interval noted, dropped jobs reported");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  E1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
-  M = &Dev->Vid.McNode[RKG_VID_NODE_DECODE];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  E1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
+  M = &Dev->Vid->McNode[RKG_VID_NODE_DECODE];
   VidNodeToF1(&R);
   h1 = VidCtxCreate(&R);
   h2 = VidCtxCreate(&R);
@@ -3655,16 +4517,16 @@ static VOID TestVdecMultiPreemptTakeAndHeld(VOID)
   KmdCaseBegin("vdec multicore preemption: held result taken with queued head");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  E1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
-  M = &Dev->Vid.McNode[RKG_VID_NODE_DECODE];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  E1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
+  M = &Dev->Vid->McNode[RKG_VID_NODE_DECODE];
   (VOID)VidT8AddWin(Dev, FALSE);
   (VOID)VidT8AddWin(Dev, TRUE);
   h1 = VidCtxCreate(&R);
   h2 = VidCtxCreate(&R);
   st[0] = VidSubmit(&R, h1, &k_vidFrameBoard, 80u);
   st[1] = VidSubmit(&R, h2, &k_vidFrameBoard, 81u);
-  InterlockedExchange(&Dev->Vid.IrqPendVdec1, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec1, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   busy0 = E0->VidJobBusy;
   InterlockedExchange(&E0->VidJobBusy, 0);          // both engines now look idle: head queued + second result held
@@ -3708,13 +4570,13 @@ static VOID TestVdecResetPaths(VOID)
   KmdCaseBegin("vdec RkgVidRecoverEngine purges two-engine node queues");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   hCtx = VidCtxCreate(&R);
   VidNodeToF1(&R);
   st = VidSubmit(&R, hCtx, &k_vidFrameBoard, 90u);
   NTSTATUS st2 = VidSubmit(&R, hCtx, &k_vidFrameBoard, 91u);
   LONG d0 = E0->VidQueueDepth;
-  LONG d1 = Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
+  LONG d1 = Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth;
   n0 = KmdNotifyCount();
   rec0 = E0->VidRecover;
   NTSTATUS stR = RkgVidRecoverEngine(Dev, (ULONG)RKG_VID_ENGINE_VDEC0, RKG_VID_RST_WHY_SYSTEM, &lastAborted);
@@ -3726,11 +4588,11 @@ static VOID TestVdecResetPaths(VOID)
         d->DmaCompleted.NodeOrdinal == RKG_VID_NODE_DECODE) got++;
   }
   KCHECK(NT_SUCCESS(st) && NT_SUCCESS(st2) && d0 + d1 == 2 && NT_SUCCESS(stR) &&
-    E0->VidQueueDepth == 0 && Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth == 0 &&
+    E0->VidQueueDepth == 0 && Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth == 0 &&
     got == 2u && lastAborted >= 90u && lastAborted <= 91u,
     "RkgVidRecoverEngine two-engine purge: st 0x%08lx/0x%08lx depth before %ld+%ld (want 2), result 0x%08lx depth "
     "after %ld/%ld (want 0), completions %u (want 2), lastAborted %lu (want 90..91)",
-    st, st2, d0, d1, stR, E0->VidQueueDepth, Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth, got, lastAborted);
+    st, st2, d0, d1, stR, E0->VidQueueDepth, Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1].VidQueueDepth, got, lastAborted);
   UNREFERENCED_PARAMETER(rec0);
   RkgVidRstDone(Dev, (ULONG)RKG_VID_ENGINE_VDEC1);
   VidRigDown(&R);
@@ -3741,7 +4603,7 @@ static VOID TestVdecResetPaths(VOID)
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
   VidT5SingleDecodeNode(&R);
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   hCtx = VidCtxCreate(&R);
   VidNodeToF1(&R);
   (VOID)VidSubmit(&R, hCtx, &k_vidFrameBoard, 92u);
@@ -3770,7 +4632,7 @@ static VOID TestVdecResetPaths(VOID)
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
   VidT5SingleDecodeNode(&R);
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   hCtx = VidCtxCreate(&R);
   VidNodeToF1(&R);
   (VOID)VidSubmit(&R, hCtx, &k_vidFrameBoard, 93u);
@@ -3796,7 +4658,7 @@ static VOID TestVdecResetPaths(VOID)
   Dev = R.Dev;
   VidT5SingleDecodeNode(&R);
   (VOID)VidT8AddWin(Dev, FALSE);
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   hCtx = VidCtxCreate(&R);
   E0->VidJobBlocked = 1;
   E0->VidResetAsk = 1;
@@ -3808,7 +4670,7 @@ static VOID TestVdecResetPaths(VOID)
     "RkgVidTdrRestart(FALSE) resumes: st 0x%08lx depth before %ld, blocked %ld (want 0), resetAsk %ld (want 0), "
     "start %ld (want 1), busy %ld (want 1)", st, dq, E0->VidJobBlocked, E0->VidResetAsk, E0->VidJobStart,
     E0->VidJobBusy);
-  InterlockedExchange(&Dev->Vid.IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
+  InterlockedExchange(&Dev->Vid->IrqPendVdec0, (LONG)RKG_VID_JOB_ST_DONE);
   RkgVidJobDpc(Dev);
   VidRigDown(&R);
   KmdCaseEnd();
@@ -3817,7 +4679,7 @@ static VOID TestVdecResetPaths(VOID)
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
   VidT5SingleDecodeNode(&R);
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   hCtx = VidCtxCreate(&R);
   E0->VidResetAsk = 1;
   st = VidSubmit(&R, hCtx, &k_vidFrameBoard, 95u);
@@ -3831,10 +4693,10 @@ static VOID TestVdecResetPaths(VOID)
     if (d != NULL && d->InterruptType == DXGK_INTERRUPT_DMA_COMPLETED &&
         d->DmaCompleted.SubmissionFenceId == 95u) got++;
   }
-  KCHECK(NT_SUCCESS(st) && Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN &&
+  KCHECK(NT_SUCCESS(st) && Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN &&
     E0->VidJobBlocked == 1 && E0->VidRecoverFail == rec0 + 1 && E0->VidQueueDepth == 0 && got == 1u,
     "RkgVidTdrRestart(TRUE): state %lu (want broken %u), blocked %ld (want 1), recoverFail %ld (want %ld), depth %ld "
-    "(want 0), fence95 completions %u (want 1)", Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State, (ULONG)RKG_VID_ST_BROKEN,
+    "(want 0), fence95 completions %u (want 1)", Dev->Vid->Unit[RKG_VID_UNIT_VDEC0].State, (ULONG)RKG_VID_ST_BROKEN,
     E0->VidJobBlocked, E0->VidRecoverFail, rec0 + 1, E0->VidQueueDepth, got);
   VidRigDown(&R);
   KmdCaseEnd();
@@ -3857,9 +4719,9 @@ static VOID TestVdecVencResultPut(VOID)
   KmdCaseBegin("vdec vidEngVencResultPut/vidEngVencSnapOf writes encode result ring");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC0].State = RKG_VID_ST_OK;
-  Dev->Vid.Unit[RKG_VID_UNIT_VENC1].Enable = 0u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].Enable = 1u;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC0].State = RKG_VID_ST_OK;
+  Dev->Vid->Unit[RKG_VID_UNIT_VENC1].Enable = 0u;
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_VENC0, TRUE);
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidNodesSet(Dev);
@@ -3897,11 +4759,11 @@ static VOID TestVdecVencResultPut(VOID)
   KCHECK(encNode != RKG_VID_NODE_3D && NT_SUCCESS(stCtx) && hEncCtx != NULL && NT_SUCCESS(stSub) &&
     found == 1u && Out.UserSeq == seq && Out.Fence == 210u && Out.Verdict == RKG_VID_JOB_DONE &&
     Out.ReadOk == 0u && Out.Size == (uint32_t)sizeof(Out) && Out.Version == RKGPU_VIDEO_ENC_RESULT_VERSION &&
-    Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidJobDone == 1,
+    Dev->Vid->Eng[RKG_VID_ENGINE_VENC0].VidJobDone == 1,
     "encode result ring after noexec job: encNode %u stCtx 0x%08lx stSub 0x%08lx found %u seq 0x%llx fence %u "
     "verdict %u readOk %u size %u version %u done %ld", encNode, stCtx, stSub, found,
     (unsigned long long)Out.UserSeq, Out.Fence, Out.Verdict, Out.ReadOk, Out.Size, Out.Version,
-    Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidJobDone);
+    Dev->Vid->Eng[RKG_VID_ENGINE_VENC0].VidJobDone);
   RkgVidRstDone(Dev, (ULONG)RKG_VID_ENGINE_VDEC1);
   VidRigDown(&R);
   KmdCaseEnd();
@@ -3924,7 +4786,7 @@ static VOID TestVdecPreemptGate(VOID)
   VidT5SingleDecodeNode(&R);
   (VOID)VidT8AddWin(Dev, FALSE);
   hCtx = VidCtxCreate(&R);
-  E = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
+  E = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
   InterlockedExchange(&E->VidPreemptFence, 88);
   InterlockedExchange(&E->VidPreemptAsk, 1);
   done0 = E->VidPreemptDone;
@@ -3951,10 +4813,35 @@ static VOID TestVdecPreemptGate(VOID)
 
 static volatile LONG g_VidRtpmCbCount;
 static volatile LONG g_VidRtpmCbComp;
+static PGPU_DEVICE   g_VidRtpmCbDev;     // 完成回调里核持锁的设备（NULL = 不核）
+
+// "放锁之后才回调"：完成回调运行时当前线程不得持有任何一把驱动锁（hub 的去重锁、CtlLock、视频与组件 0 的运行时电源
+//   自旋锁）。持有时写出是哪一把
+static VOID VidRtpmCbNoLockHeld(UINT ComponentIndex)
+{
+  PGPU_DEVICE Dev = g_VidRtpmCbDev;
+  PCSTR       Held = NULL;
+
+  if (Dev == NULL) {
+    return;
+  }
+  if (kshim_lock_held_by_current(&Dev->RtpmHub.Lock)) {
+    Held = "RtpmHub.Lock";
+  } else if (kshim_lock_held_by_current(&Dev->CtlLock)) {
+    Held = "CtlLock";
+  } else if (kshim_lock_held_by_current(&Dev->Vid->RtpmLock)) {
+    Held = "Vid.RtpmLock";
+  } else if (kshim_lock_held_by_current(&Dev->GpuRtpmK.Lock)) {
+    Held = "GpuRtpmK.Lock";
+  }
+  KCHECK(Held == NULL, "video completion callback for component %u runs with no driver lock held: %s held",
+         ComponentIndex, (Held != NULL) ? Held : "none");
+}
 
 static VOID APIENTRY CALLBACK VidRtpmStopCb(IN_CONST_HANDLE hAdapter, UINT ComponentIndex)
 {
   UNREFERENCED_PARAMETER(hAdapter);
+  VidRtpmCbNoLockHeld(ComponentIndex);
   InterlockedIncrement(&g_VidRtpmCbCount);
   InterlockedExchange(&g_VidRtpmCbComp, (LONG)ComponentIndex);
 }
@@ -3963,7 +4850,7 @@ static VOID TestVideoRtpmHelpers(VOID)
 {
   VID_RIG R;
   PGPU_DEVICE Dev;
-  RKG_VID_RTPM *Rp;
+  RKG_RTPM_TAB *Rp;
   RKG_VID_RTPM_SNAP Snap;
   RKG_VID_JOB_ENG *E0, *E1;
   HANDLE savedDevHandle;
@@ -3977,25 +4864,26 @@ static VOID TestVideoRtpmHelpers(VOID)
   KmdCaseBegin("video_rtpm: quiet, stop complete, state fill, order, release, idle timers/cancel, refuse");
   VidRigUp(&R, &g_VidDrv);
   Dev = R.Dev;
-  Rp = &Dev->Vid.Rtpm;
+  g_VidRtpmCbDev = Dev;
+  Rp = &Dev->RtpmHub.Tab;
   K = R.Comp;
-  E0 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0];
-  E1 = &Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1];
+  E0 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC0];
+  E1 = &Dev->Vid->Eng[RKG_VID_ENGINE_VDEC1];
   RkgVidJobInit(Dev);
 
   // 1) RkgVidSeqQuiet：只有"切换中且静默"为 1
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 0);
-  InterlockedExchange(&Dev->Vid.RtpmQuiet, 0);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 0);
+  InterlockedExchange(&Dev->Vid->RtpmQuiet, 0);
   BOOLEAN q00 = RkgVidSeqQuiet(Dev) != 0u;
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 1);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 1);
   BOOLEAN q10 = RkgVidSeqQuiet(Dev) != 0u;
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 0);
-  InterlockedExchange(&Dev->Vid.RtpmQuiet, 1);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 0);
+  InterlockedExchange(&Dev->Vid->RtpmQuiet, 1);
   BOOLEAN q01 = RkgVidSeqQuiet(Dev) != 0u;
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 1);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 1);
   BOOLEAN q11 = RkgVidSeqQuiet(Dev) != 0u;
-  InterlockedExchange(&Dev->Vid.RtpmSwitching, 0);
-  InterlockedExchange(&Dev->Vid.RtpmQuiet, 0);
+  InterlockedExchange(&Dev->Vid->RtpmSwitching, 0);
+  InterlockedExchange(&Dev->Vid->RtpmQuiet, 0);
   KCHECK(!q00 && !q10 && !q01 && q11,
     "RkgVidSeqQuiet truth table 00/10/01/11 -> %u/%u/%u/%u (want 0/0/0/1)",
     (UINT)q00, (UINT)q10, (UINT)q01, (UINT)q11);
@@ -4005,38 +4893,38 @@ static VOID TestVideoRtpmHelpers(VOID)
   savedComplete = Dev->Iface.DxgkCbCompleteFStateTransition;
   Dev->DxgkDeviceHandle = (HANDLE)(ULONG_PTR)0xBEEF;
   Dev->Iface.DxgkCbCompleteFStateTransition = VidRtpmStopCb;
-  Dev->Vid.RtpmPmState = 2;
-  InterlockedExchange(&Dev->Vid.RtpmSysPending[K], 1);
-  calls0 = Dev->Vid.RtpmStopCall;
-  skips0 = Dev->Vid.RtpmStopSkip;
+  Dev->RtpmHub.PmState = 2;
+  InterlockedExchange(&Dev->Vid->RtpmSysPending[K], 1);
+  calls0 = Dev->Vid->RtpmStopCall;
+  skips0 = Dev->Vid->RtpmStopSkip;
   InterlockedExchange(&g_VidRtpmCbCount, 0);
   InterlockedExchange(&g_VidRtpmCbComp, -1);
   mark = KmdLogMark();
   RkgVidRtpmStopComplete(Dev);
-  KCHECK(Dev->Vid.RtpmSysPending[K] == 0 && Dev->Vid.RtpmStopCall == calls0 + 1 &&
-    Dev->Vid.RtpmStopSkip == skips0 && g_VidRtpmCbCount == 1 && g_VidRtpmCbComp == (LONG)K &&
+  KCHECK(Dev->Vid->RtpmSysPending[K] == 0 && Dev->Vid->RtpmStopCall == calls0 + 1 &&
+    Dev->Vid->RtpmStopSkip == skips0 && g_VidRtpmCbCount == 1 && g_VidRtpmCbComp == (LONG)K &&
     KmdLogFind(mark, "completes the F state transition left pending at stop device (power management state 2)") != NULL,
     "stop complete PmState=2 calls once: pending %ld call %ld (want %ld) skip %ld (want %ld) cb %ld comp %ld (want %lu) log %s",
-    Dev->Vid.RtpmSysPending[K], Dev->Vid.RtpmStopCall, calls0 + 1L, Dev->Vid.RtpmStopSkip, skips0,
+    Dev->Vid->RtpmSysPending[K], Dev->Vid->RtpmStopCall, calls0 + 1L, Dev->Vid->RtpmStopSkip, skips0,
     g_VidRtpmCbCount, g_VidRtpmCbComp, K,
     KmdLogFind(mark, "completes the F state transition left pending at stop device") ? "present" : "missing");
-  Dev->Vid.RtpmPmState = 3;
-  InterlockedExchange(&Dev->Vid.RtpmSysPending[K], 1);
+  Dev->RtpmHub.PmState = 3;
+  InterlockedExchange(&Dev->Vid->RtpmSysPending[K], 1);
   mark = KmdLogMark();
   RkgVidRtpmStopComplete(Dev);
-  KCHECK(Dev->Vid.RtpmSysPending[K] == 0 && Dev->Vid.RtpmStopCall == calls0 + 1 &&
-    Dev->Vid.RtpmStopSkip == skips0 + 1 && g_VidRtpmCbCount == 1 &&
+  KCHECK(Dev->Vid->RtpmSysPending[K] == 0 && Dev->Vid->RtpmStopCall == calls0 + 1 &&
+    Dev->Vid->RtpmStopSkip == skips0 + 1 && g_VidRtpmCbCount == 1 &&
     KmdLogFind(mark, "drops the F state transition left pending at stop device: the power management state is 3 (stopped)") != NULL,
     "stop complete PmState=3 only drops: pending %ld call %ld (want %ld) skip %ld (want %ld) cb %ld (want 1) log %s",
-    Dev->Vid.RtpmSysPending[K], Dev->Vid.RtpmStopCall, calls0 + 1L, Dev->Vid.RtpmStopSkip, skips0 + 1L,
+    Dev->Vid->RtpmSysPending[K], Dev->Vid->RtpmStopCall, calls0 + 1L, Dev->Vid->RtpmStopSkip, skips0 + 1L,
     g_VidRtpmCbCount,
     KmdLogFind(mark, "drops the F state transition left pending at stop device") ? "present" : "missing");
-  Dev->Vid.RtpmPmState = 0;
+  Dev->RtpmHub.PmState = 0;
   Dev->DxgkDeviceHandle = savedDevHandle;
   Dev->Iface.DxgkCbCompleteFStateTransition = savedComplete;
 
   // 3) RkgVidRtpmStateFill：组件段按表拷贝，段 0 被 GpuRtpm 覆盖且 Refused 饱和
-  Dev->Vid.RtpmPmState = 2;
+  Dev->RtpmHub.PmState = 2;
   Rp->Comp[K].Cur = RKG_VID_RTPM_F1;
   Rp->Comp[K].ToF1 = 11u;
   Rp->Comp[K].ToF0 = 12u;
@@ -4085,15 +4973,15 @@ static VOID TestVideoRtpmHelpers(VOID)
   InterlockedExchange(&E1->RtpmHold, 0);
   InterlockedExchange(&E0->RtpmOff, 0);
   InterlockedExchange(&E1->RtpmOff, 0);
-  busyRef0 = Dev->Vid.RtpmBusyRefused;
+  busyRef0 = Dev->Vid->RtpmBusyRefused;
   mark = KmdLogMark();
   BOOLEAN downBusy = RkgVidRtpmNodeDown(Dev, K);
   KCHECK(downBusy == FALSE && Rp->Comp[K].Cur == RKG_VID_RTPM_F0 && Rp->Comp[K].Refused == 1u &&
-    Dev->Vid.RtpmBusyRefused == busyRef0 + 1 && E0->RtpmHold == 0 && E1->RtpmHold == 0 &&
+    Dev->Vid->RtpmBusyRefused == busyRef0 + 1 && E0->RtpmHold == 0 && E1->RtpmHold == 0 &&
     E0->RtpmOff == 0 && E1->RtpmOff == 0 &&
     KmdLogFind(mark, "refused (the node is busy): queue empty 1, job in flight 1, reset pending 0, waiting for the reset 0, adapter reset 0") != NULL,
     "busy NodeDown refuses and clears partial hold: down %u cur %u refused %u busyRef %ld (want %ld) hold %ld/%ld "
-    "off %ld/%ld log %s", (UINT)downBusy, Rp->Comp[K].Cur, Rp->Comp[K].Refused, Dev->Vid.RtpmBusyRefused,
+    "off %ld/%ld log %s", (UINT)downBusy, Rp->Comp[K].Cur, Rp->Comp[K].Refused, Dev->Vid->RtpmBusyRefused,
     busyRef0 + 1, E0->RtpmHold, E1->RtpmHold, E0->RtpmOff, E1->RtpmOff,
     KmdLogFind(mark, "refused (the node is busy)") ? "present" : "missing");
   mark2 = KmdLogMark();
@@ -4105,21 +4993,21 @@ static VOID TestVideoRtpmHelpers(VOID)
   // 5) vidRtpmOrderUp 经系统请求的决策：忙时判定看到 job in flight，在 Decide 阶段拒绝而不进 NodeDown
   Rp->Comp[K].Cur = RKG_VID_RTPM_F0;
   ref0 = Rp->Comp[K].Refused;
-  busyRef0 = Dev->Vid.RtpmBusyRefused;
-  InterlockedExchange(&Dev->Vid.RtpmSysPending[K], 1);
-  InterlockedExchange(&Dev->Vid.RtpmSysTarget[K], (LONG)RKG_VID_RTPM_F1);
+  busyRef0 = Dev->Vid->RtpmBusyRefused;
+  InterlockedExchange(&Dev->Vid->RtpmSysPending[K], 1);
+  InterlockedExchange(&Dev->Vid->RtpmSysTarget[K], (LONG)RKG_VID_RTPM_F1);
   mark = KmdLogMark();
   RkgVidRtpmKick(Dev);
   runs = (UINT)kshim_work_run_all();
   UNREFERENCED_PARAMETER(mark);
   KCHECK(runs >= 1u && Rp->Comp[K].Refused == ref0 + 1u && Rp->Comp[K].Cur == RKG_VID_RTPM_F0 &&
-    Dev->Vid.RtpmBusyRefused == busyRef0 && Dev->Vid.RtpmSysPending[K] == 0,
+    Dev->Vid->RtpmBusyRefused == busyRef0 && Dev->Vid->RtpmSysPending[K] == 0,
     "system F1 request with busy engine refused by Decide (OrderUp sees it): runs %u refused %u (want %u) cur %u "
     "busyRef %ld (want %ld) pending %ld", runs, Rp->Comp[K].Refused, ref0 + 1u, Rp->Comp[K].Cur,
-    Dev->Vid.RtpmBusyRefused, busyRef0, Dev->Vid.RtpmSysPending[K]);
+    Dev->Vid->RtpmBusyRefused, busyRef0, Dev->Vid->RtpmSysPending[K]);
   mark2 = KmdLogMark();
-  InterlockedExchange(&Dev->Vid.RtpmSysPending[K], 1);
-  InterlockedExchange(&Dev->Vid.RtpmSysTarget[K], (LONG)RKG_VID_RTPM_F1);
+  InterlockedExchange(&Dev->Vid->RtpmSysPending[K], 1);
+  InterlockedExchange(&Dev->Vid->RtpmSysTarget[K], (LONG)RKG_VID_RTPM_F1);
   RkgVidRtpmKick(Dev);
   (VOID)kshim_work_run_all();
   KCHECK(Rp->Comp[K].Refused == ref0 + 2u && KmdLogFind(mark2, "refused (the node is busy)") == NULL,
@@ -4129,15 +5017,15 @@ static VOID TestVideoRtpmHelpers(VOID)
 
   // 6) 空闲节点 NodeDown：置 hold 后走链，releaseNode 把两个引擎的 hold 清掉；logSwitch 写行并计数
   Rp->Comp[K].Cur = RKG_VID_RTPM_F0;
-  uint32_t sw0 = (uint32_t)Dev->Vid.RtpmSwitchCount;
+  uint32_t sw0 = (uint32_t)Dev->Vid->RtpmSwitchCount;
   mark = KmdLogMark();
   (VOID)RkgVidRtpmNodeDown(Dev, K);
   KCHECK(E0->RtpmHold == 0 && E1->RtpmHold == 0 &&
-    (uint32_t)Dev->Vid.RtpmSwitchCount == sw0 + 1u && Dev->Vid.RtpmSwitching == 0 &&
+    (uint32_t)Dev->Vid->RtpmSwitchCount == sw0 + 1u && Dev->Vid->RtpmSwitching == 0 &&
     KmdLogFind(mark, "video: rtpm: component 1 (node 1 VDPU381) F0 -> F1: ") != NULL &&
     KmdLogFind(mark, "(runtime power)") != NULL,
     "idle NodeDown releases both holds and logs the switch: hold %ld/%ld switchCount %lu (was %lu) switching %ld "
-    "line %s", E0->RtpmHold, E1->RtpmHold, Dev->Vid.RtpmSwitchCount, sw0, Dev->Vid.RtpmSwitching,
+    "line %s", E0->RtpmHold, E1->RtpmHold, Dev->Vid->RtpmSwitchCount, sw0, Dev->Vid->RtpmSwitching,
     KmdLogFind(mark, "video: rtpm: component 1 (node 1 VDPU381) F0 -> F1:") ? "present" : "missing");
 
   // 7) vidRtpmNodeQueue 经 IdleEdge：引擎忙时 IdleEdge 不布置空闲计时器，推进 100 ms 后没有 WantDown/工作项
@@ -4148,14 +5036,14 @@ static VOID TestVideoRtpmHelpers(VOID)
   RkgLockRelease(&Dev->CtlLock);
   // 先取消刚布置的计时器，再用 IdleEdge 单独观察新的布置
   RkgVidRtpmIdleCancel(Dev, RKG_VID_NODE_DECODE);
-  InterlockedExchange(&Dev->Vid.RtpmWantDown[K], 0);
+  InterlockedExchange(&Dev->Vid->RtpmWantDown[K], 0);
   pend = kshim_work_pending();
   RkgVidRtpmIdleEdge(Dev, RKG_VID_NODE_DECODE);
   kshim_clock_advance_us((ULONG64)RKG_VID_RTPM_IDLE_MS * 1000ull + 50000ull);
   (VOID)kshim_dpc_run_all();
-  KCHECK(Dev->Vid.RtpmWantDown[K] == 0 && Dev->Vid.RtpmQueued == 0 && kshim_work_pending() == pend,
+  KCHECK(Dev->Vid->RtpmWantDown[K] == 0 && Dev->Vid->RtpmQueued == 0 && kshim_work_pending() == pend,
     "IdleEdge with busy engine (vidRtpmNodeQueue In=1) arms no idle timer: wantDown %ld queued %ld work %lu (was %llu)",
-    Dev->Vid.RtpmWantDown[K], Dev->Vid.RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
+    Dev->Vid->RtpmWantDown[K], Dev->Vid->RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
   InterlockedExchange(&E0->VidJobBusy, 0);
 
   // 8) vidRtpmTimersStop 经 Suspend：取消空闲计时器；清除停止标志后推进 100 ms 也没有 DPC 置 WantDown/排工作项
@@ -4163,31 +5051,88 @@ static VOID TestVideoRtpmHelpers(VOID)
   RkgVidRtpmIdleStart(Dev);
   RkgLockRelease(&Dev->CtlLock);
   RkgVidRtpmSuspend(Dev);
-  InterlockedExchange(&Dev->Vid.RtpmStopping, 0);
-  InterlockedExchange(&Dev->Vid.RtpmWantDown[K], 0);
+  InterlockedExchange(&Dev->Vid->RtpmStopping, 0);
+  InterlockedExchange(&Dev->Vid->RtpmWantDown[K], 0);
   pend = kshim_work_pending();
   kshim_clock_advance_us((ULONG64)RKG_VID_RTPM_IDLE_MS * 1000ull + 50000ull);
   (VOID)kshim_dpc_run_all();
-  KCHECK(Dev->Vid.RtpmWantDown[K] == 0 && Dev->Vid.RtpmQueued == 0 && kshim_work_pending() == pend,
+  KCHECK(Dev->Vid->RtpmWantDown[K] == 0 && Dev->Vid->RtpmQueued == 0 && kshim_work_pending() == pend,
     "Suspend cancels idle timers (vidRtpmTimersStop): wantDown %ld queued %ld work %lu (was %llu)",
-    Dev->Vid.RtpmWantDown[K], Dev->Vid.RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
+    Dev->Vid->RtpmWantDown[K], Dev->Vid->RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
 
   // 9) RkgVidRtpmIdleCancel：取消计时器并清 WantDown；推进 100 ms 没有 WantDown/工作项
   RkgLockAcquire(&Dev->CtlLock);
   RkgVidRtpmIdleStart(Dev);
   RkgLockRelease(&Dev->CtlLock);
-  InterlockedExchange(&Dev->Vid.RtpmWantDown[K], 1);
-  InterlockedExchange(&Dev->Vid.RtpmStopping, 0);
+  InterlockedExchange(&Dev->Vid->RtpmWantDown[K], 1);
+  InterlockedExchange(&Dev->Vid->RtpmStopping, 0);
   RkgVidRtpmIdleCancel(Dev, RKG_VID_NODE_DECODE);
-  KCHECK(Dev->Vid.RtpmWantDown[K] == 0,
-    "IdleCancel clears WantDown: wantDown %ld (want 0)", Dev->Vid.RtpmWantDown[K]);
+  KCHECK(Dev->Vid->RtpmWantDown[K] == 0,
+    "IdleCancel clears WantDown: wantDown %ld (want 0)", Dev->Vid->RtpmWantDown[K]);
   pend = kshim_work_pending();
   kshim_clock_advance_us((ULONG64)RKG_VID_RTPM_IDLE_MS * 1000ull + 50000ull);
   (VOID)kshim_dpc_run_all();
-  KCHECK(Dev->Vid.RtpmWantDown[K] == 0 && Dev->Vid.RtpmQueued == 0 && kshim_work_pending() == pend,
+  KCHECK(Dev->Vid->RtpmWantDown[K] == 0 && Dev->Vid->RtpmQueued == 0 && kshim_work_pending() == pend,
     "IdleCancel cancels the idle timer: wantDown %ld queued %ld work %lu (was %llu)",
-    Dev->Vid.RtpmWantDown[K], Dev->Vid.RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
+    Dev->Vid->RtpmWantDown[K], Dev->Vid->RtpmQueued, kshim_work_pending(), (unsigned long long)pend);
 
+  g_VidRtpmCbDev = NULL;
+  VidRigDown(&R);
+  KmdCaseEnd();
+}
+
+// 视频组件经 rtpm_hub.c 的 F 状态 DDI 走到完成回调的两条路径：(a) 排工作项、工作项放掉 CtlLock 之后回调；(b) 设备正在
+//   停止（不能排）时在 RkgVidRtpmSysRequest 里同步完成、锁外回调。两条都由 VidRtpmStopCb 核"不持任何驱动锁"
+static VOID TestRtpmHubCompletionNoLock(VOID)
+{
+  VID_RIG R;
+  PGPU_DEVICE Dev;
+  HANDLE savedDevHandle;
+  VOID (APIENTRY *savedComplete)(IN_CONST_HANDLE, UINT);
+  uint32_t savedMode, savedReported;
+  LONG sync0;
+  NTSTATUS st;
+  ULONG runs;
+
+  KmdCaseBegin("rtpm hub: completion callbacks run with no driver lock held");
+  VidRigUp(&R, &g_VidDrv);
+  Dev = R.Dev;
+  savedMode = Dev->Vid->RtpmMode;
+  savedReported = Dev->RtpmHub.Tab.Reported;
+  savedDevHandle = Dev->DxgkDeviceHandle;
+  savedComplete = Dev->Iface.DxgkCbCompleteFStateTransition;
+  Dev->Vid->RtpmMode = RKG_VID_RTPM_MODE_WDDM;
+  Dev->RtpmHub.Tab.Reported = Dev->RtpmHub.Tab.Count;
+  Dev->DxgkDeviceHandle = (HANDLE)(ULONG_PTR)0xBEEF;
+  Dev->Iface.DxgkCbCompleteFStateTransition = VidRtpmStopCb;
+  g_VidRtpmCbDev = Dev;
+
+  // (a) 排工作项：回调在工作项放掉 CtlLock 之后调，恰好 1 次、组件序对
+  InterlockedExchange(&g_VidRtpmCbCount, 0);
+  InterlockedExchange(&g_VidRtpmCbComp, -1);
+  st = RkgDxgkSetPowerComponentFState(Dev, (UINT)R.Comp, RKG_VID_RTPM_F1);
+  runs = kshim_work_run_all();
+  KCHECK(st == STATUS_SUCCESS && runs >= 1u && g_VidRtpmCbCount == 1 && g_VidRtpmCbComp == (LONG)R.Comp,
+    "(a) F1 on video component %lu through the hub: status 0x%08lx, work runs %lu, callbacks %ld (want 1), component %ld",
+    R.Comp, (ULONG)st, runs, g_VidRtpmCbCount, g_VidRtpmCbComp);
+
+  // (b) 停止中：同步完成，回调恰好 1 次，RtpmDdiSync 加 1
+  InterlockedExchange(&Dev->Vid->RtpmStopping, 1);
+  InterlockedExchange(&g_VidRtpmCbCount, 0);
+  InterlockedExchange(&g_VidRtpmCbComp, -1);
+  sync0 = Dev->Vid->RtpmDdiSync;
+  st = RkgDxgkSetPowerComponentFState(Dev, (UINT)R.Comp, RKG_VID_RTPM_F0);
+  KCHECK(st == STATUS_SUCCESS && g_VidRtpmCbCount == 1 && g_VidRtpmCbComp == (LONG)R.Comp &&
+    Dev->Vid->RtpmDdiSync == sync0 + 1,
+    "(b) the device is stopping: synchronous completion, status 0x%08lx, callbacks %ld (want 1), component %ld, "
+    "DdiSync %ld (want %ld)", (ULONG)st, g_VidRtpmCbCount, g_VidRtpmCbComp, Dev->Vid->RtpmDdiSync, sync0 + 1);
+  InterlockedExchange(&Dev->Vid->RtpmStopping, 0);
+
+  g_VidRtpmCbDev = NULL;
+  Dev->Iface.DxgkCbCompleteFStateTransition = savedComplete;
+  Dev->DxgkDeviceHandle = savedDevHandle;
+  Dev->RtpmHub.Tab.Reported = savedReported;
+  Dev->Vid->RtpmMode = savedMode;
   VidRigDown(&R);
   KmdCaseEnd();
 }
@@ -4225,6 +5170,10 @@ int main(int argc, char **argv)
   TestEscRefusalSlotsAndNames();
   TestEscDiagSegmentsAndFill();
   TestEscDispReadableAndVideoSecondEngine();
+  TestVideoDiagGolden();
+  TestEscDispFedGolden();
+  TestVidResourceMapAndIrq();
+  TestVidEngDescPwrUnits();
   TestVdecHelpersAndDpc();
   TestVdecLogsTmoClampDecErr();
   TestVdecJobElapsed();
@@ -4235,6 +5184,7 @@ int main(int argc, char **argv)
   TestVdecVencResultPut();
   TestVdecPreemptGate();
   TestVideoRtpmHelpers();
+  TestRtpmHubCompletionNoLock();
   TestZapAfterDown();
   return KmdFinish("test_kmd_video");
 }

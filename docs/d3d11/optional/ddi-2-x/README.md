@@ -2,10 +2,10 @@
 id: D11-OPT-DDI2X
 title: WDDM 2.x 接口表
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
 ---
 # WDDM 2.x 接口表
@@ -35,10 +35,10 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp` | 四档表的填表、换签名入口的适配、2.1/2.2/2.6 新槽的实现与桩 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp` | 四档表的填表、换签名入口的适配、2.1/2.2/2.6 新槽的实现与桩 |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | `CreateDevice` 的接口分派与选表、2.x 核心层回调的核对与使用、接口行与选表行的日志 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | `GetCaps` 的 143～157 应答与 WDK 枚举值的 `static_assert` |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 接口值常量、能力类型常量、`Wddm20CapsAnswer`、`DxgiTableFor` |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 接口值常量、能力类型常量、`Wddm20CapsAnswer`、`DxgiTableFor` |
 | `src/gallium/frontends/d3d10umd/DxgiFns.cpp` | DXGI 1.4 / 1.5 表的新入口与判法的 `static_assert` |
 
 ## 测试

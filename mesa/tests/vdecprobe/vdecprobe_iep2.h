@@ -10,7 +10,7 @@
  * （VpIep2AddrFlag）、提交私有数据的整表填写（VpIep2PrivInit）与四张坏表、肇事表的生成
  * （VpIep2BadBuild、VpIep2FaultBuild）。写值的逐字段来源是 MPP 用户态 iep2.c 的缺省参数与每帧设参、厂商内核 mpp_iep2.c 的写入次序、手册 IEP 章
  * 的位域。本文件只写事实与出处结论，不复制厂商或主线代码。纯函数只用整数与共享头
- * RKG_VID_SUB_ENC_PRIV 的常量，由 vdecprobe_test.c 定义 VDECPROBE_IEP2_PURE 后单独包含（与
+ * RKG_VID_SUB_ENC_PRIV 的常量，由 vdecprobe_test_vpp.c 定义 VDECPROBE_IEP2_PURE 后单独包含（与
  * vdecprobe_rga3.h 的 VDECPROBE_RGA3_PURE 同一写法）。
  *
  * 设备部分（`-iep2`、`-iep2reject` 与 `-iep2fault` 三组的组体）：按节点元数据的名字找 "IEP2" 节点、
@@ -18,8 +18,8 @@
  * 的 VpdBlockCreate），提交写表、在视频上下文上等监视栅栏、读回顶场逐字节比对，并经 Escape 0xE0C
  * （RKGPU_ESC_VIDEO_IEP_RESULT）按用户序号取该作业的检测结果项。-iep2reject 的四张坏表与 -iep2fault
  * 的肇事表都以同一张好表为底只改一处（VpIep2BadBuild、VpIep2FaultBuild）。本文件不是纯逻辑，它调用
- * vdecprobe.c 的公用函数（OpenAdapter、QueryNode、EscSendCtx、VidSubmit、CmdSetup、CmdTeardown、Info、
- * NtStr）与 vdecprobe_dec.h 的分配、驻留、栅栏与护栏函数，还有定义在 vdecprobe.c 的 -fault 一段的
+ * vdecprobe_kmt.h 的公用函数（OpenAdapter、QueryNode、EscSendCtx、VidSubmit、CmdSetup、CmdTeardown、Info、
+ * NtStr）与 vdecprobe_dec.h 的分配、驻留、栅栏与护栏函数，还有定义在 vdecprobe_fault.h 的
  * VpFindUnmapped（-iep2fault 取没有映射的地址），因此只能由 vdecprobe.c 在这些定义之后包含
  * （VpFindUnmapped 以原型给出，它的定义在本头之后）。三组只在显式给出各自的开关时运行，不进缺省组：
  * 它们不走节点 1 的前提（适配器、设备、上下文、日志、命令缓冲都是组内自建），没有本驱动的适配器或
@@ -447,7 +447,7 @@ static int g_iep2Skip;                           /* 本组的 SKIP 行数；main
 
 static int VpIep2CloseApp (APP *A);              /* 先给出原型：OpenApp 的失败路径要收尾 */
 
-/* vdecprobe.c 的 -fault 一段定义（本头在它之前包含），-iep2fault 用它取没有映射的地址。 */
+/* vdecprobe_fault.h 定义（vdecprobe.c 先包含本头、后包含它），-iep2fault 用它取没有映射的地址。 */
 static int
 VpFindUnmapped (APP *A, uint64_t MinAddress, uint64_t *Bad, uint32_t *Flags, uint32_t *Levels);
 
@@ -522,7 +522,7 @@ VpIep2CloseApp (APP *A)
 }
 
 /* 节点上的单元 8 上下文：私有数据 RKG_VID_CTX_PRIV 的 Unit 写 RKG_VID_SUB_UNIT_IEP2，其余照
-   vdecprobe.c 的 CreateVideoContext（EngineAffinity 先 1、回 0xC000000D 时换 0）。 */
+   vdecprobe_kmt.h 的 CreateVideoContext（EngineAffinity 先 1、回 0xC000000D 时换 0）。 */
 static NTSTATUS
 VpIep2CtxCreate (APP *A, UINT NodeOrdinal)
 {

@@ -18,6 +18,8 @@ paths:
   - mesa:src/rockchip/vcore/VideoLegacyState.h
   - mesa:src/rockchip/vcore/VideoJpegState.h
   - mesa:src/rockchip/vcore/vcore_decode.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_legacy.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_jpeg.cpp
 ---
 # 旧格式与 JPEG 解码
 
@@ -49,7 +51,7 @@ D3D12 视频的 MPEG-1/2、MPEG-4 Part 2、VP8、MJPEG 与 JPEG 解码。
 | `d3d12_video_backend.h`、`d3d12_queue.c`、`d3d12_video_deferred.c` | 两个新角色的名字、作业栅栏与工作线程的提交核对 |
 | `internal_shaders/video_copy_rows.comp`、`d3d12_internal_shader.h`、`.c` | 按行整字拷贝的内部计算着色器与它的推常量 |
 | `d3d12_format_support.c`、`d3d12_video_rules.h`、`d3d12_video_caps.c` | 三类判定的 `decode_yuy2_reported` 与 YUY2 的 `DECODER_OUTPUT` 位 |
-| `VideoLegacyState.h`、`VideoJpegState.h`、`vcore_decode.cpp` | 公共层：缓冲集合规则、原生布局、等关键帧、复位窗口的补提、JPEG 的输出描述。本模块不改，仅填接点 |
+| `VideoLegacyState.h`、`VideoJpegState.h`、`vcore_decode.cpp`、`vcore_decode_legacy.cpp`、`vcore_decode_jpeg.cpp` | 公共层（两种格式的结束帧在 `vcore_decode_legacy.cpp`、`vcore_decode_jpeg.cpp`）：缓冲集合规则、原生布局、等关键帧、复位窗口的补提、JPEG 的输出描述。本模块不改，仅填接点 |
 
 ## 依赖
 

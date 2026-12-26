@@ -22,4 +22,5 @@
 | `mira-rx` | `exe` | `tools/host/mira-rx/mira-rx.exe` | 是 | 电脑侧 Miracast 接收端代理（M5 补齐） |
 | `wfd-peer.ps1` | `ps1` | `tools/host/wfd-peer.ps1` | 是 | 电脑侧 Wi-Fi Direct 广告与发现代理（M9 补齐） |
 | `adb-helper.ps1` | `ps1` | `tools/host/adb-helper.ps1` | 否 | 电脑侧受控 adb 辅助（M9 补齐） |
+| `tdr-quiet.ps1` | `ps1` | `tools/host/tdr-quiet.ps1` | 否 | 读一步取回的 GPU 内核日志，写一行 `TDR-QUIET`：挂死组在系统判超时之前节点进展的最长间隔（`KMD-RCV-TDR:softreset-fail-hard-reset` 与 `KMD-RCV-ENG:last-aborted` 的 `TdrDelay` 前提） |
 | `host-stub.ps1` | `ps1` | `tools/host/host-stub.ps1` | 是 | L2 单测用电脑侧程序与后台代理桩（输出校验、子进程树与设置还原） |

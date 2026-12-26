@@ -2,13 +2,13 @@
 id: D9-SHD-XLAT
 title: 翻译出口
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ShaderTranslate.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Draw.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderTranslate.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp
   - mesa:src/gallium/drivers/panfrost/pan_shader.c
   - mesa:src/panfrost/lib/kmod/meson.build
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader_test.c
   - mesa:meson.build
 ---
 # 翻译出口
@@ -191,13 +191,13 @@ DirectX SDK 的示例在开发板上出现过四类崩溃，根因都不在"释�
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9ShaderTranslate.cpp` | 两个 ForState 入口、对象字段更新、失败诊断日志 |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader.c` | 翻译器本体：操作码表、解析、指令翻译、常量压缩、cso 创建 |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader.h` | 翻译请求与产物的结构（`nine_shader_info`）、常量槽数 |
-| `src/gallium/frontends/d3d10umd/D3D9Draw.cpp` | `D3D9UpdateTranslatedShaderState`（状态键重翻）、`D3D9SkipDrawWithoutShaderPair`（没有着色器对的绘制跳过） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderTranslate.cpp` | 两个 ForState 入口、对象字段更新、失败诊断日志 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c` | 翻译器本体：操作码表、解析、指令翻译、常量压缩、cso 创建 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.h` | 翻译请求与产物的结构（`nine_shader_info`）、常量槽数 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp` | `D3D9UpdateTranslatedShaderState`（状态键重翻）、`D3D9SkipDrawWithoutShaderPair`（没有着色器对的绘制跳过） |
 | `src/gallium/drivers/panfrost/pan_shader.c` | `panfrost_create_shader_state` 的 `tgsi_to_nir` 与编译 |
 | `src/panfrost/lib/kmod/meson.build` | 单测注册（x64 主机档）：扫描、`tgsi_to_nir` 取数、varying 槽 |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader_test.c` | 翻译器本体的单测，注册在同目录 `meson.build`（`d3d10umd_d3d9_nine_shader`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader_test.c` | 翻译器本体的单测，注册在同目录 `meson.build`（`d3d10umd_d3d9_nine_shader`） |
 
 ## 依赖
 

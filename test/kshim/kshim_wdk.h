@@ -46,6 +46,9 @@ ULONG64 kshim_mmio_read(const volatile void *Va, ULONG Width);
 VOID kshim_mmio_write(volatile void *Va, ULONG Width, ULONG64 Value);
 // 当前线程在 kshim 中的记录（kshim_sync.c），作 PKTHREAD 与 ERESOURCE_THREAD 的取值；生产代码只比较、不解引用。
 PKTHREAD kshim_current_thread(VOID);
+// 生产代码的持锁断言（rk3588gpu.h 的 RkgLockAssertHeld、render.h 的 RkgHwGateAssert*）在主机编译下调它：当前线程没有持有
+// Lock（Exclusive 为 TRUE 时须独占）就报 KSHIM-VERIFIER 违例退出。Func 是断言所在的函数，What 是锁的表达式（kshim_sync.c）。
+VOID kshim_lock_assert_held(const VOID *Lock, BOOLEAN Exclusive, const char *Func, const char *What);
 
 #ifdef __cplusplus
 }

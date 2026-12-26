@@ -10,6 +10,8 @@ paths:
   - driver/dispout_irq.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
   - driver/dispout_mpo.c
   - driver/qai.c
   - driver/device.c
@@ -59,13 +61,14 @@ paths:
 | `driver/dispout_flip.c` | 第 3 版入口的判定挂载点；`RkgDispMpo3Run` 是立即执行与回放共用的本体（`Publish` 参数决定写组何时发布）；第 1 版两个入口的清空 |
 | `driver/dispout_irq.c` | ISR 记帧开始计数与帧长并调回放；DPC 写原因行、收尾保持位、写统计行；`ControlInterrupt` 的保持位；保持位的工作项 |
 | `driver/dispout_calc.c` | `RKG_DISP_IRQ_HWFQ_HOLD` 参与 `RkgDispCalcIrqRearmPorts`；类型判定 `RkgDispCalcVsyncKindEx` |
-| `driver/dispout.h` | `RKG_DISP.Hwfq` 的全部记录：日志环、中断目标、队列池、时钟、在途一笔的目标时刻与下一次帧开始、两项晚的计数、统计、取消日志环与保持位工作项 |
+| `driver/dispout_scan_k.h` | 内核侧实体的大部分跨文件原型（`RkgDispHwfqIsr`、`RkgDispHwfqReplay`、`RkgDispHwfqFlush`、`RkgDispHwfqCancelFlips` 等）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout.h`、`driver/dispout_state.h` | `RKG_DISP.Hwfq`（成员在 `driver/dispout.h`，类型 `RKG_DISP_HWFQ` 在 `driver/dispout_state.h`）的全部记录：日志环、中断目标、队列池、时钟、在途一笔的目标时刻与下一次帧开始、两项晚的计数、统计、取消日志环与保持位工作项 |
 | `driver/dispout_mpo.c` | 生效、覆盖与直接记账三处写翻页日志；回放经过的写表、混合器与关窗 |
 | `driver/qai.c` | 声明判定、`MaxHwQueuedFlips` 与 `HwQueuedFlipCaps`、声明行 |
 | `driver/device.c` | `GpuHwfqHandshake`：向系统查询 `DXGK_FEATURE_HWFLIPQUEUE` |
-| `driver/ddi.c` | 读开关 `HwFlipQueue`、挂五个 DDI、两处超时恢复的清空 |
-| `driver/feature.c`、`driver/feature_calc.c` | 特性表第 1 号 `HWFLIPQUEUE` 的回答与原因，3.2 档的两次查询 |
-| `driver/dispout_core.c` | 停设备时清空队列、写合计行、清记录、等并释放保持位的工作项 |
+| `driver/ddi.c` | 挂五个 DDI |
+| `driver/feature.c`、`driver/feature_calc.c` | 读开关 `HwFlipQueue`（`RkgHwfqReadSwitch`、`RkgHwfqLoadValue`）；特性表第 1 号 `HWFLIPQUEUE` 的回答与原因，3.2 档的两次查询 |
+| `driver/dispout_core.c` | 停设备时清空队列、写合计行、清记录、等并释放保持位的工作项；超时恢复两阶段的清空（`RkgDispTdrReset` / `RkgDispTdrRestart`） |
 | `driver/dispout_post.c` | 停机交回时清空、蓝屏时冻结 |
 | `driver/dispout_vidpn.c` | 提交 VidPn 时清空本源队列 |
 | `test/hosttest_hwfq.c` | 主机单测，编同一份纯函数 |

@@ -37,7 +37,7 @@ ARM64 档编译驱动，不运行单测。交叉构建的产物不能在这台 x
 
 ```
 pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch x64 -Src <mesa 源码树> -BuildDir <x64 构建目录> -DriverDir driver -Target "d3d12_dxil_board_test"
-& "<x64 构建目录>\src\panfrost\d3d12\d3d12_dxil_board_test.exe"
+& "<x64 构建目录>\src\panfrost\d3d12\tests\d3d12_dxil_board_test.exe"
 ```
 
 末行 `d3d12_dxil_board_test: PASS (0 checks failed)`，退出码 0。标准错误里有一行 `Assertion failed: d3d12_dxil_board_test: expected assertion (guard check)`，是用例 3 有意触发的断言。本机缺这两个 DLL 或编译、转换失败时只跑拦截本身一项，标准输出写 `SKIP gemm cases: <原因>`，末行 `d3d12_dxil_board_test: SKIP (<原因>)`，退出码 77（meson 记为跳过，不算失败）。

@@ -8,10 +8,12 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_shader_link.c
   - mesa:src/panfrost/d3d12/d3d12_gfx_shader_key.h
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_panvk_backend.h
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_test.c
 ---
 # 几何着色器
@@ -42,10 +44,10 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxil.c`、`.h` | 图形翻译入口接受的三种阶段、几何段的失败与拒绝 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_link.c`、`.h` | 三段链接、几何键与两段的条数 |
 | mesa 的 `src/panfrost/d3d12/d3d12_gfx_shader_key.h` | 变体键的阶段枚举（几何为 2） |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`.h` | 几何句柄的校验、能力判断、三段翻译与编译、`gs=` 建成行、销毁与查询 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_gfx.h` | 几何句柄的校验（`d3d12_pipeline_gfx_check.c`）、能力判断、三段翻译与编译、`gs=` 建成行、销毁与查询 |
 | mesa 的 `src/panfrost/d3d12/d3d12_panvk_backend.h`、`d3d12_shader_panvk.c` | 后端表 `gfx_shader_compile`、`gfx_shader_destroy`、`cmd_bind_gfx_shaders` 的几何参数 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 一至五段的一次编译与链接、几何段的能力拒绝、按段销毁 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | "图形着色器"一节：编译入口、摘要与销毁入口 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | "图形着色器"一节：编译入口、摘要与销毁入口 |
 | mesa 的 `src/panfrost/d3d12/tests/dxil/`、`dxbc/` | 几何着色器语料（`gfx_gs_passthrough`、`gfx_gs_point_quad`、`gfx_gs_viewport`、`gs_5_0`）与生成脚本 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_test.c` 等 | 各入口的单测，逐项见 [testing.md](testing.md) |
 

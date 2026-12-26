@@ -4,7 +4,7 @@
 
 ## 命令列表表的四项
 
-实现都在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_copy.c`，声明在同目录 `d3d12_cmd_copy.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 11、13、51 与 56。四个入口都没有返回值：参数不合法写一行原因、跳过（立即写入逐参数跳过），录制中后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_recording_target`，后端失败的回报在同一个文件的 `d3d12_cmd_list_backend_failed`。
+实现都在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_copy.c`，声明在同目录 `d3d12_cmd_copy.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 11、13、51 与 56。四个入口都没有返回值：参数不合法写一行原因、跳过（立即写入逐参数跳过），录制中后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_recording_target`，后端失败的回报在同一个文件的 `d3d12_cmd_list_backend_failed`。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|

@@ -30,7 +30,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 | `-NoFault` | 不给 | `fault` 一步的三项记 `INFO`（`-NoFault is given`） |
 | `-NoMultiArch` | 不给 | `dec-arch` 一步的四项记 `INFO`（`-NoMultiArch is given`） |
 | `-D3d12Video` | 不给 | 运行 `d3d12` 一步（D3D12 视频各组）。不给时这一步在计划里写 `skipped: not requested` |
-| `-Hmft` | 不给 | 运行 `mft` 一步（驱动包里的两个硬件编码 MFT）。六项 `hmftenc` 只在 `VideoEnc` 与对应编码的专利开关读作开时运行，关时这一项记 `SKIP` 并写开关名。不给时同上 |
+| `-Hmft` | 不给 | 运行 `mft` 一步（驱动包里的两个硬件编码 MFT）。八项 `hmftenc` 只在 `VideoEnc` 与对应编码的专利开关读作开时运行，关时这一项记 `SKIP` 并写开关名。不给时同上 |
 | `-Baseline` | 空 | 上一次回归的日志目录；给出时最后运行 `baseline` 一步，与它逐份对照。不给时同上 |
 | `-Vdecprobe`、`-VdecprobeX64`、`-VdecprobeX86`、`-Vencprobe`、`-Kmtsmoke`、`-Gpudiag` | 空 | 覆盖工具路径；不给时先查 `-Package`，再查 `<GpuRoot>\tools\` |
 | `-D3d12probe`、`-D3d12probeX64`、`-Hmftprobe`、`-Hmftenc`、`-HmftencX64` | 空 | 同上；缺省的相对路径是 `d3d12probe.exe`、`probe-x64\d3d12probe.exe`、`hmftprobe.exe`、`hmftenc.exe`、`probe-x64\hmftenc.exe` |
@@ -52,7 +52,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 | `dec-arch` | 0、1 | `probe-x64\vdecprobe.exe` 与 `probe-x86\vdecprobe.exe`：`-d3d11caps -d3d11dec`（会话 0）与 `-d3d9caps -d3d9dec`（会话 1），开关同上 | 不给 `-NoMultiArch`；会话 1 两项另要控制台用户 | 每次调用各一行，同上 |
 | `enc-kmt` | 0 | `vencprobe.exe -reject -h264e -h265e`；`-h264e -rc all`；`-h265e -rc all` | 编码有节点 | 每次调用各一行，同上 |
 | `d3d12` | 0 | 子进程环境设 `RK_D3D12=1`、`RK_D3D12_LEVEL=11_0`：`d3d12probe.exe -vcaps -vdec -venc -vproc -vaux` 与 `probe-x64\d3d12probe.exe -vcaps -vdec`，都带 `-expect-h264 … -expect-hevc … -expect-av1 … -expect-h264e … -expect-hevce …` | 给了 `-D3d12Video` 且找得到 `d3d12probe.exe`；x64 一项另要 `probe-x64\d3d12probe.exe` | 每次调用一行：`pass` 大于 0、`fail=0`、`exit=0`；`SKIP` 只列在说明里 |
-| `mft` | 0 | `hmftprobe.exe list -activate`；`hmftenc.exe -codec h264\|hevc -enum -frames 60 -qp 26`（ARM64 与 `probe-x64\hmftenc.exe`）；`hmftenc.exe -codec h264\|hevc -sinkwriter -manager d3d12 -expect-ours -frames 60`；六项 `hmftenc` 的子进程环境设 `RK_D3D12=1` | 给了 `-Hmft` 且找得到 `hmftprobe.exe`；`hmftenc` 各项另要各自的程序与编码节点，并且 `VideoEnc` 与对应编码的专利开关读作开（关时记 `SKIP` 并写开关名） | 见下文"硬件编码 MFT 的判定" |
+| `mft` | 0 | `hmftprobe.exe list -activate`；`hmftenc.exe -codec h264\|hevc -enum -frames 60 -qp 26`（ARM64 与 `probe-x64\hmftenc.exe`）；`hmftenc.exe -codec h264\|hevc -sinkwriter -manager d3d11 -expect-ours -frames 60`；`hmftenc.exe -codec h264\|hevc -sinkwriter -manager d3d12 -frames 60`（只记 `INFO`）；八项 `hmftenc` 的子进程环境设 `RK_D3D12=1` | 给了 `-Hmft` 且找得到 `hmftprobe.exe`；`hmftenc` 各项另要各自的程序与编码节点，并且 `VideoEnc` 与对应编码的专利开关读作开（关时记 `SKIP` 并写开关名） | 见下文"硬件编码 MFT 的判定" |
 | `baseline` | — | 与 `-Baseline` 目录里同名的输出对照 | 给了 `-Baseline` | 两边都有的输出每份一行，计数一行；见下文"与上一次回归对照" |
 | `jobs` | 0 | `gpudiag state`，与 `state` 一步的读数相减 | 总是 | 各段 `fail`、`timeout`、`reset`、`fault` 的增量为 0；解码段的 `done` 合计增加；AV1 有节点时 `video_jobs_av1` 的 `done` 增加；`enc-kmt` 运行过时 `video_jobs_enc` 的 `done` 增加；任何字段变小（期间重启过设备）判失败 |
 | `klog` | 0 | 内核日志 | 总是 | 等 3 秒让日志落盘（驱动的落盘线程每 1 秒把内存环里没落盘的内容写进文件，见[内核日志的设计](../../../kmd/diagnostics/kernel-log/design.md)"落盘与轮转"），只读 `state` 之后新写的一段，其中的 `E` 行种类与 `state` 时整份日志的种类比：没有新的种类。日志在期间轮转时先读 `<日志>.1` 从 `state` 时的长度起的尾段，再读新文件从 0 起；`.1` 不在或比那个长度短（截断，或轮转了两次）时记 `INFO`、不比较。日志文件不在时判失败 |
@@ -63,7 +63,9 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 - 不给 `-expect-av1`：vdecprobe 按节点元数据自己推 AV1 的期望。
 - `d3d12` 一步的五个 `-expect-*`：`-expect-h264`、`-expect-hevc` 同上取两个专利开关；AV1 解码没有开关，有 AV1 节点时为 `on`；`-expect-h264e`、`-expect-hevce` 在编码有节点时为 `on`。`d3d12probe` 与 `hmftenc` 都是 D3D12 进程，子进程环境设 `RK_D3D12=1` 才被用户态驱动放行（缺省关，见 [D3D12 加载策略](../../../d3d12/loading/policy/reference.md)）；`RK_D3D12_LEVEL=11_0` 只加在 d3d12probe 子进程的环境里，与 d3d12probe 在开发板上的用法相同（见 [D3D12 视频探针的测试](../d3d12probe-video/testing.md)"开发板上的用法"）。
 - `d3d12` 与 `mft` 两步缺省不运行：两步都要在开发板上通过之后才进缺省回归，包里有程序不等于功能已经就绪，因此只在显式给出开关时运行。`d3d12` 一步已由切片 `VID-TEST-APPS:regress-d3d12` 运行；`mft` 一步单列切片 `VID-TEST-APPS:regress-hmft`，其 `Preflight` 照 `VID-ENC-REG:hmft-reg` 的 HMFT 注册前提读板上实装包的 `build-info.txt`：没有 `hmft addreg` 一行（包不是 `-WithHmft` 出的）时整片判 `INVALID`，不判 `FAIL`。
-- `mft` 一步的六项 `hmftenc` 按开关判：`VideoEnc`（`Parameters`）或对应编码的专利开关（`VideoEncodeH264`、`VideoEncodeHevc`）读作关时，这一项记 `SKIP`，说明写 `skipped: <开关名> off`（`VideoEnc off`、`VideoEncodeH264 off` 或 `VideoEncodeHevc off`）；读作开时这一项要 `PASS`，`d3d12 encoder codec … supported=0` 与 `0xC00D6D76` 都判 `FAIL`，说明引原文并写是哪些开关读作开（不再按"编码还没有做"记 `INFO`）。`hmftprobe list -activate` 是 MFT 注册的核对，不受编码开关影响。
+- `mft` 一步的八项 `hmftenc` 按开关判：`VideoEnc`（`Parameters`）或对应编码的专利开关（`VideoEncodeH264`、`VideoEncodeHevc`）读作关时，这一项记 `SKIP`，说明写 `skipped: <开关名> off`（`VideoEnc off`、`VideoEncodeH264 off` 或 `VideoEncodeHevc off`）；读作开时这一项要 `PASS`，`d3d12 encoder codec … supported=0` 与 `0xC00D6D76` 都判 `FAIL`，说明引原文并写是哪些开关读作开（不再按"编码还没有做"记 `INFO`）。`hmftprobe list -activate` 是 MFT 注册的核对，不受编码开关影响。
+- 例外是 `-sinkwriter -manager d3d12` 的两项（不带 `-expect-ours`）：一律记 `INFO`，超时也是，永不判 `FAIL`；说明依次写 `info only, platform behaviour: …` 与原因、`hmftenc` 的全部 `SINKWRITER` 行（`SINKWRITER transform=0 category=video-encoder module=<模块> name="<友好名>"` 与 `SINKWRITER manager=d3d12 encoder=…`）、末行。原因：系统的 Sink Writer 向 D3D12 设备管理器取 `IDXGIDevice` 得到 `E_NOINTERFACE`，就跳过按适配器的 `MFTEnum2`，激活 `MFTEnumEx` 排序后的第一项；本项目的 HMFT 没有优先级，第一项总是系统或商店的软件编码器（开发板上是 `mfh264enc.dll`、`mfH265Enc.dll`），驱动与注册都改不了（2026-12-24 开发板实测；[硬件 MFT 的系统规则](../../encode/hmft/platform.md)的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"）。要求选中本项目 HMFT 的是 `-manager d3d11 -expect-ours` 的两项。计划行在这两项末尾写 `[INFO only]`。
+- `hmftenc` 各项的登记名取程序名之后的头几个参数：`-enum` 取 3 个（`-codec <codec> -enum`），`-sinkwriter` 取 5 个（`-codec <codec> -sinkwriter -manager <d3d11|d3d12>`），两种管理器的登记名与日志名都不同。
 - 给了开关而程序找不到时，这些项记 `INFO`（`program not found: <工具>`），不判失败：这两个探针随别的工作进包。
 - 两步排在 `enc-kmt` 之后、`jobs` 之前，它们的作业算在 `jobs` 的增量里。
 - `dec-kmt` 与 `dec-d3d11` 分成两步：vdecprobe 的 `D3DKMT` 各组与 D3D11、D3D9 各组同一次给出时只运行后者。
@@ -82,7 +84,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
   - `dec-d3d9` 的 `mf_mpeg2` 与 `d9_mf_mpeg2`，按开发板缺前提放过：`SKIP` 原因的末尾是 `(hr=0xc004f011)` 时。这两项要系统的 MPEG-2 解码器，没有 MPEG-2 解码许可的系统上激活解码器失败，返回 `SL_E_LICENSE_FILE_NOT_INSTALLED`（`0xC004F011`，"the license file is not installed" [SDK: C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0\um\slerror.h:1641-1647]），vdecprobe 按设计记 `SKIP`（[vdecprobe 的参考](../vdecprobe/reference.md)）。开发板实测：两项都是 `ActivateObject of the MPEG-2 decoder MFT failed (the machine has no MPEG-2 decode license, or the decoder cannot be created) (hr=0xc004f011)`。返回值按不分大小写比；同两项的其它 `SKIP`（换成别的返回值、枚举不到解码器、解码器拒绝设备管理器）照旧判失败。计划行的方括号写 `/^(mf_mpeg2|d9_mf_mpeg2)$/ with hr=0xc004f011`。
 
   其它情况下 `SKIP` 只列在说明里。`fault` 与 `after` 两步不判 `SKIP`。
-- 按开发板缺前提放过的项不判失败，写读数：登记行的说明加 `SKIP allowed, prerequisite missing on the board: <项名> hr=<返回值>, …`，登记行之后每项另写一行 `[SKIP] <登记名> — <项名>: hr=<返回值> <返回值的名字与含义>; probe: <探针的原因>`。`[SKIP]` 行不算一步，不进汇总表。
+- 按开发板缺前提放过的项不判失败，写读数：登记行的说明加 `SKIP allowed, prerequisite missing on the board: <项名> hr=<返回值>, …`，登记行之后每项另写一行 `[SKIP] <登记名> - <项名>: hr=<返回值> <返回值的名字与含义>; probe: <探针的原因>`。`[SKIP]` 行不算一步，不进汇总表。
 - 没有找到程序的调用判 `FAIL`，说明写工具名与查过的两个目录（`d3d12` 与 `mft` 两步除外，见上文）。
 
 ### 硬件编码 MFT 的判定
@@ -101,6 +103,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
   - 失败：其余都判失败，说明写退出码与失败行。三类另加原因：
     - 失败行之前有 `d3d12 encoder codec <codec> supported=0`，或失败行里有 `0xC00D6D76`（`MF_E_UNSUPPORTED_D3D_TYPE`，MFT 取 D3D12 设备时发现不支持这种编码）：本驱动没有向 D3D12 报这种编码。说明引那两行的原文，并写 `VideoEnc and VideoEncodeH264`（HEVC 一项写 `VideoEncodeHevc`）读作开——开关开时这是能力回退，判 `FAIL`，不记 `INFO`。
     - 结论行写 `D3D12CreateDevice failed` 与 `hr=0x887A0004`：说明在原文之后写 `the D3D12 user-mode driver did not admit the process (RK_D3D12=1 is set for this step; check the d3d12umd log for "OpenAdapter12: REFUSE")`。这一步已经给子进程设了开关，这一行说明开关没有生效或用户态驱动拒绝了这个进程。
+  - 只记 `INFO`：`-sinkwriter -manager d3d12` 的两项，不论上面判出哪一种结果（超时也是）。说明写 `info only, <原因>; <全部 SINKWRITER 行>; <上面判出的说明>`，没有 `SINKWRITER` 行时写 `no SINKWRITER line`。原因见上文"例外是 `-sinkwriter -manager d3d12` 的两项"一条。
 
 ### 与上一次回归对照
 
@@ -119,14 +122,14 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 
 ### 登记行与汇总行
 
-每次调用一行登记，格式与 D3D11 可选能力的完整回归相同：
+每次调用一行登记，格式与 D3D11 可选能力的完整回归相同，只是登记名与说明之间的分隔符是 ASCII 的 ` - `（不用破折号）：运行器的步骤脚本按控制台代码页转写子进程的输出，936 一类双字节代码页上破折号往返有损（变成 `??` 并吞掉其后的空格）。
 
 ```
-  [PASS] dec-kmt arm64 s0 vdecprobe -reject -empty — last RESULT: RESULT pass=<n> fail=0 exit=0
-  [FAIL] enc-kmt arm64 s0 vencprobe -reject -h264e — last RESULT: RESULT pass=17 fail=4 exit=1; FAIL: h265e_hevc_176x144-qp, …; want pass>0 fail=0 exit=0
-  [INFO] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps — skipped: no console user (Win32_ComputerSystem.UserName is empty): session 1 cannot be used
-  [PASS] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps — last RESULT: RESULT pass=60 fail=0 exit=0; SKIP: mf_mpeg2, d9_mf_mpeg2, …; SKIP allowed, prerequisite missing on the board: mf_mpeg2 hr=0xc004f011, d9_mf_mpeg2 hr=0xc004f011
-  [SKIP] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps — mf_mpeg2: hr=0xc004f011 SL_E_LICENSE_FILE_NOT_INSTALLED (the license file is not installed: the system has no MPEG-2 decode license); probe: ActivateObject of the MPEG-2 decoder MFT failed (…)
+  [PASS] dec-kmt arm64 s0 vdecprobe -reject -empty - last RESULT: RESULT pass=<n> fail=0 exit=0
+  [FAIL] enc-kmt arm64 s0 vencprobe -reject -h264e - last RESULT: RESULT pass=17 fail=4 exit=1; FAIL: h265e_hevc_176x144-qp, …; want pass>0 fail=0 exit=0
+  [INFO] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps - skipped: no console user (Win32_ComputerSystem.UserName is empty): session 1 cannot be used
+  [PASS] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps - last RESULT: RESULT pass=60 fail=0 exit=0; SKIP: mf_mpeg2, d9_mf_mpeg2, …; SKIP allowed, prerequisite missing on the board: mf_mpeg2 hr=0xc004f011, d9_mf_mpeg2 hr=0xc004f011
+  [SKIP] dec-d3d9 arm64 s1 vdecprobe -d3d11mf -d3d9caps - mf_mpeg2: hr=0xc004f011 SL_E_LICENSE_FILE_NOT_INSTALLED (the license file is not installed: the system has no MPEG-2 decode license); probe: ActivateObject of the MPEG-2 decoder MFT failed (…)
 ```
 
 - 登记名是"步 架构 s<会话> <程序> <前两个参数>"（`hmftenc` 取前三个参数）。程序名用来区分参数相同的调用，例如 `fault arm64 s0 vdecprobe -fault` 与 `fault arm64 s0 vencprobe -fault`。说明写对象、读数与期望。
@@ -139,7 +142,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 | `RESULT: STOPPED (<原因>)` | 前置不满足或视频没有运行，没有运行探针 | 1 |
 | `RESULT: DRYRUN (nothing was run, nothing was written)` | `-DryRun` | 0 |
 
-`-DryRun` 的计划行写"步、会话、架构、程序与参数"，末尾方括号写判据档（`SKIP not allowed`、`SKIP not allowed except /<正则>/`、`SKIP listed only`；按缺前提放过的例外接在后面，写 `and /<名字正则>/ with hr=<返回值>`，没有名字正则时直接写在 `except` 之后）或 `skipped: <原因>`。三个可选步没有请求时各占一行、写 `[skipped: not requested]`，其余各行与不带这三步时相同；带子进程环境的行在程序名前写出全部变量（`d3d12` 的 `RK_D3D12=1 RK_D3D12_LEVEL=11_0`、六项 `hmftenc` 的 `RK_D3D12=1`）。
+`-DryRun` 的计划行写"步、会话、架构、程序与参数"，末尾方括号写判据档（`SKIP not allowed`、`SKIP not allowed except /<正则>/`、`SKIP listed only`；按缺前提放过的例外接在后面，写 `and /<名字正则>/ with hr=<返回值>`，没有名字正则时直接写在 `except` 之后）、`INFO only`（`mft` 一步 `-sinkwriter -manager d3d12` 的两项）或 `skipped: <原因>`。三个可选步没有请求时各占一行、写 `[skipped: not requested]`，其余各行与不带这三步时相同；带子进程环境的行在程序名前写出全部变量（`d3d12` 的 `RK_D3D12=1 RK_D3D12_LEVEL=11_0`、八项 `hmftenc` 的 `RK_D3D12=1`）。
 
 ### 日志目录
 
@@ -155,7 +158,7 @@ ssh <开发板> "pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\vid-
 | `after-arm64-vdec.txt`、`after-arm64-kmtsmoke.txt` | 收尾两项的输出 |
 | `d3d12-arm64.txt`、`d3d12-x64.txt` | `d3d12` 一步两次调用的输出 |
 | `mft-arm64-list.txt` | `hmftprobe list -activate` 的输出 |
-| `mft-<arm64\|x64>-enum-<h264\|hevc>.txt`、`mft-arm64-sinkwriter-<h264\|hevc>.txt` | `hmftenc` 六次调用的输出 |
+| `mft-<arm64\|x64>-enum-<h264\|hevc>.txt`、`mft-arm64-sinkwriter-<d3d11\|d3d12>-<h264\|hevc>.txt` | `hmftenc` 八次调用的输出 |
 
 ## 进包与整套回归
 
@@ -250,7 +253,8 @@ pwsh -NoProfile -File C:\rock5t\tmp\vidapps\vid-apps.ps1 run <项> [-CdpPort <�
 | `cdpmsg: <n> media log message(s), <n> distinct, from Media.playerMessagesLogged[; first <n> shown]`、`cdpmsg: <次数>x <级别>: <消息>` | 浏览器项：CDP 收到的媒体日志文字，`error`、`warning`、提到解码器的在前，最多 12 条、每条至多 600 个字符；平台解码器没被选中时有 `Cannot select <解码器> for video decoding. status=…`，只记录 |
 | `cievent: <n> image load refusal(s) (CodeIntegrity 3033) of <n> file(s) by <程序> since the case started; <n> by other programs`、`cievent: <次数>x <文件名> (RequestedPolicy=<n> ValidatedPolicy=<n> Status=0x<状态>) <路径>` | 代码完整性日志里本项开始以来本程序被拒绝装载的映像；读不到日志时写 `cievent: CodeIntegrity/Operational not read: <原因>`，只记录 |
 | `d3d12 off: C:\rock5t\rk_d3d12_off.txt present\|absent; rk_d3d12_off.txt next to the driver in <n> of <n> rk3588gpu.inf_* driver store dir(s)[: <目录>]` | D3D12 的两处关闭文件在不在，只记录 |
-| `APP <项> RESULT pass\|fail\|info <原因>` | 末行 |
+| `PROGRAM-MISSING <项> <程序> <路径>` | 这一项的程序没有装在开发板上：之后只有末行，结果 `skip` |
+| `APP <项> RESULT pass\|fail\|info\|skip <原因>` | 末行 |
 
 原因的写法：
 
@@ -260,6 +264,7 @@ pwsh -NoProfile -File C:\rock5t\tmp\vidapps\vid-apps.ps1 run <项> [-CdpPort <�
 - 只记录：计数增量（有 `pass` 门槛的项另写 `(pass needs >= <n>)`）、故障类增量与页面结果行；清单里带已知限制的项（`edge-rtc-h264`、`chrome-rtc-h264`，见 [README.md](README.md#已知限制)）末尾另加 `; known limitation: signature policy: …`。
 - 片源项的失败另有两种写法：`frames=<n> (want <shown> = the clip's shown frames)` 与 `video_jobs_av1 jobs +<n> (want <coded> = the clip's coded frames, one job each)`。
 - 盖板没有显示出来：`cover not shown: <原因>; the program was not started (…)`，判 `fail`，不启动程序。
+- 程序没有装在开发板上：`<程序> is not installed (<路径> not found)`，记 `skip`，不读前提、不开盖板、不启动任何东西（`<程序>` 是清单的 `edge`、`chrome` 或 `wmp`）。
 - 前提不满足：`prerequisite not met: <缺的各项>`，不启动程序。片源项缺清单里的一行时写 `clip frame counts: no CLIP line for <片源> …`，缺盖板脚本时写 `paint-screen.ps1 not found …`。
 - 没有控制台用户：`no console user (Win32_ComputerSystem.UserName empty): …`。
 
@@ -323,5 +328,5 @@ bash tools/board/r-vid-apps.sh -h
 - 复制：把 `mesa/tests/vidapps/` 的四张页面与 `vid-common.js`、`tools/board/vid-apps.ps1`（都按脚本所在的工作树取）与三份短片复制到开发板的 `C:\rock5t\tmp\vidapps\`。短片放在环境变量 `CLIPS=<目录>` 指定的目录（脚本的缺省目录是它自己工作树里的临时目录，不随仓库发布）；缺的短片只记一行，相应的项由运行器记 `info`。
 - 每项：后台 `ssh <开发板> "pwsh -NoProfile -File C:\rock5t\tmp\vidapps\vid-apps.ps1 run <项> -NoCover"`（ssh 超时 600 秒），输出存 `<证据目录>\app-<项>.txt`；出现 `CASE-STARTED` 后 +12 秒与 +20 秒用 Linkr 各拍一张 `linkr-<项>-12.jpg`、`linkr-<项>-20.jpg`。`edge-rec-screen` 等运行器打印 `PAGE-WAITING-KEY`（最多 30 秒，没等到时照样按并记一行）：运行器随即经 CDP 发空格键，本脚本再用 Linkr 按一次作后备（页面只认第一次，在按键事件里开始录屏），按键之后 +4 秒与 +12 秒各拍一张。ssh 结束后按 `out dir:` 一行取回该项的输出目录，再等 3 秒进入下一项。
 - 一项没有 `APP` 末行而开发板也连不上时，打印 `STOP: board not answering after <项>` 并以退出码 3 结束，不继续下一项。
-- 结束时打印 `=== results`、每项的 `APP … RESULT` 行，末行 `R-VID-APPS DONE pass=<n> fail=<n> info=<n>`。时刻记在 `<证据目录>\a\r-vid-apps-times.txt`，各项的末行另存 `<证据目录>\a\results.txt`。
+- 结束时打印 `=== results`、每项的 `APP … RESULT` 行，末行 `R-VID-APPS DONE pass=<n> fail=<n> info=<n> skip=<n>`。时刻记在 `<证据目录>\a\r-vid-apps-times.txt`，各项的末行另存 `<证据目录>\a\results.txt`。
 - 不改开发板设置：开关与驱动由运行者事先设好。

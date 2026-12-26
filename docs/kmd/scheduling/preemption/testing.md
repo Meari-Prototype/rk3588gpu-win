@@ -26,7 +26,7 @@ pwsh -NoProfile -File test\run-sched.ps1
 `preempt answer after the suspend`（12 条）覆盖 `driver/preemptplan.h` 的 `RkgPreemptSuspendWanted` 与 `RkgPreemptAnswerReady`：有被切下包的在槽组发 SUSPEND、确认离槽后才报 `DMA_PREEMPTED`，`LastCompletedFenceId` 是最后完成的编号（退役表取开发板实测的 1874707、1874774、1874775）；没有被切下的包仍在执行时当场应答。Blt 呈现记录在执行中收到抢占时（开发板实测：组 4231 的 fence 20154，`present blt record`，重提交 `flags 0x82`）与普通记录同样发 SUSPEND，判定不按记录类别区分。
 - 测试不模拟调度线程的轮次。离槽保存剩余超时、加回量与离槽组到期的用例在 H16（`pwsh -NoProfile -File test\run-core.ps1`）。
 
-`susp-ack-drop off` / `-softreset-only` / `-injected`（各 2 条，`test\kshim\test_kmd_sched.c`，随 `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched` 运行）覆盖测试开关 `Parameters\TdrSoftResetFail` 的第二个值（缺省 0 = 关）：同一笔已被固件确认的中途抢占 SUSPEND（`req` 与 `ack` 的 CSG 状态位相同）在下表三种取值下各推一轮。
+`susp-ack-drop off` / `-softreset-only` / `-injected`（各 2 条，`test\kshim\test_kmd_sched_reset.c`，随 `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched` 运行）覆盖测试开关 `Parameters\TdrSoftResetFail` 的第二个值（缺省 0 = 关）：同一笔已被固件确认的中途抢占 SUSPEND（`req` 与 `ack` 的 CSG 状态位相同）在下表三种取值下各推一轮。
 
 | 开关 | 第一轮 | 到上限（900000 µs）之后 |
 |---|---|---|

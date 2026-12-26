@@ -2,8 +2,8 @@
 id: D11-CS-BIND
 title: 着色器对象与绑定
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Compute.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ComputeState.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Compute.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ComputeState.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:meson.build
@@ -95,7 +95,7 @@ shader create failed #1: hShader=<对象地址> stage=compute hash=70319a39 dwor
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Compute.cpp` | `CreateComputeShader`、`ComputeCreateFailed`、`CsSetShader` |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Compute.cpp` | `CreateComputeShader`、`ComputeCreateFailed`、`CsSetShader` |
 | 同目录 `ComputeState.h` | `ComputeNirState`：交 NIR 时 `static_shared_mem` 取 `nir->info.shared_size` |
 | 同目录 `Device.cpp` | 四个绑定入口的声明；`FillDeviceFuncs11_1` 填 `pfnCreateComputeShader` 与四个 `pfnCsSet*` 槽 |
 | 同目录 `Shader.cpp` | `DestroyShader` 的 `MESA_SHADER_COMPUTE` 分支；CS 段的 `CsSetShaderResources`、`CsSetConstantBuffers`、`CsSetSamplers` |

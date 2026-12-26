@@ -19,9 +19,9 @@
   Visible = 'none'
   Paths   = @(
     'mesa/tests/fl11probe/'
-    'src/gallium/frontends/d3d10umd/UmdPolicy.h'
+    'src/gallium/frontends/d3d10umd/common/UmdPolicy.h'
     'src/gallium/frontends/d3d10umd/Resource.cpp'
-    'src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp'
+    'src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp'
   )
   Needs   = @(
     @{ Fact = 'probe.arches'; Min = 1; Text = 'at least one probe architecture staged on the board' }

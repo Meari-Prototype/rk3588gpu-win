@@ -5,13 +5,19 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_device.c
   - mesa:src/gallium/drivers/panfrost/pan_device.h
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_bo.h
   - mesa:src/gallium/drivers/panfrost/pan_bo_cache_test.c
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_fence.c
   - mesa:src/gallium/drivers/panfrost/pan_fence.h
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_viewport_array.h
   - mesa:src/gallium/drivers/panfrost/pan_viewport_array_test.c
@@ -41,7 +47,7 @@ paths:
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
 | 设备打开与建屏 | `D3D-GAL-PANF-DEV` | 收下 kmod 设备建屏，架构档只链 v10/12/13，关掉 sync_file 能力 | `pan_device.c` 的 `panfrost_open_device`、`pan_screen.c` 的 `panfrost_create_screen`、`panfrost_drm_winsys.c` 的 `panfrost_wddm_screen_create`、`d3d10_panfrost.c` 的 `d3d10_panfrost_create_device_screen` |
-| 组与 tiler heap | `D3D-GAL-PANF-GRP` | 建 WDDM 上下文当组，建 tiler heap，初始化与清理上下文 | `pan_csf.c` 的 `csf_wddm_group_create`、`csf_init_context`、`csf_wddm_group_priority` |
+| 组与 tiler heap | `D3D-GAL-PANF-GRP` | 建 WDDM 上下文当组，建 tiler heap，初始化与清理上下文 | `pan_csf.c` 的 `csf_init_context`（WDDM 钩子在 `pan_csf_wddm.c`）；`pan_csf_wddm.c` 的 `csf_wddm_group_create`、`csf_wddm_group_priority` |
 | 一次提交 | `D3D-GAL-PANF-SUB` | 快照 → GPU 等 → 提交 → GPU 信号 → 记点，失败按提交收账 | `pan_csf.c` 的 `csf_submit_batch`、`csf_submit_collect_wait_ops`、`csf_wddm_submit_finish`、`csf_attach_sync_points` |
 | 栅栏对象 | `D3D-GAL-PANF-FENCE` | `pipe_fence` 存 `{栅栏, 点}` 快照并持栅栏持有者的引用；排进 GPU 的等待与信号由上下文持到推过排入点加一 | `pan_fence.c` 的 `panfrost_fence_create`、`panfrost_fence_reference`，`pan_fence.h`、`pan_fence_life.h`、`pan_context.h` 的栅栏字段 |
 | BO 槽与缓存 | `D3D-GAL-PANF-BOC` | 紧凑槽号查 BO，按 2 的幂分桶复用，判空闲、过期淘汰、计数与日志 | `pan_device.h` 的 `pan_lookup_bo_by_slot`，`pan_bo.c` 的 `panfrost_bo_cache_fetch`、`pan_bo.h` 的纯判定 |

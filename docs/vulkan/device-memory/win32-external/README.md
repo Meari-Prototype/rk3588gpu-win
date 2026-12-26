@@ -7,6 +7,9 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_image.c
   - mesa:src/panfrost/vulkan/panvk_keyed_mutex.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_win32.c
   - mesa:src/panfrost/vulkan/vk_wddm_sync.c
   - mesa:src/panfrost/vulkan/panvk_wddm_sync_glue.c
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
@@ -60,14 +63,14 @@ paths:
 | `src/panfrost/vulkan/panvk_device_memory.c`、`.h` | `vkAllocateMemory` 的导入与导出分支、`vkGetMemoryWin32HandleKHR`、`vkGetMemoryWin32HandlePropertiesKHR`、`vkFreeMemory` 的关闭、内存对象上的导入记录与键控互斥状态 |
 | `src/panfrost/vulkan/panvk_image.c` | 外部内存图像的建图检查、绑定已导入分配时的核对与按描述重算布局、与共用布局函数的布局比较（导出与 D3D12 前端共用）、`VkMemoryDedicatedRequirements` |
 | `src/panfrost/vulkan/panvk_keyed_mutex.c`、`.h` | `VkWin32KeyedMutexAcquireReleaseInfoKHR` 的解析、核对、取得、GPU 等待与信号、释放与失败收尾 |
-| `src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c` | `panvk_per_arch(QueueSubmit2)` 与 `panvk_per_arch(QueueSubmit)` 的入口，把键控互斥的次序接到提交上 |
+| `src/panfrost/vulkan/csf/panvk_vX_gpu_queue_win32.c` | `panvk_per_arch(QueueSubmit2)` 与 `panvk_per_arch(QueueSubmit)` 的入口，把键控互斥的次序接到提交上 |
 | `src/panfrost/vulkan/vk_wddm_sync.c`、`.h` | 时间线类型的三个 Win32 回调、栅栏类型、奇偶编码的纯函数 |
 | `src/panfrost/vulkan/panvk_wddm_sync_glue.c` | 同步类型表：时间线、栅栏类型、二值包装的次序 |
 | `src/panfrost/vulkan/panvk_vX_physical_device.c` | `KHR_external_memory_win32`、`KHR_external_semaphore_win32`、`KHR_external_fence_win32`、`KHR_win32_keyed_mutex` 的扩展表；`driverUUID` 的填法 |
 | `src/panfrost/lib/pan_driver_uuid.h` | 驱动 UUID 的串与取法，Vulkan 一侧与 OpenCL 一侧共用一份 |
 | `src/panfrost/lib/kmod/pan_wddm_kmod.c` | 共享资源的三种打开来源、可共享分配的建、NT 句柄导出、键控互斥的取得与释放 |
 | `src/panfrost/lib/kmod/pan_wddm_xport.h`、`pan_wddm_xport_kmt.c` | 新增的传输入口：查询资源信息、打开全局句柄、按名字取 NT 句柄、共享对象、取得与释放键控互斥 |
-| `src/panfrost/lib/kmod/pan_wddm_rt_priv.h`、`pan_wddm_rt_version.c`、`.h` | 运行时私有数据的打包与解析、核实过的运行时版本表；读系统运行时与本进程装载的 `D3D12Core.dll` 的版本 |
+| `src/panfrost/lib/kmod/pan_wddm_rt_priv.h`、`pan_wddm_rt_version.c`、`.h` | 运行时私有数据的打包与解析；运行时版本的三档判定（核实、同族修订号、表外）与比对规则（不比的双字、可比对象的分类、各类有意不同的双字）；读系统运行时与本进程装载的 `D3D12Core.dll` 的版本，记本进程的比对结论。样本库 `pan_wddm_rt_priv_samples.h` 只给单测用，不列在本表与文件头的 `paths` 里 |
 | `src/panfrost/lib/kmod/pan_wddm_keyed_mutex_status.h` | 取得键控互斥的返回状态归类 |
 | `src/panfrost/lib/kmod/pan_wddm_fence.c`、`.h` | 共享栅栏的打开（两种 `NoGPUAccess`）、按名字打开、带参数的导出、旧式栅栏的 GPU 等待与信号、硬件调度查询 |
 | `src/vulkan/runtime/vk_fence.c`、`.h` | 栅栏的 Win32 查询、导入与导出入口（上游结构不改，补 Win32 一段）；选类型与入口判定的纯函数 |

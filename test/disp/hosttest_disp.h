@@ -354,7 +354,7 @@ void TestPort0PowerOnFailDisconnect (void);
 void TestVisCloseAndFaultTest (void);
 void TestTdrScanClose (void);
 void TestMpoAllOffVpStandby (void);   // D157：平面全关时等不等本口 CFG_DONE（第一个口取停扫描同一判据的反值）
-void TestRatApprox (void);   // D158：分子、分母有上限时的最佳分数逼近（driver/ratapprox.h），对照穷举
+void TestRatApprox (void);   // D158：分子、分母有上限时的最佳分数逼近（common/ratapprox.h），对照穷举
 void TestEngineResetPlan (void);
 void TestEngineResetWords (void);
 void TestEngineResetRestore (void);

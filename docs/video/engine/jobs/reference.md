@@ -162,7 +162,7 @@ ISR 在 `DIRQL`，只把读数搬进待处理位。实现在 `driver/video_hw.c`
 | 切换页目录完成 | `D` | `vdec: job <N> page directory switched: dte 0x<写值> read back 0x<D0>/0x<D1>, iommu status 0x<S0>/0x<S1>; paging was off on group mask 0x<m>, pending fault acknowledged on group mask 0x<m>`（前 64 次） |
 | 切换页目录失败 | `E` | `vdec: job <N> failed (page directory switch): pid <进程号>, dir <目录物理地址> dte 0x<写值>: group <组> step <步号> (<步名>) reg 0x<窗口偏移> expected 0x<期望值> last 0x<最后读数> after <读数次数> read(s); iommu status 0x<S0>/0x<S1> dte 0x<D0>/0x<D1>; the start bit is not written (n=<累计次数>)`；前 16 次写，之后只计数。步名：`read STATUS`、`acknowledge a pending page fault`、`enter stall`、`DTE_ADDR read-back`、`zap TLB`、`enable paging`、`leave stall` |
 | 失败作业的写表补写（开头） | `I` | 引擎 0：`vdec: job <N> write table replay (<原因>): pid <进程号>, <条数> entry(ies), <总笔数> step(s) in <行数> line(s), dir <目录物理地址> (dte 0x<写值>); the steps below are in the order they are written (n=<累计个数>)`。引擎 1：同一行把 `dir <目录物理地址> (dte 0x<写值>)` 换成 `pta 0x<PTA 页物理地址>`，总笔数按 AV1 的作业描述算（66 笔固定 + 条目 + 屏障 + 启动位）。原因：`fail`、`timeout`（错误位与硬件超时，DPC 判定）、`timeout, the per-job software budget`（软件超时，每作业预算 1.2 s）、`page fault`（页错误或总线错，复位清队列时补写）、`page directory switch, no step was written`（切换页目录失败，第二段一笔都没写）。前 16 个失败的作业补写，之后只计数（`VidJobDumped`）；只报完成的作业不补写 |
-| 失败作业的写表补写（各行） | `D` | `vdec: job <N> steps <首>-<末>/<总笔数>: [0x<窗口偏移>] <- 0x<写值>, …`：每行 8 笔，步号从 1 起，次序与写入次序相同（固定的 8 笔、用户条目、屏障、启动位）；窗口偏移按十六进制小写、不补 0，写值补足 8 位；屏障那一笔写 `barrier`，延时那一笔（只有编码核 0）写 `delay <微秒> us`。174 笔是 22 行，394 笔是 50 行。行文由 `driver/video_calc.h` 的 `RkgVidJobDumpLine` 按本引擎的作业描述生成，三个引擎同一写法。开发板实测作业（174 笔）的第 1 行是固定的 8 笔（`0x02C` 的写值现为 `0x01000062`，板上那一次是 `0x00000060`）：`[0x12c] <- 0x00000060, [0x480] <- 0x00000000, [0x61c] <- 0x00000013, [0x65c] <- 0x00000013, [0x69c] <- 0x00000013, [0x610] <- 0x00000001, [0x650] <- 0x00000001, [0x690] <- 0x00000001`，末行以 `barrier, [0x128] <- 0x00000001` 结尾 |
+| 失败作业的写表补写（各行） | `D` | `vdec: job <N> steps <首>-<末>/<总笔数>: [0x<窗口偏移>] <- 0x<写值>, …`：每行 8 笔，步号从 1 起，次序与写入次序相同（固定的 8 笔、用户条目、屏障、启动位）；窗口偏移按十六进制小写、不补 0，写值补足 8 位；屏障那一笔写 `barrier`，延时那一笔（只有编码核 0）写 `delay <微秒> us`。174 笔是 22 行，394 笔是 50 行。行文由 `driver/video_job_calc.h` 的 `RkgVidJobDumpLine` 按本引擎的作业描述生成，三个引擎同一写法。开发板实测作业（174 笔）的第 1 行是固定的 8 笔（`0x02C` 的写值现为 `0x01000062`，板上那一次是 `0x00000060`）：`[0x12c] <- 0x00000060, [0x480] <- 0x00000000, [0x61c] <- 0x00000013, [0x65c] <- 0x00000013, [0x69c] <- 0x00000013, [0x610] <- 0x00000001, [0x650] <- 0x00000001, [0x690] <- 0x00000001`，末行以 `barrier, [0x128] <- 0x00000001` 结尾 |
 | reg032 的下限钳制 | `I` | 启动作业处（前 64 次启动）一行：`vdec: engine <引擎号> (node <节点序>): job <N> reg032 (the core's own hardware timeout threshold) caller <0x<原值> | none (the write table carries no reg032)> / used 0x<写值>, floor 0x<下限>: <raised to the floor … | the floor is written instead … | kept (at or above the floor)>`。两个数各自独立（`RkgVidJobTmoText`）：`caller` 那一栏是写表里 reg032（公共段 `0x080`）的原值，写表里没有这一条时写 `none`；`used` 是实际写进窗口的值。下限是固定的 1.0 s 折算成 reg032 的计数（1.0 s × 600 MHz = `0x23C34600`，`RkgVidJobTmoFloor`）；下限严格小于每作业软件预算 1.2 s、也早于 TDR 假设 2 s（Floor < 预算 < TDR，旧下限 2 s × 600 MHz = `0x47868C00`）：低于下限的取值抬到下限，高于下限（第四档 `0xFFFFFFFF`）照用，写表里没有这一格时用下限补写一格（不补写会留着上一个作业的值）。只对 VDPU381 的两个解码核（单元 1、2）写这一行 |
 | 作业完成 | `I` | 提交栅栏号、判定名、进程号、条目数、从启动位起算的微秒数、是否只报完成（`, not executed`；前 64 次，另加同一节点上一个完成的作业判为失败、超时或页错误之后的那一次）。只报完成的作业里，校验拒绝、没有影子目录与整卡复位期间登记的延迟完成判定名写 `fail`（单引擎复位期间到达的作业留队、复位之后执行，完成行与正常作业相同），空提交写 `done`。由中断判定完成、错误或超时的作业，行末另接解码核的出错状态字：`; decoder 0x384-0x39C = <七个十六进制原值> (frame error <0/1>, stream error <0/1>, stream status 0x<解析出错状态>, colmv ref <序号>, error mb x <列> y <行>, slices <片数>, error mbs <宏块数>)`，字段见第 9 节；软件超时、拒绝与清队列补报的完成没有这一段 |
 | 清队列 | `W` | 原因、丢弃的作业数、首个与末个栅栏号、按序上报了几个完成、扣留了影子页表没有 |
@@ -186,7 +186,7 @@ ISR 在 `DIRQL`，只把读数搬进待处理位。实现在 `driver/video_hw.c`
 
 ## 8. 诊断显示
 
-`pwsh -NoProfile -File toolsgpudiag.ps1 state` 里的 `video_jobs` 一行显示五项：节点数、作业计数、拒绝计数、超时计数、最后一个作业的状态位。数据来自 Escape `0xE08 VIDEO_STATE`（出参 `rkgpu_video_state`，逐字段的偏移与含义见[诊断类 Escape](../../../kmd/diagnostics/diag-escapes/reference.md#0xE08%20VIDEO_STATE)）：`gpudiag` 发一次 Escape，驱动在分发点（`driver/escape.c` 的 `RkgEscVideoState`）把 `GPU_VIDEO` 的节点数与各计数当场填进出参，读到的是调用那一刻的值。设备重启之后的任何时刻都能读；旧驱动不认识这个码时打一行 `not reported`，不把 `state` 判失败。
+`pwsh -NoProfile -File toolsgpudiag.ps1 state` 里的 `video_jobs` 一行显示五项：节点数、作业计数、拒绝计数、超时计数、最后一个作业的状态位。数据来自 Escape `0xE08 VIDEO_STATE`（出参 `rkgpu_video_state`，逐字段的偏移与含义见[诊断类 Escape](../../../kmd/diagnostics/diag-escapes/reference.md#0xE08%20VIDEO_STATE)）：`gpudiag` 发一次 Escape，分发点 `driver/escape.c` 的 `RkgEscVideoState` 交给 `driver/video_hw.c` 的 `RkgVidDiagFill`，把 `GPU_VIDEO` 的节点数与各计数当场填进出参，读到的是调用那一刻的值。设备重启之后的任何时刻都能读；旧驱动不认识这个码时打一行 `not reported`，不把 `state` 判失败。
 
 版本 2 的出参在 `video_jobs` 之后另有一行 `video_jobs_av1`：引擎 1（节点 2，VDPU981）的提交、通过、启动、完成、失败、超时、复位、拒绝与故障计数，以及最近一次 `swreg1` 读数。计数取自 `GPU_VIDEO.Eng[RKG_VID_ENGINE_AV1]`，`swreg1` 读数取自同一引擎的 `VidLastStatus`：最近一次判过的作业所依据的读数（含认领位与错误位）。没有正在执行的作业时到达的中断不改它。旧驱动只回版本 1 的 64 字节出参时，`video_jobs` 仍然打印，`video_jobs_av1` 写 `not reported` 与原因（版本 1 没有 AV1 段）。
 
@@ -199,7 +199,7 @@ video_jobs_enc    submit 30, ok 30, start 30, done 29, fail 1, timeout 0, reset 
 ```
 
 - 计数从驱动加载起累计，本码不清零。视频在运行、既没有下电也没有复位过时同样读得到：显示不依赖第 7 节末行的汇总日志。
-- 驱动仍写下电链完成与复位完成各一行的汇总日志（第 7 节末行，`driver/vdec.c` 的 `RkgVidJobsLog`；两个调用点是下电链完成（`driver/video_hw.c` 的 `RkgVidLifeDown`）与复位完成（`driver/vdec.c` 的 `vidRecoverRun`）），字段依次是 `NodeCount`、`VidSubmit`、`VidSubmitOk`、`VidJobStart`、`VidJobDone`、`VidJobFail`、`VidTimeout`、`VidReject[12]` 的合计（`reject`）、`VidRefused[6]` 的合计（`nostart`）、`VidQueueDepth`、`VidPreemptDone`、`VidLastStatus`，十一个数字加一个状态位。行文与 `video_jobs` 显示一致，词与 `rkgpu_video_state` 的字段一一对应，留给事后查日志。
+- 驱动仍写下电链完成与复位完成各一行的汇总日志（第 7 节末行，`driver/vdec.c` 的 `RkgVidJobsLog`；两个调用点是下电链完成（`driver/video_hw.c` 的 `RkgVidLifeDown`）与复位完成（`driver/vid_reset.c` 的 `vidRecoverRun`）），字段依次是 `NodeCount`、`VidSubmit`、`VidSubmitOk`、`VidJobStart`、`VidJobDone`、`VidJobFail`、`VidTimeout`、`VidReject[12]` 的合计（`reject`）、`VidRefused[6]` 的合计（`nostart`）、`VidQueueDepth`、`VidPreemptDone`、`VidLastStatus`，十一个数字加一个状态位。行文与 `video_jobs` 显示一致，词与 `rkgpu_video_state` 的字段一一对应，留给事后查日志。
 - `gpudiag` 不解汇总日志行、不读日志环：日志量大时 `vdec: jobs:` 一行很快被覆盖，按日志读在设备重启之后几乎总是落空；Escape 读的是计数本身，不受影响。
 - 这条显示不读写任何视频寄存器：0xE08 只读 `GPU_VIDEO` 的计数字段，视频关闭、上电链没有走过时仍然应答，不上电、不访问 vdec0 窗口。
 - `queued` 是 `VidQueueDepth`：两个调用点都在清队列之后（下电的清队列与复位路径的清队列），因此它通常为 0，非 0 说明清队列没能把作业摘干净。
@@ -221,12 +221,12 @@ video_jobs_enc    submit 30, ok 30, start 30, done 29, fail 1, timeout 0, reset 
 
 - 读的时机：`RkgVidJobDpc` 判出完成、错误或超时之后、作业出队之前，在作业队列的锁里读（`driver/vdec.c` 的 `vidDecErrSnap`）。此刻"在执行"仍为 1，推队列不会启动下一个作业，读到的一定是这个作业的值。
 - 视频不在运行或窗口没有映射时一笔都不读，七个原值打 `ffffffff`。
-- 拆分是 `driver/video_calc.h` 的 `RkgVidDecErrDecode`（纯函数，主机单测 `VID-ENG-JOB` 组）；字段之外的位不进字段。
+- 拆分是 `driver/video_job_calc.h` 的 `RkgVidDecErrDecode`（纯函数，主机单测 `VID-ENG-JOB` 组）；字段之外的位不进字段。
 - 厂商用户态在启动前登记读回 `reg224` 起的状态字，作业结束后由内核驱动读回，再用其中的 `reg225`～`reg227` 判硬件出错 [参考: ext-src/rockchip-mpp/mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c:878-886][参考: ext-src/rockchip-mpp/mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c:930-935]。
 
 ## 10. AV1 作业（引擎 1）
 
-引擎 1 的描述在 `driver/vdec.c` 的 `vidEngDesc`：单元号 2（`RKG_VID_SUB_UNIT_VDPU981`）、节点序 2、单元 `RKG_VID_UNIT_AV1`（"在运行"读 `GPU_VIDEO.Unit[RKG_VID_UNIT_AV1].Running`）、`vidEngAv1Window`（`GPU_VIDEO.Av1`）、作业描述 `RkgVidJobAv1`（`driver/video_av1_calc.h`）与 `vidEngAv1Switch`（`driver/vdec.c`）。
+引擎 1 的描述是 `driver/video_av1_hw.c` 的 `RkgVidEngDescAv1`（`driver/vdec.c` 的指针表 `vidEngDesc` 按引擎号取）：单元号 2（`RKG_VID_SUB_UNIT_VDPU981`）、节点序 2、单元 `RKG_VID_UNIT_AV1`（"在运行"读 `GPU_VIDEO.Unit[RKG_VID_UNIT_AV1].Running`）、`vidEngAv1Window`（`GPU_VIDEO.Av1`）、作业描述 `RkgVidJobAv1`（`driver/video_av1_calc.h`）与 `vidEngAv1Switch`（`driver/video_av1_hw.c`）。
 
 ### 10.1 启动前的五道判定
 
@@ -307,7 +307,7 @@ PTA 页地址为 0、超过 32 位或 VSI 窗口没有映射时，第 1 步失�
 
 - 错误位任一为 1 时作业按失败完成并等复位；复位由引擎 1 的复位路径做。
 - VSI 的三个状态位（`0x384` 的 bit0～bit2）不区分种类：任一置起都按 `RKG_VID_JOB_MMU_FAULT` 交给判定，判为 `page fault`。故障的种类、地址与归属见[视频页错误](../../iommu/page-faults/design.md)。
-- 判定函数是 `RkgVidJobJudge`（`driver/video_calc.h`，按 AV1 的作业描述），返回 `RKG_VID_JOB_*` 并填 `RKG_VID_JOB_JUDGE`。
+- 判定函数是 `RkgVidJobJudge`（`driver/video_job_calc.h`，按 AV1 的作业描述），返回 `RKG_VID_JOB_*` 并填 `RKG_VID_JOB_JUDGE`。
 
 ### 10.5 日志
 
@@ -330,7 +330,7 @@ PTA 页地址为 0、超过 32 位或 VSI 窗口没有映射时，第 1 步失�
 
 ## 11. 编码核 0 的作业（引擎 2）
 
-引擎 2 的描述在 `driver/vdec.c` 的 `vidEngDesc`：单元号 3（`RKG_VID_SUB_UNIT_VEPU580`）、节点序由节点表给出（编码节点是 1、2 或 3）、单元 `RKG_VID_UNIT_VENC0`（"在运行"读 `GPU_VIDEO.Unit[RKG_VID_UNIT_VENC0].Running`）、`vidEngVencWindow`（`GPU_VIDEO.Venc0`，两块窗口都映射齐时才算有窗口）、作业描述 `RkgVidJobVenc`（`driver/video_venc_calc.h`）与 `vidEngVencSwitch`（`driver/vdec.c`）。
+引擎 2 的描述是 `driver/video_venc_hw.c` 的 `RkgVidEngDescVenc0`（`driver/vdec.c` 的指针表 `vidEngDesc` 按引擎号取）：单元号 3（`RKG_VID_SUB_UNIT_VEPU580`）、节点序由节点表给出（编码节点是 1、2 或 3）、单元 `RKG_VID_UNIT_VENC0`（"在运行"读 `GPU_VIDEO.Unit[RKG_VID_UNIT_VENC0].Running`）、`vidEngVencWindow`（`GPU_VIDEO.Venc0`，两块窗口都映射齐时才算有窗口）、作业描述 `RkgVidJobVenc`（`driver/video_venc_calc.h`）与 `vidEngVencSwitch`（`driver/video_venc_hw.c`）。
 
 引擎 2 的队列在第一个视频上下文建立时一并初始化；编码未上电（`VideoEnc` 为 0）时不写"队列就绪"那一行，日志与并入编码之前逐字相同。编码未在运行时第一道判定不通过，引擎 2 不启动作业。
 

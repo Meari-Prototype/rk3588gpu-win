@@ -17,7 +17,9 @@
 //   （trip 75 时 GPU 75.7 C 起 594 -> 396 MHz 逐档降，停负载后 72.0 C 起 198 -> 297 MHz 逐档升）；
 //   DispTestCommitFail 0x10（16）与 0x20（32）取自 docs/display/monitors/monitor-power/testing.md 的验证记录。
 #include "kmd_test.h"
+#include "../../driver/video.h"  // Dev->Vid 是指针，字段要驱动的 GPU_VIDEO：包含次序里 WDK 的 km\video.h 排在 driver\ 之前（run-kshim.ps1 的 $kshimInc），写 "video.h" 取到 WDK 的头
 #include "dispout.h"
+#include "vopmmu.h"         // RkgVopMmuSetReady：DRIVERCAPS 的光圈提交上限按 vop_mmu 就绪与否核对
 #include "dispout_wb.h"       // 0xE10 的 Op、门禁与读出区间的纯函数与原因码
 #include "dispout_hdmiqp.h"   // RKG_DISP_HDMIQP_HDMI_LEN / CMU_STATUS / PKT_EN 与 0x811 窗口的读取入口
 #include "escape_calc.h"      // RkgEscPhysSwitch 的判定码（RKG_ESC_PHYS_*）与 RkgEscAdmit
@@ -155,19 +157,19 @@ static VOID TestFlipRejectOnce(VOID)
   Disp = DispAlloc();
 
   Ret = RkgDispFlipRejectOnceRefresh(Disp);
-  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 0 && Disp->FlipRejectOnceReg == 0,
+  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 0 && Disp->Flip.FlipRejectOnceReg == 0,
     "no FlipRejectOnce: registry %lu, stored %lu, last registry %lu (want 0, 0, 0)", Ret,
-    RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce), Disp->FlipRejectOnceReg);
+    RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce), Disp->Flip.FlipRejectOnceReg);
   KCHECK(!RkgDispFlipInjectHit(Disp, 0, 0, RKG_DISP_FLIP_PATH_ENTRY, 0, 0, FALSE, 0),
     "no switch: the entry flip is not injected");
 
   // 经 0xE0F 的同一个写入口设成 1：下一笔入口翻页按"段号不是 2"注入一次，再下一笔不再注入（一次性语义）
   Mark = KmdLogMark();
   Ret = RkgDispFlipRejectOnceSet(Disp, 1);
-  KCHECK(Ret == 1 && RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 1 &&
-         !RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce),
+  KCHECK(Ret == 1 && RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 1 &&
+         !RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce),
     "escape sets FlipRejectOnce 1: returned %lu, stored %lu, done %u (want 1, 1, 0)", Ret,
-    RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce), RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce));
+    RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce), RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce));
   KCHECK(KmdLogCount(Mark, "disp: FlipRejectOnce 0 -> 1 (set by escape 0xE0F, the next flip uses it") == 1,
     "the escape setting is logged once with its timing: %lu line(s)",
     KmdLogCount(Mark, "disp: FlipRejectOnce 0 -> 1 (set by escape 0xE0F"));
@@ -178,9 +180,9 @@ static VOID TestFlipRejectOnce(VOID)
 
   // 注册表里仍是没有这个值：1 s 重读只在注册表的值变过时换掉上下文里的字，经 Escape 设的值不被它盖掉
   Ret = RkgDispFlipRejectOnceRefresh(Disp);
-  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 1,
+  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 1,
     "the 1 s registry reread keeps the escape value: registry %lu, stored %lu (want 0, 1)", Ret,
-    RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce));
+    RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce));
 
   // 同一个值再设一次就再给一次注入机会
   RkgDispFlipRejectOnceSet(Disp, 1);
@@ -200,11 +202,11 @@ static VOID TestFlipRejectOnce(VOID)
   KmdRegSetDword(KMD_REG_PARAMETERS, L"FlipRejectOnce", 1);
   Mark = KmdLogMark();
   Ret = RkgDispFlipRejectOnceRefresh(Disp);
-  KCHECK(Ret == 1 && RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 1 && Disp->FlipRejectOnceReg == 1 &&
-         !RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce),
+  KCHECK(Ret == 1 && RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 1 && Disp->Flip.FlipRejectOnceReg == 1 &&
+         !RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce),
     "registry 1 read at runtime: returned %lu, stored %lu, last registry %lu, done %u (want 1, 1, 1, 0)", Ret,
-    RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce), Disp->FlipRejectOnceReg,
-    RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce));
+    RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce), Disp->Flip.FlipRejectOnceReg,
+    RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce));
   KCHECK(KmdLogCount(Mark, "disp: FlipRejectOnce 2 -> 1 (Parameters\\FlipRejectOnce is read again every second") == 1,
     "the registry change is logged once with the reread timing: %lu line(s)",
     KmdLogCount(Mark, "disp: FlipRejectOnce 2 -> 1"));
@@ -215,17 +217,17 @@ static VOID TestFlipRejectOnce(VOID)
   KmdRegClear();
   KmdRegEnable(TRUE);
   Ret = RkgDispFlipRejectOnceRefresh(Disp);
-  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 0 && Disp->FlipRejectOnceReg == 0,
+  KCHECK(Ret == 0 && RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 0 && Disp->Flip.FlipRejectOnceReg == 0,
     "delete FlipRejectOnce: registry %lu, stored %lu (want 0, 0)", Ret,
-    RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce));
+    RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce));
   KCHECK(!RkgDispFlipInjectHit(Disp, 0, 0, RKG_DISP_FLIP_PATH_ENTRY, 0, 0, FALSE, 0),
     "delete FlipRejectOnce: the entry flip is not injected");
 
   // 经 Escape 设 0：关掉注入；已命中位也清掉，同一个字里没有残留
   RkgDispFlipRejectOnceSet(Disp, 0);
-  KCHECK(RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce) == 0 && !RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce),
-    "escape sets 0: stored %lu, done %u (want 0, 0)", RKG_DISP_FLIP_REJECT_VALUE(Disp->FlipRejectOnce),
-    RKG_DISP_FLIP_REJECT_ISDONE(Disp->FlipRejectOnce));
+  KCHECK(RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce) == 0 && !RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce),
+    "escape sets 0: stored %lu, done %u (want 0, 0)", RKG_DISP_FLIP_REJECT_VALUE(Disp->Flip.FlipRejectOnce),
+    RKG_DISP_FLIP_REJECT_ISDONE(Disp->Flip.FlipRejectOnce));
 
   DispFree(Disp);
   KmdCaseEnd();
@@ -243,19 +245,19 @@ static VOID TestDispTestCommitFail(VOID)
 
   KmdRegSetDword(KMD_REG_PARAMETERS, L"DispTestCommitFail", 0x10);   // 开发板实测 16：第一个口上电请求模式失败
   Ret = RkgDispReadTestCommitFail(Disp);
-  KCHECK(Ret == 0x10 && Disp->TestCommitFail == 0x10, "DispTestCommitFail 0x10: returned 0x%lx, field 0x%lx (want 0x10)",
-    Ret, Disp->TestCommitFail);
+  KCHECK(Ret == 0x10 && Disp->Test.TestCommitFail == 0x10, "DispTestCommitFail 0x10: returned 0x%lx, field 0x%lx (want 0x10)",
+    Ret, Disp->Test.TestCommitFail);
 
   KmdRegSetDword(KMD_REG_PARAMETERS, L"DispTestCommitFail", 0x20);   // 开发板实测 32：第一个口上电每次尝试都失败
   Ret = RkgDispReadTestCommitFail(Disp);
-  KCHECK(Ret == 0x20 && Disp->TestCommitFail == 0x20,
-    "changed to 0x20 before the next commit: returned 0x%lx, field 0x%lx (want 0x20)", Ret, Disp->TestCommitFail);
+  KCHECK(Ret == 0x20 && Disp->Test.TestCommitFail == 0x20,
+    "changed to 0x20 before the next commit: returned 0x%lx, field 0x%lx (want 0x20)", Ret, Disp->Test.TestCommitFail);
 
   KmdRegClear();
   KmdRegEnable(TRUE);
   Ret = RkgDispReadTestCommitFail(Disp);
-  KCHECK(Ret == 0 && Disp->TestCommitFail == 0,
-    "delete DispTestCommitFail: returned 0x%lx, field 0x%lx (want 0)", Ret, Disp->TestCommitFail);
+  KCHECK(Ret == 0 && Disp->Test.TestCommitFail == 0,
+    "delete DispTestCommitFail: returned 0x%lx, field 0x%lx (want 0)", Ret, Disp->Test.TestCommitFail);
 
   DispFree(Disp);
   KmdCaseEnd();
@@ -387,7 +389,7 @@ static VOID TestHdmiPhysWindow(VOID)
          RkgEscAdmit(&Ad));
 
   // ---- 端口未点亮：一笔都不映射、不读控制器（没有登记任何 MMIO 窗口，映射会失败；这里先证明没走到映射）----
-  Disp->Port0AppliedValid = 0u;
+  Disp->Port0.Port0AppliedValid = 0u;
   kshim_mmio_trace_clear();
   RtlZeroMemory(&R, sizeof(R));
   KCHECK(!RkgDispHdmiQpPktRead(Disp, RKG_DISP_PORT0, 0xAA8u, 1u, Out, &R) && R.Reason == RKG_DISP_HDMIQP_PKT_NOT_LIT &&
@@ -400,13 +402,13 @@ static VOID TestHdmiPhysWindow(VOID)
          kshim_mmio_trace_count() == 0u, "port 1 not lit (VP1 stage 0): reason %lu, %lu mmio access(es)", R.Reason,
          kshim_mmio_trace_count());
   // 显示器关着（PortPowerOff 非 0）：与没点亮分开，同样不映射
-  Disp->Port0AppliedValid = 1u;
-  Disp->PortPowerOff[RKG_DISP_PORT0] = 1u;
+  Disp->Port0.Port0AppliedValid = 1u;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 1u;
   RtlZeroMemory(&R, sizeof(R));
   KCHECK(!RkgDispHdmiQpPktRead(Disp, RKG_DISP_PORT0, 0xAA8u, 1u, Out, &R) && R.Reason == RKG_DISP_HDMIQP_PKT_POWER_OFF &&
          kshim_mmio_trace_count() == 0u, "port 0 lit but powered off: reason %lu, %lu mmio access(es)", R.Reason,
          kshim_mmio_trace_count());
-  Disp->PortPowerOff[RKG_DISP_PORT0] = 0u;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0u;
   // 端口点亮但没有可映射的控制器窗：映射失败，一个寄存器都不读
   RtlZeroMemory(&R, sizeof(R));
   KCHECK(!RkgDispHdmiQpPktRead(Disp, RKG_DISP_PORT0, 0xAA8u, 1u, Out, &R) && R.Reason == RKG_DISP_HDMIQP_PKT_MAP &&
@@ -473,8 +475,8 @@ static VOID TestHdmiPhysWindow(VOID)
          kshim_mmio_trace_count());
 
   // ---- 第二个口走端口表里的另一个控制器：读 0xAA8，读回值来自 hdmi1 的窗口 ----
-  Disp->VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
-  Disp->PortPowerOff[RKG_DISP_PORT1] = 0u;
+  Disp->Desk.VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 0u;
   kshim_mmio_poke32(RkgDispPortHw[RKG_DISP_PORT1].HdmiPa + RKG_DISP_HDMIQP_CMU_STATUS, 0x00000255u);
   kshim_mmio_poke32(RkgDispPortHw[RKG_DISP_PORT1].HdmiPa + RKG_DISP_HDMIQP_PKT_EN, 0x00002000u);   // 只有 AVI 使能
   kshim_mmio_trace_clear();
@@ -672,8 +674,8 @@ static VOID TestDispWb(VOID)
   // ---- 处理函数级读出：假显示上下文只有 Lock、WbHaveFrame 与 WbVa，不碰寄存器 ----
   Disp = DispAlloc();
   KeInitializeMutex(&Disp->Lock, 0);
-  Disp->WbHaveFrame = 0u;
-  Disp->WbVa = NULL;
+  Disp->Wb.WbHaveFrame = 0u;
+  Disp->Wb.WbVa = NULL;
   Dev->Disp = Disp;
   OutBytes = WbCall(Dev, RKGPU_DISP_WB_OP_READ, RKG_DISP_PORT0, 0u, 8u, (ULONG)sizeof(rkgpu_esc_disp_wb_in),
                     (ULONG)(RKGPU_ESC_ARGS_OFFSET + sizeof(rkgpu_esc_disp_wb_out) + 16), &Out);
@@ -706,7 +708,7 @@ static PRKG_DISP DiagDispAlloc(VOID)
   PRKG_DISP Disp = DispAlloc();
 
   KeInitializeMutex(&Disp->Lock, 0);
-  RkgDpInit(&Disp->Dp);
+  RkgDpInit(&Disp->DpTgt.Dp);
   return Disp;
 }
 
@@ -915,8 +917,8 @@ static VOID TestDispDiagCollect(VOID)
   DpVa = kshim_mmio_add("dp0", RKG_DISP_DP_WIN_PHYS, RKG_DISP_DP_WIN_LEN, NULL, NULL, NULL);
   Disp->Vop2 = (volatile ULONG *)VopVa;
   Disp->Vop2Len = RKG_DISP_VOP2_LEN;
-  Disp->Dp.Regs = DpVa;
-  Disp->Dp.RegsLength = RKG_DISP_DP_WIN_LEN;
+  Disp->DpTgt.Dp.Regs = DpVa;
+  Disp->DpTgt.Dp.RegsLength = RKG_DISP_DP_WIN_LEN;
   Disp->GpuDisplay = 1;
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1) | RKG_DISP_TGT_BIT_DP;
 
@@ -928,38 +930,38 @@ static VOID TestDispDiagCollect(VOID)
   Disp->Tgt[0].EdidInfo.LinkMaxKhz = 594000;
   Disp->Tgt[0].EdidInfo.LinkWhy = RKG_DISP_EDID_LINK_WHY_FORUM;
   Disp->Tgt[0].EdidInfo.HfScdcPresent = 1;
-  Disp->PortPowerOff[0] = 0;
-  Disp->Port0AppliedValid = 1;
-  Disp->Port0Applied.ClockKhz = 148500;
-  Disp->Wire.Port[0].Valid = 1;
-  Disp->Wire.Port[0].Encoding = RKG_DISP_WIRE_RGB;
-  Disp->Wire.Port[0].Bits = 8;
-  Disp->VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
+  Disp->Mon.PortPowerOff[0] = 0;
+  Disp->Port0.Port0AppliedValid = 1;
+  Disp->Port0.Port0Applied.ClockKhz = 148500;
+  Disp->Output.Wire.Port[0].Valid = 1;
+  Disp->Output.Wire.Port[0].Encoding = RKG_DISP_WIRE_RGB;
+  Disp->Output.Wire.Port[0].Bits = 8;
+  Disp->Desk.VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
 
   Disp->Tgt[1].Connected = 1;
   Disp->Tgt[1].EdidValid = 1;
   Disp->Tgt[1].EdidInfoValid = 1;
   Disp->Tgt[1].EdidInfo.LinkMaxKhz = 340000;
   Disp->Tgt[1].EdidInfo.LinkWhy = RKG_DISP_EDID_LINK_WHY_VSDB;
-  Disp->PortPowerOff[1] = 0;
-  Disp->Port1AppliedValid = 1;
-  Disp->Port1Applied.ClockKhz = 297000;
-  Disp->VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
+  Disp->Mon.PortPowerOff[1] = 0;
+  Disp->Port1.Port1AppliedValid = 1;
+  Disp->Port1.Port1Applied.ClockKhz = 297000;
+  Disp->Desk.VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
 
   Disp->Tgt[2].Connected = 1;
   Disp->Tgt[2].EdidValid = 1;
-  Disp->Dp.CapsValid = TRUE;
-  Disp->Dp.Caps.IsBranch = 1;
-  Disp->Dp.Trained = TRUE;
-  Disp->Dp.Lanes = 4;
-  Disp->Dp.Rate = 540000;
-  Disp->Dp.Timing.ClockKhz = 148500;
-  Disp->Dp.StreamOn = TRUE;
-  Disp->Dp.LinkStatus[0] = 0x77;
-  Disp->Dp.LinkStatus[1] = 0x77;
-  Disp->Dp.LinkStatus[2] = 0x01;
-  Disp->Dp.Powered = TRUE;
-  Disp->Dp.PhyOn = TRUE;
+  Disp->DpTgt.Dp.CapsValid = TRUE;
+  Disp->DpTgt.Dp.Caps.IsBranch = 1;
+  Disp->DpTgt.Dp.Trained = TRUE;
+  Disp->DpTgt.Dp.Lanes = 4;
+  Disp->DpTgt.Dp.Rate = 540000;
+  Disp->DpTgt.Dp.Timing.ClockKhz = 148500;
+  Disp->DpTgt.Dp.StreamOn = TRUE;
+  Disp->DpTgt.Dp.LinkStatus[0] = 0x77;
+  Disp->DpTgt.Dp.LinkStatus[1] = 0x77;
+  Disp->DpTgt.Dp.LinkStatus[2] = 0x01;
+  Disp->DpTgt.Dp.Powered = TRUE;
+  Disp->DpTgt.Dp.PhyOn = TRUE;
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_GENERAL_INTERRUPT, RKG_DP_GENERAL_AUX_REPLY);
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_AUX_STATUS, 0x00100000u);   // 应答 OK、读 1 字节
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_AUX_DATA0, 0x00000001u);    // SET_POWER = D0
@@ -982,18 +984,18 @@ static VOID TestDispDiagCollect(VOID)
   kshim_mmio_poke32(RKG_DISP_VOP2_PHYS + RKG_DISP_VOP2_VP_INT_RAW(RKG_DISP_VP0), 0u);
 
   // Gamma 与颜色矩阵（只有侵入读法拷）。
-  memset(Disp->TgtGamma[0], 0, sizeof(Disp->TgtGamma[0]));
+  memset(Disp->Color.TgtGamma[0], 0, sizeof(Disp->Color.TgtGamma[0]));
   for (i = 0; i < RKG_DISP_GAMMA_LUT_ENTRIES; i++) {
-    Disp->TgtGamma[0][i] = 0x3FF003FFu;   // R=max, G=0, B=max
+    Disp->Color.TgtGamma[0][i] = 0x3FF003FFu;   // R=max, G=0, B=max
   }
-  Disp->TgtGammaCount[0] = 1;
-  Disp->Ctm.Port[0].On = 1;
-  Disp->Ctm.Port[0].Valid = 1;
-  memset(&Disp->Ctm.Port[0].Matrix, 0, sizeof(Disp->Ctm.Port[0].Matrix));
-  Disp->Ctm.Port[0].Matrix.Matrix[0][0] = 2 * 65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[0][1] = -65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[1][1] = 65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[2][2] = 65536;
+  Disp->Color.TgtGammaCount[0] = 1;
+  Disp->Color.Ctm.Port[0].On = 1;
+  Disp->Color.Ctm.Port[0].Valid = 1;
+  memset(&Disp->Color.Ctm.Port[0].Matrix, 0, sizeof(Disp->Color.Ctm.Port[0].Matrix));
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[0][0] = 2 * 65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[0][1] = -65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[1][1] = 65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[2][2] = 65536;
 
   // 入参拒绝。
   KCHECK(RkgDispDiagCollect(NULL, 0, FALSE, FALSE, NULL) == STATUS_INVALID_PARAMETER,
@@ -1033,10 +1035,10 @@ static VOID TestDispDiagCollect(VOID)
          Snap.LinkWhy == (uint32_t)RKG_DISP_EDID_LINK_WHY_VSDB && Snap.LinkKind == RKG_DISP_DIAG_LINK_TMDS,
          "target 1 non-intrusive: mask 0x%x vplit %u char %u max %u why %u", Snap.InPortMask, Snap.VpLit,
          Snap.CharRateKhz, Snap.LinkMaxKhz, Snap.LinkWhy);
-  Disp->VpEntry[RKG_DISP_PORT1].Stage = 0;
+  Disp->Desk.VpEntry[RKG_DISP_PORT1].Stage = 0;
   St = RkgDispDiagCollect(Disp, 1, FALSE, FALSE, &Snap);
   KCHECK(St == STATUS_SUCCESS && Snap.VpLit == 0, "target 1 VP not lit: VpLit %u (want 0)", Snap.VpLit);
-  Disp->VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
+  Disp->Desk.VpEntry[RKG_DISP_PORT1].Stage = RKG_DISP_VP_ST_VP;
 
   // 侵入读法：Gamma/CTM 拷贝、图层数、INT_RAW 与 RegsRead。
   memset(&Snap, 0x55, sizeof(Snap));
@@ -1049,14 +1051,14 @@ static VOID TestDispDiagCollect(VOID)
          Snap.Ctm[0][1], Snap.Gamma[0]);
 
   // Cluster 域关着：不读窗口块，报 0 个使能图层并累计跳过。
-  Disp->PwrPdOff = 1;
+  Disp->Pwr.PwrPdOff = 1;
   memset(&Snap, 0x55, sizeof(Snap));
   St = RkgDispDiagCollect(Disp, 0, TRUE, FALSE, &Snap);
   KCHECK(St == STATUS_SUCCESS && Snap.EnabledLayers == 0 && Snap.RegsRead == 1 && Snap.IntRaw == 0x10 &&
-         Disp->PwrWinSkips == 1,
+         Disp->Pwr.PwrWinSkips == 1,
          "PwrPdOff 1: layers %u, regs %u, intraw 0x%x, skips %ld (want 0, 1, 0x10, 1)", Snap.EnabledLayers,
-         Snap.RegsRead, Snap.IntRaw, Disp->PwrWinSkips);
-  Disp->PwrPdOff = 0;
+         Snap.RegsRead, Snap.IntRaw, Disp->Pwr.PwrWinSkips);
+  Disp->Pwr.PwrPdOff = 0;
 
   // VOP2 未映射：一个寄存器都不读，RegsRead 保持 0。
   Disp->Vop2 = NULL;
@@ -1081,42 +1083,42 @@ static VOID TestDispDiagCollect(VOID)
          "target 2 no-AUX stream on: mask 0x%x kind %u branch %u lanes %u rate %u setpower valid %u val %u layers %u regs %u",
          Snap.InPortMask, Snap.LinkKind, Snap.DpDownstreamPort, Snap.DpLanes, Snap.DpRateKhz,
          Snap.DpcdSetPowerValid, Snap.DpcdSetPower, Snap.EnabledLayers, Snap.RegsRead);
-  Disp->Dp.StreamOn = FALSE;
+  Disp->DpTgt.Dp.StreamOn = FALSE;
   memset(&Snap, 0x55, sizeof(Snap));
   St = RkgDispDiagCollect(Disp, 2, TRUE, TRUE, &Snap);
   KCHECK(St == STATUS_SUCCESS && Snap.DpStreamOn == 0 && Snap.DpcdSetPowerValid == 1 && Snap.DpcdSetPower == 3,
          "target 2 no-AUX stream off: stream %u, setpower valid %u val %u (want 0, 1, 3)", Snap.DpStreamOn,
          Snap.DpcdSetPowerValid, Snap.DpcdSetPower);
-  Disp->Dp.StreamOn = TRUE;
+  Disp->DpTgt.Dp.StreamOn = TRUE;
 
   // 有显示上下文的 DDI 读法：现读 DPCD 0x600（虚拟 AUX 应答 D0）。
   memset(&Snap, 0x55, sizeof(Snap));
   St = RkgDispDiagCollect(Disp, 2, TRUE, FALSE, &Snap);
   KCHECK(St == STATUS_SUCCESS && Snap.DpcdSetPowerValid == 1 && Snap.DpcdSetPower == 1 &&
-         Disp->Dp.AuxTransfers == 1 && Disp->Dp.AuxFailures == 0,
+         Disp->DpTgt.Dp.AuxTransfers == 1 && Disp->DpTgt.Dp.AuxFailures == 0,
          "target 2 live AUX read: valid %u power %u transfers %lu failures %lu",
-         Snap.DpcdSetPowerValid, Snap.DpcdSetPower, Disp->Dp.AuxTransfers, Disp->Dp.AuxFailures);
+         Snap.DpcdSetPowerValid, Snap.DpcdSetPower, Disp->DpTgt.Dp.AuxTransfers, Disp->DpTgt.Dp.AuxFailures);
 
   // PHY 没上来（AUX 发不出去）：DPCD 无效位保持 0，没有增加失败计数（未发出事务）。
-  Disp->Dp.PhyOn = FALSE;
+  Disp->DpTgt.Dp.PhyOn = FALSE;
   memset(&Snap, 0x55, sizeof(Snap));
   St = RkgDispDiagCollect(Disp, 2, TRUE, FALSE, &Snap);
-  KCHECK(St == STATUS_SUCCESS && Snap.DpcdSetPowerValid == 0 && Disp->Dp.AuxFailures == 0,
+  KCHECK(St == STATUS_SUCCESS && Snap.DpcdSetPowerValid == 0 && Disp->DpTgt.Dp.AuxFailures == 0,
          "target 2 unpowered PHY: setpower valid %u failures %lu (want 0, 0)", Snap.DpcdSetPowerValid,
-         Disp->Dp.AuxFailures);
-  Disp->Dp.PhyOn = TRUE;
+         Disp->DpTgt.Dp.AuxFailures);
+  Disp->DpTgt.Dp.PhyOn = TRUE;
 
   // 没有 VOP2 时 RegsRead 为 0，DDI 读法也不再读 DPCD。
   Disp->Vop2 = NULL;
   memset(&Snap, 0x55, sizeof(Snap));
   St = RkgDispDiagCollect(Disp, 2, TRUE, FALSE, &Snap);
-  KCHECK(St == STATUS_SUCCESS && Snap.RegsRead == 0 && Snap.DpcdSetPowerValid == 0 && Disp->Dp.AuxTransfers == 1,
+  KCHECK(St == STATUS_SUCCESS && Snap.RegsRead == 0 && Snap.DpcdSetPowerValid == 0 && Disp->DpTgt.Dp.AuxTransfers == 1,
          "target 2 live AUX without VOP2: regs %u valid %u transfers %lu", Snap.RegsRead, Snap.DpcdSetPowerValid,
-         Disp->Dp.AuxTransfers);
+         Disp->DpTgt.Dp.AuxTransfers);
   Disp->Vop2 = (volatile ULONG *)VopVa;
 
-  Disp->Dp.Regs = NULL;
-  Disp->Dp.AuxFailures = 0;
+  Disp->DpTgt.Dp.Regs = NULL;
+  Disp->DpTgt.Dp.AuxFailures = 0;
   DispFree(Disp);
   KmdDevRemove(Dev);
   KmdCaseEnd();
@@ -1151,8 +1153,8 @@ static VOID TestDispDiagDdi(VOID)
   DpVa = kshim_mmio_add("dp0", RKG_DISP_DP_WIN_PHYS, RKG_DISP_DP_WIN_LEN, NULL, NULL, NULL);
   Disp->Vop2 = (volatile ULONG *)VopVa;
   Disp->Vop2Len = RKG_DISP_VOP2_LEN;
-  Disp->Dp.Regs = DpVa;
-  Disp->Dp.RegsLength = RKG_DISP_DP_WIN_LEN;
+  Disp->DpTgt.Dp.Regs = DpVa;
+  Disp->DpTgt.Dp.RegsLength = RKG_DISP_DP_WIN_LEN;
   Disp->GpuDisplay = 1;
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1) | RKG_DISP_TGT_BIT_DP;
   Disp->Tgt[0].Connected = 1;
@@ -1162,29 +1164,29 @@ static VOID TestDispDiagDdi(VOID)
   Disp->Tgt[0].EdidInfoValid = 1;
   Disp->Tgt[0].EdidInfo.LinkMaxKhz = 594000;
   Disp->Tgt[0].EdidInfo.LinkWhy = RKG_DISP_EDID_LINK_WHY_FORUM;
-  Disp->PortPowerOff[0] = 0;
-  Disp->Port0AppliedValid = 1;
-  Disp->Port0Applied.ClockKhz = 148500;
-  Disp->Wire.Port[0].Valid = 1;
-  Disp->Wire.Port[0].Encoding = RKG_DISP_WIRE_RGB;
-  Disp->Wire.Port[0].Bits = 8;
-  Disp->VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
+  Disp->Mon.PortPowerOff[0] = 0;
+  Disp->Port0.Port0AppliedValid = 1;
+  Disp->Port0.Port0Applied.ClockKhz = 148500;
+  Disp->Output.Wire.Port[0].Valid = 1;
+  Disp->Output.Wire.Port[0].Encoding = RKG_DISP_WIRE_RGB;
+  Disp->Output.Wire.Port[0].Bits = 8;
+  Disp->Desk.VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
   Disp->Tgt[1].Connected = 0;
-  Disp->PortPowerOff[1] = 0;
+  Disp->Mon.PortPowerOff[1] = 0;
   Disp->Tgt[2].Connected = 1;
   Disp->Tgt[2].EdidValid = 1;
-  Disp->Dp.CapsValid = TRUE;
-  Disp->Dp.Caps.IsBranch = 1;
-  Disp->Dp.Trained = TRUE;
-  Disp->Dp.Lanes = 4;
-  Disp->Dp.Rate = 540000;
-  Disp->Dp.Timing.ClockKhz = 148500;
-  Disp->Dp.StreamOn = TRUE;
-  Disp->Dp.LinkStatus[0] = 0x77;
-  Disp->Dp.LinkStatus[1] = 0x77;
-  Disp->Dp.LinkStatus[2] = 0x01;
-  Disp->Dp.Powered = TRUE;
-  Disp->Dp.PhyOn = TRUE;
+  Disp->DpTgt.Dp.CapsValid = TRUE;
+  Disp->DpTgt.Dp.Caps.IsBranch = 1;
+  Disp->DpTgt.Dp.Trained = TRUE;
+  Disp->DpTgt.Dp.Lanes = 4;
+  Disp->DpTgt.Dp.Rate = 540000;
+  Disp->DpTgt.Dp.Timing.ClockKhz = 148500;
+  Disp->DpTgt.Dp.StreamOn = TRUE;
+  Disp->DpTgt.Dp.LinkStatus[0] = 0x77;
+  Disp->DpTgt.Dp.LinkStatus[1] = 0x77;
+  Disp->DpTgt.Dp.LinkStatus[2] = 0x01;
+  Disp->DpTgt.Dp.Powered = TRUE;
+  Disp->DpTgt.Dp.PhyOn = TRUE;
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_GENERAL_INTERRUPT, RKG_DP_GENERAL_AUX_REPLY);
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_AUX_STATUS, 0x00100000u);
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_AUX_DATA0, 0x00000001u);
@@ -1204,16 +1206,16 @@ static VOID TestDispDiagDdi(VOID)
   kshim_mmio_poke32(RKG_DISP_VOP2_PHYS + RKG_DISP_VOP2_VP_INT_RAW(Vp0), 0x00000010u);
   kshim_mmio_poke32(RKG_DISP_VOP2_PHYS + RKG_DISP_VOP2_VP_INT_RAW(RKG_DISP_VP0), 0u);
 
-  memset(Disp->TgtGamma[0], 0, sizeof(Disp->TgtGamma[0]));
-  for (i = 0; i < RKG_DISP_GAMMA_LUT_ENTRIES; i++) Disp->TgtGamma[0][i] = 0x3FF003FFu;
-  Disp->TgtGammaCount[0] = 1;
-  Disp->Ctm.Port[0].On = 1;
-  Disp->Ctm.Port[0].Valid = 1;
-  memset(&Disp->Ctm.Port[0].Matrix, 0, sizeof(Disp->Ctm.Port[0].Matrix));
-  Disp->Ctm.Port[0].Matrix.Matrix[0][0] = 2 * 65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[0][1] = -65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[1][1] = 65536;
-  Disp->Ctm.Port[0].Matrix.Matrix[2][2] = 65536;
+  memset(Disp->Color.TgtGamma[0], 0, sizeof(Disp->Color.TgtGamma[0]));
+  for (i = 0; i < RKG_DISP_GAMMA_LUT_ENTRIES; i++) Disp->Color.TgtGamma[0][i] = 0x3FF003FFu;
+  Disp->Color.TgtGammaCount[0] = 1;
+  Disp->Color.Ctm.Port[0].On = 1;
+  Disp->Color.Ctm.Port[0].Valid = 1;
+  memset(&Disp->Color.Ctm.Port[0].Matrix, 0, sizeof(Disp->Color.Ctm.Port[0].Matrix));
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[0][0] = 2 * 65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[0][1] = -65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[1][1] = 65536;
+  Disp->Color.Ctm.Port[0].Matrix.Matrix[2][2] = 65536;
 
   Dev->Disp = Disp;
   memset(&Q, 0, sizeof(Q));
@@ -1426,14 +1428,14 @@ static VOID TestDispDiagDdi(VOID)
          I3.DisplayScanoutState == RKG_DISP_DIAG_SCANOUT_ACTIVE &&
          I3.DisplayErrorState == RKG_DISP_DIAG_ERR_NONE &&
          I3.DisplayBandwidth == RKG_DISP_DIAG_BW_SUFFICIENT &&
-         I3.ReturnSubStatus == RKG_DISP_DIAG_SUB_SUCCESS && Disp->Dp.AuxTransfers == 1,
+         I3.ReturnSubStatus == RKG_DISP_DIAG_SUB_SUCCESS && Disp->DpTgt.Dp.AuxTransfers == 1,
          "intrusive target 2 AUX ok: monitor %u scanout %u err %u bw %u sub 0x%x transfers %lu",
          I3.MonitorState, I3.DisplayScanoutState, I3.DisplayErrorState, I3.DisplayBandwidth, I3.ReturnSubStatus,
-         Disp->Dp.AuxTransfers);
+         Disp->DpTgt.Dp.AuxTransfers);
   // 关掉目标 2 的最后一个使能图层（ESMART0）：出图但没有图层 -> ACTIVE_BLACK。
   if (!DiagWinCtrlPa(RKG_DISP_WIN_ESMART0, &WinPa)) kshim_fail("TEST", "ESMART0 has no control register");
   kshim_mmio_poke32(WinPa, 0u);
-  Disp->Dp.PhyOn = FALSE;
+  Disp->DpTgt.Dp.PhyOn = FALSE;
   memset(&I3, 0, sizeof(I3));
   I3.VidPnTargetId = 2;
   St = F.DxgkDdiGetDisplayStateIntrusive(F.Context, &IA);
@@ -1442,7 +1444,7 @@ static VOID TestDispDiagDdi(VOID)
          I3.ReturnSubStatus == RKG_DISP_DIAG_SUB_ERROR_HARDWARE,
          "intrusive target 2 AUX unavailable: monitor %u scanout %u sub 0x%x (want NOT_READY, ACTIVE_BLACK, ERROR_HARDWARE)",
          I3.MonitorState, I3.DisplayScanoutState, I3.ReturnSubStatus);
-  Disp->Dp.PhyOn = TRUE;
+  Disp->DpTgt.Dp.PhyOn = TRUE;
 
   // 侵入读法的拒绝与空元素。
   KCHECK(F.DxgkDdiGetDisplayStateIntrusive(NULL, &IA) == STATUS_INVALID_PARAMETER,
@@ -3367,11 +3369,11 @@ static VOID TestQaiTypes(VOID)
     St = QaiQuery(Dev, DXGKQAITYPE_NUMPOWERCOMPONENTS, NULL, 0u, &Out, sizeof(Out));
     KCHECK(St == STATUS_SUCCESS && Out == 0u,
            "NUMPOWERCOMPONENTS before the node table exists: status 0x%08lx, count %u (want 0, 0)", (ULONG)St, Out);
-    Dev->Vid.NodeCount = 1;                        // 节点表"已建"，但 Reported 仍为 0：与没有运行时电源时相同
+    Dev->Vid->NodeCount = 1;                        // 节点表"已建"，但 Reported 仍为 0：与没有运行时电源时相同
     St = QaiQuery(Dev, DXGKQAITYPE_NUMPOWERCOMPONENTS, NULL, 0u, &Out, sizeof(Out));
     KCHECK(St == STATUS_SUCCESS && Out == 0u,
            "NUMPOWERCOMPONENTS with the node table and Reported 0: status 0x%08lx, count %u (want 0, 0)", (ULONG)St, Out);
-    Dev->Vid.Rtpm.Reported = 2u;
+    Dev->RtpmHub.Tab.Reported = 2u;
     St = QaiQuery(Dev, DXGKQAITYPE_NUMPOWERCOMPONENTS, NULL, 0u, &Out, sizeof(Out));
     KCHECK(St == STATUS_SUCCESS && Out == 2u,
            "NUMPOWERCOMPONENTS with the node table and Reported 2: status 0x%08lx, count %u (want 0, 2)", (ULONG)St, Out);
@@ -3382,8 +3384,8 @@ static VOID TestQaiTypes(VOID)
     Comp.Name = RKG_VID_RTPM_NAME_3D;
     Comp.StateCount = 1u;
     Comp.Flags = 0u;
-    Dev->Vid.Rtpm.Comp[0] = Comp;
-    RtlZeroMemory(&Dev->Vid.Rtpm.Comp[1], sizeof(Dev->Vid.Rtpm.Comp[1]));
+    Dev->RtpmHub.Tab.Comp[0] = Comp;
+    RtlZeroMemory(&Dev->RtpmHub.Tab.Comp[1], sizeof(Dev->RtpmHub.Tab.Comp[1]));
 
     Index = 0u;
     RtlZeroMemory(&Info, sizeof(Info));
@@ -3401,22 +3403,22 @@ static VOID TestQaiTypes(VOID)
 
     Index = 0u;
     St = QaiQuery(Dev, DXGKQAITYPE_POWERCOMPONENTINFO, &Index, 3u, &Info, sizeof(Info));   // 入参不足 4 字节
-    KCHECK(St == STATUS_INVALID_PARAMETER && Dev->Vid.RtpmPcRefused == 1 && Dev->Vid.RtpmPcShown == 1,
+    KCHECK(St == STATUS_INVALID_PARAMETER && Dev->RtpmHub.PcRefused == 1 && Dev->RtpmHub.PcShown == 1,
            "POWERCOMPONENTINFO with 3 input bytes: status 0x%08lx, refused %ld, shown %ld (want 0x%08lx, 1, 1)",
-           (ULONG)St, Dev->Vid.RtpmPcRefused, Dev->Vid.RtpmPcShown, (ULONG)STATUS_INVALID_PARAMETER);
+           (ULONG)St, Dev->RtpmHub.PcRefused, Dev->RtpmHub.PcShown, (ULONG)STATUS_INVALID_PARAMETER);
     Index = 2u;                                    // 报告的组件数为 2：只有 0、1 存在
     St = QaiQuery(Dev, DXGKQAITYPE_POWERCOMPONENTINFO, &Index, sizeof(Index), &Info, sizeof(Info));
-    KCHECK(St == STATUS_INVALID_PARAMETER && Dev->Vid.RtpmPcRefused == 2 && Dev->Vid.RtpmPcShown == 3,
+    KCHECK(St == STATUS_INVALID_PARAMETER && Dev->RtpmHub.PcRefused == 2 && Dev->RtpmHub.PcShown == 3,
            "POWERCOMPONENTINFO index 2 of 2: status 0x%08lx, refused %ld, shown %ld (want 0x%08lx, 2, 3)",
-           (ULONG)St, Dev->Vid.RtpmPcRefused, Dev->Vid.RtpmPcShown, (ULONG)STATUS_INVALID_PARAMETER);
+           (ULONG)St, Dev->RtpmHub.PcRefused, Dev->RtpmHub.PcShown, (ULONG)STATUS_INVALID_PARAMETER);
     Index = 0u;
     St = QaiQuery(Dev, DXGKQAITYPE_POWERCOMPONENTINFO, &Index, sizeof(Index), &Info, 0u);
     KCHECK(St == STATUS_BUFFER_TOO_SMALL,
            "POWERCOMPONENTINFO with an empty output buffer: status 0x%08lx (want 0x%08lx)", (ULONG)St,
            (ULONG)STATUS_BUFFER_TOO_SMALL);
 
-    Dev->Vid.Rtpm.Reported = 0u;
-    Dev->Vid.NodeCount = 0;
+    Dev->RtpmHub.Tab.Reported = 0u;
+    Dev->Vid->NodeCount = 0;
   }
 
   // ---- (15) PHYSICALADAPTERCAPS：DeviceHandle 未设时设备未就绪；设了按节点数报 ----
@@ -3559,6 +3561,86 @@ static VOID TestQaiTypes(VOID)
   KmdCaseEnd();
 }
 
+// ---- AddDevice 的分配失败：GPU_VIDEO 紧接 GPU_DEVICE 分配，失败出口要把已分配的都还回去 --------------------------------
+// 从 N = 1 起逐个让 AddDevice 里的第 N 次分配失败（kshim_fail_alloc_at 计池、MDL、页、映射、工作项与 ExAllocateTimer）：
+//   失败时核返回值不是成功、上下文出参为 NULL、未释放块数回到调用前；成功时看这次注入有没有落下（kshim_alloc_failures
+//   比调用前多 1）：没落下说明 N 已超过 AddDevice 的分配次数，拆掉适配器后停止；落下了却成功的是"被容忍的失败"，
+//   拆掉后核未释放块数也回到调用前，继续下一个 N。N = 1 是 GPU_DEVICE，N = 2 是 GPU_VIDEO（"cannot allocate the video
+//   state" 一行 E），N = 3 是引擎上下文（RkgEngineInit 失败那一支，两块都要还）；N = 4、5 被容忍：RkgEngineInit 里
+//   ExAllocateTimer 失败时 AckTimer 留 NULL（CSG 确认的等待退回 KeDelayExecutionThread），RkgEngineSetDefaults 里
+//   MmGetPhysicalMemoryRanges 失败时 BO 配额的缺省值留 0（StartDevice 读到 Parameters\BoQuotaMB 才另给）。N = 6 不再落下
+static VOID TestAddDeviceAllocFailures(VOID)
+{
+  static DEVICE_OBJECT Pdo;                          // 驱动只把 PDO 交给 IoAllocateWorkItem 一类调用，不解引用
+  ULONG N;
+  ULONG Fails = 0u;
+  ULONG Tolerated = 0u;
+  BOOLEAN Done = FALSE;
+
+  KmdCaseBegin("add device frees what it allocated when an allocation fails (adapter, video state, engine)");
+  // 日志设施若在第一次写行时才建自己的常驻分配，会干扰计数：先写一行，建好再记起点
+  GpuLog('I', "add device allocation failures: warm-up line");
+  for (N = 1u; N <= 16u && !Done; N++) {
+    PVOID    Ctx = NULL;
+    ULONG    Out0 = kshim_mem_outstanding();
+    ULONG    Inj0 = kshim_alloc_failures();
+    ULONG    Mark = KmdLogMark();
+    NTSTATUS St;
+    BOOLEAN  Landed;
+
+    kshim_fail_alloc_at(N);
+    St = RkgDxgkAddDevice(&Pdo, &Ctx);
+    kshim_fail_alloc_at(0u);
+    Landed = (BOOLEAN)(kshim_alloc_failures() == Inj0 + 1u);
+    if (!NT_SUCCESS(St)) {
+      const char *What = (KmdLogFind(Mark, "add device: cannot allocate the adapter context") != NULL) ? "GPU_DEVICE"
+                       : (KmdLogFind(Mark, "add device: cannot allocate the video state") != NULL) ? "GPU_VIDEO"
+                       : (KmdLogFind(Mark, "engine: cannot allocate the engine context") != NULL) ? "engine context"
+                       : "unknown";
+      Fails++;
+      KCHECK(Landed && Ctx == NULL && kshim_mem_outstanding() == Out0,
+        "N %lu (%s) fails AddDevice with 0x%08lx, context %p (want NULL), outstanding %lu -> %lu (want equal), "
+        "injected %u", N, What, (ULONG)St, Ctx, Out0, kshim_mem_outstanding(), (UINT)Landed);
+      if (N == 1u) {
+        KCHECK(St == STATUS_NO_MEMORY && strcmp(What, "GPU_DEVICE") == 0,
+          "N 1 is the adapter context: status 0x%08lx (want STATUS_NO_MEMORY), line %s", (ULONG)St, What);
+      } else if (N == 2u) {
+        KCHECK(St == STATUS_NO_MEMORY && strcmp(What, "GPU_VIDEO") == 0,
+          "N 2 is the video state: status 0x%08lx (want STATUS_NO_MEMORY), E line \"cannot allocate the video state\" %s",
+          (ULONG)St, (strcmp(What, "GPU_VIDEO") == 0) ? "present" : "missing");
+      } else if (N == 3u) {
+        KCHECK(strcmp(What, "engine context") == 0,
+          "N 3 is the engine context (RkgEngineInit fails, both GPU_VIDEO and GPU_DEVICE are freed): line %s", What);
+      }
+    } else {
+      PGPU_DEVICE Dev = (PGPU_DEVICE)Ctx;
+      BOOLEAN     NoTimer = (BOOLEAN)(Dev != NULL && Dev->Eng != NULL && Dev->Eng->AckTimer == NULL);
+      BOOLEAN     NoQuota = (BOOLEAN)(Dev != NULL && Dev->Eng != NULL && Dev->Eng->BoQuotaBytes == 0ull);
+
+      KCHECK((Dev != NULL) && (Dev->Vid != NULL), "N %lu: AddDevice succeeded with a video state (context %p)", N, Ctx);
+      if (Dev != NULL) {
+        KmdDevRemove(Dev);
+      }
+      if (!Landed) {
+        Done = TRUE;
+        KCHECK(kshim_mem_outstanding() == Out0,
+          "N %lu is past the last allocation of AddDevice: no failure injected, outstanding after remove %lu -> %lu",
+          N, Out0, kshim_mem_outstanding());
+      } else {
+        Tolerated++;
+        KCHECK(((N == 4u && NoTimer && !NoQuota) || (N == 5u && NoQuota && !NoTimer)) && kshim_mem_outstanding() == Out0,
+          "N %lu is a tolerated failure (AckTimer %s, BO quota default %s): AddDevice succeeded, outstanding after remove "
+          "%lu -> %lu (want N 4 = AckTimer, N 5 = physical memory ranges)", N, NoTimer ? "NULL" : "allocated",
+          NoQuota ? "0" : "set", Out0, kshim_mem_outstanding());
+      }
+    }
+  }
+  KCHECK(Done && Fails == 3u && Tolerated == 2u && N == 7u,
+    "AddDevice allocations covered: %lu failing, %lu tolerated, stopped after N %lu (want 3 failing, 2 tolerated, "
+    "N 6 past the end)", Fails, Tolerated, N - 1u);
+  KmdCaseEnd();
+}
+
 int main(int argc, char **argv)
 {
   DRIVER_OBJECT  Driver;
@@ -3588,5 +3670,6 @@ int main(int argc, char **argv)
   TestDiagDdiSurvivors();
   TestEtwProvider();
   TestQaiTypes();
+  TestAddDeviceAllocFailures();
   return KmdFinish("test_kmd_diag");
 }

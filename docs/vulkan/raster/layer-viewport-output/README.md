@@ -13,6 +13,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
   - mesa:src/panfrost/vulkan/tests/panvk_lvout_test.c
   - mesa:src/panfrost/vulkan/tests/panvk_nir_lower_poly_test.c
+  - mesa:src/panfrost/vulkan/tests/panvk_nir_lower_poly_test_expand.c
 ---
 # 着色器输出层号与视口号
 
@@ -214,7 +215,7 @@ Vulkan 规范：渲染没有打开多视图（`viewMask` 为 0）时，着色器
 | `src/panfrost/vulkan/panvk_view_index.h` | `panvk_nir_lower_view_index()`：非多视图渲染里把 `load_view_index` 换成 0 |
 | `src/panfrost/vulkan/panvk_vX_shader.c` | `panvk_compile_nir` 调上一项；`panvk_lower_sysvals` 里 v9 之前多视图的视图号取层号 sysval |
 | `src/panfrost/vulkan/tests/panvk_lvout_test.c` | 报出项与分层帧缓冲换算的离线单测（[testing.md](testing.md)） |
-| `src/panfrost/vulkan/tests/panvk_nir_lower_poly_test.c` | `test_view_index_non_multiview`：视图号降低的离线单测（[testing.md](testing.md)） |
+| `src/panfrost/vulkan/tests/panvk_nir_lower_poly_test_expand.c` | `test_view_index_non_multiview`：视图号降低的离线单测（[testing.md](testing.md)） |
 
 ## 依赖
 

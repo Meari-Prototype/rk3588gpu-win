@@ -4,9 +4,11 @@ title: 图像互通
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_image.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_texture.h
   - mesa:src/panfrost/vulkan/panvk_image.c
   - mesa:src/panfrost/d3d12/d3d12_texture_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
   - mesa:src/panfrost/d3d12/tests/d3d12_texture_panvk_cases.c
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_api_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_api_test.cpp
@@ -33,12 +35,13 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_image.c` | 本模块的实现：查询、建立、销毁与子资源四个图像入口，以及格式能力一项 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | 内部接口的纹理一节：调用规则、所有权与五个入口的声明 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_texture.h`） | 内部接口的纹理一节：调用规则、所有权与五个入口的声明 |
 | mesa 的 `src/panfrost/vulkan/panvk_image.c` | PanVK 的图像建立与修饰符选择（只调用，不改行为） |
 | mesa 的 `src/panfrost/d3d12/d3d12_texture_panvk.c` | 前端适配：后端表五项的实现、参数换成 `VkImageCreateInfo`、返回码折算与常量相等的编译期核对 |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 后端表的纹理五项与三个信息结构 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 后端表纹理五项用到的三个信息结构（五项本身在主表，见 `d3d12_device_backend.h` 一行） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_texture_panvk_cases.c` | 内部逻辑设备上的用例，编进 `D12-PVK-DEV` |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_panvk_api_test.c`、`d3d12_panvk_api_test.cpp` | 头文件单独包含与五个入口的符号解析（C 与 C++ 各一份） |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `format_features`、`image_create`、`image_destroy`、`image_query`、`image_subresource` |
 
 ## 验证
 

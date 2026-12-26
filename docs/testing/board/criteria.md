@@ -25,6 +25,7 @@
 | 判数值与增量 | `Kind = 'value'`，`Value`、`Min`、`Max`、`Equals` 可引用变量与事实，支持四则运算与 `ceil` | 把算术写进步骤的内联 PowerShell | 写在判据里的算式进主机单测，写在步骤里的不进 |
 | 判时延 | `Kind = 'latency'`，写 `Start`、`End`、`Key`、`MaxMs` 与必填的 `Source` | 只写门槛不写 `Source` | 门槛要有出处；每个事件的用时都要写出 |
 | 判事件先后顺序 | `Kind = 'order'`，写 `Before`、`After` 两个正则（可选 `Key` 命名捕获组按每键校验先后） | 靠人工比对时间戳，或把先后拆成两条无关 `match` | 同类时间戳（`[秒.微秒]` / `HH:MM:SS.fff`）按开机纪元与时间戳判先后，无时间戳时按行序判；日志不完整判 `INVALID`（第 6 节） |
+| 判多条证据的组合 | `Kind = 'all'` 或 `Kind = 'any'`，写 `Of = @( 子判据, … )`，子判据写 `Kind = 'match'\|'absent'\|'info'\|'order'\|'all'\|'any'`、可选 `Label` | 把复合条件硬凑进一条跨行正则，或用只记录读数的 `info` 顶替会判 PASS/FAIL 的判据 | 子判据共享外层的 `From` 与变量；`info` 子判据只作诊断记录，不改结论，它的原文写进组合判据的原文，FAIL 时能看出命中了哪些、缺了哪些证据（第 6 节） |
 | 后台运行负载并同步前景操作 | 在 `run` 步骤写 `Background = $true`，前景跑 `WaitFor`/注入/查询，再由 `Action = 'join'`（`Target`、可选 `TimeoutSec`/`Kill`）回收输出 | 写阻塞式 `console` 步骤企图在其运行期间截屏，或自己起脱管子进程不管收尾 | 切片异常结束（前景步超时、运行器异常/中断、后台进程拒不退出）时 `finally` 必然强杀后台进程树并取回已有输出，绝不留孤儿进程（第 8 节） |
 | 无论成败都执行的还原步 | 在还原步骤写 `Finally = $true`（支持 `run`、`restart-gpu`、`disable-enable`、`pnp-check`、`reboot`、`linkr-snap`） | 把清理/还原写成普通末步，前序失败或超时后跳过不还原 | 无论前序步骤 `FAIL`/`INVALID`/超时/前提不满足还是运行器抛异常/中断，必定在切片 `finally` 路径（后台清理之后）逐一执行（第 8 节） |
 | 引用开关组首重启的内核日志 | 在带对应 `Switches` 的切片判据里直接写 `From = 'restart.on:klog'`（`gpu-device`）或 `'reboot.on:klog'`（`reboot`） | 为收启动日志在切片里重复写一步 `restart-gpu` | 组首重启的内核日志复制到同组每片证据目录（`restart-on-klog.txt` / `reboot-on-klog.txt`），`-Run` 与 `-Replay` 均可直接判读（第 3 节） |
@@ -122,6 +123,7 @@
 - 每个事件单独判，不取平均值。一个事件慢了就是一次可见的等待，平均值会把它掩掉。
 - 来源可写 `<步骤>:klog`、`<步骤>:<驱动流>`（`hdmirx`/`hdmirxaud`/`usbc`/`idd`/`d3d12umd`/`d3d10umd`，落盘为 `<实例>-<流>.txt`）、`<步骤>-umd12` 或带时间戳的步骤输出 `<步骤>`。判据不自己解析时间戳算术。
 - 只判先后顺序、不设固定毫秒门槛时用 `Kind = 'order'`：写必填正则 `Before` 与 `After`（支持 `{变量}` 占位符，不写 `Pattern`，也不写范围截断键 `Until`），可选 `Key` 指名两个正则共有的命名捕获组 `(?<Key>…)` 按每个键分别核对先后。两行均带同类时间戳（内核日志 `[秒.微秒]` 或驱动日志 `HH:MM:SS.fff`）时先按开机纪元（`KLOGR boot:`）再按时间戳比较（同时间戳按行序破平），无时间戳时按行序比较；任一正则未命中、先后颠倒或同键缺一边判 `FAIL`，内核日志不完整（`incomplete`）判 `INVALID`。
+- 两条以上的证据要同时成立或任一成立时用 `Kind = 'all'` 或 `Kind = 'any'`，把子判据写在 `Of = @( @{ Kind = …; … }, … )` 里（子判据可写 `match`、`absent`、`info`、`order`、`all`、`any`，共享外层的 `From`、`ForEach` 与变量，可选 `Label` 写进结果原文）。`all` 要求所有非 `info` 子判据 PASS，`any` 只要任一非 `info` 子判据 PASS；`Kind = 'info'` 的子判据只作诊断记录，不改结论，它的原文写进组合判据的原文（FAIL 时列出全部子判据与证据，用来区分命中了哪些、缺了哪些）。
 
 ## 7. 有人在场的写法
 

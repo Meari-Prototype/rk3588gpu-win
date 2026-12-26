@@ -14,10 +14,10 @@
  * 每帧提交之前当前输出面整块填 VPD_FILL_BYTE；作业完成而输出比对失败时另写 diag 诊断行（各平面的 CRC32、
  * 仍是填充值的行数、MF 向量与源图样逐宏块的差异、与参考面的差异、前几行的字节），只用于判读，不参与判据。
  *
- * 本文件不是纯逻辑，它调用 vdecprobe.c 里的公用函数与常量（EscSend、PageFenceWait、
+ * 本文件不是纯逻辑，它调用 vdecprobe.c（含原位包含的 vdecprobe_kmt.h）里的公用函数与常量（EscSend、PageFenceWait、
  * VidSubmit、VideoState、StepRead、Info、Test、LineFind、VP_PAGE_BYTES 等），因此只能由
  * vdecprobe.c 在那些定义之后包含。参数解析与测试组的分派不在本文件里；0xE02 PT_WALK 的走表函数
- * VpdPtWalk 在本文件里，vdecprobe.c 里各故障组共用的找未映射地址（VpFindUnmapped）也经它走表。
+ * VpdPtWalk 在本文件里，vdecprobe_fault.h 里各故障组共用的找未映射地址（VpFindUnmapped）也经它走表。
  *
  * 地址与分配的约定见 docs/video/testing/vdecprobe/design.md：用 0xE02 PT_WALK 读预留区，
  * MinimumAddress 取预留区末端（没有预留区时取 0x100000），MaximumAddress 取 0xFFE00000，
@@ -915,7 +915,7 @@ VpdOutputDiag (VPD_DEC *D, const VPD_FRAME_IN *In, const char *Name, uint32_t Ou
 }
 
 /* 5 秒内等一个栅栏值。返回 1 = 到点；0 = 调用被拒或超时。超时那次内核的异步等待还挂着事件，
-   不关它（与 vdecprobe.c 的 PageFenceWait 同法）。 */
+   不关它（与 vdecprobe_kmt.h 的 PageFenceWait 同法）。 */
 static inline int
 VpdFenceWait (APP *A, D3DKMT_HANDLE hFence, UINT64 Value, DWORD *Ms)
 {
@@ -1256,7 +1256,7 @@ VpdDecFrameComplete (APP *A, VPD_DEC *D, const VPD_FRAME_IN *In, VPD_FRAME_RESUL
   return OkCore;
 }
 
-/* 一帧：两半依次调用、按帧判计数。单次解码的调用点（vdecprobe.c 的 VpBadAddrFrame、VpQuietFrame、
+/* 一帧：两半依次调用、按帧判计数。单次解码的调用点（vdecprobe_fault.h 的 VpBadAddrFrame、VpQuietFrame、
    VpHwTimeoutFrame 等）用这一份；两核组用上面两半，标志为 0。 */
 static inline int
 VpdDecFrame (APP *A, VPD_DEC *D, const VPD_FRAME_IN *In, VPD_FRAME_RESULT *R)

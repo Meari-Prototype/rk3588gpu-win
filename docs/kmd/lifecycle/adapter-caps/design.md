@@ -123,7 +123,7 @@ WDDM 2.4 起，呈现驱动要在 `DXGK_DRIVERCAPS.MiscCaps` 报这一位。头�
 
 | 呈现分类（`DXGK_PRESENTFLAGS`） | 上下文为空时 | 依据 |
 |---|---|---|
-| 翻转类：`Flip`、`FlipWithNoWait`、`RedirectedFlip`、`FlipWithMultiPlaneOverlay` | 返回 `STATUS_SUCCESS`，不写 DMA、不访问分配与上下文 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 翻转类：`Flip`、`FlipWithNoWait`、`RedirectedFlip`、`FlipWithMultiPlaneOverlay` | 返回 `STATUS_SUCCESS`，不写 DMA、不访问分配与上下文 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 其余（`Blt`、`ColorFill`、带 `Rotate` 等） | 返回 `STATUS_NOT_SUPPORTED`，日志写呈现标志原值、上下文 `(unknown)`、`dma`（即 `DmaSize`）、源与目的矩形、`subrects`、源与目的两侧的分配数与 `kind`，串尾是 `not blt/fill on the display path` | 同上最后那一段 |
 
 - 上下文句柄的取法本身不假设非空：`RkgContextFromHandle(NULL)` 回 `NULL`，呈现的每个分支都按"没有上下文"走。

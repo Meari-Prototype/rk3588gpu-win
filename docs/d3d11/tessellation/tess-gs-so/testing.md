@@ -10,7 +10,7 @@
 pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src mesa\src\mesa-26.0.8 -BuildDir mesa\build\d11-tess-x64
 ```
 
-第六个目标 `d3d10umd_tess_shader`（`src/gallium/frontends/d3d10umd/TessShaderPolicy_test.cpp`）注册在 `src/panfrost/lib/kmod/meson.build`，在上面这条默认 x64 档里运行，也在开 gallium panfrost 的着色器单测档里运行。
+第六个目标 `d3d10umd_tess_shader`（`src/gallium/frontends/d3d10umd/d3d11/TessShaderPolicy_test.cpp`）注册在 `src/panfrost/lib/kmod/meson.build`，在上面这条默认 x64 档里运行，也在开 gallium panfrost 的着色器单测档里运行。
 
 `pan_tess_cull` 与 `pan_fb_size` 只注册在 `src/gallium/drivers/panfrost/meson.build`，不在 `src/panfrost/lib/kmod/meson.build` 注册：这一档的 `-Dgallium-drivers=` 为空，不进那个目录。这两个目标在开 gallium panfrost（`-Dgallium-drivers=panfrost,softpipe`）且 `-Dbuild-tests=true` 的着色器单测构建目录里运行，命令按目录名给：
 
@@ -129,7 +129,7 @@ meson test -C mesa\build\<目录> pan_tess_cull pan_fb_size --print-errorlogs
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/drivers/panfrost/pan_tess_chain.h`、`mesa:src/gallium/drivers/panfrost/pan_tess_params.h`、`mesa:src/gallium/drivers/panfrost/pan_tess_cull.h`、`mesa:src/gallium/drivers/panfrost/pan_so_stats.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.c`、`mesa:src/gallium/drivers/panfrost/pan_tess.c`、`mesa:src/gallium/drivers/panfrost/pan_cmdstream.c`、`mesa:src/gallium/drivers/panfrost/pan_csf.c`、`mesa:src/gallium/drivers/panfrost/pan_precomp.c`、`mesa:src/gallium/drivers/panfrost/pan_context.c`、`mesa:src/panfrost/compiler/pan_nir_poly.c`、`mesa:src/gallium/frontends/d3d10umd/TessShaderPolicy.h`、`mesa:src/gallium/frontends/d3d10umd/Shader.cpp` | — |
+| `code` | 源码 | `mesa:src/gallium/drivers/panfrost/pan_tess_chain.h`、`mesa:src/gallium/drivers/panfrost/pan_tess_params.h`、`mesa:src/gallium/drivers/panfrost/pan_tess_cull.h`、`mesa:src/gallium/drivers/panfrost/pan_so_stats.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.c`、`mesa:src/gallium/drivers/panfrost/pan_tess.c`、`mesa:src/gallium/drivers/panfrost/pan_cmdstream.c`、`mesa:src/gallium/drivers/panfrost/pan_csf.c`、`mesa:src/gallium/drivers/panfrost/pan_precomp.c`、`mesa:src/gallium/drivers/panfrost/pan_context.c`、`mesa:src/panfrost/compiler/pan_nir_poly.c`、`mesa:src/gallium/frontends/d3d10umd/d3d11/TessShaderPolicy.h`、`mesa:src/gallium/frontends/d3d10umd/Shader.cpp` | — |
 | `unit` | L2 | `pwsh -NoProfile -File mesa/build.ps1 -D3d12 -Arch x64 -Src {mesa-src} -BuildDir {mesa-build-x64} -Test -Suites pan-gallium,d3d10umd-d3d11` | `^meson test 退出码 0` |
 | `tess` | 切片 | `D11-TESS-TGSO:tess` | — |
 

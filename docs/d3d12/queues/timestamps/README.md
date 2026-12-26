@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_queue.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 时间戳频率与校准
 
@@ -29,6 +31,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_queue.c` | 建队列时读这两项并写进建成行；取不到时写原因，队列仍然建成 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c` | 假 kmod 上的频率与计数用例 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_test.c` | 前端建成行与取不到时的用例 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_queue.h` | 内部接口的"队列"一节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_timestamp_info` |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `timestamp_info` |
 
 ## 本目录的文件
 

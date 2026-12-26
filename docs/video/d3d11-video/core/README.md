@@ -13,10 +13,16 @@ paths:
   - mesa:src/rockchip/vcore/vcore_state.h
   - mesa:src/rockchip/vcore/vcore_decode.h
   - mesa:src/rockchip/vcore/vcore_decode.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_priv.h
+  - mesa:src/rockchip/vcore/vcore_decode_endframe.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_test.h
   - mesa:src/rockchip/vcore/vcore_c.h
   - mesa:src/rockchip/vcore/vcore_c.cpp
   - mesa:meson.build
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video_core.h
+  - mesa:src/gallium/frontends/d3d10umd/video/Video.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoInternal.h
+  - mesa:src/rockchip/vcore/VideoFormatLayout.h
 ---
 # 视频前端公共层
 
@@ -30,7 +36,7 @@ paths:
 
 - D3D11 的视频接口（`VideoDecoder.cpp`、`VideoSubmit.cpp`）与 D3D9 的 DXVA2 解码
   （`D3D9VideoDecode.cpp`）各自把 DDI 入参换成本层的输入。判定、建块、组库输入、提交与日志行
-  仅有 `vcore_decode.cpp` 一份；两侧的接点实现在 `VideoCoreDecodeOps.cpp` 里合成一份，每一项
+  仅有公共层一份（`vcore_decode.cpp`，结束帧按格式分在 `vcore_decode_<格式>.cpp`）；两侧的接点实现在 `VideoCoreDecodeOps.cpp` 里合成一份，每一项
   就是各自那一处 pipe 与 kmod 调用。
 - D3D12 的视频前端是 C：按 C 调 `vcore_c.h` 的四组入口，接点表用 `VideoCoreOps`，不必认识
   C++ 对象。
@@ -52,16 +58,17 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `VideoFormat.h` | 视频格式的平面构成、视图格式兼容表、布局公式、映射起点、拷贝框拆分与格式支持位。 |
+| `VideoFormat.h` | 视频格式的平面构成、视图格式兼容表、映射起点、拷贝框拆分与格式支持位。 |
+| `VideoFormatLayout.h` | 布局公式：`vfmtFillLayout`、`vfmtComputeLayout`、`vfmtComputeD3d12Layout`、`vfmtLayoutWithPitch`。 |
 | `VideoDecoderState.h` | 表面号表、库的 128 项表面表、作业槽环、一帧缓冲集合与提交描述。 |
 | `VideoHevcState.h`、`VideoVp9State.h`、`VideoAv1State.h` | 三种格式的跨帧状态：缓冲集合、块布局、组库输入与失败后的恢复规则。 |
 | `VideoCaps.h` | profile 表、每行报不报的判定、专利开关、节点映射、解码尺寸界与像素率界。 |
 | `VideoProcessorState.h` | 视频处理的格式表、能力、滤镜范围、颜色空间对照与格式转换核对。 |
 | `VideoB10State.h` | P010 解码纹理紧凑区给解码单元的地址与行距、每层两次绘制的规划、CPU 参照拆包。 |
 | `vcore_state.h` | `0xE08` 的请求与读数、能力汇总行的拼法，三侧同一份。 |
-| `vcore_decode.h`、`vcore_decode.cpp` | 解码器公共层：接点表 `VideoCoreOps`、建块与拆、开始帧选作业槽、四种格式的结束帧。 |
+| `vcore_decode.h`、`vcore_decode.cpp`、`vcore_decode_priv.h`、`vcore_decode_endframe.cpp` | 解码器公共层：接点表 `VideoCoreOps`、建块与拆、开始帧选作业槽、一帧的收尾；结束帧的入口 `VideoCoreDecEndFrame` 在 `vcore_decode_endframe.cpp`，按格式分派到 `vcore_decode_h264.cpp`、`_hevc.cpp`、`_vp9.cpp`、`_av1.cpp`（[解码器状态](../decoder/README.md)）与 `_legacy.cpp`、`_jpeg.cpp`（[旧格式](../legacy/README.md)、[JPEG](../jpeg/README.md)）；八份共用的跨帧状态、工具与入口原型在私有头 `vcore_decode_priv.h`。 |
 | `vcore_c.h`、`vcore_c.cpp` | C 外壳：能力、视频处理、解码器与格式布局四组入口。 |
-| `meson.build` | 静态库 `rkvcore`、依赖 `idep_rkvcore` 与 10 个单测的登记。 |
+| `meson.build` | 静态库 `rkvcore`、依赖 `idep_rkvcore` 与 19 个单测的登记（三个公共层单测 `rkvcore_decode`、`rkvcore_decode_legacy`、`rkvcore_decode_jpeg` 共用测试头 `vcore_decode_test.h`）。 |
 | `src/panfrost/lib/kmod/pan_wddm_kmod_video_core.h`、`.c` | kmod 视频一层：节点上下文的建与拆、32 位映射、节点间接力、写表提交、CPU 等栅栏。 |
 
 ## 依赖

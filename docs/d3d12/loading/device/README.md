@@ -4,9 +4,11 @@ title: 设备创建与销毁
 paths:
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
   - mesa:src/panfrost/d3d12/d3d12_device_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_adapter.c
   - mesa:src/panfrost/d3d12/tests/d3d12_device_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
 ---
 # 设备创建与销毁
 
@@ -39,10 +41,11 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` | 三个适配器函数的实现、设备对象、两张回调表的副本、保留地址范围与存活设备数 |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 设备对象 `struct d3d12_device`、设备后端表 `struct d3d12_device_backend` 与三个函数的声明；版本号不在这里，由[版本协商](../versions/README.md)的版本档表给出 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 设备对象 `struct d3d12_device`、设备后端表 `struct d3d12_device_backend`（定义在分节头 `d3d12_device_backend.h`，设备头在原位置包含它）与三个函数的声明；版本号不在这里，由[版本协商](../versions/README.md)的版本档表给出 |
 | mesa 的 `src/panfrost/d3d12/d3d12_device_panvk.c` | 设备后端表的实现：六步与它们的逆操作、预留地址范围的转发（`d3d12_device_backend_panvk`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_adapter.c` | 建设备时要交给 kmod 设备建立入口的两样东西：运行时适配器句柄与适配器回调表（`d3d12_adapter_rt_handle`、`d3d12_adapter_callbacks`）；三个适配器函数项指向本模块（`pfnCreateDevice` 把 0003 签名转成 0109 版参数） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_device_test.c` | 本模块的单测（`D12-LOAD-DEV`）；PC 上没有本驱动的适配器，各步用 `tests/d3d12_fake_backend.c` 的假后端表按次序核对，预留占不住的失败路径用换掉 `address_reserve` 一项的后端表 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_device.h` | 内部接口的"设备"与"着色器能力"两节（子头，只经伞头 `panvk_d3d12.h` 包含） |
 
 ## 依赖
 

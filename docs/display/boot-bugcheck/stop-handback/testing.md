@@ -57,6 +57,8 @@
 
 第五例是回归：现有 `disp-stop-cleanup` 在 `SYS_STATUS0` 为 `0x00001002` 时停机的结论与改动前相同。kshim 的轨迹对读也记一笔（`KSHIM_MMIO_EVENT.Write` 为 0），第四例据此同时核读与写，不需要另挂读回调。
 
+同一命令的 `post-handback-shell` 核停机交回的 DDI 外壳（`driver/device.c` 的 `RkgDispStopDeviceAndReleasePostDisplayOwnership`）：① 外壳收到 `DisplayInfo` 为 NULL 时原样回本体的 `STATUS_INVALID_PARAMETER`，停机交回的 DDI 计数加 1、`StopDevice` 计数不变；② 状态照 `test_kmd_dispext.c` 的 `dispext-post-stop-clear` 摆（固件帧缓冲、`FwScanPa`、`AcquireInfo`、ESMART2 的 MST），可见性那一笔照常生效：直接调本体成功、`DisplayInfo` 是固件地址、`StopDevice` 计数不变（本体不停设备）；再经外壳成功、`StopDevice` 计数加 1、显示上下文随停设备释放、有 `stop+release: target 0 -> keep port 0` 行、没有 `the device stop failed`。外壳的成功支路在开发板上要等下一次换包才跑到，这一例是换包之前唯一的证据。
+
 同一命令的 `TestPort0WbLinkOrder`（`DSP-HDMI-H20 port 0 write-back link order`）核对第一个口交还时的链路次序（`RkgDispCalcPort0WbSteps`，见[第一个口交还时的链路次序](design.md#第一个口交还时的链路次序)）。开发板实测输入：Pixio 接第一个口、复制模式 4K60 下重启 GPU 设备，写回快照的 148 500 kHz，写回之前 `scramb_config0 last wrote 0x1, state on`。期望第一步关链路，之后才恢复视频端口与 PHY，最后设链路且零写入；状态"关"与"未知"而显示器不声明 SCDC 时与改前相同；第二个口的关停表与改前逐项相同。逐条用例见 [HDMI 2.0 高码率 › 测试](../../hdmi/hdmi20-tmds/testing.md)。
 
 第一个口交还的开发板判据：Pixio 接第一个口、复制模式 4K60，运行一次 `pnputil /restart-device ACPI\RKCP3005\0`。日志 `port 0 restore (stop)` 各行之前有 `write-back steps 3: [link off] [restore vp2 and phy0] [link set] (…)` 与 `link off first: scrambler state on …` 与 `disp.hdmi: port 0 link off: … scdc tmds_config <读数> -> 0x00, scramb_config0 wrote 0, state off`；没有 `E disp.hdmi: port 0 link: cmu_status has clock off bits` 行；重启后第一个口仍点亮 4K60。这一条未上板验证。

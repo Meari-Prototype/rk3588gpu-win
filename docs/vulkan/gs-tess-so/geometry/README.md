@@ -3,11 +3,18 @@ id: VK-GTS-GEOM
 title: 几何着色器模拟
 paths:
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_trace.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c
+  - mesa:src/panfrost/vulkan/csf/panvk_cmd_gs_priv.h
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_poly_heap.c
   - mesa:src/panfrost/vulkan/panvk_cmd_gs_params.h
   - mesa:src/panfrost/vulkan/panvk_nir_lower_poly.c
   - mesa:src/panfrost/compiler/pan_nir_poly.c
   - mesa:src/panfrost/vulkan/panvk_passthrough_gs.c
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
+  - mesa:src/panfrost/vulkan/panvk_vX_internal_gs.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
   - mesa:src/poly/nir/poly_nir_lower_gs.c
   - mesa:src/poly/cl/geometry.cl
 ---
@@ -34,10 +41,10 @@ Mali GPU 没有几何着色器硬件。本模块用 `src/poly` 把应用的几�
 |---|---|---|---|
 | 派发链与段序 | `VK-GTS-GEOM-CHAIN` | 六段的次序、哪些段派发、rast 的绘制参数、输出索引的类型与图元重启 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_launch_chain`、`cmd_gs_launch_compute`、`get_task_axis_and_increment`；`csf/panvk_vX_cmd_draw.c` 的绘制入口 |
 | 计算资源与屏障 | `VK-GTS-GEOM-RES` | 顶点/分块子队列的两条 `REQ_RESOURCE` 流、计算与后续读之间的等待、暂存寄存器的置脏 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_compute_barrier`、`cmd_gs_compute_reset_idvs`；`csf/panvk_vX_gpu_queue.c` 的建流与选流；`panvk_cmd_gs_params.h` 的 `panvk_req_resource_mask`、`panvk_req_resource_stream_index` |
-| heap 与直接绘制参数 | `VK-GTS-GEOM-HEAP` | 每条 GPU 队列一块的 poly heap 与各命令缓冲自己的堆描述符单元、两种汇点、直接绘制的两个参数缓冲与四块内存 | `csf/panvk_vX_gpu_queue.c` 的 `init_queue_poly_heap`、`cleanup_queue_poly_heap`；`csf/panvk_vX_cmd_buffer.c` 的 `cmd_init_poly_heap`、`cmd_poly_heap_cell`；`csf/panvk_poly_heap.h` 的 `panvk_poly_heap_init_plan`、`panvk_poly_heap_exec_plan`；`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_upload_direct_params`、`gs_params_set_sinks`、`gs_heap_bound_ok`；`panvk_cmd_gs_params.h` 的 `panvk_gs_fill_direct_params` |
+| heap 与直接绘制参数 | `VK-GTS-GEOM-HEAP` | 每条 GPU 队列一块的 poly heap 与各命令缓冲自己的堆描述符单元、两种汇点、直接绘制的两个参数缓冲与四块内存 | `csf/panvk_vX_gpu_queue.c` 的 `init_queue_poly_heap`、`cleanup_queue_poly_heap`；`csf/panvk_vX_cmd_poly_heap.c` 的 `cmd_init_poly_heap`、`cmd_poly_heap_cell`；`csf/panvk_poly_heap.h` 的 `panvk_poly_heap_init_plan`、`panvk_poly_heap_exec_plan`；`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_upload_direct_params`、`gs_params_set_sinks`、`gs_heap_bound_ok`；`panvk_cmd_gs_params.h` 的 `panvk_gs_fill_direct_params` |
 | 间接绘制与图元重启 | `VK-GTS-GEOM-IND` | setup 内核填参数与工作组数、图元重启展开、带计数的间接绘制循环、补起始顶点 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_prepare_gpu_params`、`cmd_gs_launch_chain`；`panvk_cmd_gs.h`、`panvk_cmd_gs_indirect.h`；`src/panfrost/libpan/geometry.cl` |
-| 绑定、资源表与推常量 | `VK-GTS-GEOM-BIND` | 四段共用的资源表、每段的推常量、有几何着色器时顶点侧取自 rast 段的状态 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_passthrough`；`csf/panvk_vX_cmd_draw.c` 的 `prepare_vs`、`prepare_push_uniforms`、`prepare_dcd`、`prepare_index_buffer`、`update_tls` |
-| 直通几何着色器 | `VK-GTS-GEOM-PASS` | 为没有应用几何着色器的情形生成、缓存并绑定内部直通几何着色器，按输入图元原样输出 | `panvk_passthrough_gs.c` 的 `panvk_passthrough_gs_key_init`、`panvk_nir_passthrough_gs`；`panvk_vX_device.c` 的 `get_passthrough_gs`；`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_passthrough`、`cmd_gs_bind_polygon_mode` |
+| 绑定、资源表与推常量 | `VK-GTS-GEOM-BIND` | 四段共用的资源表、每段的推常量、有几何着色器时顶点侧取自 rast 段的状态 | `csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_passthrough`；`csf/panvk_vX_cmd_draw.c` 的 `prepare_vs`、`prepare_push_uniforms`、`prepare_dcd`、`prepare_index_buffer`、`update_tls` |
+| 直通几何着色器 | `VK-GTS-GEOM-PASS` | 为没有应用几何着色器的情形生成、缓存并绑定内部直通几何着色器，按输入图元原样输出 | `panvk_passthrough_gs.c` 的 `panvk_passthrough_gs_key_init`、`panvk_nir_passthrough_gs`；`panvk_vX_internal_gs.c` 的 `get_passthrough_gs`；`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_passthrough`、`cmd_gs_bind_polygon_mode` |
 | NIR 降低与编译次序 | `VK-GTS-GEOM-LOWER` | 四段的降低、rast 的输出修正与副作用条件、软件变体与后处理的先后 | `panvk_nir_lower_poly.c` 的 `panvk_nir_lower_poly_intrinsics`、`panvk_nir_lower_poly_to_compute`、`panvk_nir_guard_poly_threads`、`panvk_nir_fixup_rast_outputs`、`panvk_nir_guard_rast_writes`、`panvk_nir_postprocess`；`panvk_nir_lower_gs.c` |
 | 软件顶点着色器 | `VK-GTS-GEOM-SWVS` | 按索引缓冲取顶点号、按实例号取实例、逐实例属性按顶点号取、软件变体的驱动集 | `panvk_nir_lower_poly.c` 的 `panvk_nir_lower_vs_sw`、`panvk_nir_lower_vs_sw_outputs`、`panvk_nir_lower_vs_sw_instance_attribs`；`panvk_cmd_gs_params.h` 的 `panvk_instance_attrib_get`；`csf/panvk_vX_cmd_draw.c` 的 `prepare_vs_driver_set`；`panvk_vX_shader.c` 的软件变体编译 |
 

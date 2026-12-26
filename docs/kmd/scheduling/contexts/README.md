@@ -2,14 +2,14 @@
 id: KMD-SCH-CTX
 title: 上下文与任务组
 paths:
-  - driver/ddi.c
+  - driver/ddi_ctx.c
   - driver/group.c
   - driver/render.h
   - driver/rk3588gpu_wddm.h
 ---
 # 上下文与任务组
 
-普通上下文对应一个任务组（`RKG_GROUP`），是固件调度的单位。系统上下文和空（GDI）上下文只建簿记，不建组。本模块把 dxgkrnl 的 `CreateContext` / `DestroyContext` 映射到这两类对象，并管理组的创建、终止和释放（`driver/ddi.c` 的 `RkgDxgkCreateContext`、`RkgDxgkDestroyContext`，`driver/group.c` 的 `RkgGroupCreateWddmEx`、`RkgGroupDestroyWddm`）。
+普通上下文对应一个任务组（`RKG_GROUP`），是固件调度的单位。系统上下文和空（GDI）上下文只建簿记，不建组。本模块把 dxgkrnl 的 `CreateContext` / `DestroyContext` 映射到这两类对象，并管理组的创建、终止和释放（`driver/ddi_ctx.c` 的 `RkgDxgkCreateContext`、`RkgDxgkDestroyContext`，`driver/group.c` 的 `RkgGroupCreateWddmEx`、`RkgGroupDestroyWddm`）。
 
 ## 职责
 
@@ -24,8 +24,8 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 上下文与组的建立 | `KMD-SCH-CTX-LIFE` | 三类上下文的分流与校验，普通上下文建组与内核缓冲，`ContextInfo` 回填 | `driver/ddi.c` 的 `RkgDxgkCreateContext`、`RkgCreateUserContext`、`RkgCreateNullContext`；`driver/group.c` 的 `RkgGroupCheckParams`、`RkgGroupBuild`、`RkgGroupCreateWddmEx` |
-| 销毁与故障收尾 | `KMD-SCH-CTX-FREE` | 上下文销毁、组终止后的作业带错完成、引用归零后的释放、页错误与复位时的杀组 | `driver/ddi.c` 的 `RkgDxgkDestroyContext`、`RkgDxgkDestroyDevice`、`RkgContextDestroy`；`driver/group.c` 的 `RkgGroupDestroyWddm`、`RkgGroupFree`、`RkgGroupKillLocked`、`RkgGroupKillVm`、`RkgSchedPreReset`、`RkgSchedTerminateVictimsLocked` |
+| 上下文与组的建立 | `KMD-SCH-CTX-LIFE` | 三类上下文的分流与校验，普通上下文建组与内核缓冲，`ContextInfo` 回填 | `driver/ddi_ctx.c` 的 `RkgDxgkCreateContext`、`RkgCreateUserContext`、`RkgCreateNullContext`；`driver/group.c` 的 `RkgGroupCheckParams`、`RkgGroupBuild`、`RkgGroupCreateWddmEx` |
+| 销毁与故障收尾 | `KMD-SCH-CTX-FREE` | 上下文销毁、组终止后的作业带错完成、引用归零后的释放、页错误与复位时的杀组 | `driver/ddi_ctx.c` 的 `RkgDxgkDestroyContext`、`RkgDxgkDestroyDevice`、`RkgContextDestroy`；`driver/group.c` 的 `RkgGroupDestroyWddm`、`RkgGroupFree`、`RkgGroupKillLocked`、`RkgGroupKillVm`、页错误的处置入口 `RkgSchedHandleMmuFaults`（原型在 `driver/vmfault.h`）、`RkgSchedPreReset`、`RkgSchedTerminateVictimsLocked` |
 
 ## 边界
 
@@ -45,8 +45,8 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | 设备簿记（`RKG_DEVICE`、管理员位、`CtxList`）；三类上下文 DDI；`ContextInfo` 常量；WDDM 组数护栏；映像名优先级映射 |
-| `driver/group.c` | 组对象与引用、绑槽与解绑、START/TERMINATE、终止后处理、WDDM 组的建毁、调度线程的绑槽步、复位前杀组 |
+| `driver/ddi_ctx.c` | 设备簿记（`RKG_DEVICE`、管理员位、`CtxList`）；三类上下文 DDI；`ContextInfo` 常量；WDDM 组数护栏；映像名优先级映射 |
+| `driver/group.c` | 组对象与引用、绑槽与解绑、START/TERMINATE、终止后处理、WDDM 组的建毁、调度线程的绑槽步、页错误的处置次序与杀组（`RkgSchedHandleMmuFaults`）、复位前杀组 |
 | `driver/render.h` | `RKG_DEVICE`、`RKG_CONTEXT`、`RKG_GROUP` 与组状态 |
 | `driver/rk3588gpu_wddm.h` | 上下文私有数据 `RKG_CTX_PRIV` 与优先级常量 |
 

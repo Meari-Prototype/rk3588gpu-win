@@ -6,8 +6,10 @@ paths:
   - driver/alloc.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_calc.h
-  - driver/ddi.c
+  - driver/dispout_calc_decls.h
+  - driver/ddi_disp.c
   - test/hosttest_disp.c
 ---
 # 屏幕旋转
@@ -36,11 +38,11 @@ paths:
 | `IsSupportedVidPn` 的路径字段判定与每路径日志 | `driver/dispout_vidpn.c` 的 `RkgDispIsSupportedVidPn`、`RkgDispPinnedSourceSize` |
 | 旋转支持位与每路径枚举日志 | `driver/dispout_vidpn.c` 的 `RkgDispEnumOnePathModality` |
 | 源模式的宽高（不随角度对换） | `driver/dispout_vidpn.c` 的 `RkgDispAddSourceModes` |
-| `DescribeAllocation` 的旋转 | `driver/dispout_vidpn.c` 的 `RkgDispDescribeRotation`、`driver/alloc.c` 的 `RkgDxgkDescribeAllocation` |
+| `DescribeAllocation` 的旋转 | `driver/dispout_vidpn.c` 的 `RkgDispDescribeRotation`、`driver/alloc.c` 的 `RkgDxgkDescribeAllocation`（经 `RKG_CORE_HOOKS.DispRotation` 调） |
 | Commit 的目标有效区与尺寸核对 | `driver/dispout_vidpn.c` 的 `RkgDispCommitTargetActiveSize`、`RkgDispCommitPlanSource` |
 | 纯函数 | `driver/dispout_calc.c` 的 `RkgDispCalcPathRotation`、`RkgDispCalcRotationPinned`、`RkgDispCalcRotateSize`、`RkgDispCalcRotationCheck`、`RkgDispCalcPathFieldCheck` |
-| 原型与计数 | `driver/dispout.h` 的 `RKG_DISP.RotateReject` 与 `RKG_DISP_PATH_FIELD_*`；五个原型在 `driver/dispout_calc.h` |
-| Present 的 `Rotate` 位处理 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 原型与计数 | `driver/dispout_state.h` 的 `RKG_DISP.Present.RotateReject`；`RKG_DISP_PATH_FIELD_*` 在 `driver/dispout_calc.h`，五个原型在生成的 `driver/dispout_calc_decls.h` |
+| Present 的 `Rotate` 位处理 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 主机单测 | `test/hosttest_disp.c` 的 `DSP-TOP-ROT rotation`、`DSP-TOP-ROT path fields` |
 
 ## 依赖

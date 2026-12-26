@@ -83,8 +83,8 @@
 | `RkgPagingDropRecords` | `Dev`、记录的字节范围（`PrivData`、`PrivBytes`）、同一范围的 DMA 令牌字节数（`DmaBytes`） | 按执行端同一规则步进，按记录尾的令牌结束未执行的记录占的锁；幂等（执行过的查不到令牌）；记录长度不自洽时提前停（剩下的由设备停止时的核对收尾） | 扫过的记录条数 |
 | `RkgPagingPtLocksDrain` | `Dev`、停止或卸载的原因文字 `Why` | 在途不为零时写一行 'E'（带三个计数与原因），把旁表里剩下的逐项解锁、释放；为零时什么都不做 | 无 |
 
-- `RkgPagingDropRecords` 只给"这些记录以后不会再执行"的路径用。调用点：`driver/ddi.c` 的重提交跳过（`RkgRetirePagingResubmit` 为真）、`driver/submit.c` 的 `RkgJobFree`（系统上下文的私有命令表）。
-- 不调用的地方：生成函数写不下时（`INSUFFICIENT_DMA_BUFFER`，VidMm 照常提交当前缓冲，只对没写进缓冲的那一条 `RkgPgPtUnlock`）；`ddi.c` 与 `submit.c` 的 `RkgHwqRunPagingTable` 两处遍历中断（本函数停在同一条长度检查上，无操作；令牌由 `RkgPagingPtLocksDrain` 收回）。判据与逐处理由见 [design.md](design.md) 的"记录执行时的页表访问"与 `driver/paging.c` 第 2.9 节节首。
+- `RkgPagingDropRecords` 只给"这些记录以后不会再执行"的路径用。调用点：`driver/ddi_submit.c` 的重提交跳过（`RkgRetirePagingResubmit` 为真）、`driver/submit.c` 的 `RkgJobFree`（系统上下文的私有命令表）。
+- 不调用的地方：生成函数写不下时（`INSUFFICIENT_DMA_BUFFER`，VidMm 照常提交当前缓冲，只对没写进缓冲的那一条 `RkgPgPtUnlock`）；`ddi_submit.c` 的分页包遍历与 `hwq_exec.c` 的 `RkgHwqRunPagingTable` 两处遍历中断（本函数停在同一条长度检查上，无操作；令牌由 `RkgPagingPtLocksDrain` 收回）。判据与逐处理由见 [design.md](design.md) 的"记录执行时的页表访问"与 `driver/paging.c` 第 2.9 节节首。
 - `RkgPagingPtLocksDrain` 在 `GpuShutdownTeardown`（停止设备）与 `RkgDxgkRemoveDevice`（卸载）各调一次。
 
 ## Escape 0xE02 走表
@@ -99,7 +99,7 @@
 | 作用域 | 创建该设备的进程地址空间 |
 
 - flags 包括 `ROOT`、`IN_RESV`、`KMD_LEAF`、`LINKED`、`AS_BOUND`、`READ_FAIL`、`MAPPED`、`ROOT_OBSERVED`、`KMD_L1`。
-- 走表由 `escape.c` 读物理页完成；进程事实取自 `RkgProcessQueryPt`。
+- 走表由 `vm.c` 的 `RkgVmWalkGpuVa` 读物理页完成；进程事实取自 `RkgProcessQueryPt`。
 - `RkgProcessQueryPt` 返回根表、预留区、叶表物理地址与叶描述符快照；`LinkedMask` 只给前 32 张。
 
 ## 分页缓冲与适配器能力

@@ -7,6 +7,8 @@ paths:
   - driver/dispout_vidpn.c
   - driver/dispout_core.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
   - driver/dispout_calc.c
   - driver/dispout_mpo.c
   - driver/vopmmu.c
@@ -40,7 +42,9 @@ paths:
 | `driver/dispout_vop2.c` | `RkgDispVop2BsDeskTable`：两个 HDMI 口按当前桌面窗口写线性整表与本口 `CFG_DONE` |
 | `driver/dispout_vidpn.c` | `CommitVidPn` 与 `SetTimingsFromVidPn` 成功之后调 `RkgDispPostBsBufferSync`（提交模式之后备缓冲） |
 | `driver/dispout_core.c` | DDI 外壳：计 DDI 次数后转调本体 |
-| `driver/dispout.h` | 两个本体原型与备/放缓冲的原型；`RKG_DISP` 的 `Bs*`、`BsOther*` 锁存字段；`DeskWin` |
+| `driver/dispout.h` | 两个本体原型 |
+| `driver/dispout_scan_k.h` | 备/放缓冲的原型（`RkgDispPostBsBufferSync`、`RkgDispPostBsBufferFree`）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_state.h` | `RKG_DISP` 的 `Bs.Bs*`、`Bs.BsOther*` 锁存字段；`Desk.DeskWin`；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_calc.c` | 纯函数 `RkgDispCalcBsClip`（裁剪）、`RkgDispCalcBsPick`（目的地清单）、`RkgDispCalcBsBufSize`（缓冲长度）、`RkgDispCalcBsPlan`（每口写表） |
 | `driver/dispout_mpo.c` | `RkgDispMpoBsClose`：按图层池记下的窗口清两个口的叠加窗口 `WIN_EN`，再写本口 `CFG_DONE` |
 | `driver/vopmmu.c` | `RkgVopMmuSelfAlloc`、`RkgVopMmuSelfFree`：蓝屏缓冲的页、系统映射与 IOVA `0x0100_0000`；`RkgVopMmuReady`：就绪标志 |

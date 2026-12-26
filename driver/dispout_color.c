@@ -47,7 +47,7 @@ RkgDispColorPortState (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
   ULONG    Ctrl = RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[Port].Vp));
   uint32_t Standby = ((Ctrl & RKG_DISP_VOP2_VP_STANDBY) != 0) ? 1u : 0u;
-  uint32_t NoClock = Disp->PortPowerOff[Port];
+  uint32_t NoClock = Disp->Mon.PortPowerOff[Port];
 
   if (RkgDispPwrWindowBlocked(Disp, RKG_DISP_PWR_SKIP_COLOR)) {
     NoClock = 1u;                             // Cluster 域关着（PwrPdOff）：颜色寄存器与查找表都不写
@@ -91,12 +91,12 @@ RkgDispColorRecord (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Resul
   if (Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  Disp->GammaPortLast[Port] = Result;
+  Disp->Color.GammaPortLast[Port] = Result;
   if (Result == RKG_DISP_GAMMA_OK) {
-    Disp->GammaPortOn[Port] = 1;
-    Disp->GammaPortCount[Port]++;
+    Disp->Color.GammaPortOn[Port] = 1;
+    Disp->Color.GammaPortCount[Port]++;
   } else {
-    Disp->GammaPortOn[Port] = 0;
+    Disp->Color.GammaPortOn[Port] = 0;
   }
 }
 
@@ -115,18 +115,18 @@ RkgDispColorFirstFail (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Re
   }
   Bit = 1u << Reason;
   if (Port >= RKG_DISP_PORT_COUNT) {
-    Disp->GammaBadPortCount++;
-    if ((Disp->GammaBadPortSeen & Bit) != 0) {
+    Disp->Color.GammaBadPortCount++;
+    if ((Disp->Color.GammaBadPortSeen & Bit) != 0) {
       return FALSE;
     }
-    Disp->GammaBadPortSeen |= Bit;
+    Disp->Color.GammaBadPortSeen |= Bit;
     return TRUE;
   }
-  Disp->GammaFailCount[Port][Reason]++;
-  if ((Disp->GammaFailSeen[Port] & Bit) != 0) {
+  Disp->Color.GammaFailCount[Port][Reason]++;
+  if ((Disp->Color.GammaFailSeen[Port] & Bit) != 0) {
     return FALSE;
   }
-  Disp->GammaFailSeen[Port] |= Bit;
+  Disp->Color.GammaFailSeen[Port] |= Bit;
   return TRUE;
 }
 
@@ -161,10 +161,10 @@ RkgDispColorFirstRead (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG Vp,
   ULONG W1023;
   BOOLEAN Match;
 
-  if (Disp->GammaPortFirstRead[Port] != 0) {
+  if (Disp->Color.GammaPortFirstRead[Port] != 0) {
     return;
   }
-  Disp->GammaPortFirstRead[Port] = 1;
+  Disp->Color.GammaPortFirstRead[Port] = 1;
   W0 = RkgDispColorTableEntry(Compress, Entries[0]);
   W511 = RkgDispColorTableEntry(Compress, Entries[511]);
   W1023 = RkgDispColorTableEntry(Compress, Entries[1023]);
@@ -179,7 +179,7 @@ RkgDispColorFirstRead (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG Vp,
                  "readback differs (AHB read semantics are not verified; not an install verdict)");
 }
 
-// 装表。返回 RKG_DISP_GAMMA_*；拒绝与失败都在 Disp->GammaPortLast[Port] 留下最后一次结果。
+// 装表。返回 RKG_DISP_GAMMA_*；拒绝与失败都在 Disp->Color.GammaPortLast[Port] 留下最后一次结果。
 uint32_t
 RkgDispColorInstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
                      _In_reads_(Count) const uint32_t *Entries, _In_ ULONG Count)
@@ -266,7 +266,7 @@ RkgDispColorInstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
   RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_LUT_PORT_SEL, NewSel);
   // 2. 写 1024 项。AHB 读数只作诊断，不能据此判实际生效表的内容。这个口按有限范围输出时，
   //    每项先压到 64～940 再写；GammaCur 里仍存未压缩的表，重装时照同一标志再压一次。
-  Compress = Disp->QuantCompress[Port];
+  Compress = Disp->InfoFrame.QuantCompress[Port];
   for (i = 0; i < RKG_DISP_GAMMA_LUT_ENTRIES; i++) {
     WRITE_REGISTER_ULONG(&Disp->Gamma[i], RkgDispColorTableEntry(Compress, Entries[i]));
   }
@@ -298,7 +298,7 @@ RkgDispColorInstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
     }
     RkgDispColorRecord(Disp, Port, RKG_DISP_GAMMA_CFG_TIMEOUT);
     // 回滚保留了写前的 bit28：表本来开着就仍记开着，停机时 RkgDispColorStop 才会把它关掉。
-    Disp->GammaPortOn[Port] = ((Restore & RKG_DISP_VOP2_VP_DSP_LUT_EN) != 0u) ? 1u : 0u;
+    Disp->Color.GammaPortOn[Port] = ((Restore & RKG_DISP_VOP2_VP_DSP_LUT_EN) != 0u) ? 1u : 0u;
     return RKG_DISP_GAMMA_CFG_TIMEOUT;
   }
   if (Outcome == RKG_DISP_GAMMA_COMMIT_READBACK) {
@@ -364,8 +364,8 @@ RkgDispColorDisable (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
     return RKG_DISP_GAMMA_STANDBY;
   }
   if ((Ctrl & RKG_DISP_VOP2_VP_DSP_LUT_EN) == 0) {
-    Disp->GammaPortOn[Port] = 0;
-    Disp->GammaPortLast[Port] = RKG_DISP_GAMMA_OFF_OK;
+    Disp->Color.GammaPortOn[Port] = 0;
+    Disp->Color.GammaPortLast[Port] = RKG_DISP_GAMMA_OFF_OK;
     return RKG_DISP_GAMMA_OFF_OK;                            // 已经关着：不写
   }
   // 只清 bit28，其它位保留（主线关表同样只清这一位）。
@@ -374,8 +374,8 @@ RkgDispColorDisable (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   W.Mask = RKG_DISP_LAYER_ANY;
   W.Val = Off;
   (VOID)RkgDispVop2CommitSync(Disp, Port, &W, 1u);
-  Disp->GammaPortOn[Port] = 0;
-  Disp->GammaPortLast[Port] = RKG_DISP_GAMMA_OFF_OK;
+  Disp->Color.GammaPortOn[Port] = 0;
+  Disp->Color.GammaPortLast[Port] = RKG_DISP_GAMMA_OFF_OK;
   GpuLog('I', RKG_DISP_LOG_COLOR " gamma table off on port %lu (vp%lu): dsp_ctrl 0x%08x -> 0x%08x, cfg_done 0x%08x",
          Port, Vp, Ctrl, Off, RkgDispPortHw[Port].CfgDone);
   return RKG_DISP_GAMMA_OFF_OK;
@@ -388,22 +388,22 @@ RkgDispColorDisable (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 static uint32_t
 RkgDispColorWantSet (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  uint32_t Want = RkgDispCalcGammaWant(Disp->GammaUser[Port], Disp->QuantCompress[Port]);
+  uint32_t Want = RkgDispCalcGammaWant(Disp->Color.GammaUser[Port], Disp->InfoFrame.QuantCompress[Port]);
   ULONG    I;
 
   switch (Want) {
     case RKG_DISP_GAMMA_WANT_USER:
-      RtlCopyMemory(Disp->GammaCur[Port], Disp->TgtGamma[Port], RKG_DISP_GAMMA_LUT_ENTRIES * sizeof(ULONG));
-      Disp->GammaCurValid[Port] = 1;
+      RtlCopyMemory(Disp->Color.GammaCur[Port], Disp->Color.TgtGamma[Port], RKG_DISP_GAMMA_LUT_ENTRIES * sizeof(ULONG));
+      Disp->Color.GammaCurValid[Port] = 1;
       break;
     case RKG_DISP_GAMMA_WANT_IDENTITY:
       for (I = 0; I < RKG_DISP_GAMMA_LUT_ENTRIES; I++) {
-        Disp->GammaCur[Port][I] = RkgDispCalcGammaRampIdentity((uint32_t)I);
+        Disp->Color.GammaCur[Port][I] = RkgDispCalcGammaRampIdentity((uint32_t)I);
       }
-      Disp->GammaCurValid[Port] = 1;
+      Disp->Color.GammaCurValid[Port] = 1;
       break;
     default:
-      Disp->GammaCurValid[Port] = 0;
+      Disp->Color.GammaCurValid[Port] = 0;
       break;
   }
   return Want;
@@ -435,9 +435,9 @@ RkgDispColorApply (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (RkgDispColorWantSet(Disp, Port) == RKG_DISP_GAMMA_WANT_OFF) {
     Rc = RkgDispColorDisable(Disp, Port);
   } else {
-    Rc = RkgDispColorInstall(Disp, Port, (const uint32_t *)Disp->GammaCur[Port], RKG_DISP_GAMMA_LUT_ENTRIES);
+    Rc = RkgDispColorInstall(Disp, Port, (const uint32_t *)Disp->Color.GammaCur[Port], RKG_DISP_GAMMA_LUT_ENTRIES);
   }
-  Disp->GammaPortPending[Port] = RkgDispColorRetry(Rc);
+  Disp->Color.GammaPortPending[Port] = RkgDispColorRetry(Rc);
   return Rc;
 }
 
@@ -461,16 +461,16 @@ RkgDispColorRange (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Q, _In
     return RKG_DISP_GAMMA_BAD_PORT;
   }
   Compress = ((Q == RKG_DISP_AVI_RANGE_LIMITED) && (Vic >= 2u)) ? 1u : 0u;
-  Disp->QuantRangeCount[Port]++;
-  if (Disp->QuantCompress[Port] == Compress) {
+  Disp->InfoFrame.QuantRangeCount[Port]++;
+  if (Disp->InfoFrame.QuantCompress[Port] == Compress) {
     return RKG_DISP_GAMMA_OK;                     // 状态没变：不下发，只记次数
   }
-  Disp->QuantCompress[Port] = Compress;
+  Disp->InfoFrame.QuantCompress[Port] = Compress;
   Rc = RkgDispColorApply(Disp, Port);
   GpuLog('I', RKG_DISP_LOG_COLOR " range compression %s on port %lu (vp%lu, q %u, vic %u): the table is now %s, %s "
          "(range changes %lu)", (Compress != 0u) ? "on" : "off", Port, RkgDispPortHw[Port].Vp, Q, Vic,
-         RkgDispCalcGammaWantName(RkgDispCalcGammaWant(Disp->GammaUser[Port], Compress)),
-         RkgDispCalcGammaResultName(Rc), Disp->QuantRangeCount[Port]);
+         RkgDispCalcGammaWantName(RkgDispCalcGammaWant(Disp->Color.GammaUser[Port], Compress)),
+         RkgDispCalcGammaResultName(Rc), Disp->InfoFrame.QuantRangeCount[Port]);
   return Rc;
 }
 
@@ -486,11 +486,11 @@ RkgDispColorFirstEvent (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t W
     return TRUE;                                   // 未定义的原因码：宁可每次写，也不吞掉
   }
   Bit = 1u << Why;
-  Disp->GammaEventCount[Port][Why]++;
-  if ((Disp->GammaEventSeen[Port] & Bit) != 0) {
+  Disp->Color.GammaEventCount[Port][Why]++;
+  if ((Disp->Color.GammaEventSeen[Port] & Bit) != 0) {
     return FALSE;
   }
-  Disp->GammaEventSeen[Port] |= Bit;
+  Disp->Color.GammaEventSeen[Port] |= Bit;
   return TRUE;
 }
 
@@ -521,11 +521,11 @@ RkgDispColorEventGamma (_Inout_ PRKG_DISP Disp, _In_ uint32_t Event, _In_ ULONG 
     return RKG_DISP_GAMMA_BAD_PORT;
   }
   Vp = RkgDispPortHw[Port].Vp;
-  State.On = (Disp->GammaPortOn[Port] != 0) ? 1u : 0u;
-  State.Installed = (Disp->GammaCurValid[Port] != 0) ? 1u : 0u;
+  State.On = (Disp->Color.GammaPortOn[Port] != 0) ? 1u : 0u;
+  State.Installed = (Disp->Color.GammaCurValid[Port] != 0) ? 1u : 0u;
   State.Standby = (RkgDispColorPortState(Disp, Port) != RKG_DISP_COLOR_PORT_LIVE) ? 1u : 0u;
   State.Usable = (((Disp->PortMask & RKG_DISP_PORT_BIT(Port)) != 0) && Disp->Gamma != NULL) ? 1u : 0u;
-  State.Pending = (Disp->GammaPortPending[Port] != 0) ? 1u : 0u;
+  State.Pending = (Disp->Color.GammaPortPending[Port] != 0) ? 1u : 0u;
 
   Rc = RkgDispCalcGammaEvent(Event, Port, &State, &Dec);
   if (Rc != RKG_DISP_GAMMA_OK) {
@@ -546,16 +546,16 @@ RkgDispColorEventGamma (_Inout_ PRKG_DISP Disp, _In_ uint32_t Event, _In_ ULONG 
       Result = RkgDispColorApply(Disp, Port);
       break;
     case RKG_DISP_GAMMA_ACT_OFF:
-      Disp->GammaPortPending[Port] = (Dec.KeepWant != 0u) ? 1u : 0u;
+      Disp->Color.GammaPortPending[Port] = (Dec.KeepWant != 0u) ? 1u : 0u;
       Result = RkgDispColorDisable(Disp, Port);
       // 关表被待机挡下（没写成）：记着请求，下一次点亮装一遍，把留在表里的内容覆盖掉。
       if (Result != RKG_DISP_GAMMA_OFF_OK && Result != RKG_DISP_GAMMA_NO_WINDOW &&
           Result != RKG_DISP_GAMMA_PORT_OFF) {
-        Disp->GammaPortPending[Port] = 1;
+        Disp->Color.GammaPortPending[Port] = 1;
       }
       break;
     case RKG_DISP_GAMMA_ACT_DEFER:
-      Disp->GammaPortPending[Port] = 1;
+      Disp->Color.GammaPortPending[Port] = 1;
       break;
     default:
       break;
@@ -604,9 +604,9 @@ RkgDispColorStop (_Inout_ PRKG_DISP Disp)
   }
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
     (VOID)RkgDispColorEvent(Disp, RKG_DISP_GAMMA_EV_STOP, Port);
-    if (Disp->GammaPortOn[Port] != 0) {
+    if (Disp->Color.GammaPortOn[Port] != 0) {
       Text[Port] = "STILL ON";
-    } else if (Disp->GammaPortPending[Port] != 0) {
+    } else if (Disp->Color.GammaPortPending[Port] != 0) {
       Text[Port] = "table off, the write was dropped (port in standby), reinstalled when the port lights";
     } else {
       Text[Port] = "table off";
@@ -625,23 +625,23 @@ RkgDispColorStop (_Inout_ PRKG_DISP Disp)
 
     for (Port2 = 0; Port2 < RKG_DISP_PORT_COUNT; Port2++) {
       for (Reason = 0; Reason < RKG_DISP_GAMMA_REASONS; Reason++) {
-        Fails[Port2] += Disp->GammaFailCount[Port2][Reason];
+        Fails[Port2] += Disp->Color.GammaFailCount[Port2][Reason];
       }
       for (Reason = 0; Reason < RKG_DISP_GAMMA_WHY_COUNT; Reason++) {
-        Events[Port2] += Disp->GammaEventCount[Port2][Reason];
+        Events[Port2] += Disp->Color.GammaEventCount[Port2][Reason];
       }
     }
     for (Reason = 0; Reason < RKG_DISP_TGT_GAMMA_FAIL_COUNT; Reason++) {
-      TgtFails += Disp->TgtGammaFailCount[Reason];
+      TgtFails += Disp->Color.TgtGammaFailCount[Reason];
     }
     GpuLog('I', RKG_DISP_LOG_COLOR " stop device color counts: port 0 installs %lu, fails %lu (reasons 0x%lx), "
            "events %lu (reasons 0x%lx); port 1 installs %lu, fails %lu (reasons 0x%lx), events %lu (reasons 0x%lx); "
            "target ramps %lu and %lu, stored %lu, rejected %lu (reasons 0x%lx)",
-           Disp->GammaPortCount[RKG_DISP_PORT0], Fails[RKG_DISP_PORT0], Disp->GammaFailSeen[RKG_DISP_PORT0],
-           Events[RKG_DISP_PORT0], Disp->GammaEventSeen[RKG_DISP_PORT0], Disp->GammaPortCount[RKG_DISP_PORT1],
-           Fails[RKG_DISP_PORT1], Disp->GammaFailSeen[RKG_DISP_PORT1], Events[RKG_DISP_PORT1],
-           Disp->GammaEventSeen[RKG_DISP_PORT1], Disp->TgtGammaCount[0], Disp->TgtGammaCount[1],
-           Disp->TgtGammaStoreCount, TgtFails, Disp->TgtGammaFailSeen);
+           Disp->Color.GammaPortCount[RKG_DISP_PORT0], Fails[RKG_DISP_PORT0], Disp->Color.GammaFailSeen[RKG_DISP_PORT0],
+           Events[RKG_DISP_PORT0], Disp->Color.GammaEventSeen[RKG_DISP_PORT0], Disp->Color.GammaPortCount[RKG_DISP_PORT1],
+           Fails[RKG_DISP_PORT1], Disp->Color.GammaFailSeen[RKG_DISP_PORT1], Events[RKG_DISP_PORT1],
+           Disp->Color.GammaEventSeen[RKG_DISP_PORT1], Disp->Color.TgtGammaCount[0], Disp->Color.TgtGammaCount[1],
+           Disp->Color.TgtGammaStoreCount, TgtFails, Disp->Color.TgtGammaFailSeen);
     // 两个口各写了多少次 AVI。同一个（口，来源）只有第一次写日志，其余都在这个计数里。
     {
       ULONG P;
@@ -650,7 +650,7 @@ RkgDispColorStop (_Inout_ PRKG_DISP Disp)
 
       for (P = 0; P < RKG_DISP_PORT_COUNT; P++) {
         for (S = 0; S < RKG_DISP_AVI_SRC_COUNT; S++) {
-          Writes[P] += Disp->AviQuantCount[P][S];
+          Writes[P] += Disp->InfoFrame.AviQuantCount[P][S];
         }
       }
       GpuLog('I', RKG_DISP_LOG_COLOR " stop device avi quant: port 0 %lu write(s), port 1 %lu write(s) "
@@ -658,7 +658,7 @@ RkgDispColorStop (_Inout_ PRKG_DISP Disp)
              Writes[RKG_DISP_PORT0], Writes[RKG_DISP_PORT1]);
     }
   }
-  return Disp->GammaPortLast[RKG_DISP_PORT0];
+  return Disp->Color.GammaPortLast[RKG_DISP_PORT0];
 }
 
 // ---- SetTargetGamma 与 VidPn 路径共用的按目标装表入口 -------------------------------------------------------
@@ -672,11 +672,11 @@ RkgDispColorFirstTgtFail (_Inout_ PRKG_DISP Disp, _In_ uint32_t Reason)
     return TRUE;
   }
   Bit = 1u << Reason;
-  Disp->TgtGammaFailCount[Reason]++;
-  if ((Disp->TgtGammaFailSeen & Bit) != 0) {
+  Disp->Color.TgtGammaFailCount[Reason]++;
+  if ((Disp->Color.TgtGammaFailSeen & Bit) != 0) {
     return FALSE;
   }
-  Disp->TgtGammaFailSeen |= Bit;
+  Disp->Color.TgtGammaFailSeen |= Bit;
   return TRUE;
 }
 
@@ -690,10 +690,10 @@ RkgDispColorFirstTgtNote (_Inout_ PRKG_DISP Disp, _In_ ULONG Target, _In_ uint32
     return TRUE;
   }
   Bit = 1u << Why;
-  if ((Disp->TgtGammaNoteSeen[Target] & Bit) != 0) {
+  if ((Disp->Color.TgtGammaNoteSeen[Target] & Bit) != 0) {
     return FALSE;
   }
-  Disp->TgtGammaNoteSeen[Target] |= Bit;
+  Disp->Color.TgtGammaNoteSeen[Target] |= Bit;
   return TRUE;
 }
 
@@ -807,8 +807,8 @@ RkgDispColorTargetRamp (_Inout_ PRKG_DISP Disp, _In_ ULONG Target, _In_ uint32_t
   if (PlanRc == RKG_DISP_TGT_GAMMA_NO_CTM) {
     if (RkgDispColorFirstTgtFail(Disp, RKG_DISP_TGT_GAMMA_FAIL_CTM_UNAVAILABLE)) {
       GpuLog('W', RKG_DISP_LOG_COLOR " SetTargetGamma target %lu type 4: the port %lu 3D LUT is not available "
-             "(ColorTransform %lu, available %lu, allocated %lu); nothing written", Target, Port, Disp->Ctm.Enable,
-             Disp->Ctm.Port[Port].Available, Disp->Ctm.Port[Port].Allocated);
+             "(ColorTransform %lu, available %lu, allocated %lu); nothing written", Target, Port, Disp->Color.Ctm.Enable,
+             Disp->Color.Ctm.Port[Port].Available, Disp->Color.Ctm.Port[Port].Allocated);
     }
     return STATUS_NOT_SUPPORTED;
   }
@@ -819,17 +819,17 @@ RkgDispColorTargetRamp (_Inout_ PRKG_DISP Disp, _In_ ULONG Target, _In_ uint32_t
   }
 
   // 3. 记期望状态。缺省与恒等斜坡不改 TgtGamma 里留着的表，只把 GammaUser 清掉。
-  Disp->TgtGammaCount[Target]++;
+  Disp->Color.TgtGammaCount[Target]++;
   if (User != 0u) {
-    RtlCopyMemory(Disp->TgtGamma[Target], Lut, sizeof(Lut));
+    RtlCopyMemory(Disp->Color.TgtGamma[Target], Lut, sizeof(Lut));
   }
-  Disp->GammaUser[Port] = User;
+  Disp->Color.GammaUser[Port] = User;
 
   // 4. 下发。
   if (Plan.Action == RKG_DISP_TGT_GAMMA_ACT_STORE) {
     (VOID)RkgDispColorWantSet(Disp, Port);
-    Disp->GammaPortPending[Port] = 1;
-    Disp->TgtGammaStoreCount++;
+    Disp->Color.GammaPortPending[Port] = 1;
+    Disp->Color.TgtGammaStoreCount++;
     if (RkgDispColorFirstTgtNote(Disp, Target, Plan.Why)) {
       GpuLog('I', RKG_DISP_LOG_COLOR " SetTargetGamma target %lu type %lu DataSize %llu: %s; the ramp is stored and "
              "pending on port %lu (vp%lu)", Target, Type, (ULONGLONG)DataSize, RkgDispColorStoreWhy(PortState, Plan.Why),
@@ -844,7 +844,7 @@ RkgDispColorTargetRamp (_Inout_ PRKG_DISP Disp, _In_ ULONG Target, _In_ uint32_t
                         : RkgDispCtmDisable(Disp, Port);
   GpuLog('I', RKG_DISP_LOG_COLOR " SetTargetGamma target %lu type %lu DataSize %llu on port %lu (vp%lu): 1D table %s, "
          "%s (%s), 3D LUT %s", Target, Type, (ULONGLONG)DataSize, Port, Vp,
-         RkgDispCalcGammaWantName(RkgDispCalcGammaWant(User, Disp->QuantCompress[Port])),
+         RkgDispCalcGammaWantName(RkgDispCalcGammaWant(User, Disp->InfoFrame.QuantCompress[Port])),
          RkgDispCalcTgtGammaActionName(Plan.Action),
          (Plan.Action == RKG_DISP_TGT_GAMMA_ACT_STORE) ? "pending" : RkgDispCalcGammaResultName(GammaRc),
          RkgDispCtmReason(CtmRc));
@@ -872,7 +872,7 @@ RkgDispColorCtmReadback (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ uint32_t *R
   ULONG Val = 0u;
 
   if (Result != NULL) {
-    *Result = (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->Ctm.Port[Port].LastResult
+    *Result = (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->Color.Ctm.Port[Port].LastResult
                                                           : RKG_DISP_CTM_BAD_PORT;
   }
   if (Disp != NULL && Port < RKG_DISP_PORT_COUNT && Disp->Vop2 != NULL) {
@@ -917,7 +917,7 @@ RkgDispTargetGamma (_Inout_ PRKG_DISP Disp, _In_ ULONG Target, _In_ uint32_t Typ
     return STATUS_NOT_SUPPORTED;
   }
   // 类型 4 在开关 ColorTransform 为 1 时接受；类型 5 与其它值、开关为 0 时的类型 4 回不支持并写目标号、类型值与 DataSize。
-  Ramp = RkgDispCalcGammaRampCheck(Type, DataSize, Data, Disp->Ctm.Enable);
+  Ramp = RkgDispCalcGammaRampCheck(Type, DataSize, Data, Disp->Color.Ctm.Enable);
   if (Ramp == RKG_DISP_RAMP_UNSUPPORTED || Ramp == RKG_DISP_RAMP_BAD_TYPE) {
     if (RkgDispColorFirstTgtFail(Disp, RKG_DISP_TGT_GAMMA_FAIL_NOT_SUPPORTED)) {
       GpuLog('W', RKG_DISP_LOG_COLOR " SetTargetGamma target %lu type %lu DataSize %llu: %s; only RGB256x3x16 (2) "

@@ -54,7 +54,7 @@ typedef unsigned __int64   uint64_t;
 #define RKG_PFN_HANDLE_MAGIC    0x50464E00u   // "PFN" 三个字节在高位，低 4 位留给下标
 #define RKG_PFN_HANDLE_MASK     0xFFFFFFF0u
 
-// 行标志 1（LINE_FLAG1）的使能在中断镜像（RKG_DISP.IrqEnable）里按目标各记一位：位号 = 8 + 目标号，
+// 行标志 1（LINE_FLAG1）的使能在中断镜像（RKG_DISP.Irq.IrqEnable）里按目标各记一位：位号 = 8 + 目标号，
 // 右移 RKG_DISP_IRQ_LINE1_SHIFT 就是端口位图，RkgDispCalcIrqRearmPorts 按它把对应 VP 的 INT_EN 打开——
 // 系统关掉 CRTC_VSYNC 时周期帧通知仍要按行上报。位 8～10 在镜像现有的 0x04（目标 2 在运行）、0x20（帧开始）、
 // 0x40（第二个口在运行）与 0x80（硬件翻转队列保持）之外。
@@ -113,7 +113,7 @@ typedef unsigned __int64   uint64_t;
 // Invalid（可空）置 1，调用方写一行 W 说明取值。开关只在驱动加载时读一次，改了要重载驱动。
 uint32_t RkgVrrCalcSwitch(uint32_t Present, uint32_t Value, uint32_t *Invalid);
 
-// Parameters\Vrr 的当前值（0 或 1）。定义在 ddi.c 的开关读取处，在 DriverEntry 读一次。显示变体的能力判定
+// Parameters\Vrr 的当前值（0 或 1）。定义在 feature.c 的开关读取处，在 DriverEntry 读一次。显示变体的能力判定
 // （dispout_vidpn.c）与 DP 链路配置（dispout_dp.c）读它；本头的纯函数不调用它，主机自测只取类型与纯函数原型。
 uint32_t RkgDispVrrSwitchValue(void);
 

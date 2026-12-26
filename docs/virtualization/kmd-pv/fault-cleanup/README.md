@@ -8,7 +8,7 @@ paths:
   - driver/vm.c
   - driver/submit.c
   - driver/group.c
-  - driver/ddi.c
+  - driver/ddi_tdr.c
   - test/hosttest_core.c
 ---
 # 故障归属与虚拟机退出清理
@@ -17,7 +17,7 @@ paths:
 
 ## 职责
 
-1. 页错误、作业超时作废组、整机超时恢复、引擎复位判出肇事组四处：肇事进程是虚拟机进程时，同一行加所属虚拟机的 GUID 与来宾进程名；所属虚拟机判不出时写 `vm unknown`。宿主进程的行与不加归属时逐字相同（`driver/submit.c` 的 `RkgSchedReportFaults` 与超时检查、`driver/group.c` 的 `RkgSchedTerminateVictimsLocked`、`driver/ddi.c` 的 `RkgDxgkResetFromTimeout`）。
+1. 页错误、作业超时作废组、整机超时恢复、引擎复位判出肇事组四处：肇事进程是虚拟机进程时，同一行加所属虚拟机的 GUID 与来宾进程名；所属虚拟机判不出时写 `vm unknown`。宿主进程的行与不加归属时逐字相同（`driver/submit.c` 的 `RkgSchedReportFaults` 与超时检查、`driver/group.c` 的 `RkgSchedTerminateVictimsLocked`、`driver/ddi_tdr.c` 的 `RkgDxgkResetFromTimeout`）。
 2. 每台虚拟机计页错误与作业超时两个数，随归属后缀进日志。计数不进 `RKG_DIAG`（那份布局与用户态共用 0xE01，加字段要升 ABI）。
 3. 上报给系统的内容与作废的范围不变：`FaultedProcessHandle` 仍然交肇事进程的 dxgk 句柄，页错误只作废肇事进程的组，与宿主进程相同（`driver/submit.c` 的 `RkgSchedReportFaults`）。
 4. 虚拟机强制关闭时的整组清理：来宾进程销毁时它的组在有限时间内终止、地址空间释放，宿主不受影响（`driver/paging.c` 的 `RkgPvVmGuestTeardown`、`driver/group.c` 的 `RkgGroupsOfVmTerminate`）。工作者进程销毁后没有任何来宾进程对象再解引用它（`driver/paging.c` 的 `RkgPvVmWorkerCleanup`）。每台虚拟机一行清理汇总（`driver/paging.c` 的 `RkgProcessRelease`）。
@@ -26,7 +26,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 故障归属 | `VRT-KPV-FAULT-ATTR` | 判定肇事进程属于哪台虚拟机，把 GUID 与来宾进程名加到四处日志行上，并维护每虚拟机的两个计数 | `driver/vmpolicy.h` 的 `RkgPvFaultAttr`、`RkgPvErCulpritAttr`、`RkgPvNameCharsFrom`；`driver/paging.c` 的 `RkgProcessVmAttr`、`RkgProcessVmAttrFormat`；`driver/vmpolicy.h` 的 `RkgPvAttrText`；`driver/vm.c` 的 `RkgVmHandleFaults`；`driver/submit.c` 的 `RkgSchedReportFaults` 与超时检查；`driver/group.c` 的 `RkgSchedTerminateAllLocked`、`RkgSchedTerminateVictimsLocked`；`driver/ddi.c` 的 `RkgDxgkResetFromTimeout` |
+| 故障归属 | `VRT-KPV-FAULT-ATTR` | 判定肇事进程属于哪台虚拟机，把 GUID 与来宾进程名加到四处日志行上，并维护每虚拟机的两个计数 | `driver/vmpolicy.h` 的 `RkgPvFaultAttr`、`RkgPvErCulpritAttr`、`RkgPvNameCharsFrom`；`driver/paging.c` 的 `RkgProcessVmAttr`、`RkgProcessVmAttrFormat`；`driver/vmpolicy.h` 的 `RkgPvAttrText`；`driver/vm.c` 的 `RkgVmFaultsTake`；`driver/submit.c` 的 `RkgSchedReportFaults` 与超时检查；`driver/group.c` 的 `RkgSchedTerminateAllLocked`、`RkgSchedTerminateVictimsLocked`；`driver/ddi.c` 的 `RkgDxgkResetFromTimeout` |
 | 虚拟机退出清理 | `VRT-KPV-FAULT-CLEAN` | 来宾进程销毁时终止它的组并释放地址空间；工作者进程销毁时收掉登记的来宾、清指针；每台虚拟机写一行清理汇总 | `driver/paging.c` 的 `RkgPvVmGuestTeardown`、`RkgPvVmWorkerCleanup`、`RkgProcessVmWorkerRegister`、`RkgProcessGet`、`RkgProcessPut`、`RkgProcessRelease`；`driver/group.c` 的 `RkgGroupsOfVmTerminate`、`RkgGroupKillLocked`；`driver/vmpolicy.h` 的 `RkgPvVmGroupAction`、`RkgPvVmCleanupSummaryEmit` |
 
 ## 故障归属
@@ -40,9 +40,9 @@ paths:
 
 | 处 | 取数位置 | 读快照的位置 |
 |---|---|---|
-| 页错误 | `driver/vm.c` 的 `RkgVmHandleFaults` 填页错误现场时（AsLock 下），写进 `RKG_FAULT_INFO.Vm`；同时把这台虚拟机的页错误计数加一 | `driver/submit.c` 的页错误行（锁外） |
+| 页错误 | `driver/vm.c` 的 `RkgVmFaultsTake`（`driver/group.c` 的 `RkgSchedHandleMmuFaults` 调）填页错误现场时（AsLock 下），写进 `RKG_FAULT_INFO.Vm`；同时把这台虚拟机的页错误计数加一 | `driver/submit.c` 的页错误行（锁外） |
 | 作业超时作废组 | `driver/submit.c` 的超时检查写杀组行时（SchedLock 下），同时把这台虚拟机的作业超时计数加一 | 同一行 |
-| 整机超时恢复 | `driver/group.c` 的 `RkgSchedTerminateAllLocked`（`RkgSchedPreReset` 调用）采集第一个肇事（`Innocent` = 0）组的快照，写进 `RKG_TDR.Vm` | `driver/ddi.c` 的 `tdr: ResetFromTimeout done` 行 |
+| 整机超时恢复 | `driver/group.c` 的 `RkgSchedTerminateAllLocked`（`RkgSchedPreReset` 调用）采集第一个肇事（`Innocent` = 0）组的快照，写进 `RKG_TDR.Vm` | `driver/ddi_tdr.c` 的 `tdr: ResetFromTimeout done` 行 |
 | 引擎复位判出肇事组 | `driver/group.c` 的 `RkgSchedTerminateVictimsLocked` 逐组收尾时 | 同一行（只有 `culprit` 加后缀，`aborted` 不加） |
 
 整组的终止与作废机制不归本模块：AS 槽与组槽的簿记见[进程地址空间](../../../kmd/memory/process-vm/README.md)与[槽位调度与优先级](../../../kmd/scheduling/slot-scheduling/README.md)。作业超时行每组只写一次（超时守卫），因此每虚拟机的作业超时计数按组算。
@@ -80,12 +80,12 @@ paths:
 | `driver/render.h` 的 `RKG_VM_ATTR` | 归属快照（值拷贝）：分类、计数值、GUID、来宾进程名 |
 | `driver/render.h` 的 `RKG_PROCESS.VmFaults` / `VmTimeouts` | 每虚拟机的两个计数 |
 | `driver/paging.c` 的 `RkgProcessVmAttr`、`RkgProcessVmAttrFormat` | 取归属快照；快照 → 日志行的归属后缀（文字由 `driver/vmpolicy.h` 的 `RkgPvAttrText` 生成） |
-| `driver/vm.c` 的 `RkgVmHandleFaults` | 页错误现场填 `RKG_FAULT_INFO.Vm`，页错误计数自增 |
+| `driver/vm.c` 的 `RkgVmFaultsTake` | 页错误现场填 `RKG_FAULT_INFO.Vm`，页错误计数自增 |
 | `driver/submit.c` 的 `RkgSchedReportFaults` | 页错误行加归属后缀（宿主进程原样） |
 | `driver/submit.c` 的作业超时行 | 杀组行加归属后缀，作业超时计数自增 |
 | `driver/group.c` 的 `RkgSchedTerminateAllLocked` | 采集第一个肇事组的快照进 `RKG_TDR.Vm` |
 | `driver/group.c` 的 `RkgSchedTerminateVictimsLocked` | 引擎复位肇事行加归属后缀 |
-| `driver/ddi.c` 的 `RkgDxgkResetFromTimeout` | 入口清快照，`done` 行加归属后缀 |
+| `driver/ddi_tdr.c` 的 `RkgDxgkResetFromTimeout` | 入口清快照，`done` 行加归属后缀 |
 | `driver/paging.c` 的 `RkgProcessGet` / `RkgProcessPut` | 进程对象引用计数：VM 一个 + 每个登记来宾一个；归零释放 |
 | `driver/paging.c` 的 `RkgProcessVmWorkerRegister` | 来宾进程 `CreateProcess` 时登记到工作者进程对象 |
 | `driver/paging.c` 的 `RkgPvVmGuestTeardown` | 来宾进程销毁：终止本进程的组、从工作者对象摘链计数 |

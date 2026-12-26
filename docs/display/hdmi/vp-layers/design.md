@@ -85,7 +85,7 @@ VOP2 一行/一场的顺序是"同步脉冲 → 后肩 → 有效区 → 前肩"
 - 点亮失败自动按相反顺序撤回：半组时序会让端口出一屏乱画面，留下 hdmi1 的使能与时钟源更糟。`RkgDispVpLightUp` 的 Fail 出口调 `RkgDispVpRestore`。
 - 共享寄存器只动本口的字段：两个 GRF 页与 CRU 用 hiword 写，`DSP_IF_EN` 与 `DSP_IF_CTRL` 读改写；`OVL_PORT_SEL` 只读一次，用来计算 `bg_ovl_dly`。`VO1_CON0` 的极性两个口都在这一页：第一个口 `[6:5]`、第二个口 `[8:7]`，字段内低位行同步、高位场同步，负极性置位 [参考: ext-src/linux-mainline-vop2/rockchip_vop2_reg.c:1678-1686、1716-1732]。
 - `bg_dly` = `pre_scan_max_dly` − `bg_ovl_dly`，`pre_scan_max_dly` 按端口取：VP1（第二个口）54，VP2（第一个口）52 [参考: ext-src/rockchip-kernel-vop2/rockchip_vop2_reg.c:3048、3062、3078、3089]。`PRE_SCAN_HTIMING` 的高 16 位是 `bg_dly + roundup(hdisplay, 2)/2 − 1`，低 16 位是行同步宽度，小于 8 时按 8 [参考: ext-src/rockchip-kernel-vop2/rockchip_drm_vop2.c:14678-14688]。
-- 接口位与 CRU 的进入前值放在显示上下文的 `Disp->VpEntry[]` 里（每口一份，`RKG_DISP_VP_ENTRY`），上下文分配时清零，新驱动启动时每口都是"没点亮"。`RkgDispVpLit(Disp, 口)` 只读其中的状态位，任意 IRQL 可调。撤回按步清状态位：映射不到页时保留该位并记 `W`，下次还能补做；第 1 步进了待机就清"时序在出"那一位，撤回中途失败时 `RkgDispVpLit` 因此也回 FALSE，剩下的位只让 `RkgDispVpLightUp` 拒绝重复点亮。
+- 接口位与 CRU 的进入前值放在显示上下文的 `Disp->Desk.VpEntry[]` 里（每口一份，`RKG_DISP_VP_ENTRY`），上下文分配时清零，新驱动启动时每口都是"没点亮"。`RkgDispVpLit(Disp, 口)` 只读其中的状态位，任意 IRQL 可调。撤回按步清状态位：映射不到页时保留该位并记 `W`，下次还能补做；第 1 步进了待机就清"时序在出"那一位，撤回中途失败时 `RkgDispVpLit` 因此也回 FALSE，剩下的位只让 `RkgDispVpLightUp` 拒绝重复点亮。
 - 撤回也用于显示器关闭：[显示器电源](../../monitors/monitor-power/design.md)按拔线的顺序先关 ESMART0、再撤回（等待机回执），之后 PHY1 复位、恢复 TX_ON。唤醒时按生效模式重新点亮。
 - `CFG_DONE` 的提交值一律取端口表的 `CfgDone`，本模块不自己拼提交值。
 
@@ -136,7 +136,7 @@ VOP2 一行/一场的顺序是"同步脉冲 → 后肩 → 有效区 → 前肩"
 
 1. 只读核对电源域：Esmart 判 `SYS_PD_CTRL` bit7 与 `SYS_STATUS0` bit15；Cluster 判 `SYS_STATUS0` 的 CLUSTER0～3 四位，有一位不是 0 就不开，并写是父域还是本域。窗口 `WIN_EN` 必须为 0（Esmart 在 `REGION0_CTRL`，Cluster 在 `WIN_CTRL0`）。
 2. 层序与归属（绑本口桌面窗口时按多平面叠加的层序计划，见上一节；`RkgDispVop2OvlApply`，次序照 Linux `rk3568_vop2_setup_layer_mixer` [参考: ext-src/linux-mainline-vop2/rockchip_vop2_reg.c:2135-2312]）。`OVL_LAYER_SEL` 与 `OVL_PORT_SEL` 由所有 VP 共用，随 `OVL_CTRL` `[31:30]`（`LAYERSEL_REGDONE_SEL`）选定的那个 VP 的帧同步生效，bit28（`LAYERSEL_REGDONE_IMD`）置 1 时立即生效：
-   - 计划以两个寄存器最后写入的值为底，不读硬件：生效之前读回的是旧值。最后写入的值由访问层在写这两个偏移时记下（`RKG_DISP` 的 `OvlLayerSel`、`OvlPortSel`，同 Linux 的 `old_layer_sel`、`old_port_sel`）；没有记录时（启动、恢复接管丢弃缓存之后）从硬件取一次（`RkgDispVop2OvlRead`）[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:914-915]。
+   - 计划以两个寄存器最后写入的值为底，不读硬件：生效之前读回的是旧值。最后写入的值由访问层在写这两个偏移时记下（`RKG_DISP` 的 `Vop2Io.OvlLayerSel`、`OvlPortSel`，同 Linux 的 `old_layer_sel`、`old_port_sel`）；没有记录时（启动、恢复接管丢弃缓存之后）从硬件取一次（`RkgDispVop2OvlRead`）[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:914-915]。
    - 两笔都不变时不写，也不改 `OVL_CTRL`。
    - 层序要改、而别的 VP 上一次改的层序未生效（`OVL_LAYER_SEL` 读回不等于最后写入的值，且 `CFG_DONE` 里别的 VP 的位仍置着）时，先自旋等它生效（10 us 一步、至多 50 ms）：否则新值会盖掉它，或让它随本 VP 的帧同步一起生效 [参考: ext-src/linux-mainline-vop2/rockchip_vop2_reg.c:2271-2295]。
    - 已知不出帧的 VP 不等（`RkgDispCalcOvlWaitVps`）：现只有第一个口的 VP2 有可靠的不出帧记录（`RkgDispPort0NotScanning`：冷启动 PHY0 不出时钟、接管时等不到提交位、关输出或显示器电源关）。它不取影子寄存器，提交位不会自清，等只会持 `Disp->Lock` 忙等满 50 ms 后写 W；新值以最后写入的值为底、已含它那一笔，随本 VP 的帧同步一起生效，与等超时后按原样写入同一结果。日志行写 `written over` 与没等的位（`not waited for 0x4`），级别 I。VP1、VP0 照旧等。混合槽划分（`RkgDispVpSlotsSplitApply`）用 bit28 立即生效、轮询的是读回而不是提交位，不受 VP2 不出帧影响。
@@ -222,7 +222,7 @@ CLUSTER0 是目标 2（DP）的桌面窗口，按"目标 2 在不在已提交拓
 | 第一个口 | ESMART2 | `0x1C14`（块 `0x1C00` + `0x14`） | 缺省；也是记录的回退值 |
 | 第一个口 | CLUSTER2 | `0x1410`（块 `0x1400` + `0x10`） | 第一个口的换窗路径（见[第一个口的接管](../../scanout/port0-takeover/README.md)） |
 
-- 桌面窗口绑上之后，翻页每帧写整张窗口表（`RkgDispIssueDeskTable`），与地址同一笔 `CFG_DONE`；表的 VIR 按送来的缓冲自己的行距写，缓冲行距与绑定时不同（例如模式切换那一次送来的分配与提交模式不同）时画面也不斜。第二个口的窗口描述是 `RKG_DISP.Port1Win`（宽、高、行距打成一个 64 位量，提交 VidPn 时记下，翻页只读不写），判定见[翻页的设计 › 桌面窗口：一份描述、一个写点](../../scanout/flip/design.md#桌面窗口：一份描述、一个写点)。
+- 桌面窗口绑上之后，翻页每帧写整张窗口表（`RkgDispIssueDeskTable`），与地址同一笔 `CFG_DONE`；表的 VIR 按送来的缓冲自己的行距写，缓冲行距与绑定时不同（例如模式切换那一次送来的分配与提交模式不同）时画面也不斜。第二个口的窗口描述是 `RKG_DISP.Port1.Port1Win`（宽、高、行距打成一个 64 位量，提交 VidPn 时记下，翻页只读不写），判定见[翻页的设计 › 桌面窗口：一份描述、一个写点](../../scanout/flip/design.md#桌面窗口：一份描述、一个写点)。
 - 窗口不归本驱动描述时（没绑桌面、第一个口沿用固件窗口）翻页只写地址：`RkgDispIssueBaseLayout` 写本口图层的 MST 再提交。`RkgDispReadBase` 读回已生效的地址。
 - 慢路径 `RkgDispSwitchDesk` 先读回、再写整张表或新地址、按预算轮询读回；整张表超时关窗口，只写地址超时按进入前地址回滚，结果由出参给出。`RkgDispSwitchScanBase` 是它线性只写地址的入口。写组、提交、等待与读回都经 `RkgDispVop2Settle`，写组在中断同步里与翻页串行。
 - `RkgDispVop2DeskWin` 按每口记录取当前桌面窗口，`RkgDispCalcDeskMstOff` 把它换成 MST 偏移。开关为 0 时换算结果与端口表常量逐项相同。
@@ -260,7 +260,7 @@ CLUSTER0 是目标 2（DP）的桌面窗口，按"目标 2 在不在已提交拓
 | port mux 由点亮序列从 `OVL_PORT_SEL` 现读后传给算式 | 共享寄存器只读，而纯函数读不了寄存器；读取集中在点亮一处 | 纯函数自己读，或把 port mux 写死 | `driver/dispout_vop2.c` 的 `RkgDispVpReadPortMux` |
 | 五个时序偏移只在 `dispout_regs.h` 一处 | 同一组偏移曾有三份三个名字，改一处漏两处 | 纯函数文件与执行侧各写一份 | `driver/dispout_regs.h` 的 `RKG_DISP_VOP2_VP_*` |
 | 点亮与撤回各一个入口，失败自动撤回 | 调用者只管顺序与回落，不用记半个状态机 | 由调用者逐步调底层写函数、失败自己收口 | `driver/dispout_vop2.c` 的 `RkgDispVpLightUp` 与 `RkgDispVpRestore` |
-| 接口位进入前值记在显示上下文 | 状态与上下文同生命周期，随上下文清零；调用方都有上下文 | 文件静态：驱动重新加载、多个上下文时状态不跟上下文走 | `driver/dispout.h` 的 `RKG_DISP_VP_ENTRY`、`Disp->VpEntry` |
+| 接口位进入前值记在显示上下文 | 状态与上下文同生命周期，随上下文清零；调用方都有上下文 | 文件静态：驱动重新加载、多个上下文时状态不跟上下文走 | `driver/dispout_state.h` 的 `RKG_DISP_VP_ENTRY`、`Disp->Desk.VpEntry` |
 | VP 级四项按状态整字算，撤回不写回 | 参考每次启用整字算、停用只写 standby；按"进入前值 + 残留判定 + 待机前补提交"叠加的做法每种新组合都要再加一支 | 记进入前值、撤回写回 | `driver/dispout_calc.c` 的 `RkgDispCalcVpDspCtrl` 与 `RkgDispCalcYuvVpWrites`；[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:1033-1044、1846-1856] |
 | 端口常量按端口取（`pre_scan_max_dly`、极性字段、接口位） | 第一个口（VP2）没有 HDR 表，`pre_scan_max_dly` 是 52，按 VP1 的 54 算会让 `bg_dly` 与预扫描多 2 | 调用方传常量 | `driver/dispout_calc.c` 的 `RkgDispCalcVpPortParam` |
 | 后处理区与 `LINE_FLAG` 做成纯函数，与时序字同源 | 三处同值只在一处计算，换分辨率不会漏改；能在电脑上核 1080p60 等于既有常量 | 各写一份常量，或在点亮序列里现算 | `driver/dispout_calc.c` 的 `RkgDispCalcPostRegion` 与 `RkgDispCalcLineFlag` |

@@ -10,6 +10,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_device_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_memory.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_memory.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_umdetw.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_umdetw.c
   - mesa:src/panfrost/d3d12/d3d12_caps.c
@@ -31,6 +33,7 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_caps_test.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_umdetw_test.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3d12_test.c
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # ETW 与 PIX 标记
 
@@ -56,7 +59,7 @@ D3D12 进程的分配日志：provider 的注册与注销、属主规则、放�
 | 提交资源改属主、放置资源的记录与解除、资源对象的 `log_rec` | mesa 的 `src/panfrost/d3d12/d3d12_resource.c` 与 `d3d12_resource.h` |
 | 打开的纹理按资源设属主 | mesa 的 `src/panfrost/d3d12/d3d12_texture.c` |
 | 后端表的 `memory_set_log_owner` 与 PanVK 一侧的转接 | mesa 的 `src/panfrost/d3d12/d3d12_memory_panvk.c`、`d3d12_device_panvk.c` |
-| 取内存对象的 BO 调 `pan_wddm_kmod_bo_set_owner` | mesa 的 `src/panfrost/vulkan/panvk_d3d12_memory.c`、`panvk_d3d12.h` |
+| 取内存对象的 BO 调 `pan_wddm_kmod_bo_set_owner` | mesa 的 `src/panfrost/vulkan/panvk_d3d12_memory.c`、`panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_memory.h`、`panvk_d3d12_api_queue.h`） |
 | provider 的注册计数、登记表、事件 1/2/3 与 rundown | mesa 的 `src/panfrost/lib/kmod/pan_wddm_umdetw.h`、`pan_wddm_umdetw.c` |
 | 批量标记的回答（1071） | mesa 的 `src/panfrost/d3d12/d3d12_caps.c` |
 | `pfnSetMarker` 的实现与装表 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c`、`d3d12_cmd_area.c` |
@@ -66,6 +69,7 @@ D3D12 进程的分配日志：provider 的注册与注销、属主规则、放�
 | 标记数据的结构与 kmod 的提交入口 | mesa 的 `src/panfrost/lib/kmod/pan_wddm_markers.h`、`pan_wddm_kmod.c`、`pan_wddm_xport_d3ddi.c` |
 | 开发板判据切片 | `board-checks.psd1` |
 | 单测 | mesa 的 `src/panfrost/d3d12/tests/d3d12_adapter_test.c`、`d3d12_heap_test.c`、`d3d12_resource_test.c`、`d3d12_shared_test.c`、`d3d12_cmd_list_test.c`、`d3d12_marker_test.c`、`d3d12_queue_test.c`、`d3d12_caps_test.c`；`src/panfrost/lib/kmod/pan_wddm_umdetw_test.c`、`pan_wddm_xport_d3d12_test.c` |
+| 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `memory_free`、`memory_set_log_owner`、`queue_submit`、`queue_submit_markers` | mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` |
 
 ## 本目录的文件
 

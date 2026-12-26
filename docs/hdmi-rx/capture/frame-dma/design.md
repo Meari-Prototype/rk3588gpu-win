@@ -29,7 +29,7 @@
 ### 数量与分配时机
 
 - 缺省 4 块：DMA 正在写一块，DMA 的下一块一块，完成待取一块，正在复制一块。
-- 分配：引脚进入 `KSSTATE_ACQUIRE` 时，按当前信号描述的帧布局（`hrx_calc.h` 的 `HrxFrameLayoutCompute`）分配。启动设备时 `IoGetDmaAdapter`（`DEVICE_DESCRIPTION_VERSION3`，总线主、不散布聚集、地址宽 32 位，`MaximumLength` 取最大一块 26 542 080）取得适配器作为生命周期锚点。当 `HRX0` 的 `_CCA` 为 0 时，`AllocateCommonBufferEx` 在 ARM64 上会强制返回不可缓存的 Device Memory [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/wdm/nc-wdm-pallocate_common_buffer_ex.md:86-90]。因此，每块缓冲使用 `MmAllocateContiguousNodeMemory`（`PAGE_READWRITE`，可缓存、不可执行，`LowestAcceptableAddress` 为 0、`HighestAcceptableAddress` 为 `0xFFFFFFFF`、`PreferredNode` 为 `MM_ANY_NODE_OK`）分配物理连续非分页内存，清零后经 `IoAllocateMdl` 与 `MmBuildMdlForNonPagedPool` 建立 `MDL` [参考: ext-src/ms-learn-dma-cache/nf-wdm-mmallocatecontiguousnodememory.md:66-107][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/using-mdls.md:25-29][SDK: km/wdm.h:29421][SDK: km/wdm.h:29971][SDK: km/wdm.h:33535]。缓存维护规则见"缓存维护"一节。
+- 分配：引脚进入 `KSSTATE_ACQUIRE` 时，按当前信号描述的帧布局（`hrx_calc_frame.h` 的 `HrxFrameLayoutCompute`）分配。启动设备时 `IoGetDmaAdapter`（`DEVICE_DESCRIPTION_VERSION3`，总线主、不散布聚集、地址宽 32 位，`MaximumLength` 取最大一块 26 542 080）取得适配器作为生命周期锚点。当 `HRX0` 的 `_CCA` 为 0 时，`AllocateCommonBufferEx` 在 ARM64 上会强制返回不可缓存的 Device Memory [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/wdm/nc-wdm-pallocate_common_buffer_ex.md:86-90]。因此，每块缓冲使用 `MmAllocateContiguousNodeMemory`（`PAGE_READWRITE`，可缓存、不可执行，`LowestAcceptableAddress` 为 0、`HighestAcceptableAddress` 为 `0xFFFFFFFF`、`PreferredNode` 为 `MM_ANY_NODE_OK`）分配物理连续非分页内存，清零后经 `IoAllocateMdl` 与 `MmBuildMdlForNonPagedPool` 建立 `MDL` [参考: ext-src/ms-learn-dma-cache/nf-wdm-mmallocatecontiguousnodememory.md:66-107][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/using-mdls.md:25-29][SDK: km/wdm.h:29421][SDK: km/wdm.h:29971][SDK: km/wdm.h:33535]。缓存维护规则见"缓存维护"一节。
 - 物理地址：接收控制器不经 IOMMU，帧 DMA 的地址寄存器是 32 位 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:2958-2961]；`MmGetPhysicalAddress` 返回的物理地址仍核对高 32 位为 0、起点加长度不超过 4 GB，不合格的块释放后按分配失败处理 [SDK: km/ntddk.h:10772]。
 - 适配器在启动设备时取得（映射之后）：取得失败仅写原因，设备仍然启动，此后"开始"返回 `STATUS_DEVICE_NOT_READY`。
 - 保留：引脚停止后缓冲保留；下次开始时信号的缓冲大小不变则复用，变化则释放后重新分配。设备停止与移除时逐块调 `IoFreeMdl` 与 `MmFreeContiguousMemory` 释放缓冲并 `PutDmaAdapter` 释放适配器 [SDK: km/wdm.h:30007][SDK: km/wdm.h:34638]。重分与最终释放都先关闭新取帧并等待活动 `COPYING` 归还，锁序与完成事件见"并发与加锁"。
@@ -44,7 +44,7 @@
 
 条件满足时依次：
 
-1. 按信号描述算帧布局（`hrx_calc.h` 的 `HrxFrameLayoutCompute`）：它与"不支持"的判定共用一套原因码（[接收控制器的设计](../controller/design.md#时序与色彩格式)），位深不是 24 一类的信号在上面的打开条件里已判为"不支持"，受支持的已锁定信号一定算得出布局；仍算不出时按拒绝处理，返回 `STATUS_NOT_SUPPORTED` 并写一次原因（`dma: start: frame layout rejected (reason <码> <字段名>; …)`）；`HrxBufPoolEnsure` 保证缓冲池就绪（大小不变则复用），失败返回它写出的状态码。这两步在取闸之前——分配缓冲耗时长，不占闸。
+1. 按信号描述算帧布局（`hrx_calc_frame.h` 的 `HrxFrameLayoutCompute`）：它与"不支持"的判定共用一套原因码（[接收控制器的设计](../controller/design.md#时序与色彩格式)），位深不是 24 一类的信号在上面的打开条件里已判为"不支持"，受支持的已锁定信号一定算得出布局；仍算不出时按拒绝处理，返回 `STATUS_NOT_SUPPORTED` 并写一次原因（`dma: start: frame layout rejected (reason <码> <字段名>; …)`）；`HrxBufPoolEnsure` 保证缓冲池就绪（大小不变则复用），失败返回它写出的状态码。这两步在取闸之前——分配缓冲耗时长，不占闸。
 2. 持单飞闸（见下文"开始与停止持单飞闸"）；取到之后重判挡标志、开关与控制状态——取闸最长 200 ms，期间收尾序列可能已把控制器下电、资源重评估可能改开关，打开条件要在写入时刻成立（持闸期间这三项不再变化：上电与下电都要取闸；挡标志只在收尾序列里置位）；重读快照核对"能否访问"（不通过返回 `STATUS_DEVICE_NOT_READY` 并写一次原因），日志落盘。
 3. 清掉上一轮残留的事件位（`DmaEvents`），`KeFlushQueuedDpcs` 等已排队的 DPC 执行完，再持 `RingLock` 复位缓冲状态机（块 0 为当前）：DPC 的错误停止之后可能有已排队未运行的 DPC，带着残留事件在"开始"之后运行，会改刚复位的缓冲环或误触发错误停止；中断同步段（`HrxDmaSyncOpen`）只做寄存器写与置"已武装"。
 4. 按 [platform.md](platform.md) 的"存储格式"表写 `DMA_CONFIG1` 的存储格式，以及 `UV_WID` = 1、`Y_WID` = 2、`ABANDON_EN` = 1（`hrx_regs.h` 的 `HrxDmaConfig1Word` 整字写）；`DMA_CONFIG6` 读改写 `uv_swap_en`（bit9，主线叫 `RB_SWAP_EN`）：4:2:2 清 0，其余置 1（`HrxDmaConfig6Update`）；`DMA_CONFIG7` 写行标志行号与锁定帧数 2（`HrxDmaConfig7Word`）。与主线驱动相同 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:1179-1195]。
@@ -52,7 +52,7 @@
 6. 在中断同步下（`KeSynchronizeExecution`，`HrxDmaSyncOpen`）：把块 0 的 Y 与 UV 逻辑地址写 `DMA_CONFIG2`、`DMA_CONFIG3`，置"已武装"，`DMA_CONFIG4` 打开七个中断（`0x1E7`），`HDMIRX_DMA_EN` 置 1。地址寄存器在行标志中断里写入、DMA 空闲中断时生效，先写地址再开中断，硬件从块 0 写起。
 7. 放闸，写一行 `dma: start WxH store S, N buffers, line flag L`。
 
-单测核对三个整字写值与中断打开位（`test/hosttest_hrx.c` 的 `dma config words` 组，输入是开发板实测的 1080p 读数）：`DMA_CONFIG1` 为 `0x12000001`、`DMA_CONFIG7` 为 `0x021C0002`、`DMA_CONFIG4` 打开位 `0x1E7`，`DMA_CONFIG6` 的 bit9 RGB 置 1、4:2:2 清 0。
+单测核对三个整字写值与中断打开位（`test/hrx/test_fdma.c` 的 `dma config words` 组，输入是开发板实测的 1080p 读数）：`DMA_CONFIG1` 为 `0x12000001`、`DMA_CONFIG7` 为 `0x021C0002`、`DMA_CONFIG4` 打开位 `0x1E7`，`DMA_CONFIG6` 的 bit9 RGB 置 1、4:2:2 清 0。
 
 ### 开始与停止持单飞闸
 
@@ -60,7 +60,7 @@
 
 设备停止、意外移除、移除、进入 D3 与关机通知五条收尾路径都在收尾序列之前调"停止"：下电关闭接收控制器的时钟并置复位，DMA 开着时控制器仍在向内存写帧，因此先停 DMA（主线驱动的 `hdmirx_disable` 先经 `hdmirx_plugout` 清 `HDMIRX_DMA_EN` 与 `DMA_CONFIG4`，再撤销 HPD、关时钟 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:658-680][参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:2475-2484]）；收尾序列会取闸挡住信号线程，闸被取走之后"停止"就取不到了；"停止"取不到闸（例如一个诊断请求还在运行）时返回 `STATUS_DEVICE_BUSY`，收尾方写一行并继续（断开中断之前发现仍武装时在中断同步下强制关闭，控制器已下电则寄存器不写、缓冲随上下文保留，见"停止"）。
 
-设备级挡标志 `DmaStartFenced` 挡住收尾期间的重新打开：设备停止、意外移除、移除、进入 D3 与关机通知五条收尾路径都在各自的"停止"之前置位它（置位时写一行 `dma: start fenced (<路径>)`），此后"开始"不打开 DMA，直到设备重新启动或回到 D0。"开始"判两次：入口（不取闸、不分配缓冲）与取闸之后的重判；判定次序是挡标志、开关 `HdmiRxEnable`、控制状态（`hrx_calc.h` 的 `HrxDmaStartGate`，挡标志排第一：收尾已开始时开关与控制状态都不再作数）。取闸之后那一处是权威判定："停止"与"开始"都持单飞闸，挡标志在"停止"取闸之前置位，因此"开始"要么在"停止"之前打开、被"停止"关掉，要么在之后看到标志。标志的取值 0 为没挡，1 为已挡且"开始被挡"的原因行未写出，2 为已挡且原因行已写出；只经 `Interlocked*` 读写，不加锁。
+设备级挡标志 `DmaStartFenced` 挡住收尾期间的重新打开：设备停止、意外移除、移除、进入 D3 与关机通知五条收尾路径都在各自的"停止"之前置位它（置位时写一行 `dma: start fenced (<路径>)`），此后"开始"不打开 DMA，直到设备重新启动或回到 D0。"开始"判两次：入口（不取闸、不分配缓冲）与取闸之后的重判；判定次序是挡标志、开关 `HdmiRxEnable`、控制状态（`hrx_calc_pin.h` 的 `HrxDmaStartGate`，挡标志排第一：收尾已开始时开关与控制状态都不再作数）。取闸之后那一处是权威判定："停止"与"开始"都持单飞闸，挡标志在"停止"取闸之前置位，因此"开始"要么在"停止"之前打开、被"停止"关掉，要么在之后看到标志。标志的取值 0 为没挡，1 为已挡且"开始被挡"的原因行未写出，2 为已挡且原因行已写出；只经 `Interlocked*` 读写，不加锁。
 
 被挡时"开始"成功返回但不打开 DMA，写一行 `dma: start: the device is stopping or leaving D0 (start fenced), …`（同一原因只写第一次），调用方输出黑帧。不返回错误的原因：引脚的"开始"重试据 `HrxPinStartNeedsRetry` 由"成功但没有打开"保留（见 [Windows 采集接口的设计](../avstream/design.md)的"同一代号内的恢复"一节）；设备回到 D0 后新的信号线程把信号描述整份清零再发布，代号可能与引脚持有的相同（例如都是 1），引脚看不到代号变化，只有保留的重试能在信号重新锁定之后打开 DMA。返回错误会让引脚停在黑帧，直到下一次代号变化。
 
@@ -96,7 +96,7 @@
 | FIFO 上溢、下溢 | 计数；把下一个完成的帧标为"可能不完整"，引脚处理函数丢弃它并计丢帧 |
 | 末帧总线写未完成、总线错误 | 总线错误计数；两位都要求停止 DMA：DPC 关 DMA 并写一行日志（状态位、当前块的物理地址） |
 
-状态机写成纯函数（`hdmirx/hrx_calc.h`；DPC 持 `RingLock` 调用 `HrxRingOnEvents`，按输出写 `DMA_CONFIG2/3`，"取帧""归还"同样持锁，ISR 不调用）。`HRX_RING` 记块数、每块的状态与序号、时刻、"可能不完整"标记、行标志与 DMA 空闲的事件计数、丢帧／覆盖／FIFO 上溢／下溢／总线错误／锁定丢失／完成帧数七个计数与"停止中""已中止"两个标志。`HRX_COPY_GATE` 另记释放期间是否关闭新取帧与已取未还的活动数。五个核心函数：
+状态机写成纯函数（`hdmirx/hrx_calc_frame.h`；DPC 持 `RingLock` 调用 `HrxRingOnEvents`，按输出写 `DMA_CONFIG2/3`，"取帧""归还"同样持锁，ISR 不调用）。`HRX_RING` 记块数、每块的状态与序号、时刻、"可能不完整"标记、行标志与 DMA 空闲的事件计数、丢帧／覆盖／FIFO 上溢／下溢／总线错误／锁定丢失／完成帧数七个计数与"停止中""已中止"两个标志。`HRX_COPY_GATE` 另记释放期间是否关闭新取帧与已取未还的活动数。五个核心函数：
 
 | 函数 | 作用 |
 |---|---|
@@ -140,7 +140,7 @@
 接收控制器的 DMA 不经缓存一致的互连（`HRX0` 的 `_CCA` 为 0，见 [platform.md](platform.md)）。微软文档写明 ARM64 上 `AllocateCommonBuffer` 与 `AllocateCommonBufferEx` 是否可缓存由系统按设备 ACPI 的 `_CCA` 决定，`CacheEnabled` 被忽略；当 `_CCA` 为 0 时，系统会强制分配不可缓存的 Device Memory [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/wdm/nc-wdm-pallocate_common_buffer_ex.md:86-90][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/using-common-buffer-bus-master-dma.md:33-37]。开发板实测：从不可缓存 Device Memory 按 64 位读取整块 1920×1080 BGR24 帧（6,225,920 字节）再转换单帧耗时达 25～32 ms，超过 60 Hz 帧间隔 16.67 ms。因此，帧缓冲使用 `MmAllocateContiguousNodeMemory`（`PAGE_READWRITE`）分配可缓存物理连续内存，由驱动显式执行非一致性 DMA 缓存维护，CPU 直接读取帧缓冲完成转换。
 
 - 缓存维护接口采用 `KeFlushIoBuffers(Mdl, TRUE, TRUE)`（`ReadOperation = TRUE`、`DmaOperation = TRUE`）：WDK 头文件在 ARM64 分支将其声明为内核导出函数，DDI 文档规定其在 `<= DISPATCH_LEVEL` 下对 `MDL` 描述的内存区域刷写并失效全部处理器的缓存 [参考: ext-src/ms-learn-dma-cache/nf-wdm-keflushiobuffers.md:26-77][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/flushing-cached-data-during-dma-operations.md:23-35][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/version-3-of-the-dma-operations-interface.md:46][SDK: km/wdm.h:22066]。第 3 版 `MapTransferEx` / `FlushAdapterBuffersEx` 要求每次映射与刷写严格成对串行，不适合 4 块缓冲环同时挂接当前块、下一块与待取完成块的轮转模型 [参考: ext-src/ms-learn-dma-cache/nc-wdm-pmap_transfer_ex.md:208]。
-- 非一致性 DMA 写入内存时有两种污染，缓存维护分别闭合（状态跟踪纯函数在 `hdmirx/hrx_calc.h` 的 `HRX_DMA_CACHE_TRACKER`）：
+- 非一致性 DMA 写入内存时有两种污染，缓存维护分别闭合（状态跟踪纯函数在 `hdmirx/hrx_calc_frame.h` 的 `HRX_DMA_CACHE_TRACKER`）：
   - 脏行回写：DMA 写入之前 CPU 缓存里若有该区域的脏行，脏行之后被逐出时会把旧数据写回内存，覆盖 DMA 刚写入的内容 [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/flushing-cached-data-during-dma-operations.md:35]。只有 CPU 写过的行才是脏行；干净行被逐出时不写回内存。
   - 投机预取：普通可缓存映射允许处理器在 DMA 写入期间预取该区域，缓存里留下旧数据的干净行；DMA 完成之后、CPU 读取之前须失效整块，第 3 版接口的 `FlushAdapterBuffersEx` 在设备写内存之后做的也是这一步 [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/version-3-of-the-dma-operations-interface.md:44]。
 - 两处整块维护：
@@ -224,7 +224,7 @@
   1. 标量逐字节算力开销：1920×1080 单帧逐像素三次字节加载与定点乘加在大核 Cortex-A76 上已占 8.2～13.6 ms，被异构调度迁移到顺序执行小核 Cortex-A55 时耗时放大约 3～3.5 倍。
   2. 普通优先级系统工作线程被抢占：在 `DISPATCH_LEVEL` 调用 `KsPinAttemptProcessing(Pin, TRUE)` 会排入普通优先级（12/13）系统工作项执行 `HrxPinProcess`，运行期间被 DPC 以及优先级 14～24 的 Media Foundation、Frame Server、DWM 和图形用户态驱动线程抢占，墙钟时间跨越两到三帧。
   3. 分配器 2 帧缓冲乒乓饥饿：引脚分配器仅声明 2 帧时，Frame Server 下游合成占住 1 帧后只剩 1 帧可用，单次转换抖动超过 16.67 ms 即触发丢帧。
-- 分段耗时与五档直方图：对每帧实际交出的输入画面（`HRX_PIN_ACT_FRAME`），处理函数分别计量纯格式转换耗时 `conv`、读前整块缓存失效耗时 `cache`、从本帧处理起点（首帧取 `HrxPinProcess` 入口时刻，同一循环后续帧取上一帧 `KsStreamPointerAdvance` 返回时刻，不重复计入上一帧转换时间）到缓存失效开始的等待耗时 `wait`，以及从硬件完成中断时刻到缓存失效开始的调度延迟 `sched`。前三段按 `[0, 8000)`、`[8000, 12000)`、`[12000, 16000)`、`[16000, 24000)`、`>= 24000` µs 五档直方图（`hrx_calc.h` 的 `HRX_STAGE_TIMING`）在 `RingLock` 内累计；`ACQUIRE` 开流时清零，`STOP` 时输出到 `pin: stop summary` 并保留在设备上下文中供 `hrxdiag frame stats`（`HRX_DIAG_FRAME` 第 3 版，616 字节；尾部 `@520..612` 是画面判读的毒值残留、覆盖率、行差与行偏移、量化越界比例、16×9 网格哈希、两块比较、第二块序号与 ISR 时刻与转换字节数）读取。
+- 分段耗时与五档直方图：对每帧实际交出的输入画面（`HRX_PIN_ACT_FRAME`），处理函数分别计量纯格式转换耗时 `conv`、读前整块缓存失效耗时 `cache`、从本帧处理起点（首帧取 `HrxPinProcess` 入口时刻，同一循环后续帧取上一帧 `KsStreamPointerAdvance` 返回时刻，不重复计入上一帧转换时间）到缓存失效开始的等待耗时 `wait`，以及从硬件完成中断时刻到缓存失效开始的调度延迟 `sched`。前三段按 `[0, 8000)`、`[8000, 12000)`、`[12000, 16000)`、`[16000, 24000)`、`>= 24000` µs 五档直方图（`hrx_calc_pin.h` 的 `HRX_STAGE_TIMING`）在 `RingLock` 内累计；`ACQUIRE` 开流时清零，`STOP` 时输出到 `pin: stop summary` 并保留在设备上下文中供 `hrxdiag frame stats`（`HRX_DIAG_FRAME` 第 3 版，616 字节；尾部 `@520..612` 是画面判读的毒值残留、覆盖率、行差与行偏移、量化越界比例、16×9 网格哈希、两块比较、第二块序号与 ISR 时刻与转换字节数）读取。
 - ARM64 NEON 向量化（`hdmirx/hrx_conv_neon.c`）：ARM64 内核可直接使用 NEON，无需保存浮点状态，见 [Windows 视频采集与录音设备的接口](../../../external/windows-capture/README.md#ARM64%20内核中使用%20NEON)。BGR24 到 NV12、YUY2、RGB32 三条输出路径使用 `vld3q_u8` 一次加载 16 个像素并解交织 B、G、R：
   - 全范围与有限范围展开后共用同一套 `uint16x8_t` 无符号乘加核（`vmlal_u8` / `vmlsl_u8` 加 `vshrn_n_u16(..., 8)`，中间值严格落在 `[4224, 61456]`，无 16 位溢出）；有限范围输入先经 `vqsubq_u8` 与 32 位 `vmlal_u16(..., 298)`、`vshrn_n_u32(..., 8)`、`vqmovn_u16` 展开。
   - NV12 每轮处理上下两行各 16 像素，经 `vpaddlq_u8`、`vpadalq_u8` 与 `vrshrn_n_u16(..., 2)` 完成 `(a + b + c + d + 2) >> 2` 的 2×2 色度平均并以 `vst2_u8` 交织写出；YUY2 经 `vpaddlq_u8`、`vrshrn_n_u16(..., 1)` 与 `vuzp_u8`、`vst4_u8` 一次写出 8 组宏像素；RGB32 经 `vst4q_u8` 一次写出 16 个像素。
@@ -237,7 +237,7 @@
   - 单线程 NEON 在 Cortex-A76 上一帧要 3～7 ms；被换到 Cortex-A55（顺序执行，约慢 3～3.5 倍）或被更高优先级的媒体线程抢占一次，就越过 16.67 ms。把处理线程固定在能效等级最高的一组核上（[Windows 采集接口的设计](../avstream/design.md#处理线程与处理器)的"处理线程与处理器"）只去掉"换到小核"一项，不缩短关键路径，也不防抢占。
   - 不是原因的项：缓存失效（平均 97～246 µs，最大 522 µs）、处理内等待（最大 119 µs）、拷贝次数（每帧只有一遍转换写出）、时间戳与帧率协商（`ts_guard` 0，10 秒 601 帧与 60.00 Hz 相符）。
 - 分带并行转换：一帧按输出行切成 n 条带（`HrxConvBandRange`），处理线程自己做第 0 条带，第 1～n−1 条带交给设备级常驻的工作线程（与处理线程相同的优先级 16 与亲和性），全部条带做完后才归还缓冲环、交出帧。关键路径缩到约 1/n，同样的一次抢占或一次落到小核仍在 16.67 ms 之内。`HrxConvRows` 按输出行范围工作、只写各行可见字节、源帧缓冲只读，条带起点取偶数后各条带的输出互不重叠，输出与整帧单线程转换逐字节相同（主机单测 `conv bands` 组）。`conv` 的计时口径不变：从派发前到全部条带做完的墙钟，表示这一帧转换的关键路径。黑帧（`HrxConvFillBlack`）不分带。
-- 条带数缺省 2，开关 `Parameters\ConvBands`（1～4）可改，实际条带数为 min(开关值, 能效等级最高一组核的个数)，至少 1（`hrx_calc.h` 的 `HrxConvBandCount`；本板 4 个 Cortex-A76）。缺省取 2 的理由：关键路径减半，NV12 在大核上约 3.4 ms、落到小核约 10 ms，仍在 16.67 ms 之内 [推断]；瞬时内存带宽只增加一倍。接收控制器的 FIFO 上溢随输出写入量增加（开发板实测 10 秒：YUY2 上溢 47 次、RGB32 一帧写 8.3 MB 上溢 25 次，各丢 1 帧），并行转换会抬高瞬时带宽，因此条带数做成开关，上板按 1、2、4 三档对照耗时与上溢次数。开关不是功能开关；改后重启设备生效。
+- 条带数缺省 2，开关 `Parameters\ConvBands`（1～4）可改，实际条带数为 min(开关值, 能效等级最高一组核的个数)，至少 1（`hrx_calc_pin.h` 的 `HrxConvBandCount`；本板 4 个 Cortex-A76）。缺省取 2 的理由：关键路径减半，NV12 在大核上约 3.4 ms、落到小核约 10 ms，仍在 16.67 ms 之内 [推断]；瞬时内存带宽只增加一倍。接收控制器的 FIFO 上溢随输出写入量增加（开发板实测 10 秒：YUY2 上溢 47 次、RGB32 一帧写 8.3 MB 上溢 25 次，各丢 1 帧），并行转换会抬高瞬时带宽，因此条带数做成开关，上板按 1、2、4 三档对照耗时与上溢次数。开关不是功能开关；改后重启设备生效。
 - 工作线程建不起来时少建，实际条带数随之减少；一个都建不起来时单线程转换，仍然正常工作。线程建起来了但取不到线程对象引用时，整个池停掉：先置退出事件，再按线程句柄有界等它退出（`ZwWaitForSingleObject`，时限同专用处理线程），确认后才关句柄；限时内等不到时保留句柄，该工作线程的槽位标为不可复用（它还可能在等本槽位的事件），此后建立线程池只用该槽位之前的槽位，条带数相应减少，并写一行原因（只写第一次）；之后的停止继续按句柄确认，确认退出后槽位恢复可用，确认之前停止返回"仍在运行"，设备上下文随之保留。工作线程的建立、停止与日志见 [Windows 采集接口的设计](../avstream/design.md#处理线程与处理器)的"处理线程与处理器"。
 - 无参考实现：Microsoft AVStream 样例与 Linux 主线 hdmirx 都不在驱动里做色彩转换（主线按 `DMA_STATUS11` 读到的输入色彩格式选定输出 BGR24、NV16、NV24、NV12 之一 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:1032-1064]，设置格式时也只接受这四种 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:1297-1309]；转换由用户态或 RGA 完成 [推断]）。分带并行的依据是上述开发板读数与 `HrxConvRows` 的行范围语义。
 - 一帧的转换跟不上帧率时，"取帧"总是取最新的一帧，中间的帧计入丢帧。接收控制器窗口的基础寄存器读写函数（`HrxHwCtrlRead`、`HrxHwCtrlWrite`、`HrxHwCtrlUpdateBits`）收敛为 `hrx.h` 的内联定义，由 `hrx_hw.c` 与 `hrx_dma.c` 共用。

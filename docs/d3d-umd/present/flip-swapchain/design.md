@@ -68,7 +68,7 @@
 - 条件不具备就不交：没有回调、源没有 KMT 分配句柄、子资源序号不是 0、取不到运行时上下文；原因写一行 `PresentCb… skipped #n:`。
 - 系统打开硬件调度时先交 DXGI 回调表的硬件队列回调，失败或不可用时交 `pfnPresentCb`，见[硬件队列的设计](../../../umd-common/kmod-win/hwq-native/design.md#UMC-KMOD-HWQ-PRESENT%20呈现)。
 - 交帧前的同步诊断行归 [跨进程共享资源](../../resources/shared-resources/README.md)。
-- 运行时上下文只在 panfrost 构建里有；纯软件构建靠 `/alternatename` 落到空实现，软件档走不到这里。
+- 运行时上下文只在 panfrost 构建里有；纯软件构建由 meson 编入前端的 `PanfrostStubs.c`，空实现回 NULL，软件档走不到这里。
 
 #### 交不出去时
 
@@ -181,7 +181,7 @@
 
 - `_Present` 的入参没有旋转字段 [SDK: um/dxgiddi.h:84-94]。交换链的旋转到不了本模块。
 - 带旋转的 Blt 在 `_Blt` 里回 `DXGI_DDI_ERR_UNSUPPORTED`，见 [blit 交换链](../blt-swapchain/design.md)。
-- 屏幕方向的旋转由系统合成完成，驱动不逐帧旋转、不改为扫描地址（`driver/ddi.c` 的 `RkgDxgkPresentStub` 对 `Flags.Rotate` 回 `STATUS_NOT_SUPPORTED`）。
+- 屏幕方向的旋转由系统合成完成，驱动不逐帧旋转、不改为扫描地址（`driver/ddi_disp.c` 的 `RkgDxgkPresentStub` 对 `Flags.Rotate` 回 `STATUS_NOT_SUPPORTED`）。
 
 ## 设计选择
 
@@ -209,4 +209,4 @@
 | 撕裂与同步间隔覆盖 | 只读 `Flags.Flip`，其余标志不看；交帧结构的同步间隔覆盖字段全 0 | `DxgiFns.cpp` 的 `PresentCbSubmit` |
 | 同步间隔本身 | 只写日志，不传给内核；回调结构没有这个字段 | `DxgiFns.cpp` 的 `PresentCbSubmit`、`[SDK: um/dxgiddi.h:834-860]` |
 | 多采样的交换链缓冲 | 采样数大于 1 时不走分配路径，没有 KMT 分配句柄，交不出去 | `Resource.cpp` 的 `CreateSharedResource` |
-| 带旋转的交换链 | 屏幕旋转由系统合成完成；驱动对带旋转的呈现返回不支持 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 带旋转的交换链 | 屏幕旋转由系统合成完成；驱动对带旋转的呈现返回不支持 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |

@@ -794,7 +794,7 @@ TestVidVsi (void)
 
 // =====================================================================================================================
 // VID-MMU-RKMMU（瑞芯微 IOMMU 第 2 版）：表项编码与解码、打开与关闭分页的步骤表、清除 TLB、故障解码
-//   （header-only video_calc.h；硬件入口用同一份表与执行器）。模拟寄存器的 vdec0 窗口按组内偏移存放，
+//   （header-only rk_iommu_v2.h；硬件入口用同一份表与执行器）。模拟寄存器的 vdec0 窗口按组内偏移存放，
 //   写 COMMAND 按命令码改同一组 STATUS 的位，写 DTE_ADDR 仅保存写入值的 [31:4]（开发板实测）。真实输入取包
 //   开发板读数（docs\video\platform\power-clock\testing.md 的验证记录）：两组 STATUS 0x00000018
 //   （idle、replay-empty、分页未打开、没有未处理的页错误）、AUTO_GATING 0x80000003、DTE_ADDR 与 INT_STATUS 为 0。
@@ -2744,8 +2744,8 @@ TestVidAv1Rst (void)
 
 // =====================================================================================================================
 // VID-PLAT-IRQ（中断分派）：两组 INT_MASK 的开关表、"屏蔽与标志的先后"的状态表、vdec0 的 0x380 状态位的解码与
-//   故障的计数项（header-only video_calc.h；video_hw.c 的 RkgVidIsr 与 RkgVidDpc 用同一份纯代码，hw.c 在 ISR 与
-//   DPC 里各加一行调用）。规则见 docs\video\platform\interrupts\design.md。
+//   故障的计数项（header-only video_calc.h；video_hw.c 的 RkgVidIsr 与 RkgVidDpc 用同一份纯代码；hw.c 的 ISR
+//   与 DPC 经 video_hw.c 的 RkgVidIsrAll、RkgVidDpcAll 按次序表调到这两个函数）。规则见 docs\video\platform\interrupts\design.md。
 //   真实输入取开发板读数：两组的 INT_STATUS 为 0、STATUS 为 0x00000018（没有中断、没有未处理的
 //   页错误）；vdec0 的 0x380 在复位之后由硬复位的步骤表写 0。另加设想的页错误（读与写各一组）、总线读错误、
 //   两位同时置起，以及 0x380 的就绪与软复位就绪。
@@ -2858,7 +2858,7 @@ TestVidIrq (void)
   Check(RkgVidIrqFaultKinds(&F) == ((1u << RKG_VID_IRQ_KIND_PAGE_WR) | (1u << RKG_VID_IRQ_KIND_BUS)),
         "counters: both bits set with a write -> the write page fault and the bus error counters");
 
-  // 5. 视频中断的登记路数与登记行（device.c 的 GpuVidIrqResource 逐路登记，GpuParseResources 按路数选写哪一行）：
+  // 5. 视频中断的登记路数与登记行（video_hw.c 的 RkgVidIrqResource 逐路登记，RkgVidIrqResReport 按路数选写哪一行）：
   //    路数取已登记的最大索引加 1，四张表现出的路数是 2（只有 vdec0 的旧表）、4（并入编码核之前的表）、10
   //    （十路齐全，没有 vdec1 的表）与 12（再加 vdec1 的一对）；没有视频中断时不写，其余路数按表配漏写一行 W
   Check(RKG_VID_IRQ_RES_VDEC0 == 2u && RKG_VID_IRQ_RES_AV1 == 4u && RKG_VID_IRQ_RES_ALL == 10u &&
@@ -3994,7 +3994,7 @@ TestVidPf (void)
   Check((0x53813F05u >> 16) == 0x5381u && (0x53813F05u & 0xFFFFu) == 0x3F05u,
         "the product id read after a reset is the board's 0x53813f05: the unit is back (model 0x5381)");
 
-  // 6. 读回诊断的解码与判定（vdec.c 的 vidPfWalk 用同一对纯函数）。输入取开发板第一个作业：故障地址 0x10200000 与
+  // 6. 读回诊断的解码与判定（vid_reset.c 的 vidPfWalk 用同一对纯函数）。输入取开发板第一个作业：故障地址 0x10200000 与
   //    0x10200200，GPU 页表叶描述符 0x60000152641f47（pt_walk 的 desc[3]，物理页 0x1_5264_1000），影子页表项按
   //    影子的编码应为 0x52641107。影子目录项指向的页表页地址在日志里没有，这里设为目录的下一页 0x1_4E8C_D000
   {

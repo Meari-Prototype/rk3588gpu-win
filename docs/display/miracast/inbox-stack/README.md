@@ -11,7 +11,7 @@ paths:
   - mesa/tests/castsim/castsim_dxbc.h
   - mesa/tests/castsim/gen-castsim-shaders.ps1
   - mesa/tests/castsim/castsim_test.c
-  - driver/ddi.c
+  - driver/ddi_misc.c
 state: 等系统开放
 ---
 # 系统 Miracast 栈的接入
@@ -54,7 +54,7 @@ Windows 自带的 Miracast 栈是本驱动的投屏方案：系统认出显卡�
 | `mesa/tests/castsim/hlsl/castsim.hlsl`、`castsim_dxbc.h`、`gen-castsim-shaders.ps1` | 转换着色器的源码、预编译的 DXBC 与生成脚本 |
 | `mesa/tests/castsim/castsim_test.c` | 计数标记与探针纯逻辑的电脑单测 |
 
-GPU 驱动中与本模块有关的现有代码：`RkgDxgkQueryInterface`（`driver/ddi.c`）对 Miracast 显示接口返回 `STATUS_NOT_SUPPORTED`，这是不实现厂商 Miracast 栈时的正确行为。
+GPU 驱动中与本模块有关的现有代码：`RkgDxgkQueryInterface`（`driver/ddi_misc.c`）对 Miracast 显示接口返回 `STATUS_NOT_SUPPORTED`，这是不实现厂商 Miracast 栈时的正确行为。
 
 ## 依赖
 

@@ -90,13 +90,13 @@ Present 收到 `Rotate` 位时一行（`RkgObs(RKG_OBS_PRESENT)` 限频：前 16
 W ddi: Present #N rotate flags 0x80 context <ctx> -> STATUS_NOT_SUPPORTED (no driver-side rotation, composed by the system)
 ```
 
-这一行属 Present 层，沿用 `ddi:` 前缀，与同文件其它 `ddi: Present …` 行一致（`driver/ddi.c` 的 `RkgDxgkPresentStub`）。
+这一行属 Present 层，沿用 `ddi:` 前缀，与同文件其它 `ddi: Present …` 行一致（`driver/ddi_disp.c` 的 `RkgDxgkPresentStub`）。
 
 ## 计数
 
 | 计数 | 何时加 | 日志字段 |
 |---|---|---|
-| `RKG_DISP.RotateReject` | Present 带 `Flags.Rotate` 且 `GpuDisplay` = 1，返回 `NOT_SUPPORTED` | `rotate` |
+| `RKG_DISP.Present.RotateReject` | Present 带 `Flags.Rotate` 且 `GpuDisplay` = 1，返回 `NOT_SUPPORTED` | `rotate` |
 
 停设备时 `RkgDiagLogCounters` 的 `disp present counts` 组里多一格 `rotate`。这一格只在 `GpuDisplay` = 1 时输出；只开了 `Vop2Irq` 时这一行与没有旋转时逐字相同：
 
@@ -125,7 +125,7 @@ I ddi: <原因> disp present counts calls ... flip ... blt ... fill ... other ..
 | `RkgDispCalcRotationCheck(Rotation, SrcW, SrcH, TgtW, TgtH)` | 源宽高与目标有效区比对：四种旋转都要求相等；几何为 0 算不符 | `RKG_DISP_ROT_*`：0 合格、1 角度不支持、2 尺寸不符 |
 | `RkgDispCalcPathFieldCheck(Gamma, Scaling, Rotation, ColorBasis, *Degrees)` | 四个字段的接受口径，三个 VidPn DDI 共用 | `RKG_DISP_PATH_FIELD_*`：0 合格、1 Gamma、2 缩放、3 旋转、4 颜色基准 |
 
-五个函数在 `driver/dispout_calc.c`，原型在 `driver/dispout_calc.h`。`RKG_DISP_ROT_*` 与 `RKG_DISP_PATH_FIELD_*` 的编码在纯头 `driver/dispout_calc.h`，驱动、纯函数文件与主机单测共用。
+五个函数在 `driver/dispout_calc.c`，原型在 `driver/dispout_calc_decls.h`。`RKG_DISP_ROT_*` 与 `RKG_DISP_PATH_FIELD_*` 的编码在纯头 `driver/dispout_calc.h`，驱动、纯函数文件与主机单测共用。
 
 ## DescribeAllocation 的旋转
 

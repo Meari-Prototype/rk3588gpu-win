@@ -47,6 +47,29 @@ int32_t  RkgPfsHistOldest(const RKG_PFS_HIST *H);
 // 没有时为 -1。
 void     RkgPfsHistFind(const RKG_PFS_HIST *H, uint64_t Va, int32_t *Latest, int32_t *LastUnmap);
 
+// ---- 解除映射表（每个进程 VM 一份环形表，只收解除） ------------------------------------------------------------------
+// 映射变更表每次叶级更新都记一条，增删频繁的进程里 256 条只覆盖几百毫秒。12-26 文明 6 的页错误：出错地址在 0.75 s 前
+// 已解除，期间该进程有 682 次叶级解除、399 次映射，256 条只覆盖 184 ms，归属行因此写成"从没解除过"。这张表只收解除
+// （与映射变更表同一条记录、同一把锁），1024 条在那次的解除频度（约 900 次/秒）下约覆盖 1.1 s。页错误时按出错地址查
+// 覆盖它的最近一次解除；Total 不超过表长时表里是 VM 建立以来的全部解除。
+#define RKG_PFS_UNMAP_LEN  1024u
+
+typedef struct _RKG_PFS_UNMAPS {
+  uint32_t         Next;                      // 下一条写入的下标
+  uint32_t         Count;                     // 表中有效条数（到 RKG_PFS_UNMAP_LEN 后不再增加）
+  uint64_t         Total;                     // 累计写入条数（含已被覆盖的）
+  RKG_PFS_HIST_REC Rec[RKG_PFS_UNMAP_LEN];
+} RKG_PFS_UNMAPS;
+
+// 写一条解除，返回它的下标；R->Unmap 不是 1 时不写，返回 RKG_PFS_UNMAP_LEN。表满时覆盖最旧的一条。
+uint32_t RkgPfsUnmapPush(RKG_PFS_UNMAPS *U, const RKG_PFS_HIST_REC *R);
+
+// 最旧一条的下标；表空时 -1。
+int32_t  RkgPfsUnmapOldest(const RKG_PFS_UNMAPS *U);
+
+// 从最新一条往前找区间覆盖 Va（Va ≤ 地址 < End）的解除，返回下标；没有时 -1。
+int32_t  RkgPfsUnmapFind(const RKG_PFS_UNMAPS *U, uint64_t Va);
+
 // ---- 命令流里 MOVE48 的目标 ---------------------------------------------------------------------------------------
 // MOVE48 的编码：操作码在位 [63:56]（= 1），目的寄存器在位 [55:48]，立即数在位 [47:0]
 // [参考: mesa/src/panfrost/genxml/v10.xml:511, 561-565]；driver/jobseq.c 的 JsPrepare 用同一编码。
@@ -471,3 +494,53 @@ void     RkgPfsHeapPoisonFill(volatile uint64_t *W, uint32_t Words, uint32_t Chu
 // 判一个值（出错地址或内存里的字）是不是哨兵。返回 RKG_PFS_POISON_*；是哨兵时 *Id 为块序号或池号，*Off 为块内偏移
 // （出错地址是"哨兵 + 被访问字段的偏移"，偏移相应偏大）。
 uint32_t RkgPfsPoisonDecode(uint64_t V, uint32_t *Id, uint32_t *Off);
+
+// ---- 增量渲染页错误的探针（Parameters\PfHeapAll 与 Parameters\PushTrace，缺省 0） ---------------------------------
+// 两个注册表开关的归一：读不到（Found 为 0）或值为 0 时是 0，其余是 1。
+uint32_t RkgPfsSwitchOn(int Found, uint32_t Raw);
+
+// pfdump 认子队列的角色。PanVK 建组时按顶点与分块（0）、片元（1）、计算（2）的次序给出队列，没有硬件队列的组里 CS 号
+// 就是子队列号（上面"子队列与 CS 号"一条）。带硬件队列的组（D3D12 与硬件调度下的 Vulkan）建组时先有三条普通队列
+// CS 0/1/2，再由用户态按子队列 0/1/2 的次序追加三条硬件队列，占 CS 3/4/5（mesa 树 src/panfrost/lib/kmod/
+// pan_wddm_kmod_submit.c 的 group_create_hw_queues；内核 group.c 建队列时 Index = QueueCount − 1）。
+// PfHeapAll 非 0 且组的队列数不少于 RKG_PFS_HWQ_QUEUES_MIN 时按后一种认：CS 3 是顶点与分块、CS 4 是片元，CS 5 与建组时
+// 的 CS 0/1/2 都不认（后者现场空闲，认了会占掉同组队列的名额）。其余情形与 RkgPfsTilerSrcReg 的判法相同。
+#define RKG_PFS_ROLE_NONE        0xFFu  // 不是顶点与分块，也不是片元（计算子队列或不认的队列）
+#define RKG_PFS_HWQ_QUEUES_MIN   6u     // 带硬件队列的组至少有这么多条队列（3 条普通 + 3 条硬件）
+#define RKG_PFS_HWQ_CS_BASE      3u     // 硬件队列的第一个 CS 号（子队列 0）
+// 返回 RKG_PFS_CS_VT、RKG_PFS_CS_FRAG 或 RKG_PFS_ROLE_NONE。调用方按角色取寄存器号（RkgPfsTilerSrcReg(角色)，
+// RKG_PFS_ROLE_NONE 得 0）、按角色决定先读帧缓冲描述符；日志里仍写真实的 CS 号。
+uint32_t RkgPfsCsRole(uint32_t Cs, uint32_t QueueCount, uint32_t PfHeapAll);
+
+// 推入记录环（Parameters\PushTrace = 1 时 submit.c 的 RkgQueuePushLocked 每写一个作业记一条，SchedLock 保护；页错误时
+// submit.c 的 RkgPushTraceLog 从旧到新拷出写 pushtrace 行）。满了覆盖最旧的一条。
+#define RKG_PFS_PUSH_LEN         32u
+#define RKG_PFS_FLUSH2_OP        36u            // FLUSH_CACHE2 的操作码（位 [63:56]，driver/jobseq.c 的 JsPrepare）
+#define RKG_PFS_PREAMBLE_NONE    0xFFFFFFFFu    // 序言里没有 FLUSH_CACHE2（JobFlushOp = NONE）
+
+typedef struct _RKG_PFS_PUSH_REC {
+  uint64_t Time100ns;   // GpuNow100ns（与日志行首同一个钟）
+  uint64_t GpuTs;       // GPU TIMESTAMP 原值；读不到时 0
+  uint64_t Fence;       // WDDM 作业是提交 fence，硬件队列作业是进度值，其余 0
+  uint64_t Seqno;       // 本队列的作业序号
+  uint32_t Group;       // 组的日志编号
+  uint32_t Cs;          // RKG_QUEUE.Index
+  uint32_t Preamble;    // 序言里 FLUSH_CACHE2 的低 12 位，或 RKG_PFS_PREAMBLE_NONE
+  uint32_t FlushId;     // 序言用的刷新号（JS_PARAMS.LatestFlush）
+  uint32_t WaitFrag;    // 1 = 序言先等片元子队列（JS_PARAMS.WaitSyncSeqno 不为 0）
+  uint32_t Hwq;         // 1 = 硬件队列的作业
+} RKG_PFS_PUSH_REC;
+
+typedef struct _RKG_PFS_PUSH_RING {
+  uint32_t         Next;                      // 下一条写入的下标
+  uint32_t         Count;                     // 有效条数（到 RKG_PFS_PUSH_LEN 后不再增加）
+  uint64_t         Total;                     // 累计写入条数（含已被覆盖的）
+  RKG_PFS_PUSH_REC Rec[RKG_PFS_PUSH_LEN];
+} RKG_PFS_PUSH_RING;
+
+// 写一条。满了覆盖最旧的一条。
+void     RkgPfsPushAdd(RKG_PFS_PUSH_RING *R, const RKG_PFS_PUSH_REC *Rec);
+// 从旧到新拷出至多 Max 条到 Out，返回条数。
+uint32_t RkgPfsPushSnapshot(const RKG_PFS_PUSH_RING *R, RKG_PFS_PUSH_REC *Out, uint32_t Max);
+// 序言 Instrs[0..N) 里第一条 FLUSH_CACHE2（操作码 RKG_PFS_FLUSH2_OP）的低 12 位；没有时 RKG_PFS_PREAMBLE_NONE。
+uint32_t RkgPfsPreambleFlushBits(const uint64_t *Instrs, uint32_t N);

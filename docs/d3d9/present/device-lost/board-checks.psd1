@@ -19,8 +19,8 @@
   Screen  = 'The first display goes full screen and shows a solid mid grey 0x808080; it blanks once on each mode switch, on the minimize and on Reset, then comes back to the desktop at the original mode.'
   Paths   = @(
     'mesa/tests/d3d9probe/'
-    'src/gallium/frontends/d3d10umd/D3D9Lost.h'
-    'src/gallium/frontends/d3d10umd/D3D9Resource.cpp'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Lost.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp'
   )
   Needs   = @(
     @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (the fullscreen device and the mode switches happen there)' }

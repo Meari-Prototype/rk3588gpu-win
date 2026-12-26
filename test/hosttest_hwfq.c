@@ -5,7 +5,8 @@
 // 文档：DSP-SCAN-HWFQ
 //
 // 用驱动同一份 driver\dispout_hwfq_calc.c 与 dispout_hwfq.h 在 x64 用户态编译运行。整卡复位一节不调纯函数，运行时读
-// driver\ddi.c 与 driver\dispout_core.c 的源文本（路径按 __FILE__ 推出），所以要在仓库的工作树里运行。
+// driver\ddi_tdr.c（两个超时恢复 DDI 各调一次显示门面）与 driver\dispout_core.c（门面 RkgDispTdrReset / RkgDispTdrRestart
+// 里的调用次序）的源文本（路径按 __FILE__ 推出），所以要在仓库的工作树里运行。
 // 时刻的单位是 KeQueryPerformanceCounter 的计数（纯函数的时间参数用 RKG_HWFQ_QPC 写明这一点），频率取开发板实测的
 // 24 MHz，所以 1 ms 是 24000 个计数；1080p60 一帧 400000 个计数，另一组 898 帧 14.94 秒折成 399287（14.94 / 898 × 24 MHz，向下取整）。目标的算法见 docs/display/scanout/hw-flip-queue/design.md 与 driver/dispout_hwfq_calc.c；期望值按这些输入由算法推出。
 // 编号取开发板实测的 1、2、3 与 53；"已声明、队列空"的入参取开发板原文的 target flip time 0 与 duration 0。
@@ -1128,8 +1129,9 @@ TestCancel (void)
 // =====================================================================================================================
 // 整卡复位显示一段的次序（节名 tdr display order）
 // =====================================================================================================================
-// 次序只体现在 driver\ddi.c 两个超时恢复 DDI 的调用顺序与 driver\dispout_core.c 的 RkgDispTdrScanStop 里，没有可以
-// 抽出来的纯函数，那两个文件也不能在用户态编译。这一节读这两份源文件，去掉注释（字符串与字符常量原样保留），
+// 次序只体现在调用顺序里：driver\dispout_core.c 的两个门面 RkgDispTdrReset / RkgDispTdrRestart 依次调显示各步，
+// driver\ddi_tdr.c 的两个超时恢复 DDI 各调一次门面（复位门面在 HwGate 独占之前），RkgDispTdrScanStop 里先等锁存再读窗口。
+// 没有可以抽出来的纯函数，那两个文件也不能在用户态编译。这一节读这两份源文件，去掉注释（字符串与字符常量原样保留），
 // 取出函数体，核对各调用第一次出现的位置先后。源文件的位置按本文件编译时的路径（__FILE__）推出仓库根目录。
 
 // 读整个文件，末尾补 0；失败回 NULL。
@@ -1287,39 +1289,63 @@ TestTdrOrder (void)
   long        Plan;
   long        Enter;
   long        Leave;
+  long        Facade;
   int         FlushN;
+  int         FacadeN;
 
   Section("tdr display order");
   TdrRoot(Root, sizeof(Root));
 
-  snprintf(Path, sizeof(Path), "%sdriver\\ddi.c", Root);
+  snprintf(Path, sizeof(Path), "%sdriver\\ddi_tdr.c", Root);
   Ddi = TdrReadText(Path);
   Check(Ddi != NULL, "driver source read: %s", Path);
   if (Ddi != NULL) {
     TdrStripComments(Ddi);
-    // ResetFromTimeout：清队列、关叠加窗口、关扫描光圈的窗口、放显示组件的引用，都在 GPU 复位（HwGate 独占）之前。
+    // ResetFromTimeout：显示一段只调一次门面，整段在 GPU 复位（HwGate 独占）之前。
     if (TdrFuncBody(Ddi, "RkgDxgkResetFromTimeout(IN_CONST_HANDLE hAdapter)", &B, &E)) {
+      Facade = TdrPos(B, E, "RkgDispTdrReset(Dev)", &FacadeN);
+      Gate = TdrPos(B, E, "RkgHwGateExclusive(", NULL);
+      Check(Facade >= 0 && FacadeN == 1, "reset: the DDI calls the display facade RkgDispTdrReset exactly once");
+      Check(Facade >= 0 && Gate > Facade, "reset: the whole display step runs before HwGate is taken exclusively");
+    } else {
+      Check(0, "reset: body of RkgDxgkResetFromTimeout found in ddi_tdr.c");
+    }
+    // RestartFromTimeout：显示一段只调一次门面。
+    if (TdrFuncBody(Ddi, "RkgDxgkRestartFromTimeout(IN_CONST_HANDLE hAdapter)", &B, &E)) {
+      Facade = TdrPos(B, E, "RkgDispTdrRestart(Dev)", &FacadeN);
+      Check(Facade >= 0 && FacadeN == 1, "restart: the DDI calls the display facade RkgDispTdrRestart exactly once");
+    } else {
+      Check(0, "restart: body of RkgDxgkRestartFromTimeout found in ddi_tdr.c");
+    }
+    free(Ddi);
+  }
+
+  snprintf(Path, sizeof(Path), "%sdriver\\dispout_core.c", Root);
+  Core = TdrReadText(Path);
+  Check(Core != NULL, "driver source read: %s", Path);
+  if (Core != NULL) {
+    TdrStripComments(Core);
+    // 复位门面：清队列、关叠加窗口、关扫描光圈的窗口、放显示组件的引用（在 ddi_tdr.c 里整段先于 HwGate 独占，见上）。
+    if (TdrFuncBody(Core, "RkgDispTdrReset (PGPU_DEVICE Dev)", &B, &E)) {
       Flush = TdrPos(B, E, "RkgDispHwfqFlush(Dev->Disp, RKG_HWFQ_FLUSH_ALL, FALSE, RKG_DISP_HWFQ_FLUSH_TDR_RESET)", &FlushN);
       Planes = TdrPos(B, E, "RkgDispMpoPlanesReset(Dev, \"tdr reset\")", NULL);
       Stop = TdrPos(B, E, "RkgDispTdrScanStop(Dev, \"tdr reset\")", NULL);
       Release = TdrPos(B, E, "RkgDispPwrRelease(Dev, \"tdr reset\")", NULL);
-      Gate = TdrPos(B, E, "RkgHwGateExclusive(", NULL);
       Enter = TdrPos(B, E, "RkgDispTdrLockEnter(Dev, RKG_DISP_TDR_PHASE_RESET)", NULL);
       Leave = TdrPos(B, E, "RkgDispTdrLockLeave(Dev, RKG_DISP_TDR_PHASE_RESET)", NULL);
       Check(Flush >= 0 && FlushN == 1, "reset: one flush of every source queue (tdr reset, entries dropped unlogged)");
       Check(Flush >= 0 && Planes > Flush, "reset: the queue is flushed before the overlay windows are closed");
       Check(Planes >= 0 && Stop > Planes, "reset: overlay windows closed before the aperture scanout stop");
       Check(Stop >= 0 && Release > Stop, "reset: display power reference released after the scanout stop");
-      Check(Release >= 0 && Gate > Release, "reset: the whole display step runs before HwGate is taken exclusively");
       // 显示一段整段持 Disp->Lock：取锁在清队列之前，放锁在关窗之后、放显示组件的引用之前（它要调系统回调）。
       Check(Enter >= 0 && Flush > Enter, "reset: Disp->Lock is taken (and the reset hold set) before the queue flush");
       Check(Stop >= 0 && Leave > Stop && Release > Leave,
             "reset: Disp->Lock is released after the scanout stop and before the power reference release");
     } else {
-      Check(0, "reset: body of RkgDxgkResetFromTimeout found in ddi.c");
+      Check(0, "reset: body of RkgDispTdrReset found in dispout_core.c");
     }
-    // RestartFromTimeout：同样先清队列、后关叠加窗口。
-    if (TdrFuncBody(Ddi, "RkgDxgkRestartFromTimeout(IN_CONST_HANDLE hAdapter)", &B, &E)) {
+    // 重启门面：同样先清队列、后关叠加窗口。
+    if (TdrFuncBody(Core, "RkgDispTdrRestart (PGPU_DEVICE Dev)", &B, &E)) {
       Flush = TdrPos(B, E, "RkgDispHwfqFlush(Dev->Disp, RKG_HWFQ_FLUSH_ALL, FALSE, RKG_DISP_HWFQ_FLUSH_TDR_RESTART)",
                      &FlushN);
       Planes = TdrPos(B, E, "RkgDispMpoPlanesReset(Dev, \"tdr restart\")", NULL);
@@ -1330,16 +1356,8 @@ TestTdrOrder (void)
       Check(Enter >= 0 && Flush > Enter && Planes >= 0 && Leave > Planes,
             "restart: the display step holds Disp->Lock and clears the reset hold before it releases the lock");
     } else {
-      Check(0, "restart: body of RkgDxgkRestartFromTimeout found in ddi.c");
+      Check(0, "restart: body of RkgDispTdrRestart found in dispout_core.c");
     }
-    free(Ddi);
-  }
-
-  snprintf(Path, sizeof(Path), "%sdriver\\dispout_core.c", Root);
-  Core = TdrReadText(Path);
-  Check(Core != NULL, "driver source read: %s", Path);
-  if (Core != NULL) {
-    TdrStripComments(Core);
     // 关窗之前先等出帧的口上还没锁存的提交，再读窗口的使能位与地址、交纯函数判定。
     if (TdrFuncBody(Core, "RkgDispTdrScanStop (PGPU_DEVICE Dev, PCSTR Where)", &B, &E)) {
       Wait = TdrPos(B, E, "RkgDispTdrCfgWait(Disp, Pend,", NULL);

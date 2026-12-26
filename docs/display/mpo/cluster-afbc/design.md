@@ -134,8 +134,8 @@ AFBC 使能位关掉之后解码器不看它，下次按 AFBC 表打开时同一
   混合级 4 笔单独一笔 `CFG_DONE` 提交（时钟、时序与后处理那一组 14 笔，两组都不超过 32 笔）；线性仍是 31 笔一组。
 - 每帧翻页（`RkgDispFlipDp`）按分配记录的布局写整张表：写进的地址进 `WIN_YRGB_MST` 与 `AFBCD_HDR_PTR`，混合级四笔与
   窗口同一笔提交。分配记录读不到时按提交模式、线性写。
-- 这块缓冲的布局、格式、分配宽高与行距由翻页写成之后记进一张记录（`RkgDispFlipDpSurface`，声明在 `dispout_calc.h`、
-  实现在 `dispout_flip.c`），点亮写窗口之前按扫描地址取回。没有记录时点亮按线性、提交模式的宽高与主表面行距写，与
+- 这块缓冲的布局、格式、分配宽高与行距由翻页写成之后记进一张记录（`RkgDispFlipDpSurface`，声明在 `dispout_scan_k.h`、
+  实现在 `dispout_dpsurf.c`），点亮写窗口之前按扫描地址取回。没有记录时点亮按线性、提交模式的宽高与主表面行距写，与
   改动前相同。
 - 叠加池不含 CLUSTER0：池的布局表只有 CLUSTER1～3 与四个 Esmart 窗口，`RkgDispCalcMpoWinIsCluster` 认 CLUSTER0 只
   影响窗口表本身，不影响池与能力查询的结论。两个口的桌面/叠加窗口记录（`DeskWin`、池）也不含 CLUSTER0，
@@ -180,7 +180,7 @@ AFBC 使能位关掉之后解码器不看它，下次按 AFBC 表打开时同一
   只关窗口、记描述，由翻页按 AFBC 表或线性表重开。
 - 各入口写线性表与 AFBC 表时的源矩形、目标矩形与缩放取同一份窗口几何，见下一节。
 
-每口写成之后把布局与格式记进 `Disp->DeskState[Port]`（低 16 位布局、高 16 位格式，`InterlockedExchange` 写；
+每口写成之后把布局与格式记进 `Disp->Desk.DeskState[Port]`（低 16 位布局、高 16 位格式，`InterlockedExchange` 写；
 0 = 未记录，按线性、格式与本帧相同处理；线性重开窗口记 21，即 ARGB8888）。休眠恢复写回上一次地址时按这个记录
 选只写地址的清单：AFBC 两笔加本口 `CFG_DONE`、线性一笔加本口 `CFG_DONE`（`RkgDispSwitchDesk` 的只写地址一支）；
 写固件帧缓冲一律按线性。每口第一次切到 AFBC、
@@ -250,7 +250,7 @@ it: <原因>`；第一个口的这一行由原有的 2 秒守护写。第二个�
 | 第一个口接管换窗（`RkgDispPort0DeskSwitchTo`） | ESMART2 正在扫的窗口，1:1（接管时扫的是固件帧缓冲，没有缩放计划），线性表与 AFBC 表相同 |
 | 换模式第 6 步（`RkgDispModePort0Layer`）与只换窗口的提交 | 不写表：本次几何记成待写描述与窗口几何记录，由翻页按它写整张 AFBC 表或线性表 |
 
-窗口几何记录（`Disp->DeskGeom[Port]`）：
+窗口几何记录（`Disp->Desk.DeskGeom[Port]`）：
 
 - 绑定与换模式第 6 步按窗口几何写完桌面窗口、提交确认之后记下这一份（`RkgDispDeskGeomPublish`）。第一个口在 `Port0Win`
   之前记，第二个口在 `Port1Win` 之前记：翻页一看到新的窗口记录，同一份几何就已经在了。
@@ -262,7 +262,7 @@ it: <原因>`；第一个口的这一行由原有的 2 秒守护写。第二个�
 ### 层 0 带缩放时的桌面窗口写表
 
 虚拟模式下系统让平面 0 自己放大（源矩形可以是分配中的一块、目标矩形可以不铺满源模式）。翻页一侧为此每口记一份
-"上一次写进桌面窗口的层 0 几何"（`Disp->DeskL0[Port]`，只由翻页一侧读写，与上面的窗口几何记录分开，同样按序号
+"上一次写进桌面窗口的层 0 几何"（`Disp->Desk.DeskL0[Port]`，只由翻页一侧读写，与上面的窗口几何记录分开，同样按序号
 保护；桌面窗口被关掉时由 `RkgDispDeskClose` 清掉，下一笔翻页重写整张表把窗口重开）：
 
 - 这一次层 0 的几何与上一次相同（原始矩形、行距、格式与布局都相同，且窗口描述的提交号没换）：只换扫描
@@ -328,7 +328,7 @@ PLD 偏移都是 AFBC 分支自己的位 [参考: ext-src/linux-mainline-vop2/ro
 
 VOP2 只在 Cluster 窗口解 AFBC，Esmart 窗口按线性读；桌面不在 Cluster 窗口时，dwm 按 AFBC 建的主表面扫不出来——翻页对"AFBC 缓冲 + 非 Cluster 窗口"判 `HOLD`（见"翻页与布局切换"），一帧都不写。用户态因此在建主表面之前就知道要不要退回线性，链路三段：
 
-1. 内核在 `QueryAdapterInfo` 类型 0 的 `VERSION` 应答里报两位（`driver/qai.c` 的 `RKG_QAI_VERSION` 一支）：设备已启动且显示上下文存在时置 `RKGPU_ADAPTER_HW_F_AFBC_KNOWN`；两个口的桌面窗口记录（`Disp->DeskWin[口]`）都是 Cluster 窗口时再置 `RKGPU_ADAPTER_HW_F_AFBC_SCANOUT`。判定是 `driver/dispout_calc.c` 的纯函数 `RkgDispCalcAfbcScanout`，Cluster 的口径与 10 位源模式的门控同一个函数；答案与上一次不同才写一行 `qai: afbc scanout <0|1>: port <n> desktop window <w> …`（接口见[适配器私有信息](../../../kmd/uapi/adapter-private-info/reference.md)）。
+1. 内核在 `QueryAdapterInfo` 类型 0 的 `VERSION` 应答里报两位（`driver/qai.c` 的 `RKG_QAI_VERSION` 一支）：设备已启动且显示上下文存在时置 `RKGPU_ADAPTER_HW_F_AFBC_KNOWN`；两个口的桌面窗口记录（`Disp->Desk.DeskWin[口]`）都是 Cluster 窗口时再置 `RKGPU_ADAPTER_HW_F_AFBC_SCANOUT`。判定是 `driver/dispout_calc.c` 的纯函数 `RkgDispCalcAfbcScanout`，Cluster 的口径与 10 位源模式的门控同一个函数；答案与上一次不同才写一行 `qai: afbc scanout <0|1>: port <n> desktop window <w> …`（接口见[适配器私有信息](../../../kmd/uapi/adapter-private-info/reference.md)）。
 2. D3D10/D3D11 用户态驱动在 `OpenAdapter` 时发同一次查询（`Adapter.cpp` 的 `AdapterQueryAfbcScanout`，与 D3D9 前端取 LUID 是同一个子类型），把答案记进进程内状态。桌面窗口在 `StartDevice` 里定（第一个口的换窗也在那一笔里完成），打开适配器在其后，取到的就是换窗之后的答案；重启 GPU 设备后 dwm 重新打开适配器，答案跟着更新。
 3. 建可显示资源时合判（`UmdPolicy.h` 的 `AfbcPrimaryWanted`）：环境变量关 → 线性；内核没有报告（查询失败或旧驱动，没有 `KNOWN` 位）→ 按原来的缺省；有 `KNOWN` 没有 `SCANOUT` → 线性，`Resource.cpp` 写一行 `afbc primary: off (kernel hw flags 0x…: a port's desktop window is not a cluster window): displayable resources are created linear, 10-bit resources are not scannable`。
 

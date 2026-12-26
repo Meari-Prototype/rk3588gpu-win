@@ -48,7 +48,7 @@ vdecprobe 做两件事：把一张寄存器写表交到节点 1，然后判断�
 
 ## 提交怎样走到节点 1
 
-`D3DKMTSubmitCommand` 进 `DxgkDdiSubmitCommandVirtual`，也就是 `driver/ddi.c` 的 `RkgDxgkSubmitCommandVirtual`。视频上下文由上下文对象的 `Video` 字段识别，提交在分页分支与"普通上下文"分支之前分流到 `driver/vdec.c` 的 `RkgVidSubmit`。
+`D3DKMTSubmitCommand` 进 `DxgkDdiSubmitCommandVirtual`，也就是 `driver/ddi_submit.c` 的 `RkgDxgkSubmitCommandVirtual`。视频上下文由上下文对象的 `Video` 字段识别，提交在分页分支与"普通上下文"分支之前分流到 `driver/vdec.c` 的 `RkgVidSubmit`。
 
 `D3DKMT_SUBMITCOMMAND.CommandLength` 就是内核看到的 `DXGKARG_SUBMITCOMMANDVIRTUAL.DmaBufferSize`。系统的提交入口要求一块命令缓冲，本程序因此建一块 64 KiB 的分配（与建上下文时驱动报告的 `DmaBufferSize` 相同）：
 
@@ -181,7 +181,7 @@ tile 组：`VpaTileGroupParse` 读 `tile_start_and_end_present_flag`（tile 数�
 
 ## AV1 的节点 2 提交路径
 
-`vdecprobe_av1dec.h` 在节点 2 另建一份视频上下文（`Unit` = `RKG_VID_SUB_UNIT_VDPU981`，节点序 2），不改 `vdecprobe.c` 建节点 1 上下文的函数：组开始时把节点 1 的句柄留在 `VPDA1_CTX.Node1`，`A->hContext` 换成节点 2 的句柄，提交与监视栅栏的信号都落在节点 2 上；组结束时拆节点 2 的上下文、换回节点 1。`Vpda1CtxCreate` 的 `EngineAffinity` 先 1、回 `INVALID_PARAMETER` 再换 0，与节点 1 的做法相同 [参考: mesa/tests/vdecprobe/vdecprobe_av1dec.h:169]。设备重建时 `VpDeviceRebuild` 只建节点 1 的上下文与命令缓冲，`Vpda1Rebuild` 先拆节点 2 的上下文、换回节点 1，重建之后再建节点 2 的上下文 [参考: mesa/tests/vdecprobe/vdecprobe_av1dec.h:242]。
+`vdecprobe_av1dec.h` 在节点 2 另建一份视频上下文（`Unit` = `RKG_VID_SUB_UNIT_VDPU981`，节点序 2），不改 `vdecprobe_kmt.h`（由 `vdecprobe.c` 原位包含）建节点 1 上下文的函数：组开始时把节点 1 的句柄留在 `VPDA1_CTX.Node1`，`A->hContext` 换成节点 2 的句柄，提交与监视栅栏的信号都落在节点 2 上；组结束时拆节点 2 的上下文、换回节点 1。`Vpda1CtxCreate` 的 `EngineAffinity` 先 1、回 `INVALID_PARAMETER` 再换 0，与节点 1 的做法相同 [参考: mesa/tests/vdecprobe/vdecprobe_av1dec.h:169]。设备重建时 `VpDeviceRebuild` 只建节点 1 的上下文与命令缓冲，`Vpda1Rebuild` 先拆节点 2 的上下文、换回节点 1，重建之后再建节点 2 的上下文 [参考: mesa/tests/vdecprobe/vdecprobe_av1dec.h:242]。
 
 解码缓冲按段建：码流块、解码器级块（五类行缓冲、全局运动、tile 信息、颗粒、MC 同步）、每作业块（CDF 输入表与输出表）、十块内部参考表面与十块后处理器输出，全部经 `VpdBlockCreate` 在建视频上下文之后映射、驻留、等分页栅栏，并用 `0xE02 PT_WALK` 核对第一页与护栏页，每块数据区之后一页 `0xA5` 护栏。布局按这一段所有提交帧的最大宽、高、tile 列数与最长一帧的 tile 组载荷算：`vcodec_av1_layout` 的宽取 `DXVA_PicParams_AV1.width`（超分时是放大后的宽），高取 `height`，输出格式 8 位为 NV12、10 位为 P010，行距按 16 字节向上对齐，对齐高度按 8 行向上对齐 [参考: mesa/tests/vdecprobe/vdecprobe_av1dec.h:592]。尺寸变化的段里较小的帧在较大的块里解码，参考表面的宽高由库按帧记在表面表里。
 
@@ -341,7 +341,7 @@ DPB 是 16 项的定位置表（`HPHE_DPB`，项数 `HPHE_MAX_DPB`）。附录 A
 | 一侧 | 条件 | 做法 |
 |---|---|---|
 | 扫描 | 离开 DPB | `VcfHevcDpbForFrame` 的移出（扫描一侧的 `Release` 为 1）一并释放表面；扫描不输出图像，没有第二件 |
-| 文件解码 | 离开 DPB，且已输出或不输出 | `vdecprobe.c` 的 `VpHevcFileRelease`：不在参考 DPB、也不在 C.5.2 的待输出表里时才释放 |
+| 文件解码 | 离开 DPB，且已输出或不输出 | `vdecprobe_filedec.h` 的 `VpHevcFileRelease`：不在参考 DPB、也不在 C.5.2 的待输出表里时才释放 |
 
 与 `NoRaslOutputFlag` 为 1 的 IRAP 关联的 RASL 不解码、不输出（第 8.3.3.1 节的 NOTE）。"关联"按解码次序判：解码次序在 IRAP 之后、输出次序在它之前的 RASL 都算，中间可以夹着 RADL 等别的图，因此输出过程（`VcsHevcOutputStep`）的"跳过 RASL"标志留到下一个 IRAP 再改，不按非 RASL 图清掉。`NUT_A_ericsson_5` 的第 23 张 `BLA_W_LP` 之后先有两张 RADL、再是两张 RASL，这 36 张图像因此输出 34 张。
 
@@ -423,7 +423,7 @@ VDPU121 有自己的视频节点。组开始时按 `KMTQAITYPE_NODEMETADATA` 在
 
 每段的解码缓冲：码流块（这一段最长的一幅图像）、一块 4 KiB 的辅助块（量化表放偏移 0）、4 块原生缓冲（寄存器库 `vcodec_vdpu121_layout` 的布局：行距 = 宏块宽 × 16、色度紧接亮度），MPEG-4 另有一块直接模式运动矢量缓冲。每块的建立、驻留与护栏页同真实码流的其余各组。每幅图像一个作业：拷码流到码流块偏移 0，第一场与帧图先把当前原生缓冲填 `0xCD`，寄存器库出写表，提交、在 VDPU121 的上下文上信号监视栅栏并等到，读 `0xE08` 的 VDPU121 一段（`LegFail`、`LegTimeout`、`LegDone`、`LegLast`）。MPEG-4 的作业成功之后把库出参的 `VopType` 记到当前表面号，供后面的 B-VOP 写 `prev_pic_type`。
 
-MPEG-1/2 的每幅图像在提交之前另写一行 `INFO`（`VlkSubmittedLine`）：写表里交给内核的寄存器 57（隔行、场结构、顶场、B、inter 五位）、63（输出亮度地址，底场加一行）、120（宏块数与场图的场序位 bit5、交替扫描 bit6）与四个参考地址 131、148、134、135，行形 `<名>: submitted r57=0x… (interlace … fieldmode … topfield … b … inter …) r63=0x… r120=0x… (topfieldfirst … alt_scan … mb …x…) r131=0x… r148=0x… r134=0x… r135=0x…`。取的是写表的条目，不是按入参重算：库没写、被核对层改掉或偏移写错时这一行会露出来。D3D11／D3D9 一侧由 `vcore_decode.cpp` 的 `video: … legacy mpeg field regs …` 行写同样七个值（按帧抽样），两条路读到的硬件应当逐位相同。一帧超差时再写一行底色审计（`VlmFillAudit`）：整行还是 `0xCD` 的行数，按亮度／色度与行奇偶分开——场图的第二场只写自己那些行，场序或色度起始行写错时留下的正是这些行，这一行把它与"写对了位置但值错"分开。两条的算式各有一条电脑单测（`legacy-m2-field-lines`）。
+MPEG-1/2 的每幅图像在提交之前另写一行 `INFO`（`VlkSubmittedLine`）：写表里交给内核的寄存器 57（隔行、场结构、顶场、B、inter 五位）、63（输出亮度地址，底场加一行）、120（宏块数与场图的场序位 bit5、交替扫描 bit6）与四个参考地址 131、148、134、135，行形 `<名>: submitted r57=0x… (interlace … fieldmode … topfield … b … inter …) r63=0x… r120=0x… (topfieldfirst … alt_scan … mb …x…) r131=0x… r148=0x… r134=0x… r135=0x…`。取的是写表的条目，不是按入参重算：库没写、被核对层改掉或偏移写错时这一行会露出来。D3D11／D3D9 一侧由 `vcore_decode_legacy.cpp` 的 `video: … legacy mpeg field regs …` 行写同样七个值（按帧抽样），两条路读到的硬件应当逐位相同。一帧超差时再写一行底色审计（`VlmFillAudit`）：整行还是 `0xCD` 的行数，按亮度／色度与行奇偶分开——场图的第二场只写自己那些行，场序或色度起始行写错时留下的正是这些行，这一行把它与"写对了位置但值错"分开。两条的算式各有一条电脑单测（`legacy-m2-field-lines`）。
 
 ### 经 D3D11 与 DXVA2 的两组
 
@@ -499,7 +499,7 @@ DPB 的大小由 SPS 推出（`VphDpbSizeFrames`），按第 A.3.1 节第 h 项�
 
 | 路径 | 取法 |
 |---|---|
-| `-h264 -file` | 场对的第二场取第一场的号；其余由 `VcfH264PickSurface`（`vdecprobe_conffile.h`）取最小的、不在这一子段参考 DPB 里、也不被尚未输出的帧占着的号 |
+| `-h264 -file` | 场对的第二场取第一场的号；其余由 `VcfH264PickSurface`（`vdecprobe_confbuild.h`，经伞头 `vdecprobe_conffile.h` 包含）取最小的、不在这一子段参考 DPB 里、也不被尚未输出的帧占着的号 |
 | `-scan` | 与 `-h264 -file` 相同：先按 `VcfH264FieldInfo`、`VcfH264Units` 把各图并成输出帧（`VcfH264PairsBuild`），再由 `VcfH264ScanSurface` 取号；扫描不输出，没有"尚未输出"一项。找不到空号时扫描记 `error`，原因写解码序号、DPB 项数与表面数 |
 | `-dump` | 段里的各帧依次编号；内置 H.264 段都是帧编码，帧数不超过表面数，号不会与 DPB 里的参考相同 |
 
@@ -545,8 +545,8 @@ AV1 各段照同一套假地址出写表：码流、解码器级块、每作业�
 三个用例都用 176×144 的 I_PCM 关键帧，它们要判的是故障路径，不是解码结果：
 
 - `fault_badaddr`：当前表面的亮度与 colmv 地址改成一个映射范围内、`0xE02 PT_WALK` 核实没有映射的地址。地址按下面"找没有映射的地址"一节取；库的本地核对仍通过（不在本进程预留区、低于 `0xFFE00000`）。其余各块都已驻留并核对过页表（"驻留与页表核对"）。这一笔要被安全地拒掉，两种受理方式都算通过：单元在这个地址上出页错误（写访问），驱动复位视频引擎并上报（页面与复位路径见 `docs/video/iommu/page-faults/testing.md` 第 4～6 条）；或者驱动在提交入口就拒收（原因码 12，`RKG_VID_REJ_IOVA_MAP`，`W vdec: submit … refused: … iova … has no mapping in the process's … page table`），单元没有读到那一页、没有页错误行也没有复位，只有拒绝计数加 1——当前驱动走后者，真实页错误改由 `-etwfault` 的越页短输出制造（见下一节），不再靠一个没有映射的地址从用户态达到。页错误那一路要等监视栅栏到点，再等 `vdec: engine reset (…) done:`（上限 3 秒）；系统收到页错误上报之后把这个设备置为出错，因此随后拆掉命令缓冲、上下文、设备与全部解码缓冲，按原适配器重建设备与上下文，再解一帧并逐字节比对。
-- `fault_badaddr_again`：同一序列再一次。中断侧对"同一组、同一原因"只写第一行；去重标志 `IrqMmuShown` 在 `GPU_VIDEO`（嵌在 `GPU_DEVICE`）里、是设备（适配器）级的，设备重建（`D3DKMTDestroyDevice`/`CreateDevice`）不清除，因此一次 GPU 设备启动之内只有第一处页错误写 `first time` 行，第二个用例只加计数。判定看整轮日志（`Run`），把 `video: group … first time, later ones are only counted` 行按 (组号, 读或写) 各数一遍：整轮里同一 (组号, 读或写) 只有一行，超过一行判失败。整轮里一行也没有时（同一次设备启动之内先前运行或别的进程已经写过这一行），往前查本次运行开始之前的日志：组号与读写取自本次运行里驱动写的那一行 `E vdec: page fault group …`，在本次运行的第一条日志（`A->LogStart`）之前找最后一个 `I start device: rk3588gpu` 行，再在它之后找同一 (组号, 读或写) 的 `first time` 行。找到判通过，另写一行 `INFO` 引出那一行；有设备启动行而其后没有判失败，原因里写那一行；没有设备启动行时记 `SKIP`——日志不够早或读不到，查不到时不能断定驱动没有写。两次都在提交入口被拒收时整轮没有任何页错误中断行，这一项改由 `g_faultRefused >= 2` 一支写一行 `INFO`（both frames were refused at the submit check）后判通过；拒绝行本身被日志环冲掉（`g_faultRefused` 不到 2）时按上面"往前查"的规则取不到页错误行，记 `SKIP`。日志经 0x801 GET_LOG 从环里最老的内容读到本次运行的第一条，覆盖范围与落盘文件相同（最近的 2 MiB）；环已把这一段整段覆盖时读到 0 字节，按没有设备启动行记 `SKIP`。
-- `fault_hwtimeout`：写表把 reg32（`0x080`）写 1。驱动在提交入口把低于每作业预算的 reg032 抬到下限（`RKG_VID_JOB_TMO_FLOOR_US` = 1.0 s，软件预算 1.2 s，编译期断言 Floor < 预算 < TDR 假设 2 s；`driver/video_calc.h` 的 `RkgVidJobTmoClamp`/`RkgVidJobTmoFloor`），因此 1 个计数已经不能把作业掐断：作业应判 `done`、单元不复位，`INFO` 写完成行或失败行里的判定名（两者都没有时按 `0xE08` 的 `fail`/`timeout` 增量取名）。判定为 `done` 时另找驱动启动作业时写的 `reg032 (the core's own hardware timeout threshold) caller 0x00000001 / used 0x…, floor 0x…: raised to the floor` 一行，把它引出来（这一行只对引擎前几个作业写，日志环可能已经冲掉，读不到时以 `done` 为准）。判定为 `fail`/`timeout` 说明下限没有生效，这一项 FAIL；那种情形下仍等 `vdec: engine reset (...) done`（上限 10 秒）。之后重建设备与上下文，再解一帧。
+- `fault_badaddr_again`：同一序列再一次。中断侧对"同一组、同一原因"只写第一行；去重标志 `IrqMmuShown` 在 `GPU_VIDEO`（`GPU_DEVICE.Vid` 指向，与适配器同生命周期）里、是设备（适配器）级的，设备重建（`D3DKMTDestroyDevice`/`CreateDevice`）不清除，因此一次 GPU 设备启动之内只有第一处页错误写 `first time` 行，第二个用例只加计数。判定看整轮日志（`Run`），把 `video: group … first time, later ones are only counted` 行按 (组号, 读或写) 各数一遍：整轮里同一 (组号, 读或写) 只有一行，超过一行判失败。整轮里一行也没有时（同一次设备启动之内先前运行或别的进程已经写过这一行），往前查本次运行开始之前的日志：组号与读写取自本次运行里驱动写的那一行 `E vdec: page fault group …`，在本次运行的第一条日志（`A->LogStart`）之前找最后一个 `I start device: rk3588gpu` 行，再在它之后找同一 (组号, 读或写) 的 `first time` 行。找到判通过，另写一行 `INFO` 引出那一行；有设备启动行而其后没有判失败，原因里写那一行；没有设备启动行时记 `SKIP`——日志不够早或读不到，查不到时不能断定驱动没有写。两次都在提交入口被拒收时整轮没有任何页错误中断行，这一项改由 `g_faultRefused >= 2` 一支写一行 `INFO`（both frames were refused at the submit check）后判通过；拒绝行本身被日志环冲掉（`g_faultRefused` 不到 2）时按上面"往前查"的规则取不到页错误行，记 `SKIP`。日志经 0x801 GET_LOG 从环里最老的内容读到本次运行的第一条，覆盖范围与落盘文件相同（最近的 2 MiB）；环已把这一段整段覆盖时读到 0 字节，按没有设备启动行记 `SKIP`。
+- `fault_hwtimeout`：写表把 reg32（`0x080`）写 1。驱动在提交入口把低于每作业预算的 reg032 抬到下限（`RKG_VID_JOB_TMO_FLOOR_US` = 1.0 s，软件预算 1.2 s，编译期断言 Floor < 预算 < TDR 假设 2 s；`driver/video_rst_calc.h` 的 `RkgVidJobTmoClamp`/`RkgVidJobTmoFloor`），因此 1 个计数已经不能把作业掐断：作业应判 `done`、单元不复位，`INFO` 写完成行或失败行里的判定名（两者都没有时按 `0xE08` 的 `fail`/`timeout` 增量取名）。判定为 `done` 时另找驱动启动作业时写的 `reg032 (the core's own hardware timeout threshold) caller 0x00000001 / used 0x…, floor 0x…: raised to the floor` 一行，把它引出来（这一行只对引擎前几个作业写，日志环可能已经冲掉，读不到时以 `done` 为准）。判定为 `fail`/`timeout` 说明下限没有生效，这一项 FAIL；那种情形下仍等 `vdec: engine reset (...) done`（上限 10 秒）。之后重建设备与上下文，再解一帧。
 
 每次重建设备与上下文都重新建命令缓冲；解码缓冲属于旧设备，重建之前先拆掉。`-fault` 的三项合起来不到一分钟，也不在缺省组里。
 
@@ -559,7 +559,7 @@ AV1 各段照同一套假地址出写表：码流、解码器级块、每作业�
 
 ### 找没有映射的地址
 
-`-fault`、`-av1fault`、`-mcorefault`、`-rga3fault` 与 `-iep2fault` 的肇事地址都由同一个函数取：`vdecprobe.c` 的 `VpFindUnmapped`，判读与查找是其中的纯函数 `VpPtJudge` 与 `VpUnmappedScan`，主机单测直接调这两个函数。
+`-fault`、`-av1fault`、`-mcorefault`、`-rga3fault` 与 `-iep2fault` 的肇事地址都由同一个函数取：`vdecprobe_fault.h` 的 `VpFindUnmapped`，判读与查找是它调用的纯函数 `VpPtJudge` 与 `VpUnmappedScan`（在 `vdecprobe_judge.h`），主机单测直接调这两个函数。
 
 - 范围：`[MinAddress, 0xFFE00000)`，`MinAddress` 是本进程预留区的末端。从 `0xFFE00000` 下方第一个 2 MiB（`0xFFC00000`）起向下按 2 MiB 逐个试，最多 64 个。这一段在映射范围内，作业访问它时库的本地核对仍通过（不在预留区、低于 `0xFFE00000`）。
 - 每个地址发一次 `0xE02 PT_WALK`，按出参判读（标志位与各字段的含义见 [诊断 Escape 的参考](../../../kmd/diagnostics/diag-escapes/reference.md) 的 `0xE02 PT_WALK` 一节；驱动从根表起逐级读描述符，遇到无效项或块描述符就停，`levels` 是实际读了几级，只有第 4 级的页描述符有效时置 `MAPPED`）：
@@ -713,7 +713,7 @@ vdec0 段没有 `Fault` 与 `Reset` 计数，坏帧在 vdec0 时靠日志里的�
 
 ## 计数在提交返回之后才动
 
-`VidReject` 本身没有延迟加一的工作项。`RkgVidSubmit`（`driver/vdec.c`）调用 `RkgVidValidSubmit`，不通过时立即由 `vidJobReject` 对对应原因计数；随后给作业标记 `NOEXEC | REJECT` 并入队。`vidJobPump` 轮到不执行的作业时立即调用 `vidJobFinish`，后者经每节点上报器 `RkgReportCompleted`（`driver/ddi.c`）报告这个 `SubmissionFenceId`。计数与完成通知都发生在驱动的提交入口及其同步收尾里，不在之后的 DPC 才补做。完成不能越过前序作业，否则节点 1 的完成号会倒退。
+`VidReject` 本身没有延迟加一的工作项。`RkgVidSubmit`（`driver/vdec.c`）调用 `RkgVidValidSubmit`，不通过时立即由 `vidJobReject` 对对应原因计数；随后给作业标记 `NOEXEC | REJECT` 并入队。`vidJobPump` 轮到不执行的作业时立即调用 `vidJobFinish`，后者经每节点上报器 `RkgReportCompleted`（`driver/report.c`）报告这个 `SubmissionFenceId`。计数与完成通知都发生在驱动的提交入口及其同步收尾里，不在之后的 DPC 才补做。完成不能越过前序作业，否则节点 1 的完成号会倒退。
 
 晚的是系统对驱动入口的调用。开发板实测，`VideoEnable` = 1、`HwSch` = 0 时，一个缺省组进程的 15、16 号被拒作业分别在 3869.946793、3871.942452 才写出完成行，间隔约 2 秒；探针在第二段等待结束时读到 `Reject` 仍是 15。随后带监视栅栏的 17 号真实解码作业在 3871.961171 下发。另一个 `-reject -empty` 进程也在 15、16 号之间出现约 2 秒间隔，但最终提交与完成计数相等。这些读数说明固定时长轮询结束时系统可能尚未调用 `RkgVidSubmit`，不能据此说驱动丢了计数，也不能说驱动内部把加一推迟了。
 
@@ -1011,7 +1011,7 @@ D3D11 各组不用 `D3DKMT` 各组的那套前提（节点 1 的视频上下文�
 
 ### 判据
 
-参照在 CPU 上按同一颜色矩阵算，逐通道误差不超过 2。参照用纯函数写在 `vdecprobe_vp.h` 的上半（`vdecprobe_test.c` 定义 `VDECPROBE_VP_PURE` 后只编这部分逐值单测）：
+参照在 CPU 上按同一颜色矩阵算，逐通道误差不超过 2。参照用纯函数写在 `vdecprobe_vp.h` 的上半（`vdecprobe_test_vpp.c` 定义 `VDECPROBE_VP_PURE` 后只编这部分逐值单测）：
 
 | 入口 | 算法 | 定点写法 |
 |---|---|---|

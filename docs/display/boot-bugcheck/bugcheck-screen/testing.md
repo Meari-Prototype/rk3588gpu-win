@@ -62,13 +62,13 @@ pwsh -NoProfile -File test\run-disp.ps1
   - 第二个口有没有点亮：`disp.mode: port 1 mode change to`、`port 1 bind`；
   - 点亮之后有没有被关掉：`disp.mode: port 1 off`、`disp.hpd`（第二个口拔出）、`disp.power: port 1`（显示器关闭与唤醒）、`scdc watch port 1`（链路重建）；
   - 蓝屏缓冲是否备好：`disp.post: blue screen buffer`。
-- 同时取回 `C:\Windows\MEMORY.DMP`（下一次蓝屏会覆盖它）。日志环里尚未落盘的行、`RKG_DISP` 的 `BsActive`、`BsSource`、`Port1AppliedValid`、`PortPowerOff[]` 与 DDI 计数表里 `SystemDisplayEnable`、`SystemDisplayWrite` 的次数都在转储里，可以看出系统选了哪个目标、Enable 是否成功、触发时驱动认为第二个口是否点亮。
+- 同时取回 `C:\Windows\MEMORY.DMP`（下一次蓝屏会覆盖它）。日志环里尚未落盘的行、`RKG_DISP` 的 `Bs.BsActive`、`Bs.BsSource`、`Port1.Port1AppliedValid`、`Mon.PortPowerOff[]` 与 DDI 计数表里 `SystemDisplayEnable`、`SystemDisplayWrite` 的次数都在转储里，可以看出系统选了哪个目标、Enable 是否成功、触发时驱动认为第二个口是否点亮。
 - 刚重启过 GPU 设备时，按[设备重启之后的蓝屏](design.md#设备重启之后的蓝屏)，先确认日志里第二个口已点亮、Linkr 截到桌面，再触发。
 
 蓝屏路径不写日志，开发板上只能看画面。DDI 计数在蓝屏之后读不到：重启后驱动内存不保留。排障见 [design.md](design.md#返回码)。
 
 - 整卡复位之后、第一笔翻页之前（复位关窗标记置着）的蓝屏开窗只做单测与代码审查，开发板不主动触发这种蓝屏：要在复位返回到系统送来第一笔翻页之间（开发板实测约 2.2 秒）触发蓝屏，时机不可控。
-- 报告了显示组件（`DisplayRtpm` 为 1）而两个口都关停、Cluster 窗口电源域关着时，Enable 返回失败、不访问寄存器。这一项只做代码审查，开发板不专门安排；遇到时的判据是蓝屏之后机器仍然写转储并重启（`C:\Windows\MEMORY.DMP` 的时间是这一次蓝屏），不是整机停止响应；转储里 `RKG_DISP` 的 `PwrPdOff` 为 1、`BsActive` 为 0。
+- 报告了显示组件（`DisplayRtpm` 为 1）而两个口都关停、Cluster 窗口电源域关着时，Enable 返回失败、不访问寄存器。这一项只做代码审查，开发板不专门安排；遇到时的判据是蓝屏之后机器仍然写转储并重启（`C:\Windows\MEMORY.DMP` 的时间是这一次蓝屏），不是整机停止响应；转储里 `RKG_DISP` 的 `Pwr.PwrPdOff` 为 1、`BsActive` 为 0。
 - 蓝屏画面的判据在显示器开着时做。显示器被显式关闭、第一个口停止输出期间（缺省配置）发生蓝屏时，第一个口没有信号，Linkr 上没有蓝屏画面，属于已知现状，见 [design.md 的“显示器关闭期间的蓝屏”](design.md#显示器关闭期间的蓝屏)。
 
 ## 验证记录

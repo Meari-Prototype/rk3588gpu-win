@@ -12,9 +12,9 @@
 | `reclaim_allocations` | `pan_wddm_xport` | `D3DKMT_RECLAIMALLOCATIONS2 *` | KMT 传输经 `D3DKMTReclaimAllocations2`；回调传输用 `pfnReclaimAllocations3Cb`，退到 `pfnReclaimAllocations2Cb`，再退到 `pfnReclaimAllocationsCb` |
 | `pan_wddm_kmod_bo_offer` | `pan_wddm_kmod.c` | `dev`、`bo`、`priority`（1～4） | 让出一块 BO，返回是否已让出 |
 | `pan_wddm_kmod_bo_reclaim` | `pan_wddm_kmod.c` | `dev`、`bo` | 收回一块 BO，返回 `OK`、`DISCARDED`、`NOT_COMMITTED` 或 `FAILED` |
-| `panfrost_resource_offer` | `pan_resource.c` | `pctx`、`rsrc`、`priority` | 让出一个资源的全部 BO |
-| `panfrost_resource_reclaim` | `pan_resource.c` | `rsrc` | 收回一个资源，返回是否要报"内容已丢弃" |
-| `panfrost_resource_bo_count` | `pan_resource.c` | `rsrc` | 六个槽位里非空的块数，供 `OfferResources` 日志的 `bos` 字段 |
+| `panfrost_resource_offer` | `pan_resource_wddm_offer.c` | `pctx`、`rsrc`、`priority` | 让出一个资源的全部 BO |
+| `panfrost_resource_reclaim` | `pan_resource_wddm_offer.c` | `rsrc` | 收回一个资源，返回是否要报"内容已丢弃" |
+| `panfrost_resource_bo_count` | `pan_resource_wddm_offer.c` | `rsrc` | 六个槽位里非空的块数，供 `OfferResources` 日志的 `bos` 字段 |
 | `pan_kmod_bo_make_evictable` | `pan_bo.c` 调用，实现在 `pan_wddm_kmod.c` | `bo` | BO 放入缓存时让出，无返回值 |
 | `pan_kmod_bo_make_unevictable` | `pan_bo.c` 调用，实现在 `pan_wddm_kmod.c` | `bo` | BO 取出时收回，返回这块 BO 能不能用 |
 | `pan_wddm_kmod_offer_stats_get` | `pan_wddm_kmod.c` | 输出 `struct pan_wddm_kmod_offer_stats` | 取计数器快照 |

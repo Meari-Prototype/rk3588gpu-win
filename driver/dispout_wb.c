@@ -1,12 +1,12 @@
 // dispout_wb.c：画面回读的执行层——取 8 MiB 取帧缓冲、按校准/取帧/读出/释放四个操作跑 VOP2 写回通道，以及
-//   Escape 0xE10 的请求与结果。几何与写值全在 dispout_calc.c 的纯函数里，本文件只取前提、写寄存器、等帧开始、
+//   Escape 0xE10 的请求与结果。几何与写值全在 dispout_wb_calc.c 的纯函数里，本文件只取前提、写寄存器、等帧开始、
 //   核尾段与放缓冲。
 // 文档：DSP-SCAN-WB
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
 // 设计见 docs/display/scanout/writeback/design.md 的 DSP-SCAN-WB-RUN 一节，寄存器位与厂商做法见同目录 platform.md。
-// 序列（持 Disp->Lock）：整段填哨兵 → 寄存器序列 RkgDispCalcWbRun（dispout_calc.c，本文件只接钩子：VOP2 读写、
+// 序列（持 Disp->Lock）：整段填哨兵 → 寄存器序列 RkgDispCalcWbRun（dispout_wb_calc.c，本文件只接钩子：VOP2 读写、
 //   中断同步整表写、等帧开始与逐步记录）→ 写回关上之后读帧区、尾段与 CbCr 停放处 → RkgDispCalcWbJudge 定结论 → 放锁。
 //   寄存器序列：门控两位清 0 → 预装填（照厂商 vop2_wb_commit 的写序，提交值 bit14 加本口提交位，整表在中断同步里写，
 //   与翻页串行）→ 每个帧开始之后核对地址、因子与 WB_CTRL0 的 [9:1]，最多两个；装不上就不打开、按 NOT_LATCHED 拒绝
@@ -21,7 +21,7 @@
 //   与中断使能无关（dispout_irq.c 的每口计数只在 FS_FIELD 使能时递增，ControlInterrupt 关掉垂直同步上报后就停）。
 //   全部等待共享一个总预算 RkgDispCalcWbBudget（2 × 最多等待次数 × (帧长 + 睡眠粒度)，睡眠粒度取 KeQueryTimeIncrement）；
 //   失败收尾的关闭另有同一算法、两次等待的预算。超时按"等帧开始超时"拒绝。不改中断服务例程。
-// 日志前缀 disp.wb:；同一拒绝原因只写第一次（Disp->WbWhySeen 位图），之后只计数。PASSIVE，每次 Escape 一笔。
+// 日志前缀 disp.wb:；同一拒绝原因只写第一次（Disp->Wb.WbWhySeen 位图），之后只计数。PASSIVE，每次 Escape 一笔。
 #include "wddmif.h"
 #include "dispout.h"
 #include "dispout_wb.h"
@@ -45,7 +45,7 @@
 #define RKG_WB_STATE_TRM         (RKG_DISP_WB_CALIB_TRM + 1u)
 #define RKG_WB_STATE_NEITHER     (RKG_DISP_WB_CALIB_NEITHER + 1u)
 
-// 显示上下文不在时的拒绝只写第一次（没有 Disp->WbWhySeen 可用）；没有上下文时各原因的"只写第一次"用它。
+// 显示上下文不在时的拒绝只写第一次（没有 Disp->Wb.WbWhySeen 可用）；没有上下文时各原因的"只写第一次"用它。
 static volatile LONG RkgWbNoContextRefusals;
 static volatile LONG RkgWbNoDispWhySeen;
 
@@ -53,7 +53,7 @@ static volatile LONG RkgWbNoDispWhySeen;
 static VOID
 RkgWbRefuse (_In_opt_ PRKG_DISP Disp, _In_ uint32_t Why, _In_ ULONG Port, _In_ uint32_t Step, _In_z_ PCSTR Detail)
 {
-  volatile LONG *Seen = (Disp != NULL) ? &Disp->WbWhySeen : &RkgWbNoDispWhySeen;
+  volatile LONG *Seen = (Disp != NULL) ? &Disp->Wb.WbWhySeen : &RkgWbNoDispWhySeen;
 
   if (Why >= 32u) {
     return;
@@ -89,12 +89,12 @@ RkgWbLayerOn (_In_ PRKG_DISP Disp, _In_ ULONG Port)
   ULONG Slot;
   ULONG No;
 
-  No = Disp->DeskWin[Port];
+  No = Disp->Desk.DeskWin[Port];
   if (No != 0u && RkgWbWinOn(Disp, No) != 0u) {
     return 1u;
   }
   for (Slot = 0u; Slot < 2u; Slot++) {
-    No = Disp->MpoOverlayWin[Port][Slot];
+    No = Disp->Plane.MpoOverlayWin[Port][Slot];
     if (No != 0u && RkgWbWinOn(Disp, No) != 0u) {
       return 1u;
     }
@@ -133,7 +133,7 @@ RkgWbSourceSize (_In_ PRKG_DISP Disp, _In_ ULONG Vp, _Out_ uint32_t *Width, _Out
 static uint32_t
 RkgWbPeriod100ns (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  uint64_t Period = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PortPeriod100ns[Port], 0, 0);
+  uint64_t Period = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Irq.PortPeriod100ns[Port], 0, 0);
 
   return (Period != 0u && Period < 10000000u) ? (uint32_t)Period : (uint32_t)RKG_DISP_WB_PERIOD_100NS_DEFAULT;
 }
@@ -185,13 +185,13 @@ RkgWbTailDirtyBytes (_In_ PRKG_DISP Disp, _In_ uint32_t ExpectedBytes, _In_ uint
   uint32_t         Written = 0u;
 
   *TailWords = 0u;
-  if (Disp->WbVa == NULL ||
+  if (Disp->Wb.WbVa == NULL ||
       RkgDispCalcWbTailCheck(ExpectedBytes, EndBytes, &Tail) == 0u ||
       Tail.Offset > RKG_VOPMMU_WB_SIZE || Tail.Bytes > RKG_VOPMMU_WB_SIZE - Tail.Offset) {
     return 0u;
   }
   KeMemoryBarrier();                               // DMA 写进来的值先全局可见，再读
-  Buf = (volatile ULONG *)((PUCHAR)Disp->WbVa + Tail.Offset);
+  Buf = (volatile ULONG *)((PUCHAR)Disp->Wb.WbVa + Tail.Offset);
   for (I = 0u; I < Tail.Bytes / 4u; I++) {
     if (Buf[I] != (ULONG)RKG_DISP_WB_SENTINEL) {
       Written++;
@@ -208,20 +208,20 @@ RkgWbEnsureBuffer (_Inout_ PRKG_DISP Disp)
 {
   PVOID Va = NULL;
 
-  if (Disp->WbTaken != 0u && Disp->WbVa != NULL) {
+  if (Disp->Wb.WbTaken != 0u && Disp->Wb.WbVa != NULL) {
     return RKG_DISP_WB_OK;
   }
-  if (Disp->WbVa != NULL) {
+  if (Disp->Wb.WbVa != NULL) {
     // 记录与指针不一致（不该出现）：按没有缓冲处理，不重复映射同一段。
-    Disp->WbTaken = 0u;
+    Disp->Wb.WbTaken = 0u;
     return RKG_DISP_WB_ALLOC;
   }
   if (RkgVopMmuSelfAlloc((uint64_t)RKG_VOPMMU_WB_BASE, (uint32_t)RKG_VOPMMU_WB_SIZE, &Va) == 0u) {
     return RKG_DISP_WB_ALLOC;
   }
-  Disp->WbVa = Va;
-  Disp->WbTaken = 1u;
-  Disp->WbHaveFrame = 0u;
+  Disp->Wb.WbVa = Va;
+  Disp->Wb.WbTaken = 1u;
+  Disp->Wb.WbHaveFrame = 0u;
   return RKG_DISP_WB_OK;
 }
 
@@ -383,7 +383,7 @@ RkgWbWriteSync (_In_ PRKG_DISP Disp, _In_reads_(N) const RKG_DISP_WIN_WRITE *W, 
   return S.DoneAfter;
 }
 
-// ---- 寄存器序列的钩子（dispout_calc.c 的 RkgDispCalcWbRun） ---------------------------------------------------------
+// ---- 寄存器序列的钩子（dispout_wb_calc.c 的 RkgDispCalcWbRun） ---------------------------------------------------------
 // 上下文：显示上下文、口号、主预算的截止时刻（序列开始时定）、失败收尾的预算（第一次用到时才起算）与逐步记录。
 typedef struct _RKG_WB_HOOK_CTX {
   PRKG_DISP     Disp;
@@ -465,12 +465,12 @@ RkgWbAnyWritten (_In_ PRKG_DISP Disp, _In_ uint32_t Start, _In_ uint32_t End)
   volatile ULONG  *Buf;
   uint32_t         I;
 
-  if (Disp->WbVa == NULL || RkgDispCalcWbTailCheck(Start, End, &Range) == 0u ||
+  if (Disp->Wb.WbVa == NULL || RkgDispCalcWbTailCheck(Start, End, &Range) == 0u ||
       Range.Offset > RKG_VOPMMU_WB_SIZE || Range.Bytes > RKG_VOPMMU_WB_SIZE - Range.Offset) {
     return 0u;
   }
   KeMemoryBarrier();                               // DMA 写进来的值先全局可见，再读
-  Buf = (volatile ULONG *)((PUCHAR)Disp->WbVa + Range.Offset);
+  Buf = (volatile ULONG *)((PUCHAR)Disp->Wb.WbVa + Range.Offset);
   for (I = 0u; I < Range.Bytes / 4u; I++) {
     if (Buf[I] != (ULONG)RKG_DISP_WB_SENTINEL) {
       return 1u;
@@ -660,9 +660,9 @@ RkgWbRunCapture (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_WB_PL
   Hc.FailBudget = RkgDispCalcWbBudget(Period, Tick, RKG_DISP_WB_LATCH_FS);
 
   RkgLockAcquire(&Disp->Lock);
-  Disp->WbHaveFrame = 0u;
+  Disp->Wb.WbHaveFrame = 0u;
 
-  RtlFillMemory(Disp->WbVa, (SIZE_T)RKG_VOPMMU_WB_SIZE, 0x5Au);
+  RtlFillMemory(Disp->Wb.WbVa, (SIZE_T)RKG_VOPMMU_WB_SIZE, 0x5Au);
   KeMemoryBarrier();                               // 哨兵先对写回 DMA 可见，再打开写回
 
   RkgVopMmuFaultSnap(1u, &Snap1);
@@ -693,11 +693,11 @@ RkgWbRunCapture (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_WB_PL
     // 极性只在判定给出 VENDOR 或 TRM 时记下；两种都不是时记"都不是"（取帧照样拒绝）；没写、FIFO 满时不动原结论。
     if (Calib != 0u) {
       if (Polarity == RKG_DISP_WB_POL_VENDOR) {
-        Disp->WbCalib = RKG_WB_STATE_VENDOR;
+        Disp->Wb.WbCalib = RKG_WB_STATE_VENDOR;
       } else if (Polarity == RKG_DISP_WB_POL_TRM) {
-        Disp->WbCalib = RKG_WB_STATE_TRM;
+        Disp->Wb.WbCalib = RKG_WB_STATE_TRM;
       } else if (Why == RKG_DISP_WB_CALIB_BAD) {
-        Disp->WbCalib = RKG_WB_STATE_NEITHER;
+        Disp->Wb.WbCalib = RKG_WB_STATE_NEITHER;
       }
     }
   }
@@ -790,8 +790,8 @@ RkgWbCalibrate (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Inout_ rkgpu_esc_disp_wb_
   uint32_t         K;
   uint32_t         I;
 
-  if (Disp->WbCalib == RKG_WB_STATE_VENDOR || Disp->WbCalib == RKG_WB_STATE_TRM) {
-    Out->Polarity = (Disp->WbCalib == RKG_WB_STATE_VENDOR) ? RKG_DISP_WB_POL_VENDOR : RKG_DISP_WB_POL_TRM;
+  if (Disp->Wb.WbCalib == RKG_WB_STATE_VENDOR || Disp->Wb.WbCalib == RKG_WB_STATE_TRM) {
+    Out->Polarity = (Disp->Wb.WbCalib == RKG_WB_STATE_VENDOR) ? RKG_DISP_WB_POL_VENDOR : RKG_DISP_WB_POL_TRM;
     Out->Reason = RKG_DISP_WB_OK;
     return RKG_DISP_WB_OK;
   }
@@ -831,9 +831,9 @@ RkgWbCalibrate (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Inout_ rkgpu_esc_disp_wb_
       return K;
     }
     K = RkgWbRunCapture(Disp, Cand, &Plan, Width, Height, 1u, Out);
-    Out->Polarity = (Disp->WbCalib == RKG_WB_STATE_VENDOR)
+    Out->Polarity = (Disp->Wb.WbCalib == RKG_WB_STATE_VENDOR)
                         ? RKG_DISP_WB_POL_VENDOR
-                        : ((Disp->WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM : RKG_DISP_WB_POL_UNKNOWN);
+                        : ((Disp->Wb.WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM : RKG_DISP_WB_POL_UNKNOWN);
     if (K != RKG_DISP_WB_OK) {
       return K;
     }
@@ -857,9 +857,9 @@ RkgWbCapture (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Inout_ rkgpu_esc_disp_wb_ou
   if (RkgWbSourceSize(Disp, Vp, &Width, &Height) == 0u) {
     return RKG_DISP_WB_SIZE;
   }
-  Polarity = (Disp->WbCalib == RKG_WB_STATE_VENDOR)
+  Polarity = (Disp->Wb.WbCalib == RKG_WB_STATE_VENDOR)
                  ? RKG_DISP_WB_POL_VENDOR
-                 : ((Disp->WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM : RKG_DISP_WB_POL_UNKNOWN);
+                 : ((Disp->Wb.WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM : RKG_DISP_WB_POL_UNKNOWN);
   Why = RkgDispCalcWbPlan(Vp, Width, Height, Polarity, 0u, &Plan);
   if (Why != RKG_DISP_WB_OK) {
     return Why;
@@ -881,16 +881,16 @@ RkgWbCapture (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Inout_ rkgpu_esc_disp_wb_ou
   Out->Polarity = Polarity;
   Why = RkgWbRunCapture(Disp, Port, &Plan, Width, Height, 0u, Out);
   if (Why == RKG_DISP_WB_OK) {
-    Disp->WbHaveFrame = 1u;
-    Disp->WbSeq++;
-    Disp->WbTailDirty = Out->TailDirty;
-    Disp->WbSrcW = Width;
-    Disp->WbSrcH = Height;
-    Disp->WbOutW = Plan.OutW;
-    Disp->WbOutH = Plan.OutH;
-    Disp->WbPort = Port;
-    Disp->WbVp = Vp;
-    Out->Seq = Disp->WbSeq;
+    Disp->Wb.WbHaveFrame = 1u;
+    Disp->Wb.WbSeq++;
+    Disp->Wb.WbTailDirty = Out->TailDirty;
+    Disp->Wb.WbSrcW = Width;
+    Disp->Wb.WbSrcH = Height;
+    Disp->Wb.WbOutW = Plan.OutW;
+    Disp->Wb.WbOutH = Plan.OutH;
+    Disp->Wb.WbPort = Port;
+    Disp->Wb.WbVp = Vp;
+    Out->Seq = Disp->Wb.WbSeq;
   }
   return Why;
 }
@@ -906,10 +906,10 @@ RkgDispWbRelease (_Inout_opt_ PRKG_DISP Disp)
     return;
   }
   RkgLockAcquire(&Disp->Lock);
-  Va = Disp->WbVa;
-  Disp->WbVa = NULL;
-  Disp->WbTaken = 0u;
-  Disp->WbHaveFrame = 0u;
+  Va = Disp->Wb.WbVa;
+  Disp->Wb.WbVa = NULL;
+  Disp->Wb.WbTaken = 0u;
+  Disp->Wb.WbHaveFrame = 0u;
   RkgLockRelease(&Disp->Lock);
   if (Va != NULL) {
     RkgVopMmuSelfFree((uint64_t)RKG_VOPMMU_WB_BASE);
@@ -948,26 +948,26 @@ RkgWbRead (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const rkgpu_esc_disp_wb_in
     return RKG_DISP_WB_READ_SIZE;
   }
   RkgLockAcquire(&Disp->Lock);
-  if (Disp->WbHaveFrame == 0u || Disp->WbVa == NULL) {
+  if (Disp->Wb.WbHaveFrame == 0u || Disp->Wb.WbVa == NULL) {
     RkgLockRelease(&Disp->Lock);
     Detail[0] = '\0';
     (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail),
                              "Offset 0x%lx Bytes 0x%lx: no capture has succeeded yet (WbHaveFrame %lu, WbVa %s)",
-                             (ULONG)In->Offset, (ULONG)In->Bytes, (ULONG)Disp->WbHaveFrame,
-                             (Disp->WbVa == NULL) ? "null" : "present");
+                             (ULONG)In->Offset, (ULONG)In->Bytes, (ULONG)Disp->Wb.WbHaveFrame,
+                             (Disp->Wb.WbVa == NULL) ? "null" : "present");
     RkgWbRefuse(Disp, RKG_DISP_WB_READ_NONE, Port, RKGPU_DISP_WB_STEP_READ, Detail);
     return RKG_DISP_WB_READ_NONE;
   }
-  RtlCopyMemory((PUCHAR)Out + sizeof(*Out), (PUCHAR)Disp->WbVa + In->Offset, (SIZE_T)In->Bytes);
-  Out->Port = Disp->WbPort;
-  Out->Vp = Disp->WbVp;
-  Out->SrcW = Disp->WbSrcW;
-  Out->SrcH = Disp->WbSrcH;
-  Out->OutW = Disp->WbOutW;
-  Out->OutH = Disp->WbOutH;
+  RtlCopyMemory((PUCHAR)Out + sizeof(*Out), (PUCHAR)Disp->Wb.WbVa + In->Offset, (SIZE_T)In->Bytes);
+  Out->Port = Disp->Wb.WbPort;
+  Out->Vp = Disp->Wb.WbVp;
+  Out->SrcW = Disp->Wb.WbSrcW;
+  Out->SrcH = Disp->Wb.WbSrcH;
+  Out->OutW = Disp->Wb.WbOutW;
+  Out->OutH = Disp->Wb.WbOutH;
   Out->Format = RKGPU_DISP_WB_FORMAT_ARGB888;
-  Out->Seq = Disp->WbSeq;
-  Out->TailDirty = Disp->WbTailDirty;
+  Out->Seq = Disp->Wb.WbSeq;
+  Out->TailDirty = Disp->Wb.WbTailDirty;
   RkgLockRelease(&Disp->Lock);
   *OutBytes = (ULONG)(sizeof(*Out) + In->Bytes);
   return RKG_DISP_WB_OK;
@@ -1108,9 +1108,9 @@ RkgEscDispWb (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes)
                           (In.Op == RKGPU_DISP_WB_OP_CALIBRATE) ? 1u : RkgWbLayerOn(Disp, Port), RkgVopMmuReady(),
                           (In.Op == RKGPU_DISP_WB_OP_CALIBRATE)
                               ? RKG_DISP_WB_POL_VENDOR
-                              : ((Disp->WbCalib == RKG_WB_STATE_VENDOR)
+                              : ((Disp->Wb.WbCalib == RKG_WB_STATE_VENDOR)
                                      ? RKG_DISP_WB_POL_VENDOR
-                                     : ((Disp->WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM
+                                     : ((Disp->Wb.WbCalib == RKG_WB_STATE_TRM) ? RKG_DISP_WB_POL_TRM
                                                                                : RKG_DISP_WB_POL_UNKNOWN)));
   if (Why != RKG_DISP_WB_OK) {
     Out->Reason = Why;
@@ -1128,7 +1128,7 @@ RkgEscDispWb (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes)
 
   if (In.Op == RKGPU_DISP_WB_OP_CALIBRATE) {
     Why = RkgWbCalibrate(Disp, Port, Out);
-    Out->Seq = Disp->WbSeq;
+    Out->Seq = Disp->Wb.WbSeq;
   } else {
     Why = RkgWbCapture(Disp, Port, Out);
   }

@@ -5,7 +5,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_background.h
   - mesa:src/panfrost/d3d12/d3d12_background.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_area.c
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_shader_cache.c
   - mesa:src/panfrost/d3d12/tests/d3d12_background_test.c
@@ -33,7 +33,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_background.h` | `d3d12_bgp_submit_result`、`d3d12_bgp_ops`、`d3d12_bgp_state` 与四项模块入口声明 |
 | mesa 的 `src/panfrost/d3d12/d3d12_background.c` | 初始化与销毁收尾、工作项两引用包装与回调、`d3d12_bgp_submit` 六分支与 `d3d12_bgp_set_mode` |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_area.c` | 在 `pipelines` 区将设备核心表第 `114` 项 `pfnSetBackgroundProcessingMode` 接到 `d3d12_bgp_set_mode` |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | `1006` 能力查询中报告 `BackgroundProcessingSupported = TRUE`（`_0062` 起） |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | `1006` 能力查询中报告 `BackgroundProcessingSupported = TRUE`（`_0062` 起） |
 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` | 设备建立末尾调用 `d3d12_bgp_init`，设备销毁先调 `d3d12_bgp_finish` 再调 `d3d12_shader_cache_finish` |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_cache.c` | 着色器缓存存入拆为调用线程准备与 `d3d12_bgp_submit` 排队提交及原子计数 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_background_test.c` | 本模块单元测试（表登记、模式参数校验、排队运行与取消、六类内联回退、并发与销毁收尾） |

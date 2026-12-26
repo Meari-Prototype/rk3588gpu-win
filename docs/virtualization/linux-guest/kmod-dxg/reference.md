@@ -34,13 +34,13 @@
 | 文件 | `PAN_WDDM` 的用法 |
 |---|---|
 | `pan_wddm_abi.h` | Windows 档在 `_WIN32` 下定义 `PAN_WDDM`；Linux 来宾档由构建加 `-DPAN_WDDM` |
-| `pan_kmod.h` | 顶部无条件包含 `pan_wddm_abi.h`，因此包含它的翻译单元在 Windows 档也能取得宏定义；分配句柄导入、`bo_export`、`bo_mmap`、`bo_munmap` 的条件用它；Linux 来宾档不包含 `xf86drm.h`，就地声明 `drmVersion`/`drmVersionPtr` |
-| `pan_kmod.c` | `pan_kmod_dev_create` 在 `PAN_WDDM` 下选 wddm 后端；`pan_kmod_bo_import` 在 `PAN_WDDM` 下回 `NULL`；`pan_kmod_bo_import_wddm` 只在 `PAN_WDDM` 下编 |
-| `pan_wddm_kmod.c`、`pan_wddm_kmod_submit.c`、`pan_wddm_fence.c` | 全文的条件用 `PAN_WDDM`；Windows 档包含 SDK 头，Linux 来宾档包含四个 ABI 头 |
+| `pan_kmod.h` | 顶部无条件包含 `pan_wddm_abi.h`，因此包含它的翻译单元在 Windows 档也能取得宏定义；`bo_export`、`bo_mmap`、`bo_munmap` 的条件用它（分配句柄导入的三个声明已移到 `pan_wddm_kmod.h`）；Linux 来宾档不包含 `xf86drm.h`，就地声明 `drmVersion`/`drmVersionPtr` |
+| `pan_kmod.c` | `pan_kmod_dev_create` 在 `PAN_WDDM` 下选 wddm 后端；`pan_kmod_bo_import` 在 `PAN_WDDM` 下回 `NULL`。`pan_kmod_bo_import_wddm` 在 `pan_wddm_bo.c`，来宾档同样编 |
+| `pan_wddm_kmod.c`、`pan_wddm_kmod_util.c`、`pan_wddm_kmod_submit.c`、`pan_wddm_fence.c` | 全文的条件用 `PAN_WDDM`；Windows 档包含 SDK 头，Linux 来宾档包含四个 ABI 头 |
 | `pan_wddm_kmod_priv.h`、`pan_wddm_xport.h`、`pan_wddm_kmod.h`、`pan_wddm_fence.h` | 头文件本身的条件用 `PAN_WDDM`；每个头在条件前包含 `pan_wddm_abi.h` |
 | `pan_wddm_xport.h` | 声明 `pan_wddm_xport_dxcore`（实现在另一张单），并用 `PAN_WDDM_DEFAULT_XPORT` 选缺省传输：Windows 档是 `pan_wddm_xport_kmt`，Linux 来宾档是 `pan_wddm_xport_dxcore` |
 
-Linux 来宾档不编回调传输（`pan_wddm_xport_d3dddi.c`）与 ETW。`pan_wddm_kmod_submit.c` 的运行时上下文句柄查询、`pan_wddm_fence.c` 的共享栅栏判定都不再引用回调传输的符号；`pan_wddm_fence.c` 的按 NT 句柄打开/导出共享栅栏直调 `D3DKMTOpenSyncObjectFromNtHandle2`/`D3DKMTShareObjects`，在来宾档换成返回 -1 并写一行原因。
+Linux 来宾档不编回调传输（`pan_wddm_xport_d3dddi.c`）与 ETW。`pan_wddm_kmod_submit.c` 的运行时上下文句柄查询、`pan_wddm_fence.c` 的共享栅栏判定与 `pan_wddm_kmod.c` 拆设备时摘登记，都按传输表的 `ctx_lookup`、`dev_destroyed` 槽与 `caps` 位判，两档共用同一段代码；dxcore 表不填这几项，不引用回调传输的符号；`pan_wddm_fence.c` 的按 NT 句柄打开/导出共享栅栏直调 `D3DKMTOpenSyncObjectFromNtHandle2`/`D3DKMTShareObjects`，在来宾档换成返回 -1 并写一行原因。
 
 `pan_kmod.c` 与 `pan_wddm_kmod.c` 的 assert 用了 `__LINE__`。这两个文件不用 `#line`，assert 编入的 `__LINE__` 是实际行号；文件中行号变化时，Windows 档编出的 `.text` 随之改变。
 

@@ -11,13 +11,13 @@ pwsh -NoProfile -File test\run-disp.ps1
 ```
 
 结果须为 `RESULT: PASS`、`SELFTEST-DISP: PASS`，`hosttest_disp`、`edid_test` 与 `hosttest_mpo` 都是 0 FAIL。
-脚本第 4 段编译并运行 `hosttest_mpo`，源文件是 `test/hosttest_mpo.c`、`driver/dispout_mpo_calc.c` 与共用的
+脚本第 4 段编译并运行 `hosttest_mpo`，源文件是骨架 `test/hosttest_mpo.c`、`test/disp/` 下按名序收的 5 份 `mpo_*.c`（共用头 `test/disp/hosttest_mpo.h`）、`driver/dispout_mpo_calc.c` 与共用的
 `driver/dispout_calc.c`（`/W4 /WX`，0 警告才算过）。
 
 本模块的用例是同一支可执行文件里的十组：`DSP-MPO-CHECK caps`、`DSP-MPO-CHECK check`、`DSP-MPO-CHECK ports`、`DSP-MPO-CHECK ddi count`、`DSP-MPO-CHECK layers`、
 `DSP-MPO-CHECK defaults`、`DSP-MPO-CHECK path map`、`DSP-MPO-YUV assign`、`DSP-MPO-YUV yuv check` 与 `DSP-MPO-CHECK layer window`，另有 `DSP-MPO-POOL pool` 属于图层池
 （`TestMpoCaps`、`TestMpoCheck`、`TestMpoSourcePort`、`TestMpoDdiCount`、`TestMpoLayers`、`TestMpoDefaults`、
-`TestMpoPathMap`、`TestMpoAssign`、`TestMpoYuvCheck`、`TestMpoLayerWindow`、`TestMpoPool`，`test/hosttest_mpo.c`）。
+`TestMpoPathMap`、`TestMpoAssign`、`TestMpoYuvCheck`、`TestMpoLayerWindow`、`TestMpoPool`；caps、defaults、pool 在 `test/disp/mpo_pool.c`，check、ports、assign、layer window 在 `test/disp/mpo_check.c`，ddi count、layers 在 `test/disp/mpo_flip.c`，path map、yuv check 在 `test/disp/mpo_win.c`）。
 
 ### 输入
 

@@ -2,14 +2,14 @@
 id: D9-RES-ALLOC
 title: 资源与分配
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoResource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9UserMem.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9UserMem_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoResource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9UserMem.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9UserMem_test.cpp
   - driver/rk3588gpu_wddm.h
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
@@ -49,7 +49,7 @@ D3D9 的资源建在 `D3D9Resource.cpp` 的 `D3D9CreateResource`。呈现用的�
 
 ## 视频格式资源
 
-NV12、P010、YUY2、AYUV 四种视频格式的资源（DXVA2 的解码目标、视频处理的输入与输出、离屏表面）不分流到上面两条路径，由 `D3D9VideoResource.cpp` 单独建：一次 `pfnAllocateCb` 建整份分配，按布局把每个平面导入一个 pipe 资源（平面别名）。布局只从 `VideoFormat.h` 的 `vfmtComputeLayout` 与 `vfmtPlaneExtent` 取，与 D3D11 一侧的视频格式资源（`VideoResource.cpp`）同一个函数，两侧同尺寸资源的行距、色度偏移、层距与分配大小逐值相同；D3D9 的格式值、资源标志与用途到入参的换算在纯逻辑头 `D3D9VideoState.h`。
+NV12、P010、YUY2、AYUV 四种视频格式的资源（DXVA2 的解码目标、视频处理的输入与输出、离屏表面）不分流到上面两条路径，由 `D3D9VideoResource.cpp` 单独建：一次 `pfnAllocateCb` 建整份分配，按布局把每个平面导入一个 pipe 资源（平面别名）。布局只从 `VideoFormatLayout.h` 的 `vfmtComputeLayout` 与 `VideoFormat.h` 的 `vfmtPlaneExtent` 取，与 D3D11 一侧的视频格式资源（`VideoResource.cpp`）同一个函数，两侧同尺寸资源的行距、色度偏移、层距与分配大小逐值相同；D3D9 的格式值、资源标志与用途到入参的换算在纯逻辑头 `D3D9VideoState.h`。
 
 | 项 | 规则 |
 |---|---|
@@ -155,12 +155,12 @@ NV12、P010、YUY2、AYUV 四种视频格式的资源（DXVA2 的解码目标、
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | 建毁与打开的 DDI、格式与绑定映射、自建分配调用、形态日志，视频格式资源的三处分流调用 |
-| `src/gallium/frontends/d3d10umd/D3D9VideoResource.cpp` | 视频格式资源的建、开、放（一次分配、平面别名、共享私有数据） |
-| `src/gallium/frontends/d3d10umd/D3D9VideoState.h`、`D3D9VideoState_test.cpp` | 视频格式资源的纯逻辑（用途、形态与子资源集合的核对、布局与平面换算、共享私有数据的核对）及其单测 |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc.h` | 自建分配判定、格式到 DXGI 的双向映射、两级私有数据字段构建与打开校验、建资源与打开共用的 CPU 映射判定（纯逻辑） |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp` | 上述判定的单测 |
-| `src/gallium/frontends/d3d10umd/D3D9UserMem.h`、`D3D9UserMem_test.cpp` | 用户内存资源的形态判定、子资源布局与地址换算（纯逻辑）及其单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | 建毁与打开的 DDI、格式与绑定映射、自建分配调用、形态日志，视频格式资源的三处分流调用 |
+| `src/gallium/frontends/d3d10umd/video/D3D9VideoResource.cpp` | 视频格式资源的建、开、放（一次分配、平面别名、共享私有数据） |
+| `src/gallium/frontends/d3d10umd/video/D3D9VideoState.h`、`D3D9VideoState_test.cpp` | 视频格式资源的纯逻辑（用途、形态与子资源集合的核对、布局与平面换算、共享私有数据的核对）及其单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h` | 自建分配判定、格式到 DXGI 的双向映射、两级私有数据字段构建与打开校验、建资源与打开共用的 CPU 映射判定（纯逻辑） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp` | 上述判定的单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9UserMem.h`、`D3D9UserMem_test.cpp` | 用户内存资源的形态判定、子资源布局与地址换算（纯逻辑）及其单测 |
 | `driver/rk3588gpu_wddm.h` | `RKG_SURF_PRIV`、`RKG_ALLOC_PRIV2` 契约（本模块只按它读写） |
 | `src/panfrost/lib/kmod/meson.build` | 单测注册（x64 主机档） |
 

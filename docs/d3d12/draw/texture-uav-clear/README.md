@@ -5,9 +5,11 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_clear.c
   - mesa:src/panfrost/d3d12/d3d12_uav_clear_rules.h
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_draw_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_meta.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
 ---
 # 纹理 UAV 清除
 

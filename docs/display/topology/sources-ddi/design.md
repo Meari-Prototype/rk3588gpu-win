@@ -52,7 +52,7 @@
 
 1. 不管 `Hdmi1Port` 都先调 `RkgDispPort1Preflight` 只读核对第二个口的上电前提；结果只影响第二个口。
 2. 向系统查询开机画面信息，失败也继续接管。
-3. 读 ESMART2 的 MST 与 VP2 的 `DSP_CTRL`，读 VP2 的四个时序寄存器，存进 `Disp->Timing`。
+3. 读 ESMART2 的 MST 与 VP2 的 `DSP_CTRL`，读 VP2 的四个时序寄存器，存进 `Disp->Post.Timing`。
 4. 取第一个口的只读快照，作为停止时写回的基准。
 5. 扫描地址不可用（0、大于等于 4 GiB、非页对齐）时不接管，记一行 `W`，`RkgDispCounts` 随后不报告源。
 6. 记 `FwScanPa` 与 `Src[0].ScanPa`，按 `DeskCluster` 决定是否把第一个口的桌面窗口换到 CLUSTER2。

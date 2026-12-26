@@ -63,7 +63,7 @@ setup 内核按 64 宽工作组计算软件顶点着色器的工作组数，但�
 
 间接绘制的三个工作组数与输出绘制参数放在命令缓冲内存里，每次循环复用。复用之前要等上一次的 rast 读完，因此循环开始前把这条命令流标成"计算写未同步"，链首的屏障会等全部 iter 槽 [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:4134；src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c:2059-2062]。
 
-派发次序在 `csf/panvk_vX_cmd_gs.c` 的 `cmd_tess_launch_chain` 与 `cmd_tess_launch_chain_indirect` 里 [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c:1865、:2031]；第 6 段由绘制入口在计算之后发 `RUN_IDVS` [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:3731-3739]。
+派发次序在 `csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_launch_chain` 与 `cmd_tess_launch_chain_indirect` 里；第 6 段由绘制入口在计算之后发 `RUN_IDVS` [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:3731-3739]。
 
 ## 细分接几何着色器
 
@@ -78,7 +78,7 @@ setup 内核按 64 宽工作组计算软件顶点着色器的工作组数，但�
 
 heap 只在细分链开头清一次。几何链的 setup 内核接着往下分；它分配失败时把这次绘制的网格与数量清零（`heap->bottom` 置溢出位），几何链不重清，否则会抹掉细分器刚写的索引与输出绘制参数 [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c:1523-1545；src/panfrost/libpan/tessellation.cl:224-227]。
 
-细分加多边形模式（`VK_POLYGON_MODE_LINE`、`VK_POLYGON_MODE_POINT`）、细分输出是三角形时，直接与间接绘制（含带计数与按流输出字节数的间接绘制）同样走细分接几何链：内部多边形模式几何着色器的键取域着色器，输入图元是细分器生成的三角形，画出的是线框或点。选路（`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_polygon_mode`，选路纯函数是 `panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_route`）不区分直接与间接。应用绑了输出三角形带的几何着色器时（有无细分相同），绑定换成它的多边形模式变体（见[几何着色器模拟的设计](geometry/design.md#应用几何着色器的多边形模式变体)）；应用几何着色器没有变体（写多条顶点流）、最后一个前置阶段带流输出与多视图渲染通道三种情形按填充画并限次写日志，日志写法相同。细分输出是点或线时填充模式本来不影响，与 `FILL` 同一路、不写日志。按填充画的情形是[光栅化补齐](../raster/README.md)（`VK-RAST`）的限制。
+细分加多边形模式（`VK_POLYGON_MODE_LINE`、`VK_POLYGON_MODE_POINT`）、细分输出是三角形时，直接与间接绘制（含带计数与按流输出字节数的间接绘制）同样走细分接几何链：内部多边形模式几何着色器的键取域着色器，输入图元是细分器生成的三角形，画出的是线框或点。选路（`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_polygon_mode`，选路纯函数是 `panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_route`）不区分直接与间接。应用绑了输出三角形带的几何着色器时（有无细分相同），绑定换成它的多边形模式变体（见[几何着色器模拟的设计](geometry/design.md#应用几何着色器的多边形模式变体)）；应用几何着色器没有变体（写多条顶点流）、最后一个前置阶段带流输出与多视图渲染通道三种情形按填充画并限次写日志，日志写法相同。细分输出是点或线时填充模式本来不影响，与 `FILL` 同一路、不写日志。按填充画的情形是[光栅化补齐](../raster/README.md)（`VK-RAST`）的限制。
 
 ## 共用一条顶点/分块命令流
 

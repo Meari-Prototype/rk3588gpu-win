@@ -4,7 +4,7 @@
 
 ## 命令列表表的一项
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_tcopy.c`，声明在同目录 `d3d12_cmd_tcopy.h`；足迹换算的纯函数在 `d3d12_tcopy_rules.h`。`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 10。入口没有返回值：参数不合法写一行原因、跳过（同一原因只写第一次），录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表的参考](../../commands/command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_recording_target`，它在回真之前结束开着的渲染通道。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_tcopy.c`，声明在同目录 `d3d12_cmd_tcopy.h`；足迹换算的纯函数在 `d3d12_tcopy_rules.h`。`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 10。入口没有返回值：参数不合法写一行原因、跳过（同一原因只写第一次），录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表的参考](../../commands/command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_recording_target`，它在回真之前结束开着的渲染通道。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|
@@ -132,11 +132,11 @@ API 的足迹没有片距，vkd3d-proton 的片步长是行距乘块行数 [参�
 
 | 接口 | 所在 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_recording_target` | `d3d12_cmd_list.c` | 按转换表核对录制态，交出设备与当前命令缓冲；回真之前结束开着的渲染通道 |
+| `d3d12_cmd_list_recording_target` | `d3d12_cmd_list_state.c` | 按转换表核对录制态，交出设备与当前命令缓冲；回真之前结束开着的渲染通道 |
 | `d3d12_resource_is_created`、`d3d12_resource_desc`、`d3d12_resource_backend_buffer`、`d3d12_resource_size` | `d3d12_resource.h` | 核对两端资源、取描述、后端缓冲与分配大小 |
 | `d3d12_texture_rules_block_geometry`、`d3d12_texture_rules_mip_levels`、`d3d12_texture_rules_layer_count`、`d3d12_format_plane_count` | `d3d12_texture_rules.h`、`d3d12_format.h` | 块几何、mip 级数、层数与平面数 |
 | `d3d12_layout_rules_subresource_split` | `d3d12_layout_rules.h` | 子资源下标拆成平面、mip 与层 |
-| 后端表 `cmd_copy_image_to_buffer`、`cmd_copy_buffer_to_image`、`cmd_copy_image` | `d3d12_device.h`"绘制"一节 | 一次交图像、缓冲（或两张图像）、区域个数与区域数组；区域按前端换算好的取值原样录 |
+| 后端表 `cmd_copy_image_to_buffer`、`cmd_copy_buffer_to_image`、`cmd_copy_image` | `d3d12_cmd_backend.h`"绘制"一节 | 一次交图像、缓冲（或两张图像）、区域个数与区域数组；区域按前端换算好的取值原样录 |
 
 ## 日志行
 

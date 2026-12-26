@@ -49,9 +49,9 @@
 
 ```
 cd mesa\build\d12-dxil-x64
-src\panfrost\d3d12\d3d12_dxbc_program_test.exe
-src\panfrost\d3d12\d3d12_dxbc_signature_test.exe
-src\panfrost\d3d12\d3d12_dxbc_container_test.exe
+src\panfrost\d3d12\tests\d3d12_dxbc_program_test.exe
+src\panfrost\d3d12\tests\d3d12_dxbc_signature_test.exe
+src\panfrost\d3d12\tests\d3d12_dxbc_container_test.exe
 ```
 
 随构建运行的整表（`meson test`，套件 `d3d12`）见[单测框架](../../testing/unit-harness/README.md)。`d3d12_dxbc_container_test` 链接翻译库（C++），在构建目录里随 `meson test` 运行，与 `D12-DXIL-NIR` 同一链接方式。

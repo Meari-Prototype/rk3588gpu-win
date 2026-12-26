@@ -6,7 +6,7 @@
 
 ## 离线校验规则
 
-`install-resident.ps1` 的核心判定函数均按纯函数组织，可结合 `-DryRun` 假包与 AST 提取做离线校验：
+`install-resident.ps1` 的核心判定函数均按纯函数组织，可结合 `-DryRun` 假包与 AST 提取做离线校验。下表各组在 `tools/test/cases/tools/` 下，由 `tools/test/test-tools.ps1` 按次序点源运行：旧显示设备的三组（停用判断、三种状态、调不调 `pnputil`）、恢复脚本的 `status` 与失败写回在 `05-install-display.ps1`，D3D 用户态驱动的注册值判定在 `07-package-inf.ps1`，其余各组在 `03-install.ps1`。
 
 | 组名 | 覆盖内容 |
 |---|---|

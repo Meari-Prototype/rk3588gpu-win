@@ -76,8 +76,10 @@
 | `GpuRtpm` | `REG_DWORD` | 0（不做整 GPU 域运行时断电，维持缺省 0；1 = 报 WDDM 电源组件，本板无 PEP 系统不下发 F1；2 = 驱动自管，空闲 200 ms 温断电，三片专项切片均已通过，需整域省电可手设 2）。其它取值按 0 并写一行 `W` | 设备启动（`RkgVidNodesSet` 读一次，回到 D0 不重读） | 重启 GPU 设备 | [运行时电源](../../power/runtime-pm/README.md) |
 | `HwCounters` | `REG_DWORD` | 0（关闭；仅 1 打开，其他值按 0 处理） | 设备启动 | 重启 GPU 设备 | [Mali 硬件性能计数器](../hw-counters/README.md) |
 | `PfPreRead` | `REG_DWORD` | 0（关闭；非 0 打开）。只供上板取证，性能测量时不打开 | 设备启动 | 重启 GPU 设备 | [页错误的处理设计 › 提交前快照](../../recovery/page-faults/design.md#11.%20提交前快照) |
-| `PfScan` | `REG_DWORD` | 0（关闭；非 0 打开）。只供上板取证 | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
-| `PfFirst` | `REG_DWORD` | 0（用内建的次数上限；非 0 时归属行、命令流转储、现场扫描与缺省的堆现场都取这个值，最大 1024） | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
+| `PfScan` | `REG_DWORD` | 0（关闭；非 0 按 1 打开）。诊断用，只供上板取证：打开后每次设备启动前 4 次页错误（`PfFirst` 可调）各写一组 `pfscan` 现场扫描行并做内存扫描；关时不扫描，只在每次设备启动前 4 次页错误写 `pfheap` 堆行 | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
+| `PfFirst` | `REG_DWORD` | 0（用内建的次数上限：归属行前 16 次，命令流转储、`pfscan` 与 `pfheap` 各前 4 次；非 0 时这四项都取这个值，最大 1024）。只供诊断调整次数上限 | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
+| `PfHeapAll` | `REG_DWORD` | 0（关闭；非 0 按 1 打开）。诊断用，只供上板取证：打开后页错误的堆行每个堆写到 64 块（关时 16 块；各行格式不变，超出时提示行里的 at most 上限随开关变）；命令流转储（`pfdump`）对每个解出的 Polygon List 另写其所在块头尾各 256 字节；带硬件队列且队列数不少于 6 的组（D3D12 与硬件调度下的 Vulkan）按 CS 3 顶点与分块、CS 4 片元认角色（关时仍 CS 0/1，不读 CS 4）；其余路径不变 | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
+| `PushTrace` | `REG_DWORD` | 0（关闭；非 0 按 1 打开）。诊断用，只供上板取证：打开后每个写进环的作业记一条推入记录（环满覆盖最旧），页错误时写出推入记录，`vm: unhandled page fault` 行尾加 GPU 时间戳（与 `tiler_oom_diag` 是同一个计数器）；缺省关时不记不写，只多一次调用 | 设备启动 | 重启 GPU 设备 | [页错误的接口与日志 › 诊断开关](../../recovery/page-faults/reference.md#2.5%20诊断开关) |
 | `KboInit` | `REG_DWORD` | 1（0 与 2 只供上板对照与实验；表外的值按 1） | 设备启动 | 重启 GPU 设备 | [内核缓冲与 tiler 堆的设计](../../memory/kernel-buffers/design.md)的"清零之后的缓存维护"一节 |
 | `FlushIdMode` | `REG_DWORD` | 0（提交时取刷新号；1 每个作业无条件刷新，保留作复现 Zink 页错误的手段；2 写环时取号，只供对照；表外的值按 0） | 设备启动 | 重启 GPU 设备 | [命令环的设计](../../scheduling/rings/design.md)的"缓存刷新号"一节 |
 | `JobFlushOp` | `REG_DWORD` | 0（1、2、3 只供上板实验，启动时写一行 W 级警告：1 与 2 使作业可能读到 GPU 缓存里的旧数据，3 使作业之间不失效只读缓存；表外的值按 0） | 设备启动 | 重启 GPU 设备 | [命令环的设计](../../scheduling/rings/design.md)的"缓存刷新号"一节 |

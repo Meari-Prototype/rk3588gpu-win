@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_tile_rules.h
   - mesa:src/panfrost/d3d12/d3d12_heap.c
   - mesa:src/panfrost/d3d12/d3d12_queue.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_sparse.h
+  - mesa:src/panfrost/d3d12/d3d12_sparse_backend.h
 ---
 # 块映射
 
@@ -40,6 +42,8 @@ mesa 的路径相对 `src/panfrost/d3d12/`。
 | `d3d12_heap.c`、`.h` | 反向计数，拆堆时调 `d3d12_tile_map_heap_destroy` |
 | `d3d12_queue.c` | 拆堆时借队列（`d3d12_queue_borrow_any`）、最后一个信号点的读写 |
 | `tests/d3d12_tile_map_test.c` | 本模块的单测（`D12-TILE-MAP (tile mappings)`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_sparse.h` | 内部接口的"稀疏"一节（子头，只经伞头 `panvk_d3d12.h` 包含） |
+| mesa 的 `src/panfrost/d3d12/d3d12_sparse_backend.h` | 设备后端表的 sparse 子表 `struct d3d12_sparse_backend`：本模块的 `sparse_bind` |
 
 ## 依赖
 

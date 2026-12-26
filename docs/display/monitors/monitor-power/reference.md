@@ -9,7 +9,7 @@
 | `RkgDispPortPowerOff(Disp, Port, &Why)` | 按步骤表关停一个口。端口 1：置 avmute、关链路、关图层、撤回 VP1、PHY1 复位、恢复 TX_ON。端口 0：核对、置 avmute、关链路、关叠加/光标/桌面窗口、VP2 进待机、PHY0 三个复位置位 | PASSIVE，调用方持 `Disp->Lock`；端口 0 关停之前调用方先在锁外 `RkgDispPort0RetryStop` | TRUE = 已关（或本来就关着）；FALSE = 端口 0 核对没过或 PHY 复位没写成（一笔没写，端口仍然出图） |
 | `RkgDispPortPowerOn(Disp, Port, &Why)` | 按步骤表恢复一个口。端口 1：核对、点亮（失败回落 1080p60）、绑图层、扫描地址（VP1 仍由本驱动点着时先走端口 1 关停的六步）。端口 0：核对、经 `RkgDispPort0TryModeLocked` 点亮（失败且非 1080p60 时回落 1080p60，不写回快照、不排 10 秒重写回）、扫描地址。步骤做完之后补做本次唤醒没有装过的 Gamma 表与 3D 表 | PASSIVE，调用方持 `Disp->Lock`；端口 0 上电（当前记着关）之前调用方先在锁外 `RkgDispPort0RetryStop` | TRUE = 已恢复（或本来就开着、或该口未连接/没有要恢复的输出；端口 0 返回 `DONE` 时置 `Port0LeftOff` = 1）；FALSE = 没恢复回来。两口点亮失败均按关输出收口，`Tgt[Port].Connected` = 0（端口 0 同时置 `Port0LeftOff` = 1），调用方放锁后报告断开 |
 | `RkgDispHdptxPhyPowerOff(Disp, Port)` | 本口 PHY 的三个复位置位，不看驱动是否放开过复位；端口 0 要 `FirstPortModeset` 非 0 | PASSIVE，调用方持 `Disp->Lock` | TRUE = 两笔已写 |
-| `RkgDispPortPowerRequest(Dev, Port, On, Source, Who)` | 显示器电源请求的共用入口：按门槛与待重试决定只记录还是做硬件动作，再调上面两个入口；第一个口关停与上电（当前记着关时）之前均在锁外先收 10 秒重写回线程，上电失败放锁后报告断开，唤醒真正点亮后补写光标并按需补唤醒第二个口；上电不再排 10 秒重写回。`Source` 是 `RKG_DISP_PWR_SRC_CHILD` 或 `RKG_DISP_PWR_SRC_TIMING`；`Who` 是这次请求的说明，作每一行结果日志的开头 | PASSIVE，调用方不持 `Disp->Lock`；入口自己拿 `Disp->PowerReqLock`，再拿 `Disp->Lock` | 无。结果在日志与 `PortPowerOff` 里 |
+| `RkgDispPortPowerRequest(Dev, Port, On, Source, Who)` | 显示器电源请求的共用入口：按门槛与待重试决定只记录还是做硬件动作，再调上面两个入口；第一个口关停与上电（当前记着关时）之前均在锁外先收 10 秒重写回线程，上电失败放锁后报告断开，唤醒真正点亮后补写光标并按需补唤醒第二个口；上电不再排 10 秒重写回。`Source` 是 `RKG_DISP_PWR_SRC_CHILD` 或 `RKG_DISP_PWR_SRC_TIMING`；`Who` 是这次请求的说明，作每一行结果日志的开头 | PASSIVE，调用方不持 `Disp->Lock`；入口自己拿 `Disp->Mon.PowerReqLock`，再拿 `Disp->Lock` | 无。结果在日志与 `PortPowerOff` 里 |
 | `RkgDispChildPower(Dev, ChildUid, State)` | 子设备电源请求：记 `Tgt[uid].PowerState`，再调共用入口（D0 为开，其余为关） | PASSIVE，不持锁 | 无 |
 
 - `Why` 可为 NULL。返回 FALSE 时 `*Why` 是失败那一步的静态英文串。
@@ -220,17 +220,17 @@
 
 | 字段 | 含义 |
 |---|---|
-| `RKG_DISP.PortPowerOff[2]` | 1 = 本口记着关。关停做完置 1，恢复时清 0；恢复接管重做本口之前置 1，失败时记回 1 |
-| `RKG_DISP.Port0LeftOff` | 原子字段（`volatile LONG`）。1 = 第一个口停在关输出态（上电全失败收口、上电核对判无输出可恢复，或写回前判定无模式可点亮）；翻页、中断、可见性与光标路径按未点亮处理，下一次 Commit 必重新点亮并清 0 |
-| `RKG_DISP.PortResumeRetry[2]` | 1 = `PortPowerOff` 的 1 是恢复接管重做本口失败后记回的，等下一次“开”的请求重做。唤醒步骤走过一遍之后清 0 |
-| `RKG_DISP.Ctm.Port[2].StoreCount` | 口没有像素时钟时只缓存、没有写硬件的 3D 表请求次数 |
-| `RKG_DISP.PowerFails[2]` | 本口关停或恢复失败的次数，结尾那一行写出 |
-| `RKG_DISP.PowerLastWhy[2]` | 上一次失败的原因串，用来判同一原因只写第一次 `W` |
-| `RKG_DISP.OffFlips[2]` | 关着时收到的翻页次数（只记地址、不写硬件） |
-| `RKG_DISP.OffReports[2]` | 关着时由另一个口的垂直同步代报完成的次数 |
-| `RKG_DISP.CursorSkipped` | 关着时跳过的光标寄存器写入次数 |
-| `RKG_DISP.PowerRequests[2]` | 经共用入口的电源请求次数，两个来源、关与开都算。时序提交没有提请求的路径不算 |
-| `RKG_DISP.PowerWant[2]`、`RKG_DISP.PowerWantSrc[2]` | 这个口最后一次电源请求的方向（1 = 开）与来源（`RKG_DISP_PWR_SRC_*`）。启动时方向为 1、来源为 `NONE` |
-| `RKG_DISP.PowerTimingActive[2]` | 这个目标上一次被收下的未移除路径的 `Active` 位，启动时为 1。只用来判 `Active` 有没有变化 |
-| `RKG_DISP.PowerReqLock` | 把一次电源请求从头到尾串起来的锁。锁序在 `Disp->Lock` 之前 |
+| `RKG_DISP.Mon.PortPowerOff[2]` | 1 = 本口记着关。关停做完置 1，恢复时清 0；恢复接管重做本口之前置 1，失败时记回 1 |
+| `RKG_DISP.Port0.Port0LeftOff` | 原子字段（`volatile LONG`），只由 `driver/dispout_port0.c` 的 `RkgDispPort0OutSet` 写。1 = 第一个口停在关输出态（上电全失败收口、上电核对判无输出可恢复，或写回前判定无模式可点亮）；翻页、中断、可见性与光标路径按未点亮处理，下一次 Commit 必重新点亮并清 0 |
+| `RKG_DISP.Mon.PortResumeRetry[2]` | 1 = `PortPowerOff` 的 1 是恢复接管重做本口失败后记回的，等下一次“开”的请求重做。唤醒步骤走过一遍之后清 0 |
+| `RKG_DISP.Color.Ctm.Port[2].StoreCount` | 口没有像素时钟时只缓存、没有写硬件的 3D 表请求次数 |
+| `RKG_DISP.Mon.PowerFails[2]` | 本口关停或恢复失败的次数，结尾那一行写出 |
+| `RKG_DISP.Mon.PowerLastWhy[2]` | 上一次失败的原因串，用来判同一原因只写第一次 `W` |
+| `RKG_DISP.Mon.OffFlips[2]` | 关着时收到的翻页次数（只记地址、不写硬件） |
+| `RKG_DISP.Mon.OffReports[2]` | 关着时由另一个口的垂直同步代报完成的次数 |
+| `RKG_DISP.Mon.CursorSkipped` | 关着时跳过的光标寄存器写入次数 |
+| `RKG_DISP.Mon.PowerRequests[2]` | 经共用入口的电源请求次数，两个来源、关与开都算。时序提交没有提请求的路径不算 |
+| `RKG_DISP.Mon.PowerWant[2]`、`RKG_DISP.Mon.PowerWantSrc[2]` | 这个口最后一次电源请求的方向（1 = 开）与来源（`RKG_DISP_PWR_SRC_*`）。启动时方向为 1、来源为 `NONE` |
+| `RKG_DISP.Mon.PowerTimingActive[2]` | 这个目标上一次被收下的未移除路径的 `Active` 位，启动时为 1。只用来判 `Active` 有没有变化 |
+| `RKG_DISP.Mon.PowerReqLock` | 把一次电源请求从头到尾串起来的锁。锁序在 `Disp->Lock` 之前 |
 | `RKG_DISP.Tgt[2].PowerState` | 子设备电源请求的最后取值（`DEVICE_POWER_STATE`）。时序提交来源不改它 |

@@ -39,7 +39,7 @@
 开发板实测的 Armbian 会话读到状态 B：`OVL_LAYER_SEL` = `0x75643120`、`OVL_PORT_SEL` = `0xE4E47531`。
 这份布局里每个 VP 占两个槽，VP2 占槽 4～5。槽 5 是 ESMART2，槽 6 是 CLUSTER3，槽 7 是 ESMART3 且归 VP3。
 按本模块的判据，第二个口的桌面 ESMART0 归 VP0（不是 VP1），第一个口的叠加窗口 ESMART3 归 VP3，两口都不可用
-（`TestMpoPool`，`test/hosttest_mpo.c`）。
+（`TestMpoPool`，`test/disp/mpo_pool.c`）。
 
 ## 混合器
 

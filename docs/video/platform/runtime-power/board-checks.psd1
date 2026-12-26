@@ -10,7 +10,7 @@
   Minutes = 2
   # 仅离屏运行 vdecprobe 与 gpudiag state，不出画面。
   Visible = 'none'
-  Paths   = @('driver/video_rtpm_calc.h', 'driver/video_rtpm.c')
+  Paths   = @('driver/video_rtpm_calc.h', 'driver/rtpm_common.h', 'driver/video_rtpm.c', 'driver/rtpm_hub.c')
   Slices  = @(
     # default-on：从缺省状态验证（不写开关、不重启 GPU 设备）。
     # 前提（Preflight）：GPU 设备正常，Parameters\VideoRtpm 为缺省（absent 或 2），Parameters\VideoEnable 为缺省（absent 或 1）。
@@ -184,7 +184,7 @@ Write-VidState 'after'
     # vdecprobe 用的节点的组件 to_f0 与 to_f1 都增加。节点下电时从第二个引擎起依次关（driver/video_rtpm.c 的节点下电），
     # 内核日志里核 1 的 power-off chain done 一行在核 0 的之前。
     # 探针自己的判据（Rg1Start 与 RgMcPairStart 的增量都非 0）报 FAIL 时，核 1 有没有启动分不清是驱动没把核 1
-    # 放进可用集合、还是两笔作业之间主引擎已经空闲（没有可分的排队作业）：driver/vdec.c 的 vidMcDispatchLog 在
+    # 放进可用集合、还是两笔作业之间主引擎已经空闲（没有可分的排队作业）：driver/vid_mcore.c 的 vidMcDispatchLog 在
     # 每个两引擎节点的前 8 次提交各写一行 `vdec: node <n> dispatch <k>: master engine ... second engine ... ->
     # node engine <0|1> (<原因档>; ...)`，两句话靠它的深度与可用性分（主机单测 VID-ENG-MCORE 的 "pick why"
     # 与 "board rga3 dual" 用例按同一档核对）。这一行是 INFO，不参与判定。

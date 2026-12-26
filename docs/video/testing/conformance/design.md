@@ -351,7 +351,7 @@ MPEG-1/2 与 MPEG-4 Part 2 的段没有第二遍核对可做：内置向量那�
 
 ## AV1 扫描的表面表与 CDF
 
-`-scan` 的 AV1 一支（`vdecprobe_conffile.h` 的 `VcfAv1ScanVisit`）每帧的次序与 `-dump` 的 `Vpda1DumpVisit` 相同：
+`-scan` 的 AV1 一支（`vdecprobe_confscan.h` 的 `VcfAv1ScanVisit`，经伞头 `vdecprobe_conffile.h` 包含）每帧的次序与 `-dump` 的 `Vpda1DumpVisit` 相同：
 
 1. `Vpda1CdfSource` 取 CDF 源（`primary_ref_frame` 为 7 或 primary ref 的表面无效时为空），`vcodec_av1_cdf_prepare` 组装本帧的 CDF 输入表。源要在第 4 步提交表面之前取。
 2. `vcodec_av1_build_ex` 出写表与私有表。

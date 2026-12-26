@@ -3,7 +3,7 @@ id: D12-SM6-SM61
 title: SM 6.1～6.4 其它
 paths:
   - mesa:src/panfrost/d3d12/d3d12_shader_dxil.c
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa:src/panfrost/vulkan/panvk_bary_route.h
   - mesa:src/panfrost/vulkan/panvk_nir_lower_fs_bary.c
@@ -28,7 +28,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxil.c` | `add_common_options` 的反规格化保留、8 位点积与 `DXIL_SPV_OPTION_BARYCENTRIC_KHR` 三个选项；系统值 23 的拒绝条件 |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1006 的 `BarycentricsSupported`（按架构、几何开关与着色器模型回答）与另外两个字段（清零得到） |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 1006 的 `BarycentricsSupported`（按架构、几何开关与着色器模型回答）与另外两个字段（清零得到） |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps_rules.h` | `BarycentricsSupported` 的纯函数判定 |
 | mesa 的 `src/panfrost/vulkan/panvk_bary_route.h`、`panvk_nir_lower_fs_bary.c` | 重心坐标的绘制选路与片元段降低（见 [Vulkan 几何模拟](../../../vulkan/gs-tess-so/README.md)） |
 | mesa 的 `src/panfrost/vulkan/panvk_vX_physical_device.c` | `VK_KHR_fragment_shader_barycentric`、`fragmentShaderBarycentric` 与 `triStripVertexOrderIndependentOfProvokingVertex` 的报告 |

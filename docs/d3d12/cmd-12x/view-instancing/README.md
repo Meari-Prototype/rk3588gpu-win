@@ -4,8 +4,10 @@ title: 视图实例化
 paths:
   - mesa:src/panfrost/d3d12/d3d12_vinst_rules.h
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_shader_dxil.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_pass.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_bundle.c
@@ -14,6 +16,9 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_device.c
   - mesa:src/panfrost/vulkan/panvk_device.h
   - mesa:src/panfrost/vulkan/panvk_viewport_array.c
@@ -43,22 +48,23 @@ mesa 的路径相对 `src/panfrost/d3d12/`，PanVK 一侧相对 `src/panfrost/vu
 | 文件 | 内容 |
 |---|---|
 | `d3d12_vinst_rules.h` | 纯函数（header-only，`static inline`）：计划、层掩码、两张表、变体份数与下标、有效层掩码 |
-| `d3d12_pipeline_gfx.c`、`.h` | 建管线状态收视图实例化：判定、按变体编译、存摘要、缓存排除 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_gfx.h` | 建管线状态收视图实例化：判定（`d3d12_pipeline_gfx_check.c`）、按变体编译、存摘要、缓存排除 |
 | `d3d12_shader_dxil.c`、`.h` | 翻译选项 `add_view_instancing_options`：号 1、号 2 与占位的元描述符 |
-| `d3d12_device.h` | 前端结构 `struct d3d12_gfx_view_instancing`、两个特化常量号、渲染参数的 `view_mask` |
+| `d3d12_draw_types.h`（`d3d12_device.h` 包含它） | 前端结构 `struct d3d12_gfx_view_instancing`、两个特化常量号、渲染参数的 `view_mask` |
 | `d3d12_cmd_draw.c`、`.h` | `pfnSetViewInstanceMask`、有效掩码与变体选择、层数核对 |
 | `d3d12_cmd_pass.c`、`.h` | 开通道的视图掩码（`d3d12_cmd_pass_open_for_binding_mask`） |
 | `d3d12_cmd_bundle.c`、`.h` | 掩码的命令包；重放开始时把调用方的掩码置 0 |
 | `d3d12_cmd_query.c` | 多视图通道里的连续查询槽 |
-| `d3d12_cmd_list.c` | Bundle 的允许清单 |
+| `d3d12_cmd_list_state.c` | Bundle 的允许清单 |
 | `panvk_d3d12_draw.c`、`panvk_d3d12_gfx_shader.c` | 开通道收视图掩码、图形编译收视图掩码与特化信息 |
-| `panvk_d3d12.h` | 启用特性的名单与读回结构 |
+| `panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_device.h`、`panvk_d3d12_api_shader.h`、`panvk_d3d12_api_draw.h`） | 启用特性的名单与读回结构 |
 | `panvk_d3d12_device.c` | 建内部逻辑设备时打开"按视图取视口号" |
 | `panvk_device.h` | 设备的"按视图取视口号"一位（`per_view_viewport_index`） |
 | `panvk_viewport_array.c`、`panvk_vX_shader.c` | 把设备的这一位作为 `per_view` 实参交给视口降低（说明在 `panvk_viewport_array.h`） |
 | `../compiler/pan_nir_lower_viewport_index.c` | PanVK 编译器的视口降低 `pan_nir_lower_viewport_index`：`per_view` 为真时走按视图的一段（Vulkan 驱动与 D3D12 驱动共用） |
 | `tests/d3d12_vinst_rules_test.c` | 规则头的单测（`D12-X12-VINST (rules)`） |
 | `../vulkan/tests/panvk_viewport_array_test.c` | 视口降低的单测，用例 13、14 是多视图里按视图取视口号（套件 `panfrost`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` | 设备后端表的 cmd 子表 `struct d3d12_cmd_backend`：本模块的 `cmd_begin_rendering`、`cmd_bind_gfx_shaders`、`cmd_draw_indirect`、`cmd_draw_indirect_state`、`cmd_set_gfx_state`、`cmd_set_stencil_reference` |
 
 ## 本目录的文件
 

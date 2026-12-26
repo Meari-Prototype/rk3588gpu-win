@@ -5,6 +5,7 @@ paths:
   - driver/video_rcb_calc.h
   - driver/vmmu.c
   - driver/video_calc.h
+  - driver/video_shad_calc.h
   - driver/video_hw.c
   - driver/video.h
 ---
@@ -36,8 +37,8 @@ paths:
 |---|---|
 | 窗口常量、固定表与纯函数（放置、替换值、按页写入影子） | `driver/video_rcb_calc.h`，静态内联 |
 | 建第 2 版影子时映射窗口、`RkgVidShadSramMapped` | `driver/vmmu.c` |
-| 两个清除函数的 0xFFE00000 上界 | `driver/video_calc.h` 的 `RkgVidShadClearSpan`、`RkgVidShadClearAll` |
-| 开关的读取 | `driver/video_hw.c` 的 `RkgVidLifeUp`（`vidSwitchReadOne` 的通用开关读取） |
+| 两个清除函数的 0xFFE00000 上界 | `driver/video_shad_calc.h`（经伞头 `driver/video_calc.h` 包含）的 `RkgVidShadClearSpan`、`RkgVidShadClearAll` |
+| 开关的读取 | `driver/video_hw.c` 的 `RkgVidSwitchesRead`（`vidSramRcbSwitchRead`，经 `vidSwitchReadOne` 的通用开关读取） |
 | 开关的结果与计数 | `driver/video.h` 的 `GPU_VIDEO`（`RcbOn`、`RcbMapFail`、`RcbSw*`） |
 
 ## 本目录的文件

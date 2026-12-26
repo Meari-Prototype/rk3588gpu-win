@@ -367,7 +367,7 @@ RkgDispVrrOnFlip (_Inout_ PRKG_DISP Disp, _In_ uint32_t Target, _In_ BOOLEAN NoT
   if (Disp == NULL || Disp->Vop2 == NULL || Target >= RKG_DISP_VRR_TARGETS || Disp->GpuDisplay == 0) {
     return;
   }
-  if (InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) {
     // 复位进行中两个口都在被重写，地址与总行数都不该动。
     return;
   }
@@ -391,7 +391,7 @@ RkgDispVrrOnFlip (_Inout_ PRKG_DISP Disp, _In_ uint32_t Target, _In_ BOOLEAN NoT
     // 这一笔没有写给这个口（没接管、没点亮或不在出帧）：它的总行数也没有跟着改。
     return;
   }
-  if (Target < RKG_DISP_PORT_COUNT && Disp->PortPowerOff[Target] != 0) {
+  if (Target < RKG_DISP_PORT_COUNT && Disp->Mon.PortPowerOff[Target] != 0) {
     // 显示器关停的口不写硬件：翻页那一侧对它的地址也只记不写，帧开始中断也不会来写回约定值。
     return;
   }
@@ -648,26 +648,26 @@ RkgDispVrrNoteAppliedTarget (_Inout_ PRKG_DISP Disp, _In_ uint32_t Target)
   }
   RkgLockAcquire(&Disp->Lock);
   if (Target == RKG_DISP_PORT0) {
-    Mode = Disp->Port0Applied;
-    Valid = Disp->Port0AppliedValid;
-    PhyTouched = Disp->Port0PhyTouched;
+    Mode = Disp->Port0.Port0Applied;
+    Valid = Disp->Port0.Port0AppliedValid;
+    PhyTouched = Disp->Port0.Port0PhyTouched;
   } else if (Target == RKG_DISP_VRR_INDEX_DP) {
-    Mode = Disp->DpApplied;
-    Valid = (Disp->DpAppliedValid != FALSE) ? 1u : 0u;
+    Mode = Disp->DpTgt.DpApplied;
+    Valid = (Disp->DpTgt.DpAppliedValid != FALSE) ? 1u : 0u;
   } else {
-    Mode = Disp->Port1Applied;
-    Valid = Disp->Port1AppliedValid;
+    Mode = Disp->Port1.Port1Applied;
+    Valid = Disp->Port1.Port1AppliedValid;
   }
   RkgLockRelease(&Disp->Lock);
 
   // 第一个口还在跑固件时序：按接管时读回的四个字记，读回不可用时才按模式算。
-  if (Target == RKG_DISP_PORT0 && PhyTouched == 0u && Disp->Timing.Valid != 0u) {
-    RkgDispVrrNoteTiming(Disp, Target, (uint32_t)Disp->Port0SnapClockKhz,
-                         Disp->Timing.HTotalHsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VTotalVsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VTotalVsEnd & RKG_DISP_VOP2_VP_VS_END_MASK,
-                         Disp->Timing.VactStEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VactStEnd & RKG_DISP_VOP2_VP_VS_END_MASK);
+  if (Target == RKG_DISP_PORT0 && PhyTouched == 0u && Disp->Post.Timing.Valid != 0u) {
+    RkgDispVrrNoteTiming(Disp, Target, (uint32_t)Disp->Port0.Port0SnapClockKhz,
+                         Disp->Post.Timing.HTotalHsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VTotalVsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VTotalVsEnd & RKG_DISP_VOP2_VP_VS_END_MASK,
+                         Disp->Post.Timing.VactStEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VactStEnd & RKG_DISP_VOP2_VP_VS_END_MASK);
     return;
   }
   if (Valid == 0u) {

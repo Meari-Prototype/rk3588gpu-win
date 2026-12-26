@@ -8,7 +8,7 @@
 
 | 规则 | 内容 | 依据 |
 |---|---|---|
-| 呈现旋转 | 屏幕方向的旋转由系统合成完成；内核驱动对带旋转标志的呈现返回不支持 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 呈现旋转 | 屏幕方向的旋转由系统合成完成；内核驱动对带旋转标志的呈现返回不支持 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 交帧回调的返回值 | 文档列 `S_OK`、`E_OUTOFMEMORY`、`E_INVALIDARG` | [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/dxgiddi/nc-dxgiddi-pfnddxgiddi_presentcb] |
 
 ## dwm 与应用
@@ -39,6 +39,6 @@
 | 事实 | 内容 | 依据 |
 |---|---|---|
 | 适配器只渲染 | 板上枚举到的适配器是 `WDDM render-only`，没有可翻的显示，见 [D3D 运行时 › 呈现与交换链的 DDI 规则](../../../external/d3d-runtime/present-ddi.md) | 开发板实测 |
-| Flip 类呈现不写 DMA | 内核驱动对 Flip 类呈现返回成功、不写命令，帧由 IDD 经用户态驱动读回取走 | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| Flip 类呈现不写 DMA | 内核驱动对 Flip 类呈现返回成功、不写命令，帧由 IDD 经用户态驱动读回取走 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 分配句柄的来源 | 交换链缓冲经 `pfnAllocateCb` 建分配，驱动拿得到 KMT 分配句柄；显存与导入的实现见 [kmod Windows 后端](../../../umd-common/kmod-win/device-memory/README.md) | `Resource.cpp` 的 `CreateSharedResource` |
 | 渲染上下文的句柄 | panfrost 把运行时建的上下文句柄留在提交组上，前端按 `pipe_context` 取 | `pan_context.c` 的 `panfrost_wddm_context_runtime_hcontext` |

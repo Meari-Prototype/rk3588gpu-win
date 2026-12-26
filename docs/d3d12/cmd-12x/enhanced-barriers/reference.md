@@ -14,7 +14,7 @@
 | `NumBarriers` | `UINT32` | 屏障项个数；为 0 时什么也不录，只写详细行 |
 | `pBarriers` | `const D3D12DDIARG_BARRIER_0094 *` | 屏障项数组；为 `NULL` 而个数非 0 时写一行原因、跳过整次调用 |
 
-参数不合法只跳过这一项或这一次调用，不进入出错态；后端缺失或 `cmd_barrier` 失败进入出错态，并经 `pfnSetCommandListErrorCb` 报一次。录制态的核对、结束开着的渲染通道与兑现待清零在 `d3d12_cmd_list_dispatch_target`（`d3d12_cmd_list.c`）；后端失败的回报在 `d3d12_cmd_list_backend_failed`。
+参数不合法只跳过这一项或这一次调用，不进入出错态；后端缺失或 `cmd_barrier` 失败进入出错态，并经 `pfnSetCommandListErrorCb` 报一次。录制态的核对、结束开着的渲染通道与兑现待清零在 `d3d12_cmd_list_dispatch_target`（`d3d12_cmd_list_state.c`）；后端失败的回报在 `d3d12_cmd_list_backend_failed`。
 
 每一项的结构是 `D3D12DDIARG_BARRIER_0094`：`Type` 加联合体，联合体的四个成员见下表 [SDK: um/d3d12umddi.h 的 D3D12DDIARG_BARRIER_0094 与 D3D12DDI_BARRIER_SUBRESOURCE_RANGE_0088]。
 

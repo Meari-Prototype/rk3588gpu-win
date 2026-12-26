@@ -6,7 +6,7 @@
 
 ## 离线校验规则
 
-以下校验项用 AST 取出脚本里的纯函数，不读注册表、不调用 `pnputil`；输入是开发板实测的 `pnputil /enum-drivers` 整段原文、同一组读数里的服务、设备、文件值，以及 `driver\rk3588gpu.inf` 的原文（删除节与映射）。
+以下校验项用 AST 取出脚本里的纯函数，不读注册表、不调用 `pnputil`；输入是开发板实测的 `pnputil /enum-drivers` 整段原文、同一组读数里的服务、设备、文件值，以及 `driver\rk3588gpu.inf` 的原文（删除节与映射）。校验项在 `tools/test/cases/tools/10-uninstall.ps1`，由 `tools/test/test-tools.ps1` 按次序点源运行；`pnputil /enum-drivers` 的整段原文存放在 `tools/test/samples/uninstall/pnputil-enum-drivers.txt`。
 
 | 项 | 输入 | 期望 |
 |---|---|---|

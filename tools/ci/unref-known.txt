@@ -3,7 +3,7 @@
 # 函数有了产品调用者或被删掉后，主机测试打 NOTE 提示删掉对应的行。
 # 首版（2026-12-17）按 main 795dddc5f 生成：DriverEntry 之外都是只被主机单测调用的函数（纯计算的另一入口、名字表、
 # 规范函数与给单测观测状态的取值函数），逐个复核后删掉或接进产品代码，再删对应的行。
-driver/ddi.c RkgDispPfnSwitchValue  # 只被主机单测调用（2 处）
+driver/ddi_disp.c RkgDispPfnSwitchValue  # 只被主机单测调用（2 处）
 driver/ddi.c DriverEntry  # 驱动入口：系统按映像入口调用
 driver/ddilevel.h RkgDdiLevelKnown  # 只被主机单测调用（3 处）
 driver/ddilevel.h RkgDdiLevelInterfaceVersion  # 只被主机单测调用（4 处）
@@ -94,12 +94,12 @@ driver/video_calc.h RkgVidPdMemOn  # 只被主机单测调用（4 处）
 driver/video_calc.h RkgVidGateOn  # 只被主机单测调用（4 处）
 driver/video_calc.h RkgVidRstHeld  # 只被主机单测调用（3 处）
 driver/video_calc.h RkgVidClks  # 只被主机单测调用（2 处）
-driver/video_calc.h RkgVidIrqOrderStep  # 只被主机单测调用（10 处）
-driver/video_calc.h RkgVidMcAbortInRange  # 只被主机单测调用（14 处）
-driver/video_calc.h RkgVidPfFence  # 只被主机单测调用（7 处）
-driver/video_calc.h RkgVidSubCopySize  # 只被主机单测调用（31 处）
-driver/video_calc.h RkgVidValidIovaCount  # 只被主机单测调用（17 处）
-driver/video_calc.h RkgVidNodeCount  # 只被主机单测调用（18 处）
+driver/video_life_calc.h RkgVidIrqOrderStep  # 只被主机单测调用（10 处）
+driver/video_rst_calc.h RkgVidMcAbortInRange  # 只被主机单测调用（14 处）
+driver/video_rst_calc.h RkgVidPfFence  # 只被主机单测调用（7 处）
+driver/video_valid_calc.h RkgVidSubCopySize  # 只被主机单测调用（31 处）
+driver/video_valid_calc.h RkgVidValidIovaCount  # 只被主机单测调用（17 处）
+driver/video_node_calc.h RkgVidNodeCount  # 只被主机单测调用（18 处）
 driver/video_mcore_calc.h RkgVidMcStFinal  # 只被主机单测调用（10 处）
 driver/video_mcore_calc.h RkgVidMcOrderInit  # 只被主机单测调用（4 处）
 driver/video_mcore_calc.h RkgVidMcOrderReg  # 只被主机单测调用（11 处）

@@ -5,6 +5,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_format_support.h
   - mesa:src/panfrost/d3d12/d3d12_format_support.c
   - mesa:src/panfrost/d3d12/d3d12_texture_area.c
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 格式表与格式能力
 
@@ -39,6 +40,7 @@ mesa 的路径相对 `src/panfrost/d3d12/`。
 | `d3d12_texture_area.c` | textures 区的按区填表：把两个格式入口从桩换成实现 |
 | `tests/d3d12_format_test.c` | 换算、资源格式、格式族与平面数的单测（`D12-TEX-FMT`） |
 | `tests/d3d12_format_support_test.c` | 两个格式入口与纯函数的单测（`D12-TEX-FMT (support)`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `format_features` |
 
 `d3d12_format.c` 的五个函数不分配内存、不写日志、不加锁。`d3d12_format_support.c` 的纯函数同样不访问设备；两个入口读设备对象的后端表与架构表，经 `format_features` 一项向 PanVK 查询，只写日志。
 

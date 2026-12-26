@@ -8,7 +8,7 @@ This guide describes the communication channels, merge policy, display safety ru
 
 - Internal mainline development may be ahead of the latest published release; the public repository is exported and updated on a release basis.
 - Please open a [GitHub Issue](https://github.com/Meari-Prototype/rk3588gpu-win/issues) first for bugs, compatibility problems, or feature requests. For general usage questions and technical discussion, use [GitHub Discussions](https://github.com/Meari-Prototype/rk3588gpu-win/discussions).
-- Do not open public issues for security vulnerabilities; report them privately by following [SECURITY.md](SECURITY.md).
+- Do not open public issues for security vulnerabilities; report them privately by following [SECURITY.en.md](SECURITY.en.md).
 - Pull requests may be rejected or closed rather than merged verbatim, with the maintainer instead integrating a version compatible with the internal mainline.
 - For hardware devices the maintainer does not own (such as other RK3588 boards, specific monitors, or built-in panels), related pull requests will remain open and will only be considered for merging into mainline after the maintainer obtains the device and completes end-to-end verification.
 - `Signed-off-by` (DCO) lines are not required in commit messages.
@@ -118,5 +118,5 @@ If you have a development board configured with OpenSSH and PowerShell 7, you ca
 
 - Original code and documentation in this project are released under the MIT License; see [LICENSE](LICENSE).
 - Include an `SPDX-License-Identifier` header in newly added source files.
-- If you incorporate or reference third-party code, lookup tables, or headers, preserve original copyright and license notices, verify license compatibility, and update [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and `LICENSES/`.
+- If you incorporate or reference third-party code, lookup tables, or headers, preserve original copyright and license notices, verify license compatibility, and update [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), its English version [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md), and `LICENSES/`.
 - `Signed-off-by` is not required.

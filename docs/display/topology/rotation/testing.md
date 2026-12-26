@@ -80,6 +80,8 @@ pwsh -NoProfile -File test\run-disp.ps1
 - `W ddi: Present #N rotate flags 0x80 …` 不出现；停设备的 `disp present counts` 里 `rotate 0`。
 - `W disp.vidpn: is supported: path … field … rejected` 不出现；`is supported` 的结束行带 `supported 1`、不带 `rejects:`。
 
+切片 `DSP-TOP-ROT:rotate-describe`（[board-checks.psd1](board-checks.psd1)，约 3 分钟）自动做第 2～4 步：在控制台会话里先用 `display-topo.ps1 -Mode save` 存下拓扑，`display-mode.ps1 -Rotate 90` → `-Query` → `-Rotate 0`，片末 `display-topo.ps1 -Mode restore` 恢复。判据：两次 `RESULT` 行 `failed=no`；转 90° 的内核日志有 `disp.vidpn: commit: source <n> … rot 2`，转回之后 `rot 1`（源号随主显示器，不写死）；转 90° 之后主表面的描述行（`alloc: describe #… (standard main)` 或 `(shared surface main)`）旋转 -1、刷新率不是 `0/0`，两步都没有旋转不是 -1 或刷新率为 0 的主表面描述行；`does not match target … rejected` 与 `update scaling/rotation support failed` 不出现；两步内核日志没有 `E` 行。描述行经 `driver/alloc.c` 的 `RkgDxgkDescribeAllocation`：旋转经 `RKG_CORE_HOOKS.DispRotation`，共享表面的刷新率经 `DispRefreshRate`。
+
 ## 验证记录
 
 | 日期 | 驱动包 | 结论 |

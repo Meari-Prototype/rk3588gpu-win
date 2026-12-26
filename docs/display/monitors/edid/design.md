@@ -119,7 +119,7 @@ I2CM 分初始化与事务两层，做法按厂商驱动的 `dw_hdmi_i2c_init`�
 3. 拿本口的 DDC 锁，再过时钟守卫：读 `CMU_STATUS`。读 EDID 只要求链路时钟（LINKQP）开着；SCDC 与 HDCP 探测要求三路全开。不满足就放锁、解映射、返回 `STATUS_DEVICE_POWERED_OFF`，不访问 `0xB0` 以上的任何偏移。守卫在锁里查：PHY 写锁相环、lane 或关断与控制器配置在动寄存器之前也拿这把锁（`RkgDispDdcLinkHold`），守卫放行之后到事务做完，本口链路时钟不会被关。
 4. HPD 低就放锁、返回 `STATUS_DEVICE_NOT_CONNECTED`。
 5. 放开 `OP_DONE` 与 `NACK` 两位中断（厂商驱动每次传输同样放开，结束不恢复）。
-6. 本口"已初始化"标记 `Disp->DdcI2cmReady[Port]` 为 0 时做初始化：软复位、写 `I2CM_SM_SCL_CONFIG0`（`0x0E0`）= `0x085F085F`、清 `FM_EN`、清完成与 NACK；过程中没有一笔被拒或失败才置 1，否则保持 0，下一次事务再做。端口 0 的 `0x0E0` 不在 hdmi0 的访问白名单里，不写，沿用固件留下的时序，第一次跳过时写一行原因。
+6. 本口"已初始化"标记 `Disp->Ddc.DdcI2cmReady[Port]` 为 0 时做初始化：软复位、写 `I2CM_SM_SCL_CONFIG0`（`0x0E0`）= `0x085F085F`、清 `FM_EN`、清完成与 NACK；过程中没有一笔被拒或失败才置 1，否则保持 0，下一次事务再做。端口 0 的 `0x0E0` 不在 hdmi0 的访问白名单里，不写，沿用固件留下的时序，第一次跳过时写一行原因。
 7. 软复位之后先读一笔本次事务从机上的只读寄存器并丢掉，等 1 ms 再清完成位（EDID 读 `0x50` 的 `0x00`、SCDC 读 `0x54` 的 `0x01`、HDCP 读 `0x3A` 的 `0x40`）。原因：软复位之后的第一笔在数据进 `RDDATA` 之前就报完成，读到上一次 DDC 读剩下的字节（开发板实测，见 [platform.md › SCL 时序与总线恢复](platform.md#SCL%20时序与总线恢复)）。参考没有这一笔。
 8. 逐字节传输：写从机与字节地址、触发、等完成（前 2 ms 每 50 µs 忙等一次，之后每次睡 1 ms 再读，满 20 ms 判超时，见 [platform.md › 时间约束](platform.md#时间约束)）。只有超时或 NACK 之后才软复位并重试，软复位之后同样丢弃一笔；NACK 之后另等 10 ms。每读一个字节前查一次 HPD；位按端口取，端口 0 是 `SYS_GRF` `+0x384` 的 bit16，第二个口是 bit24。
 9. 收尾：改过段指针时恢复原值，清操作位，放锁、解映射。
@@ -135,7 +135,7 @@ I2CM 分初始化与事务两层，做法按厂商驱动的 `dw_hdmi_i2c_init`�
 ### 并发与加锁
 
 - IRQL：PASSIVE（等 I2C、`KeDelayExecutionThread`）。
-- 持有的锁：本口的 `Disp->DdcLock[Port]`，一次事务从时钟守卫到收尾独占。PHY 写锁相环、lane 或关断（`dispout_hdptx.c`）与控制器配置（`RkgDispHdmiQpCtrlConfig`）在写寄存器期间也持这把锁，与事务串行：进行中的事务先做完，新事务等它们写完再查时钟守卫。
+- 持有的锁：本口的 `Disp->Ddc.DdcLock[Port]`，一次事务从时钟守卫到收尾独占。PHY 写锁相环、lane 或关断（`dispout_hdptx.c`）与控制器配置（`RkgDispHdmiQpCtrlConfig`）在写寄存器期间也持这把锁，与事务串行：进行中的事务先做完，新事务等它们写完再查时钟守卫。
 - 锁序：持 `Disp->Lock` 时可以拿 DDC 锁；持 DDC 锁时不许拿 `Disp->Lock`。
 
 ## DSP-MON-EDID-READ 读 EDID 与缓存
@@ -174,7 +174,7 @@ DDC 失败（超时、NACK、HPD 掉了、超过 2 s、端口 0 的偏移被白�
 - 第二个口的读 EDID 都由调用方持着 `Disp->Lock`：接上、启动与被忽略的 HPD 脉冲之后的重读经 `RkgDispPort1EdidRead`（口亮着直接读；口关着先让 PHY1 锁相，读完撤回），点亮序列（`RkgDispModeProgram`）在序列内读。持锁挡住提交在读到一半时关 PHY；代价是一次读（最多 2 s）期间提交等着。
 - 第一个口经 `RkgDispPort0EdidRead` 的两处（热插拔接上的处置、显示器上电之后的补读；上电那一路在调用方持有的 `Disp->Lock` 里读）全程持 `Disp->Lock`，锁序与第二个口相同；描述符查询与模式表重建的补读（`RkgDispPort0EdidReadOnce`）仍在 `Disp->Lock` 之外读。
 - 持 `Disp->Lock` 读时锁序仍是先 `Disp->Lock` 后 DDC 锁；写缓存再拿一次 `Disp->Lock` 是同一线程重入 KMUTEX，允许。
-- 从准备到收尾持本口的 `Disp->DdcLock[Port]`，写缓存在放掉它之后。
+- 从准备到收尾持本口的 `Disp->Ddc.DdcLock[Port]`，写缓存在放掉它之后。
 
 ## DSP-MON-EDID-SCDC 显示器的 SCDC
 
@@ -197,7 +197,7 @@ DDC 失败（超时、NACK、HPD 掉了、超过 2 s、端口 0 的偏移被白�
 ### 并发与加锁
 
 - IRQL：PASSIVE。
-- 传输全程持本口的 `Disp->DdcLock[Port]`；本函数不拿 `Disp->Lock`，点亮与换模式持着 `Disp->Lock` 调进来。
+- 传输全程持本口的 `Disp->Ddc.DdcLock[Port]`；本函数不拿 `Disp->Lock`，点亮与换模式持着 `Disp->Lock` 调进来。
 - 失败去重用的两个计数在 DDC 锁之外改，是不加锁的尽力计数：只影响日志去重与计数，不影响正确性。
 
 ## 设计选择
@@ -224,7 +224,7 @@ DDC 失败（超时、NACK、HPD 掉了、超过 2 s、端口 0 的偏移被白�
 | 缓存按 512 字节截断，截断后改小扩展块数 | 缓存的字节必须自洽，否则整份校验与系统都判它缺块 | 照读 8 块；截断后不改块 0 | `driver/dispout_edid.h` 的 `RkgDispEdidClampExtCount`（DDC 读缓存与目标 2 的接上处置共用） |
 | 读失败不动缓存 | 拔线时的重读很常见，清掉好数据会让桌面掉回通用监视器 | 失败时清零 | `driver/dispout_ddc.c` 的 `RkgDispDdcReadEdid` |
 | 每块独立校验与重读 | 一块坏只重读一块，不必整份重来 | 整份读完再校验 | `driver/dispout_ddc.c` 的 `RkgDispDdcReadBlock` |
-| 每口一把 DDC 锁，一次传输从时钟守卫到收尾独占；PHY 写锁相环、lane 或关断与控制器配置也持它 | 读 EDID 与读写显示器的 SCDC 用的是同一台 I2CM 主机，交错在一起写出的是错字节；两口互不相干 | 用 `Disp->Lock` 代替；一把全局 DDC 锁 | `driver/dispout.h` 的 `DdcLock` |
+| 每口一把 DDC 锁，一次传输从时钟守卫到收尾独占；PHY 写锁相环、lane 或关断与控制器配置也持它 | 读 EDID 与读写显示器的 SCDC 用的是同一台 I2CM 主机，交错在一起写出的是错字节；两口互不相干 | 用 `Disp->Lock` 代替；一把全局 DDC 锁 | `driver/dispout_state.h` 的 `DdcLock`（`RKG_DISP` 的 `Ddc` 子结构） |
 | 写缓存之前放掉 DDC 锁 | 锁序是持 `Disp->Lock` 时可以拿 DDC 锁、反过来不行 | 写缓存时两把锁一起持 | `driver/dispout_ddc.c` 的 `RkgDispDdcReadEdid` |
 | `0xF4` 的三段由纯函数合入读到的原值 | 这一笔还有 `FM_EN` 与 bit 31～20 的配置位，整字写会改掉不属于本次传输的位 | 按常量整字写 `0xF4` | `driver/dispout_calc.c` 的 `RkgDispCalcDdcIctrl0` |
 | 一次只写一个字节的写入口 | I2CM 一次读多个字节会在真正结束前就报完成位，EDK2 与 Linux 都一字节一次 | 做多字节写 | `driver/dispout_ddc.c` 的 `RkgDispDdcWriteByte` |

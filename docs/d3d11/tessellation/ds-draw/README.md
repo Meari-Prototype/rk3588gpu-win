@@ -5,13 +5,15 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_tess_chain.h
   - mesa:src/poly/cl/tessellator.h
   - mesa:src/gallium/auxiliary/tessellator/tessellator.hpp
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_hs.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_hs.c
   - mesa:src/gallium/auxiliary/tessellator/tessellator.cpp
   - mesa:src/gallium/frontends/d3d10umd/Rasterizer.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9StateConvert.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/poly/nir/poly_nir_lower_tess.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
   - mesa:src/poly/geometry.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
 ---

@@ -108,7 +108,7 @@ kmtsmoke-arm64.exe -UpdateVa
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:tools/kmtsmoke.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_kmt.c`、`mesa:src/gallium/frontends/d3d10umd/Tiled.cpp`、`mesa:src/gallium/frontends/d3d10umd/TileMapping.h` | — |
+| `code` | 源码 | `gpu-win:tools/kmtsmoke.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_kmt.c`、`mesa:src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp`、`mesa:src/gallium/frontends/d3d10umd/d3d11/TileMapping.h` | — |
 | `cb-path` | 切片 | `D11-OPT-TGVA:cb-path` | — |
 | `hwsch-mixed` | 切片 | `D11-OPT-TGVA:hwsch-mixed` | — |
 

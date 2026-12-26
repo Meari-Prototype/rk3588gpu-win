@@ -7,6 +7,7 @@ paths:
   - driver/device.c
   - driver/diaginfo.h
   - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/rk3588gpu.vcxproj
 ---
 # ETW 事件与诊断报告
@@ -43,13 +44,13 @@ paths:
 | `driver/etw.h` | 关键字、事件级别、事件入口原型、抢占结果码 |
 | `driver/device.c` | `RkgDxgkCollectDiagnosticInfo` 本体 |
 | `driver/diaginfo.h` | 两个字符串的拼装与数据块长度，纯函数，主机单测与内核编同一份 |
-| `driver/ddi.c` | `DxgkDdiCollectDiagnosticInfo` 的包装与初始化表挂点；`RkgDxgkControlEtwLogging` |
+| `driver/ddi.c`、`driver/ddi_misc.c` | `DxgkDdiCollectDiagnosticInfo` 的包装与初始化表挂点（`ddi.c`）；`RkgDxgkControlEtwLogging`（`ddi_misc.c`） |
 | `driver/rk3588gpu.vcxproj` | 关闭 WPP 跟踪；事件走 `driver/etw.c` |
 
 ## 依赖
 
 - 依赖内核的 ETW 导出（`EtwRegister`、`EtwWriteTransfer`）与 `TraceLoggingProvider.h` 生成的事件元数据。
-- 依赖各挂点所在模块：复位（`driver/reset.c`、`driver/ddi.c`）、MMU 故障（`driver/hw.c`）、固件（`driver/fw.c`）、抢占（`driver/submit.c`）、分页（`driver/paging.c`）、翻页（`driver/dispout_irq.c`）。
+- 依赖各挂点所在模块：复位（`driver/reset.c`、`driver/ddi_tdr.c`）、MMU 故障（`driver/hw.c`）、固件（`driver/fw.c`）、抢占（`driver/submit.c`）、分页（`driver/paging.c`）、翻页（`driver/dispout_irq.c`）。
 - 被 WPA、GPUView 与 `tracerpt` 消费；分配日志的会话由 WPR 的 GPU 档或临时 `logman` 会话采集。
 
 ## 本目录文件

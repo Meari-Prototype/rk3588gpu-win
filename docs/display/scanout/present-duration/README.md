@@ -10,7 +10,7 @@ paths:
   - driver/rk3588gpu_wddm.h
   - driver/rk3588gpu_uapi.h
   - tools/kmtprobe_abi.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
 ---
 # 呈现时长与 48 Hz 刷新
 
@@ -37,7 +37,7 @@ paths:
 |---|---|---|---|
 | 可达时长 | `DSP-SCAN-PDUR-CALC` | 可达帧长集合、两个最接近值、最近一项、`k` 的上限、`DURATION_MAX` 与 `D` 为 0 | `driver/dispout_vrr.h` 的 `RkgVrrCalcDuration`、`RkgVrrCalcPdurSource`、`RkgVrrCalcPdurReasonName`、`RKG_PDUR_*`；`driver/dispout_vrr_calc.c` |
 | 翻页带时长与查询码 | `DSP-SCAN-PDUR-KMD` | 本源判定、固定模式的进入与退出、Escape `0xC42` 的载荷与分发、结果行 | `driver/dispout_flip.c` 的三版入口；`driver/dispout_vrr.c` 的 `RkgDispVrrQueryDuration`、`RkgDispVrrFlipSync`；`driver/escape.c` 的 `RkgEscPresentDurationQuery`；`driver/rk3588gpu_wddm.h` 的码表；`driver/rk3588gpu_uapi.h` 的载荷 |
-| 三个用户态驱动的回答 | `DSP-SCAN-PDUR-UMD` | 三个入口的转发与失败处置、原因串、日志限频 | `mesa/src/panfrost/lib/kmod/pan_wddm_kmod.c` 的 `pan_wddm_present_duration_query`；`mesa/src/gallium/frontends/d3d10umd/DxgiFns.cpp` 的 `_CheckPresentDurationSupport`；`mesa/src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `PresentDurationAnswerFor`；`mesa/src/panfrost/d3d12/d3d12_dxgi.c`；`mesa/src/gallium/frontends/d3d10umd/D3D9Mpo.cpp` |
+| 三个用户态驱动的回答 | `DSP-SCAN-PDUR-UMD` | 三个入口的转发与失败处置、原因串、日志限频 | `mesa/src/panfrost/lib/kmod/pan_wddm_kmod.c` 的 `pan_wddm_present_duration_query`；`mesa/src/gallium/frontends/d3d10umd/DxgiFns.cpp` 的 `_CheckPresentDurationSupport`；`mesa/src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `PresentDurationAnswerFor`；`mesa/src/panfrost/d3d12/d3d12_dxgi.c`；`mesa/src/gallium/frontends/d3d10umd/d3d9/D3D9Mpo.cpp` |
 
 ## 代码位置
 
@@ -52,7 +52,7 @@ paths:
 | `driver/rk3588gpu_uapi.h` | `RKG_PRESENT_DURATION_QUERY` 与大小、偏移的编译期断言 |
 | `tools/kmtprobe_abi.h` | 工具侧的同源镜像 |
 | `mesa/src/panfrost/lib/kmod/` | `pan_wddm_present_duration_query` 与它的头 |
-| `mesa/src/gallium/frontends/d3d10umd/` | D3D11 的 `_CheckPresentDurationSupport`、D3D9 的入口与两者共用的判定 `UmdPolicy.h` |
+| `mesa/src/gallium/frontends/d3d10umd/` | D3D11 的 `_CheckPresentDurationSupport`（上游原有的 `DxgiFns.cpp`）、D3D9 的入口（`d3d9/D3D9Mpo.cpp`）与两者共用的判定 `common/UmdPolicy.h` |
 | `mesa/src/panfrost/d3d12/` | D3D12 的 `pfnCheckPresentDurationSupport` |
 
 ## 依赖

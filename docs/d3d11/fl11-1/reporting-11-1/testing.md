@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-测名 `d3d10umd_umd_policy`，源码 `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp`。覆盖：
+测名 `d3d10umd_umd_policy`，源码 `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp`。覆盖：
 
 - 开关取值：不设、`1`、`0`、空串、`true`、` 1`、`1 `、`11`、`1x`；与回退开关打开、D3D11.1 接口开关关闭的组合。
 - 类型 130 的值：最高档 0、1、2、3、4、7、8、9，`fl101` 为真与假两组。期望值依次是 `0x3`、`0x3`、`0x7`、`0xF`；12_x 与表外值是 `0xF`；`fl101` 为假时是 `0`。

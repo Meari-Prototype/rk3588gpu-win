@@ -6,7 +6,11 @@ paths:
   - driver/dispout_resume.c
   - driver/dispout_calc.c
   - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
+  - driver/host_tdr.h
   - driver/escape.c
   - driver/rk3588gpu_wddm.h
   - tools/gpudiag.ps1
@@ -51,9 +55,11 @@ WDDM 3.2 的 `DxgkDdiResetDisplayEngine` 与诊断类 Escape `0xE0D`：停两个
 |---|---|
 | `driver/ddi.c` | `RkgDispResetDisplayEngine`：DDI 实体、判空、`OutputFlags` 写 0、调本体；`DisplayEngineReset` 的读取与挂表；记录桩 `RkgNewDdiResetDisplayEngine` 保留给开关为 0 |
 | `driver/dispout_resume.c` | `RkgDispEngineReset`：按步骤表执行的复位本体；停口、停目标 2、IOMMU 的停与接、AXI 复位、读回比较、重新点亮、结论 |
+| `driver/host_tdr.h` | 宿主窄头：`RkgHostTdrActive`（实现在 `driver/core_state.c`），复位本体经它读超时恢复是否在进行，判 `TDR_ACTIVE` |
 | `driver/dispout_calc.c` | `RkgDispCalcEngineResetPlan`、`RkgDispCalcEngineResetName`、`RkgDispCalcEngineResetStepName`、`RkgDispCalcEngineResetKept`、恢复计划与写回的四个纯函数 |
-| `driver/dispout_calc.h` | 复位字、结论码、步骤码、读回项、输入与计划结构、原型 |
-| `driver/dispout.h` | `RKG_DISP_RST_RESULT`、`RKG_DISP_RST_SRC_*`、`ResetActive`/`ResetHold`/`ResetSeq`/`ResetRefused[]`/`ResetSave[]`/`ResetRelight`、原型 |
+| `driver/dispout_calc.h`、`driver/dispout_calc_decls.h` | 复位字、结论码、步骤码、读回项、输入与计划结构在 `dispout_calc.h`；原型在生成的 `dispout_calc_decls.h` |
+| `driver/dispout_mode_k.h` | `RKG_DISP_RST_RESULT`、`RKG_DISP_RST_SRC_*`、原型（"显示引擎复位"一节）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_state.h` | `RKG_DISP` 的 `Reset` 子结构：`ResetActive`/`ResetHold`/`ResetSeq`/`ResetRefused[]`/`ResetSave[]`/`ResetRelight`；只经 `driver/dispout.h` 包含 |
 | `driver/escape.c` | `RkgEscDispReset`：`0xE0D` 的开关核对、调本体、填出参 |
 | `driver/rk3588gpu_wddm.h` | 码表行、`rkgpu_esc_disp_reset_out` 与静态断言 |
 | `tools/gpudiag.ps1` | `disp-reset` 子命令 |

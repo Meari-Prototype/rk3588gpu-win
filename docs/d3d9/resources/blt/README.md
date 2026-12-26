@@ -2,11 +2,11 @@
 id: D9-RES-BLT
 title: 位块传输与填充
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9PipeLock_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9PipeLock_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
 ---
 # 位块传输与填充
 
@@ -102,10 +102,10 @@ D3D9 的位块传输入口在 `D3D9Resource.cpp`：`D3D9Blt`、`D3D9ColorFill`�
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | `D3D9Blt`、`D3D9CopyRectPipe` 及各分支、`D3D9VideoBlt`、`D3D9VideoColorFill`、`D3D9ColorFill`、`D3D9DepthFill`、`D3D9Clear`、`D3D9CaptureToSysMem`、`D3D9TexBlt`、`D3D9BufBlt`、`D3D9VolBlt`；主表面的拷贝路线 `D3D9CopyRouteFor`、`D3D9BlitBox`、`D3D9CreateLinearStaging`、`D3D9TextureSubdataViaBlit` |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc.h` | `alloc_cpu_invisible`、`copy_route`、`copy_refuse_name`（主表面拷贝路线的纯判定） |
-| `src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp`、`D3D9PipeLock_test.cpp` | 上述判定与 `pfnBlt` 接线的单测 |
-| `src/gallium/frontends/d3d10umd/D3D9State.cpp` | `D3D9GenerateMipSubLevels`（`util_gen_mipmap`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | `D3D9Blt`、`D3D9CopyRectPipe` 及各分支、`D3D9VideoBlt`、`D3D9VideoColorFill`、`D3D9ColorFill`、`D3D9DepthFill`、`D3D9Clear`、`D3D9CaptureToSysMem`、`D3D9TexBlt`、`D3D9BufBlt`、`D3D9VolBlt`；主表面的拷贝路线 `D3D9CopyRouteFor`、`D3D9BlitBox`、`D3D9CreateLinearStaging`、`D3D9TextureSubdataViaBlit` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h` | `alloc_cpu_invisible`、`copy_route`、`copy_refuse_name`（主表面拷贝路线的纯判定） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp`、`D3D9PipeLock_test.cpp` | 上述判定与 `pfnBlt` 接线的单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp` | `D3D9GenerateMipSubLevels`（`util_gen_mipmap`） |
 
 ## 依赖
 

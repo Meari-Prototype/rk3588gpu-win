@@ -2,16 +2,20 @@
 id: D11-OPT-TGVA
 title: 平铺资源的 GPU 地址更新
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/TileLayout.h
+  - mesa:src/gallium/frontends/d3d10umd/common/TileLayout.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_abi_alloc.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c
-  - mesa:src/gallium/frontends/d3d10umd/TileMapping.h
-  - mesa:src/gallium/frontends/d3d10umd/Tiled.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/TileMapping.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.h
 ---
 # 平铺资源的 GPU 地址更新
 

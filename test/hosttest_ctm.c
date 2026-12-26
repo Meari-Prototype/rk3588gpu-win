@@ -20,7 +20,7 @@
 #include "dispout_ctm.h"
 #include "dispout_calc.h"   // RkgDispCalcGammaPack、RkgDispCalcGammaRampIsIdentity、RkgDispCalcSnapMerge
 
-// ---- 检查与分节小计（骨架同 hosttest_mpo.c） -------------------------------------------------------------------------
+// ---- 检查与分节小计（同 hosttest_mpo.c 的骨架；本程序只有这一份源文件，Check、Section 仍是 static） ------------------
 static int         gFail;
 static int         gSecPass;
 static int         gSecFail;

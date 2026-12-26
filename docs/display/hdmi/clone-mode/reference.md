@@ -13,8 +13,8 @@
 | `RKG_DISP.Src[i].PrimaryTgt` | 源 `i` 的主路径目标：`ImportanceOrdinal` 最小的路径，相同时目标号小；`RKG_DISP_FEED_NONE` = 没有路径。`DescribeAllocation` 的刷新率按它的生效模式报 |
 | `RKG_DISP.Src[i].Port1Scaling` | 源 `i` 接到目标 1 的路径实际执行的缩放：1～4；0 = 没有目标 1 的路径或那条路径没 pin 目标模式。第二个口补绑窗口时按它算几何 |
 | `RKG_DISP.Src[i].Port0Scaling` | 源 `i` 接到目标 0 的路径实际执行的缩放：1～4；0 = 没有目标 0 的路径或那条路径没 pin 目标模式。第一个口唤醒重做六步时按它重算窗口几何 |
-| `RKG_DISP.Port0Geom`、`Port0GeomValid` | 第一个口上一次写成功的窗口几何（源宽高、源行距、本口有效区与缩放计划）。提交时生效时序不变而窗口几何变了，按它判要不要只做第 6 步；按快照写回时清 `Port0GeomValid` |
-| `RKG_DISP.Port1Geom`、`Port1GeomValid` | 第二个口上一次绑定成功的窗口几何（源宽高、源行距、本口有效区与缩放计划）。生效时序不变而几何变了时，`RkgDispPort1Bind` 按它判断要重新绑定 |
+| `RKG_DISP.Port0.Port0Geom`、`Port0GeomValid` | 第一个口上一次写成功的窗口几何（源宽高、源行距、本口有效区与缩放计划）。提交时生效时序不变而窗口几何变了，按它判要不要只做第 6 步；按快照写回时清 `Port0GeomValid` |
+| `RKG_DISP.Port1.Port1Geom`、`Port1GeomValid` | 第二个口上一次绑定成功的窗口几何（源宽高、源行距、本口有效区与缩放计划）。生效时序不变而几何变了时，`RkgDispPort1Bind` 按它判断要重新绑定 |
 
 `TargetMask`、`Feed`、`PrimaryTgt` 由 Commit 写、DPC/ISR/翻页读，都是单个对齐的 `ULONG`。
 

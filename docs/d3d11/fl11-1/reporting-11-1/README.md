@@ -2,16 +2,17 @@
 id: D11-F111-REP
 title: 11_1 上报
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/FormatCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/UavFormatCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/UavBindPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/FlLimitCheck.h
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/FormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavBindPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/FlLimitCheck.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
 ---
 # 11_1 上报
 
@@ -34,13 +35,13 @@ paths:
 
 | 项 | 位置 |
 |---|---|
-| 类型 130 的值 | `src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `PipelineSupportCaps` |
+| 类型 130 的值 | `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `PipelineSupportCaps` |
 | 等级取出与日志名 | 同文件的 `Extract3DPipelineLevel`、`Fl3DPipelineLevelName` |
 | 能力应答与预核说明行 | `src/gallium/frontends/d3d10umd/Adapter.cpp` 的 `GetCaps` |
-| 开关读取与开关行 | `src/gallium/frontends/d3d10umd/X3Smoke.cpp` 的 `d3d10umd_fl11_enabled` |
+| 开关读取与开关行 | `src/gallium/frontends/d3d10umd/common/X3Smoke.cpp` 的 `d3d10umd_fl11_enabled` |
 | 等级存设备、接口行与等级行 | `src/gallium/frontends/d3d10umd/Device.cpp` 的 `CreateDevice` |
 | 按等级分档的使用点 | `FormatCaps.h`、`UavFormatCaps.h`、`UavBindPolicy.h`、`FlLimitCheck.h`、`Uav.cpp` |
-| 单元测试 | `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp`（测名 `d3d10umd_umd_policy`） |
+| 单元测试 | `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp`（测名 `d3d10umd_umd_policy`） |
 
 以上路径相对 mesa 源码根目录。
 

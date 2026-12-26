@@ -5,10 +5,11 @@ paths:
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdAdapter.h
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdAdapter.h
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
 ---
 # 设备创建与功能等级
 
@@ -94,7 +95,7 @@ paths:
 | 编不编 panfrost | `targets/d3d10umd/meson.build` |
 | 单元测试 | `UmdPolicy_test.cpp`（测名为 `d3d10umd_umd_policy`） |
 
-以上 `d3d10umd/` 指 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/`，`targets/d3d10umd/` 指 `mesa/src/mesa-26.0.8/src/gallium/targets/d3d10umd/`。
+以上不带目录的文件都在 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` 下：`UmdPolicy.h`、`X3Smoke.cpp`、`UmdPolicy_test.cpp` 在其中的 `common/`，其余在目录本身；`targets/d3d10umd/` 指 `mesa/src/mesa-26.0.8/src/gallium/targets/d3d10umd/`。
 
 ## 依赖与被依赖
 

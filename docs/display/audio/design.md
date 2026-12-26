@@ -52,7 +52,7 @@ Windows 没有 SoC 显示驱动与音频驱动之间的标准接口。
 - 回调对象名：`\Callback\RkHdmiAudio`。
 - 双方都以 `Create` = TRUE、`AllowMultipleCallbacks` = TRUE 调用 `ExCreateCallback`，再调用 `ExRegisterCallback` [SDK: km/wdm.h:27773-27815]。因此两个驱动的加载先后不影响接口。
 - 一次通知调用 `ExNotifyCallback`：`Argument1` 指向下面的消息，`Argument2` 为 NULL。每个登记的回调都收到每条消息，按 `Type` 取舍。
-- IRQL：仅在 PASSIVE 调用。GPU 内核驱动在通知时不持有 `Disp->Lock` 与 `Disp->DdcLock[]`。回调函数复制消息后立即返回，不在回调中等待。
+- IRQL：仅在 PASSIVE 调用。GPU 内核驱动在通知时不持有 `Disp->Lock` 与 `Disp->Ddc.DdcLock[]`。回调函数复制消息后立即返回，不在回调中等待。
 - 兼容：先比 `Size` 与 `Version`；无法识别的 `Type` 忽略；以后的版本仅在末尾追加字段。
 
 ### 消息
@@ -72,7 +72,7 @@ Windows 没有 SoC 显示驱动与音频驱动之间的标准接口。
 - 查询消息：音频驱动启动时发出，填好 `Port`。GPU 内核驱动的回调在同一缓冲区内填入状态字段，并把 `Type` 改为 1 后返回。返回后 `Type` 仍为 2，表示 GPU 内核驱动不在，音频驱动按基本播放的行为工作。
 - ELD 的字节布局与 Linux 的 `drm_edid_to_eld` 相同：显示器名、CTA 版本、厂商与产品码、至多 15 个短音频描述符、扬声器分配、连接类型 [参考: ext-src/linux-hdmi-audio/drivers/gpu/drm/drm_edid.c:5704-5776][参考: ext-src/linux-hdmi-audio/include/drm/drm_eld.h:14-67]。连接类型由驱动按口给出：两个 HDMI 口写 HDMI（0），目标 2（DP0）写 DP（1），见 [ELD 与插拔通知 › 连接类型](eld/README.md#连接类型)。
 - 容器 ID 取系统为该显示器生成的值，GPU 内核驱动在 `DxgkDdiGetChildContainerId` 中已经取得（见[显示器容器 ID](../monitors/container-id/README.md)），并在显示上下文里按口记下（`driver/dispout_child.c`），供消息与查询应答使用；没有取得时全 0。
-- 实现在 `driver/dispout_audio.h`（消息与状态的布局、`Size` 与 `Version` 的检查、状态构造与查询应答的纯函数）与 `driver/dispout_audio.c`（回调对象的按需建立、登记与注销、状态快照与工作项通知、查询应答）。状态在显示锁内造好并存进本模块，通知由系统工作项发出，因此发出时既不持 `Disp->Lock`，也不持 `Disp->DdcLock[]`；回调里只复制快照并立即返回。
+- 实现在 `driver/dispout_audio.h`（消息与状态的布局、`Size` 与 `Version` 的检查、状态构造与查询应答的纯函数）与 `driver/dispout_audio.c`（回调对象的按需建立、登记与注销、状态快照与工作项通知、查询应答）。状态在显示锁内造好并存进本模块，通知由系统工作项发出，因此发出时既不持 `Disp->Lock`，也不持 `Disp->Ddc.DdcLock[]`；回调里只复制快照并立即返回。
 
 ### 端口的对应
 

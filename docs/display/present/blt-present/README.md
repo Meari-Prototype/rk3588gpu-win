@@ -6,7 +6,12 @@ paths:
   - driver/dispout_pblt.c
   - driver/dispout_calc.c
   - driver/dispout.h
-  - driver/ddi.c
+  - driver/dispout_scan_k.h
+  - driver/dispout_state.h
+  - driver/host_gdi.h
+  - driver/ddi_disp.c
+  - driver/ddi_submit.c
+  - driver/hwq_exec.c
   - driver/alloc.c
   - driver/rk3588gpu_uapi.h
   - driver/rk3588gpu_wddm.h
@@ -32,9 +37,9 @@ paths:
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
 | 呈现校验与记录 | `DSP-PRES-BLT-REC` | 探测分配布局，核对标志、格式、段与矩形，把子矩形写进 DMA 私有数据，写 16 字节 DMA 标记并前移 `pDmaBuffer` | `driver/dispout_blt.c` 的 `RkgDispBltPresent`、`RkgDispBltProbe`、`RkgDispBltProbeLayout`、`RkgDispBltSurfaceOk`、`RkgDispBltRectsOverlap`、`RkgDispBltRectsStretch` |
-| 空上下文执行与地址换算 | `DSP-PRES-BLT-EXEC` | 空上下文提交时按记录用 CPU 拷贝或填充；按 GPU VA 走分页进程的页表取物理页，经 MDL 系统映射；输出执行日志与抽样 | `driver/dispout_blt.c` 的 `RkgDispBltExecute`、`RkgDispBltVirtToPa`、`RkgDispBltMapSys`、`RkgDispBltQueryMapped`、`RkgDispBltSampleRect`；`driver/ddi.c` 的 `RkgSubmitNull` |
+| 空上下文执行与地址换算 | `DSP-PRES-BLT-EXEC` | 空上下文提交时按记录用 CPU 拷贝或填充；按 GPU VA 走分页进程的页表取物理页，经 MDL 系统映射；输出执行日志与抽样 | `driver/dispout_blt.c` 的 `RkgDispBltExecute`、`RkgDispBltVirtToPa`、`RkgDispBltMapSys`、`RkgDispBltQueryMapped`、`RkgDispBltSampleRect`；`driver/ddi_submit.c` 的 `RkgSubmitNull` |
 | 登记与命令编码 | `DSP-PRES-BLT-REG` | 核 Escape 登记、按源与目的格式选模板、派生 10 位转换模板地址、编指令区（开头一条 `REQ_RESOURCE`，每个子矩形四条指令）与参数块、提供原因串 | `driver/dispout_calc.c` 的 `RkgDispCalcPBltRegCheck`、`RkgDispCalcPBltSwap`、`RkgDispCalcPBltConvVa`、`RkgDispCalcPBltConvReady`、`RkgDispCalcPBltParams`、`RkgDispCalcPBltLayout`、`RkgDispCalcPBltCall`、`RkgDispCalcPBltStream`、`RkgDispCalcPBltReasonName` |
-| 每帧 GPU 拷贝 | `DSP-PRES-BLT-GPU` | 普通上下文登记过模板时，取分配记录、核矩形、写 DMA 指令与 `RKG_SUB_PRIV`；没登记时拒绝并记诊断 | `driver/dispout_pblt.c` 的 `RkgDispPBltPresent`、`RkgDispPBltWhyName`；`driver/ddi.c` 的 `RkgDxgkPresentStub`、`RkgPbltRegCopy`、`RkgSubmitUser` |
+| 每帧 GPU 拷贝 | `DSP-PRES-BLT-GPU` | 普通上下文登记过模板时，取分配记录、核矩形、写 DMA 指令与 `RKG_SUB_PRIV`；没登记时拒绝并记诊断 | `driver/dispout_pblt.c` 的 `RkgDispPBltPresent`、`RkgDispPBltWhyName`；`driver/ddi_disp.c` 的 `RkgDxgkPresentStub`、`RkgPbltRegCopy`；`driver/ddi_submit.c` 的 `RkgSubmitUser` |
 
 ## 边界
 
@@ -51,8 +56,10 @@ paths:
 | `driver/dispout_blt.c` | Present 校验与记录、布局探测、段号对照日志、空上下文执行、页表走表、MDL 系统映射、映射查询、执行抽样 |
 | `driver/dispout_pblt.c` | 普通上下文的 GPU 拷贝路线、每帧参数块与指令落字节、本路线的原因格与计数 |
 | `driver/dispout_calc.c` | 矩形核对、行拷贝、颜色填充；呈现 GPU 拷贝的登记核对、模板选择、转换模板地址派生、参数块、布局、命令行、整段命令流与原因串 |
-| `driver/dispout.h` | `RKG_DISP_BLT_*` 记录与探测结构、`RKG_DISP_PBLT_*` 原因码与帧结构、`RKG_DISP` 的呈现与 GPU 拷贝计数 |
-| `driver/ddi.c` | `RkgDxgkPresentStub` 的 Blt/ColorFill 分派、`RkgSubmitNull` 的执行点、`RkgSubmitUser` 的提交校验、普通上下文诊断行与停设备计数 |
+| `driver/dispout_scan_k.h`、`driver/dispout_state.h` | `RKG_DISP_BLT_*` 记录与探测结构、`RKG_DISP_PBLT_DONE` 等帧结构（`dispout_scan_k.h`）；`RKG_DISP_PBLT_I_*` 原因码、`RKG_DISP` 的呈现与 GPU 拷贝计数（`dispout_state.h`）；两个头都只经 `driver/dispout.h` 包含 |
+| `driver/host_gdi.h` | 宿主窄头：`RkgGpuGdiRecRegister`（登记写好的记录，转调 `RkgHwqGdiRecRegister`）、`RkgGpuCsParamRegs`（队列的 CS 参数寄存器号）与 `RKG_GPU_CS_PARAM_REGS` 的声明，实现在 `driver/hwq.c`；`dispout_blt.c`、`dispout_pblt.c` 经它取，不包含 `hwq.h`、`jobseq.h` |
+| `driver/ddi.c`、`driver/ddi_disp.c`、`driver/ddi_submit.c` | `RkgDxgkPresentStub` 的 Blt/ColorFill 分派与普通上下文诊断行（`ddi_disp.c`）；`RkgSubmitNull` 的执行点与 `RkgSubmitUser` 的提交校验（`ddi_submit.c`）；停设备计数（`ddi.c`） |
+| `driver/hwq_exec.c` | GDI 执行端 `RkgHwqExecGdiRecord`（`RkgSubmitNull` 与硬件调度的 GDI 队列都调它）：记录判定、认领、执行与原因行 |
 | `driver/alloc.c` | `RkgAllocQueryOpen` 按打开句柄取分配记录 |
 | `driver/rk3588gpu_uapi.h`、`driver/rk3588gpu_wddm.h` | 登记载荷 `RKG_PRESENT_BLT_REG`、参数块 `RKG_PRESENT_BLT_PARAMS`、提交私有数据与 `RKG_SUB_F_PRESENT_BLT` |
 | `test/hosttest_core.c` | DSP-PRES-BLT 矩形、行拷贝与填充；DSP-PRES-BLT 登记、模板、参数块、命令行与整段命令流 |

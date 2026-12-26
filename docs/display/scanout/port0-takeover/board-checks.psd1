@@ -31,7 +31,7 @@
   Minutes = 5
   Visible = 'static'
   Screen  = 'The desktops on both displays; the mode switch, the GPU device restart and the switch back each blank them once and bring them back; no test pattern is drawn.'
-  Paths   = @('driver/dispout_core.c', 'driver/dispout_vidpn.c', 'driver/dispout_vop2.c')
+  Paths   = @('driver/dispout_core.c', 'driver/dispout_vidpn.c', 'driver/dispout_vop2.c', 'driver/dispout_port0.c')
   Needs   = @(
     @{ Fact = 'display.paths'; Min = 1; Text = 'the first HDMI port shows the desktop (the premises below check that its monitor offers a mode larger than the firmware framebuffer)' }
     @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (display configuration is set there)' }

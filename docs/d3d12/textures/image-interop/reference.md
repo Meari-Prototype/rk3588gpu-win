@@ -4,7 +4,7 @@
 
 ## 后端表的五项
 
-函数指针在 `struct d3d12_device_backend`（mesa 的 `src/panfrost/d3d12/d3d12_device.h`），实现在 `src/panfrost/d3d12/d3d12_texture_panvk.c`，由 `d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。签名与 PanVK 一侧的五个入口对应：图像的句柄类型不同，按 `void *` 传递（PanVK 的 `VkImage`），前端只存与传，不解引用；格式能力一项的格式按 `uint32_t` 传 `enum pipe_format` 的数值，本结构不引格式表。
+函数指针在 `struct d3d12_device_backend`（mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h`），实现在 `src/panfrost/d3d12/d3d12_texture_panvk.c`，由 `d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。签名与 PanVK 一侧的五个入口对应：图像的句柄类型不同，按 `void *` 传递（PanVK 的 `VkImage`），前端只存与传，不解引用；格式能力一项的格式按 `uint32_t` 传 `enum pipe_format` 的数值，本结构不引格式表。
 
 | 项 | 入参要点 | 交出 | 返回 |
 |---|---|---|---|

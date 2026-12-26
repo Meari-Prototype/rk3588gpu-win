@@ -1549,6 +1549,15 @@ RkgDpCalcFlipGateOpen (uint32_t State, uint32_t *Next)
 // 可等待调用。蓝屏与中断路径不调本模块。
 typedef struct _RKG_DPCONN RKG_DPCONN;
 
+// 组合 PHY 的 DP 侧三个操作。由连接器绑定模块（dispout_dpconn.c）在绑定时与连接器对象成对登记（RkgDpSetConnector），
+// 控制器只经这张表调，不直接调绑定模块的函数；解绑时两者一起清。
+typedef struct _RKG_DP_PHY_OPS {
+  NTSTATUS (*Power)(_Inout_ RKG_DPCONN *Conn, _In_ BOOLEAN On);
+  NTSTATUS (*SetRate)(_Inout_ RKG_DPCONN *Conn, _In_ ULONG RateMbps, _In_ ULONG Lanes, _In_ ULONG Ssc);
+  NTSTATUS (*SetVoltages)(_Inout_ RKG_DPCONN *Conn, _In_ ULONG Lanes, _In_reads_(4) const UCHAR *Swing,
+                          _In_reads_(4) const UCHAR *PreEmphasis);
+} RKG_DP_PHY_OPS;
+
 typedef struct _RKG_DP {
   FAST_MUTEX Lock;
   FAST_MUTEX AuxLock;
@@ -1557,9 +1566,10 @@ typedef struct _RKG_DP {
   ULONG RegsLength;
   volatile UCHAR *Cru;         // CRU（0xFD7C0000），至少映射到 +0xAE4
   volatile UCHAR *Pmu1;        // PMU1（0xFD8D8000），至少映射到 +0x294
-  // 连接器绑定对象。未绑定时为 NULL；由绑定模块（dispout_dpconn.c）在绑定与解绑时改写，
-  // 组合 PHY 的调用经那里的 rundown 包装发，不直接访问接口表。
+  // 连接器绑定对象与 PHY 接口表，Conn 与 PhyOps 成对登记。未绑定时都为 NULL；由绑定模块（dispout_dpconn.c）在绑定与
+  // 解绑时经 RkgDpSetConnector 改写，组合 PHY 的调用经 PhyOps 里那边的 rundown 包装发，不直接访问接口表。
   RKG_DPCONN *Conn;
+  const RKG_DP_PHY_OPS *PhyOps;
   BOOLEAN Powered;             // PD_VO0、时钟与复位已就绪，控制器已初始化
   BOOLEAN PhyOn;               // 组合 PHY 的 DP 侧已上电
   BOOLEAN CapsValid;
@@ -1611,7 +1621,7 @@ typedef struct _RKG_DP {
 VOID RkgDpInit (_Out_ RKG_DP *Dp);
 VOID RkgDpAttach (_Inout_ RKG_DP *Dp, _In_ volatile UCHAR *Regs, _In_ ULONG RegsLength, _In_ volatile UCHAR *Cru,
                   _In_ volatile UCHAR *Pmu1);
-VOID RkgDpSetConnector (_Inout_ RKG_DP *Dp, _In_opt_ RKG_DPCONN *Conn);
+VOID RkgDpSetConnector (_Inout_ RKG_DP *Dp, _In_opt_ RKG_DPCONN *Conn, _In_opt_ const RKG_DP_PHY_OPS *Ops);
 NTSTATUS RkgDpPowerOn (_Inout_ RKG_DP *Dp);
 VOID RkgDpPowerOff (_Inout_ RKG_DP *Dp);
 NTSTATUS RkgDpDpcdRead (_Inout_ RKG_DP *Dp, _In_ ULONG Address, _Out_writes_bytes_(Size) UCHAR *Buffer, _In_ ULONG Size);

@@ -10,7 +10,7 @@ paths:
   - driver/killplan.h
   - driver/hwq_calc.c
   - driver/jobtimeout.h
-  - driver/ddi.c
+  - driver/ddi_tdr.c
   - driver/hw.c
   - driver/render.h
 ---
@@ -54,14 +54,14 @@ paths:
 | `driver/submit.c` | `RkgRetireSuspendTimeoutLocked` 暂停节点上报；`RkgSchedCheckTimeoutsLocked` 的队列进展、在槽与离槽组的作业超时、停滞门铃；`RkgSchedEngineResponsive`；`Faulted` 门；杀组之后的上报准备（`RkgSchedKillReportLocked`）、锁外补报（`RkgSchedTimeoutReportFlush`）与杀组故障的上报（`RkgReportTrackFaultLocked`）。 |
 | `driver/killplan.h` | 杀组原因 `RKG_KILL_CAUSE` 与上报判定 `RkgKillReportPlan` 的接口；判定的实体在 `driver/hwq_calc.c`。 |
 | `driver/jobtimeout.h` | 作业超时的纯判定：离槽时计时停不停（`RkgJobTimeoutKeepsRunning`）、离槽组到期（`RkgJobTimeoutOffSlotDue`）、每次检查里状态刷新请求做什么（`RkgJobTimeoutStatusStep`）、截止时间与挂起请求在途的加回；硬件调度下到期时的改判（`RkgJobTimeoutCsExecuting`、`RkgJobTimeoutExpiryPlan`、`RkgJobTimeoutProbePassed`）。 |
-| `driver/ddi.c` | `RkgDxgkQueryEngineStatus` 的返回值与日志。 |
+| `driver/ddi_tdr.c` | `RkgDxgkQueryEngineStatus` 的返回值与日志。 |
 | `driver/hw.c` | `GpuDumpState`：失败时导出寄存器和固件接口现场。 |
 | `driver/render.h` | 超时常量、`Faulted`、`FaultReason`、`ResetPending` 字段、唤醒原因位；组的 `KillFault`、`KillCause`，退役项的杀组故障 `RKG_TRACK_FAULT_KILL`，厂商码 `RKG_FAULT_CODE_GROUP_KILLED`。 |
 
 ## 依赖
 
 - 依赖：`driver/iface.c` 的 ping 与 ack 等待；`driver/hw.c` 的寄存器读写与 `GpuDumpState`；`driver/group.c` 的 CSG 接口与组状态；`driver/vm.c` 的 AS 命令；`driver/engine.c` 的调度线程与唤醒事件。
-- 被依赖：`driver/submit.c` 的调度线程主循环；`driver/group.c` 与 `driver/vm.c` 的超时点；`driver/ddi.c` 的 TDR 与 `QueryEngineStatus`；`driver/escape.c` 的故障注入。
+- 被依赖：`driver/submit.c` 的调度线程主循环；`driver/group.c` 与 `driver/vm.c` 的超时点；`driver/ddi_tdr.c` 的 TDR 与 `QueryEngineStatus`；`driver/escape.c` 的故障注入。
 
 ## 本目录的文件
 

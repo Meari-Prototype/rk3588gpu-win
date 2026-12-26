@@ -4,6 +4,7 @@ title: 瑞芯微 IOMMU 第 2 版
 paths:
   - driver/video_hw.c
   - driver/video_calc.h
+  - driver/rk_iommu_v2.h
   - test/hosttest_core.c
 ---
 # 瑞芯微 IOMMU 第 2 版
@@ -43,9 +44,9 @@ vdec0 上电、"能否访问"判定通过之后，诊断探测的模式 1 读下
 
 只读探测已实现，在 `driver/video_hw.c` 的探测入口 `RkgVidProbe`（Escape `VIDEO_PROBE` 的模式 1）：上电、"能否访问"判定通过后读上表的 11 个寄存器填诊断出参（产品号进 `HwId`，两组 IOMMU 进 `Mmu[2][5]`），再下电。窗口内偏移与读数判定在 `driver/video_calc.h`（`RkgVidProbeReadOff` 与 `RkgVidProbeReadsOk`）。
 
-表项编码与解码（`RkgVidMmuEnt`、`RkgVidMmuEntPa`，[design.md](design.md) 的"表项编码"）、故障解码（`RkgVidMmuFault`）、三张步骤表与两组的执行也在 `driver/video_calc.h`：打开分页 `RkgVidMmuOnTable`（一组 11 个子步）由 `RkgVidMmuOnRun` 先组 0 后组 1 执行，关闭分页 `RkgVidMmuOffTable`（一组 5 个子步）由 `RkgVidMmuOffRun` 先组 1 后组 0 执行，清除 TLB 是 `RkgVidMmuZapTable`（一笔写命令 4）。表由纯函数按组基址生成，经执行器 `RkgVidSeqRun` 用 `RKG_VID_SEQ_CB` 的四个回调访问寄存器，寄存器组用 `RKG_VID_SP_VDEC0`、偏移是 vdec0 窗口内的偏移；主机单测（`test\hosttest_core.c` 的 `VID-MMU-RKMMU` 一节）用模拟寄存器运行同一份表。
+表项编码与解码（`RkgVidMmuEnt`、`RkgVidMmuEntPa`，[design.md](design.md) 的"表项编码"）、故障解码（`RkgVidMmuFault`）、三张步骤表与两组的执行在 `driver/rk_iommu_v2.h`（`video_calc.h` 在开头包含它，`vop_mmu` 直接包含它）：打开分页 `RkgVidMmuOnTable`（一组 11 个子步）由 `RkgVidMmuOnRun` 先组 0 后组 1 执行，关闭分页 `RkgVidMmuOffTable`（一组 5 个子步）由 `RkgVidMmuOffRun` 先组 1 后组 0 执行，清除 TLB 是 `RkgVidMmuZapTable`（一笔写命令 4）。表由纯函数按组基址生成，经执行器 `RkgVidSeqRun`（`driver/video_seq_calc.h`）用 `RKG_VID_SEQ_CB` 的四个回调访问寄存器，寄存器组用 `RKG_VID_SP_VDEC0`、偏移是 vdec0 窗口内的偏移；主机单测（`test\hosttest_core.c` 的 `VID-MMU-RKMMU` 一节）用模拟寄存器运行同一份表。
 
-设备级空页目录与两组的硬件入口也在 `driver/video_hw.c`：`vidMmuDir` 第一次需要时向 GPU 页表的表页缓存要一张 4 KiB 页（写合并映射、发出前已清零，`RkgTablePageAlloc`），用 `video_calc.h` 的 `RkgVidMmuDirEmpty` 核对 1024 项全为 0，做一次 `GpuBarrier`（`dsb sy`）之后不再改它，也不做 DC 清理；它的物理地址按第 2 版编码写进两组的 `DTE_ADDR`。`RkgVidMmuDirFree` 在拆除设备时由 `device.c` 的 `GpuVidUnmap` 调用，还给表页缓存。
+设备级空页目录与两组的硬件入口也在 `driver/video_hw.c`：`vidMmuDir` 第一次需要时向 GPU 页表的表页缓存要一张 4 KiB 页（写合并映射、发出前已清零，`RkgTablePageAlloc`），用 `rk_iommu_v2.h` 的 `RkgVidMmuDirEmpty` 核对 1024 项全为 0，做一次 `GpuBarrier`（`dsb sy`）之后不再改它，也不做 DC 清理；它的物理地址按第 2 版编码写进两组的 `DTE_ADDR`。`RkgVidMmuDirFree` 在拆除设备时由 `video_hw.c` 的 `RkgVidUnmapAll` 调用，还给表页缓存。
 
 分页的打开与关闭都在 `driver/video_hw.c`，经公共回调 `RkgVidSeqCb` 执行，只核对 vdec0 窗口是否映射，每个写 vdec0 窗口的步骤之前写一行 `D` 日志并落盘，失败按组写 `E` 行；都在 `PASSIVE_LEVEL`、调用者持 `CtlLock` 下运行，前提是"能否访问"判定已通过。关闭入口是 `RkgVidMmuOff`（先组 1 后组 0，调 `RkgVidMmuOffRun`），关闭也失败时把视频状态记为"失效"。打开没有单独的硬件入口：vdec0 的 `RkgVidReset` 走硬复位时经 `video_calc.h` 的 `RkgVidSeqResetHard` 调 `RkgVidMmuOnRun`（先组 0 后组 1，用设备级空页目录）重新打开两组分页。
 

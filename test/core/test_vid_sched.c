@@ -342,7 +342,7 @@ TestVidEngineReset (void)
         "between PAGE_FAULT_ADDR and INT_CLEAR as in the mainline driver");
 
   // 8. 按引擎：每个引擎都有单元级复位（引擎 0 是软复位与硬复位表，引擎 1 是 RkgVidAv1Reset，引擎 2 是
-  //    RkgVidVencReset，都在 vdec.c 的引擎描述里），动作清单由 RkgVidRstActionsEng 给出、三个引擎相同。整卡复位与
+  //    RkgVidVencReset，都在引擎描述里：vdec0 的在 vdec.c，其余在各单元文件），动作清单由 RkgVidRstActionsEng 给出、三个引擎相同。整卡复位与
   //    慢复位按引擎循环、各走同一个复位体，不另设分派
   //    整卡复位与慢复位对一个引擎的计划只看它自己：计时器建立过且单元在运行才走复位体。只开编码（VideoEnable = 0、
   //    VideoEnc = 1）时引擎 0 不在运行、引擎 2 在运行：引擎 0 只清队列，引擎 2 照样复位
@@ -1741,7 +1741,7 @@ TestVidMcore (void)
 
 // =====================================================================================================================
 // VID-ENG-JOB preempt：视频节点的抢占应答与队列推进（video_calc.h 的 RkgVidPreemptPlan；实体在 vdec.c 的
-//   vidJobPump、vidJobAnswerPreempt、vidMcPreemptTry 与 RkgVidPreempt）。
+//   vidJobPump 与 vid_mcore.c 的 vidJobAnswerPreempt、vidMcPreemptTry、RkgVidPreempt）。
 //   场景用一个最小的模型：系统一侧记"已提交、未完成"的栅栏号，DMA_PREEMPTED 撤回最后完成值之后的全部提交并以新的
 //   栅栏号重新提交；驱动一侧是单引擎节点的队列。系统一侧收到不在"已提交、未完成"里的栅栏号即判 0x119（子类型 1）。
 //   真实输入（开发板实测）：抢占栅栏号 7，应答时最后完成 2295，蓝屏参数 Arg2 = 0x8F8（2296）。
@@ -2339,12 +2339,12 @@ TestVidRtpmComp (void)
 // VID-PLAT-RTPM node（运行时电源的节点切换：节点内引擎的次序、一次提交的受理、切换期间的清队列；header-only
 //   video_rtpm_calc.h，video_rtpm.c 的 RkgVidRtpmNodeDown / NodeUp 与 vdec.c 的 vidJobPump、
 //   RkgVidEngPowerDownStop、RkgVidRstInit 用同一份判定）。
-//   真实输入：节点表按 qai.c 的 RkgVidNodesSet 的写法填（按引擎号的"已上电"数组，开关为 1 时建表）；开发板实测的两个
+//   真实输入：节点表按 video_hw.c 的 RkgVidNodeTableBuild 的写法填（按引擎号的"已上电"数组，开关为 1 时建表）；开发板实测的两个
 //   视频节点（VDPU381 与 VDPU981，11-16 的包日志 "vdec: jobs: nodes 2"）与 vdec1、编码核 1 接入之后的四引擎组合。
 //   VideoRtpm 为 0 时的逐笔不变由起点就有的用例证明（这一节只追加）：本节另核"切换为 0 时 DownStop 与起点的
 //   RkgVidDownStopPlan 逐值相同"。
 // =====================================================================================================================
-// 模拟引擎的下电链"停单元"一段（vdec.c 的 RkgVidEngPowerDownStop 的次序）：Queue 是队列里的作业数（这里只有一个
+// 模拟引擎的下电链"停单元"一段（vid_reset.c 的 RkgVidEngPowerDownStop 的次序）：Queue 是队列里的作业数（这里只有一个
 //   排队未启动的作业），Held 是引擎上还有扣留的项。按 RkgVidRtpmDownStop 决定清不清队列、要不要先复位单元；清队列时
 //   被清掉的作业按失败上报（Left 归 0、Purged 记数），要复位时记一次（Resets）。返回停单元一段的结果
 //   （RKG_VID_DOWN_*），与调用点的三条分支一一对应。寄存器级的复位体、影子页表的登记与"等正在写寄存器的那一次启动"
@@ -2370,7 +2370,7 @@ VidRtpmDownSim (uint32_t Switching, uint32_t Busy, uint32_t Held, uint32_t Queue
   return Plan;
 }
 
-// 模拟上电链的清队列（vdec.c 的 RkgVidRstInit 里那一段）：返回调用之后队列里的作业数
+// 模拟上电链的清队列（vid_reset.c 的 RkgVidRstInit 里那一段）：返回调用之后队列里的作业数
 static uint32_t
 VidRtpmRstInitSim (uint32_t Switching, uint32_t Queue)
 {

@@ -65,7 +65,7 @@
 | `d3d12_fl_binding_tier_allowed` | 单测 | 入：最终等级与要报的绑定层级；返回能否报 | 层级 3 要求等级不低于 11_1；层级 1 与 2 不要求。1006 的回答不调用本函数，按 `d3d12_caps_rules.h` 的 `d3d12_caps_bind_tier` 判同一条件（等级低于 11_1 时报 2） |
 | `d3d12_fsc_decide` | 建管线状态；单测 | 入：`ForcedSampleCount`、`SampleDesc.Count`、非空颜色渲染目标个数、有无深度模板附件、深度或模板测试是否开着、片元段是否写覆盖（建管线状态时一律传假）；出：计划。无返回值 | 按 [design.md](design.md) 的五条填计划（交给后端的取值、无附件采样数、是否加宽、未定义组合的说明） |
 | `d3d12_fsc_no_attachment_sample_counts` | 建管线状态的采样数校验、1082 的回答、单测 | 入：架构号；返回无附件渲染可用的采样数掩码 | 架构 10 返回 `0x1d`；其它架构返回 0，调用方退回格式能力 |
-| `d3d12_device_forced_sample_count_path` | 判定输入的组装；建设备后的核对 | 无参数；返回 1 表示本构建的后端表有强制采样数入口 | 读编译期的后端表，不建设备 |
+| `d3d12_device_forced_sample_count_path`（声明在 `d3d12_caps.h`） | 判定输入的组装；建设备后的核对 | 无参数；返回 1 表示本构建的后端表有强制采样数入口 | 读编译期的后端表，不建设备 |
 | 后端表 `cmd_set_forced_sample_count` | `d3d12_cmd_pass.c`：绘制前开通道或切分时下发取值，结束通道时归 0 | 入：设备、命令缓冲、取值（0、1、4、8、16）；返回 `HRESULT` | 实现在 `d3d12_device_panvk.c`，直接调 PanVK 的入口；单测的假后端记下最后一次取值 |
 
 - 判定头 `d3d12_fl_rules.h` 与计划头 `d3d12_fsc_rules.h` 都是 header-only，不引 `windows.h`、`d3d12umddi.h` 与 Vulkan 头，单测直接包含。

@@ -2,15 +2,17 @@
 
 ## 主机单测
 
-`rkvcodec_vp9` 与 `rkvcodec_vp9_hdr` 两组的输入按 SDK 的 `DXVA_PicParams_VP9` 与 `DXVA_Slice_VPx_Short` 逐字段构造，"未定、未指定"一类的取值（profile 0～3 与未定义的 4、255、位深四档与两路不同、次采样四种组合、`extra_plane`、`CurrPic` 的两种无效写法、`show_existing_frame`、帧标记 0、1、3、两个头大小的两种越界、片控制 0～2 项、`wBadSliceChopping` 1～3、插值滤波的保留值 5～7、`frame_context_idx` 0～3、保留字段与上报号取 0 与非 0）逐个输入；真实码流与开发板实测写表的输入见下一节 `rkvcodec_vp9_vectors`。
+`rkvcodec_vp9`、`rkvcodec_vp9_state`、`rkvcodec_vp9_build` 与 `rkvcodec_vp9_hdr` 四组的输入按 SDK 的 `DXVA_PicParams_VP9` 与 `DXVA_Slice_VPx_Short` 逐字段构造，"未定、未指定"一类的取值（profile 0～3 与未定义的 4、255、位深四档与两路不同、次采样四种组合、`extra_plane`、`CurrPic` 的两种无效写法、`show_existing_frame`、帧标记 0、1、3、两个头大小的两种越界、片控制 0～2 项、`wBadSliceChopping` 1～3、插值滤波的保留值 5～7、`frame_context_idx` 0～3、保留字段与上报号取 0 与非 0）逐个输入；真实码流与开发板实测写表的输入见下一节 `rkvcodec_vp9_vectors`。
 
 | 组名 | 覆盖内容 | 命令 |
 |---|---|---|
-| `rkvcodec_vp9` | 寄存器字段与地址标志集合、缓冲布局、导入的概率表、缺省表的硬件布局、差分表的帧内与帧间布局、跨帧状态、写表入口（含参考池号与名次序错位的变分辨率帧间帧） | `pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src mesa\src\mesa-26.0.8 -BuildDir <构建目录>` |
-| `rkvcodec_vp9_hdr` | 布尔解码器、差分更新与压缩头解析（手工编出的码流逐项解回、越界与标记位拒绝） | 同上（两组都在 `rkvcodec` 套件里） |
+| `rkvcodec_vp9` | 寄存器字段与地址标志集合、缓冲布局、导入的概率表、缺省表的硬件布局、差分表的帧内与帧间布局 | `pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src mesa\src\mesa-26.0.8 -BuildDir <构建目录>` |
+| `rkvcodec_vp9_state` | 跨帧状态 | 同上 |
+| `rkvcodec_vp9_build` | 写表入口（含参考池号与名次序错位的变分辨率帧间帧） | 同上 |
+| `rkvcodec_vp9_hdr` | 布尔解码器、差分更新与压缩头解析（手工编出的码流逐项解回、越界与标记位拒绝） | 同上（四组都在 `rkvcodec` 套件里） |
 | `rkvcodec_vp9_vectors` | 真实码流的三段 54 帧：按 `vdecprobe -dump -c` 的数据文件逐帧重建库的输入，写表、差分表与出参和数组逐字节核对；lf-deltas 段关键帧与第一个帧间帧的参数段与地址段逐字段手算核对（见"真实码流的单测"一节） | 同上（套件 `rkvcodec`） |
 
-用例在 mesa 的 src/rockchip/vcodec/vcodec_vp9_test.c、vcodec_vp9_hdr_test.c 与 vcodec_vp9_vectors_test.c，只包含本目录的头与静态库，不访问设备、不建窗口。三组的结果分别是 `vcodec_vp9: all passed`、`vcodec_vp9_hdr: all passed` 与 `vectors: 3 segments, 54 frames` 加 `vcodec_vp9_vectors: all passed`；失败时逐条打印 `FAIL 文件:行: 说明`，末行为 `N failure(s)`。H.264 与公共层的单测在同一命令里运行，VP9 的改动不影响它们。
+用例在 mesa 的 src/rockchip/vcodec/vcodec_vp9_test.c、vcodec_vp9_state_test.c、vcodec_vp9_build_test.c、vcodec_vp9_hdr_test.c 与 vcodec_vp9_vectors_test.c，只包含本目录的头与静态库，不访问设备、不建窗口。五组的结果分别是 `vcodec_vp9: all passed`、`vcodec_vp9_state: all passed`、`vcodec_vp9_build: all passed`、`vcodec_vp9_hdr: all passed` 与 `vectors: 3 segments, 54 frames` 加 `vcodec_vp9_vectors: all passed`；失败时逐条打印 `FAIL 文件:行: 说明`，末行为 `N failure(s)`。H.264 与公共层的单测在同一命令里运行，VP9 的改动不影响它们。
 
 ## 写表入口的用例
 
@@ -145,7 +147,7 @@ libvpx 的 `vp90-2-21-resize_inter_*` 一组 24 份码流，每份 30 帧，全�
 
 电脑上的读数：
 
-- 寄存器库单测：`rkvcodec` 套件 `Ok: 20`、`Fail: 0`。`rkvcodec_vp9` 以这组码流 `vp90-2-21-resize_inter_320x180_5_1-2` 第 0～10 帧与 `vp90-2-09-aq2` 第 0、1 帧的帧头取值逐帧过跨帧决策：320×180 一段每帧（全是容错帧，第 10 帧另有宽高变化）的 reg168 读全 0 区、reg170 指本帧 colmv，第 8 帧的输出表面与参考表面与开发板诊断行相同；aq2 第 1 帧（不容错、开段且预测段号）reg168 取关键帧写出的那一块、reg170 取关键帧的 colmv。另以设想值核对不容错的宽高变化帧（读全 0 区、colmv 照旧）、`intra_only` 帧，以及写表入口在关键帧、帧间帧、容错帧与其后帧间帧上 reg168、reg169、reg170 的地址。
+- 寄存器库单测：`rkvcodec` 套件 `Ok: 20`、`Fail: 0`（测试程序拆分后为 `Ok: 25`）。`rkvcodec_vp9_state`（拆分前在 `rkvcodec_vp9`）以这组码流 `vp90-2-21-resize_inter_320x180_5_1-2` 第 0～10 帧与 `vp90-2-09-aq2` 第 0、1 帧的帧头取值逐帧过跨帧决策：320×180 一段每帧（全是容错帧，第 10 帧另有宽高变化）的 reg168 读全 0 区、reg170 指本帧 colmv，第 8 帧的输出表面与参考表面与开发板诊断行相同；aq2 第 1 帧（不容错、开段且预测段号）reg168 取关键帧写出的那一块、reg170 取关键帧的 colmv。另以设想值核对不容错的宽高变化帧（读全 0 区、colmv 照旧）、`intra_only` 帧；写表入口在关键帧、帧间帧、容错帧与其后帧间帧上 reg168、reg169、reg170 的地址由 `rkvcodec_vp9_build` 核对。
 - 上下文块：`vcodec_vp9_ctx_init` 之后全 0 区逐字节为 0、缺省表不变；容量为 40960（只够前五格、不含全 0 区）时以 `SIZE` 拒绝，字段 `size`、取值 40960。
 - 寄存器对照台：这组 24 份是 `CONF-ORACLE streams=24 clean=24 unknown=0 trunc=0 segerr=0 exit=0`，其中 4 份按已知差异计，原因见上面"写表与 MPP 逐项相同"一条；VP9 清单的逐份读数见 [对照台的测试](../../testing/reg-oracle/testing.md)。对照台比较地址寄存器时只核两边都不为 0，块内偏移另行比较。reg168、reg170 的块内偏移在偏移布局表里登记了落点规则，只核我方地址的落点、不比 MPP 的偏移：reg168 按 `SEGMAP`（落在段图块里，块内偏移按 4 KiB 对齐且不超过块大小的一半），reg170 按 `SURFACE_COLMV`（落在某块表面里 4:2:0 数据区之后的 colmv 起点）。上述帧上两处与 MPP 的不同另登记在 `regoracle_known.h` 的地址落点表 `RoKnownPlace`：`vp9-segmap-last-zero`（reg168 在 `ctx` 块偏移 40960 的全 0 段图区）与 `vp9-prev-colmv-self`（reg170 与当前帧 colmv 的 reg131 同址），两项的条件都是 reg075 的段图轮换位 bit15 为 1；落点与条件都成立时记为已知差异，不成立时记为未解释的地址偏移差异。
 

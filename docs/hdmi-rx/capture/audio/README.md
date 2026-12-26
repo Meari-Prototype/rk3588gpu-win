@@ -3,7 +3,9 @@ id: HRX-CAP-AUD
 title: 输入音频
 paths:
   - hdmirx/hrx_audio.c
+  - hdmirx/hrx_calc_aud.h
   - hdmirx/hrx_audio_if.h
+  - common/ratapprox.h
   - hdmirxaud/aud.h
   - hdmirxaud/aud_driver.c
   - hdmirxaud/aud_calc.h
@@ -13,6 +15,7 @@ paths:
   - hdmirx/hrx_log.c
   - hdmirxaud/aud_stream.c
   - hdmirxaud/rk3588hdmirxaud.vcxproj
+  - test/hrx/test_audio.c
   - acpi/gpu0-ssdt.asl
 ---
 # 输入音频
@@ -30,7 +33,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 接收控制器的音频输出 | `HRX-CAP-AUD-SRC` | 采样率、FIFO、音频时钟与微调；在采集驱动内 | `hdmirx/hrx_audio.c`、`hdmirx/hrx_calc.h` |
+| 接收控制器的音频输出 | `HRX-CAP-AUD-SRC` | 采样率、FIFO、音频时钟与微调；在采集驱动内 | `hdmirx/hrx_audio.c`、`hdmirx/hrx_calc_aud.h` |
 | 驱动间接口 | `HRX-CAP-AUD-IF` | 命名回调对象 `\Callback\RkHdmiRxAudio` 的消息与时序 | `hdmirx/hrx_audio_if.h`（两个驱动共用） |
 | I2S7 接收 | `HRX-CAP-AUD-I2S` | `HRXA` 节点、I2S7 的时钟与复位、从模式接收、DMA 通道 | `hdmirxaud/aud_i2s.c` |
 | 录音端点 | `HRX-CAP-AUD-EP` | 录音端点、格式表、采样率变化与无信号时的静音 | `hdmirxaud/aud_circuit.c`、`aud_stream.c`、`aud_calc.h` |
@@ -51,6 +54,7 @@ paths:
 | `hdmirxaud/aud_log.c` | 日志（内存环 + 工作项落盘，照 `hdmirx/hrx_log.c` 另写的精简版） |
 | `hdmirxaud/aud_stream.c` | ACX 实时流、包完成通知、采样率变化与静音时钟 |
 | `hdmirxaud/rk3588hdmirxaud.vcxproj`、`.inf`、`.rc` | 工程（KMDF + ACX）、安装 INF（录音端点的三个接口）与版本资源 |
+| `test/hrx/test_audio.c` | 主机单测里本模块的各组（`audio fs`、`audio pll`、`audio plan`、`audio tune`、`audio msg`、`audio ep`、`audio ep packets`、`audio prepare`、`audio dsd`、`audio level`、`audio format list`、`audio cleanup`），各组的输入写在文件头；骨架 `test/hosttest_hrx.c`、共用头 `test/hrx/hosttest_hrx.h` 与 `test/run-hrx.ps1` 与另外三个采集模块共用，登记在 [Windows 采集接口](../avstream/README.md) 的代码位置表 |
 | `acpi/gpu0-ssdt.asl` | `Device (HRXA)` |
 | 社区仓库 `drivers/dma/pl330dma/threads.c` | 通道分配的补丁，以上游 PR 提交 |
 

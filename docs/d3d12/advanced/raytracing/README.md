@@ -11,6 +11,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_rt_pipeline.c
   - mesa:src/panfrost/d3d12/d3d12_buffer_view.c
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_rt.c
   - mesa:src/panfrost/vulkan/panvk_vX_acceleration_structure.c
   - mesa:src/panfrost/vulkan/panvk_acceleration_structure.h
@@ -53,6 +54,8 @@ paths:
   - mesa/tests/d3d12probe/d3d12probe_rtp_dxil.h
   - tools/board/d12-apps.ps1
   - tools/d12apps/build-d12-samples.ps1
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_rt.h
+  - mesa:src/panfrost/d3d12/d3d12_rt_backend.h
 ---
 # 光线追踪
 
@@ -90,7 +93,7 @@ D3D12 的加速结构、内联光线查询与光线追踪管线，以及 PanVK �
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_rays.c`、`.h` | `pfnSetPipelineState1` 与 `pfnDispatchRays` 的录制 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_rt_pipeline.c` | 后端表光追管线一节：建管线或管线库、取组句柄、取组栈大小、绑管线、设栈大小、录 `TraceRays` |
 | mesa 的 `src/panfrost/d3d12/d3d12_buffer_view.c` | 加速结构 SRV |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1006 的 `RaytracingTier` 回答与原因行 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c`、`src/panfrost/d3d12/d3d12_caps.c` | 1006 的 `RaytracingTier` 回答与原因行（`d3d12_caps_options.c`）；1095 `caps_options_0118`（`d3d12_caps.c`） |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_rt.c` | 后端表"光线追踪"一节的 PanVK 一侧 |
 | mesa 的 `src/panfrost/vulkan/bvh/` | BVH 格式头与几何表、构建推常量的接口与编码、头部、拷贝、更新与可视化解码五份计算着色器 |
 | mesa 的 `src/panfrost/vulkan/panvk_vX_acceleration_structure.c`、`panvk_acceleration_structure.h` | 接公共构建：布局函数、构建操作表、四个命令钩子、四个拷贝入口与两个查询 |
@@ -107,6 +110,8 @@ D3D12 的加速结构、内联光线查询与光线追踪管线，以及 PanVK �
 | `mesa/tests/d3d12probe/d3d12probe_rtas.h`、`d3d12probe_rq.h`、`d3d12probe_rtp.h`、`d3d12probe_rtp_dxil.h`、`hlsl/rtp_lib.hlsl` | 探针 `-rtas`、`-rq` 与 `-rtp` |
 | `tools/board/d12-apps.ps1`、`tools/d12apps/build-d12-samples.ps1` | 两个 DXR 样例 `dxr-hello-world` 与 `dxr-simple-lighting` 的构建与在开发板上运行 |
 | `mesa/tests/vkray/` | 探针 `vkray`（Vulkan 一侧的独立程序） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_rt.h` | 内部接口的"光线追踪"与"光追管线"两节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_rt_build_sizes`、`panvk_d3d12_internal_rt_omm_build_sizes` |
+| mesa 的 `src/panfrost/d3d12/d3d12_rt_backend.h` | 设备后端表的 rt 子表 `struct d3d12_rt_backend`：本模块的 `cmd_bind_rt_pipeline`、`cmd_rt_build`、`cmd_rt_copy`、`cmd_rt_omm_build`、`cmd_rt_postbuild_info`、`cmd_set_rt_stack_size`等 |
 
 ## 依赖
 

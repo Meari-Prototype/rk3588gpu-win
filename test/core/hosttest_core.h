@@ -67,7 +67,7 @@
 #include "video_iep2_calc.h"   // VID-PLAT-PWR iep2：IEP2 的快照、两项判定、上下电表、软复位与 CRU 复位表、中断与一组 IOMMU 的 Bank
 #include "video_vsi_calc.h"    // VID-MMU-VSI：AV1 的 Verisilicon IOMMU 1.2 的编码与步骤表（video_av1_hw.c 用同一份）
 #include "video_rcb_calc.h"    // VID-MMU-RCB：SRAM 行缓冲的两个窗口、固定表、放置与替换（vmmu.c、vdec.c 用同一份）
-#include "video_mcore_calc.h"  // VID-ENG-MCORE：两核调度的分派与上报表（vdec.c 的提交与完成路径用同一份）
+#include "video_mcore_calc.h"  // VID-ENG-MCORE：两核调度的分派与上报表（vdec.c 与 vid_mcore.c 的提交与完成路径用同一份）
 #include "video_rtpm_calc.h"   // VID-PLAT-RTPM comp：运行时电源的开关换算、组件表、切换与空闲判定、F 状态与 GUID
 #include "gpu_rtpm_calc.h"     // KMD-PWR-RTPM：整个 GPU 运行时电源的取值、组件 0 的报告与请求入参、切换判定（gpu_rtpm.c、qai.c 用同一份）
 #include "wddmif.h"            // KMD-RCV-PF：上报给系统的 fence 号的单调性判定（ddi.c、submit.c 用同一份）

@@ -130,8 +130,8 @@ GetCaps: flcheck precheck: highest FL 10_1; the test switch reports 11_1 anyway
 
 | 位置 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/FlLimitCheck.h` | 快照结构、预核、整套核对与判定，纯逻辑 |
-| `src/gallium/frontends/d3d10umd/FlLimitCheck_test.cpp` | PC 单测，注册在 `src/panfrost/lib/kmod/meson.build` 的 `d3d10umd_fl_limit` |
+| `src/gallium/frontends/d3d10umd/common/FlLimitCheck.h` | 快照结构、预核、整套核对与判定，纯逻辑 |
+| `src/gallium/frontends/d3d10umd/common/FlLimitCheck_test.cpp` | PC 单测，注册在 `src/panfrost/lib/kmod/meson.build` 的 `d3d10umd_fl_limit` |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | 打开适配器时 `AdapterDecideLevels` 读预核与两个关闭开关，调 `DecideLevels` 把结论存进适配器；`GetCaps` 的类型 130、129 与 136 按结论的 `reported` 回答 |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | `CreateDevice` 建屏后填快照、核对、按自查模式判建不建、写日志 |
-| `src/gallium/frontends/d3d10umd/X3Smoke.cpp` | 预核输入、关闭开关与进程缓存的读取（原子量） |
+| `src/gallium/frontends/d3d10umd/common/X3Smoke.cpp` | 预核输入、关闭开关与进程缓存的读取（原子量） |

@@ -4,7 +4,7 @@
 
 ## 接口
 
-入口是 `driver/ddi.c` 的 `RkgDxgkPresentStub`。只有 `Flags.Blt` 或 `Flags.ColorFill` 置位、且 `Dev->Disp` 非空时才进本模块；`GpuDisplay` 与 `Vop2Irq` 都为 0 时仍走原来的 `STATUS_NOT_SUPPORTED` 分支，日志与返回码不变。
+入口是 `driver/ddi_disp.c` 的 `RkgDxgkPresentStub`。只有 `Flags.Blt` 或 `Flags.ColorFill` 置位、且 `Dev->Disp` 非空时才进本模块；`GpuDisplay` 与 `Vop2Irq` 都为 0 时仍走原来的 `STATUS_NOT_SUPPORTED` 分支，日志与返回码不变。
 
 ### 空上下文路线
 
@@ -301,7 +301,7 @@ W disp.blt: exec #N fence <fence> kind <blt|fill> layout <1|2> seg src rec <n> s
 - `bytes` 是已完成的像素字节数（宽 × 4 × 高，按 op 累加）。
 - `ops` 是已完成与总 op 数；失败时可能小于总数，之前的 op 已写入。
 - `sample src` 与 `sample dst` 是第一个 op 的抽样：在两个矩形里按固定 8×8 网格各取 64 个点，数其中非零的 32 位像素。源在拷贝前读，目的在拷贝或填充后读；颜色填充没有源，`sample src` 恒为 0/64。
-- 失败后 `RkgSubmitNull` 还会写一条 `W ddi: null submit fence <fence>: blt/fill execution failed 0x... (present counted as rejected)`，并把 `PresentReject` 加一。
+- 失败后 GDI 执行端（`driver/hwq_exec.c` 的 `RkgHwqExecGdiRecord`，`RkgSubmitNull` 经它执行）还会写一条 `W gdi submit fence <fence>: blt/fill execution failed 0x... (present counted as rejected)`，并把 `PresentReject` 加一。
 
 ### 空提交级
 
@@ -316,13 +316,13 @@ I ddi: null submit #N fence <fence> context <ctx> (#<n>) flags 0x... dma va <va>
 - `dma … size` 是本次提交的 DMA 长度；位块 Present 的提交应为 16，0 表示 Present 没写标记。
 - `head` 是私有数据的头 32 字节。记录有效时第一项形如 `00000150544c4244`：低 32 位是 `'DBLT'`，高 32 位是记录大小 336。
 - `blt/fill record executed` 表示按记录执行过；结果看同 fence 的 `disp.blt: exec` 行。`no-op` 表示私有数据里没有 `'DBLT'` 记录，例如 flip 空包。
-- `blt/fill record not executed` 表示头是 `'DBLT'` 但记录不完整，另有一条原因行（`RkgObs(RKG_OBS_BLT_REC_SKIP)` 限频）：
+- `blt/fill record not executed` 表示头是 `'DBLT'` 但记录不完整，另有一条原因行（`driver/hwq_exec.c` 的 `RkgHwqGdiRecSkipObs` 计数限频，判据同 `RkgObs`：前 16 条逐条，之后每 256 条一条）：
 
 ```text
-W ddi: null submit #N fence <fence>: private data head is 'DBLT' but <原因> (private <n>, dma <n>); blt/fill record not executed
+W gdi submit #N fence <fence>: private data head is 'DBLT' but <原因> (field PrivBytes <n>, field Size <n>, record 336 bytes); blt/fill record not executed
 ```
 
-原因有两种：`private data is shorter than the record`、`the record size does not match`。
+原因有两种：`private data is shorter than the 'DBLT' record`、`the 'DBLT' record size does not match`。
 
 ### 普通上下文的 GPU 拷贝
 

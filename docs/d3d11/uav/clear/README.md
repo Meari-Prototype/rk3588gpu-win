@@ -2,9 +2,9 @@
 id: D11-UAV-CLEAR
 title: 清除
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavClearPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavClearPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UavClearPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UavClearPolicy_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
 ---
 # 清除
@@ -131,7 +131,7 @@ ClearUnorderedAccessViewUint #1: REJECT hView=... res=... fmt=PIPE_FORMAT_R8G8B8
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Uav.cpp` | 两个入口；共用的清除主体；缓冲与纹理的填写；`UavClearViewRects`（`ClearView` 的 UAV）；拒绝日志 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Uav.cpp` | 两个入口；共用的清除主体；缓冲与纹理的填写；`UavClearViewRects`（`ClearView` 的 UAV）；拒绝日志 |
 | 同目录 `UavClearPolicy.h` | 纯逻辑：整数取低位、浮点格式门与换算、`ClearView` 的整数颜色、视图类型、矩形裁剪 |
 | 同目录 `UavClearPolicy_test.cpp` | 上者的 PC 单测 |
 | 同目录 `State.h` | `UnorderedAccessView` 结构与 `clear_format` 字段 |

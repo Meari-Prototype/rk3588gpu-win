@@ -9,9 +9,9 @@
 | 目标 | meson 测试名的后段（本列是 meson 测试名，不是文档号） | 末行原文 | 核对的内容 |
 |---|---|---|---|
 | `d3d12_offline_kmod_test.exe` | `OFFLINE` | `d3d12_offline_kmod_test: PASS (0 checks failed)` | 离线传输：设备查询参数、64 KiB 分配的地址与对齐、GPU 虚拟地址递增不重叠、提交计数与监视栅栏、适配器与共享入口的拒绝、两线程各建拆 1000 个分配 |
-| `d3d12_compile_device_test.exe` | `COMPILE` | `d3d12_compile_device_test: PASS (0 checks failed)` | 编译设备：建拆 20 次不留分配、计算语料与九组图形管线状态与假 kmod 设备的序列化字节逐字节相同、能力回答、没有 `pfnSetErrorCb` 时的报错路径 |
+| `d3d12_compile_device_test.exe` | `COMPILE` | `d3d12_compile_device_test: PASS (0 checks failed)` | 编译设备：建拆 20 次不留分配、后端表副本的 `memory_import_ex` 与 `address_stats` 为空（内嵌堆只在主机内存里，不交给 PanVK 导入；整表复制时漏清会让带静态采样器的根签名建不出）、计算语料与九组图形管线状态与假 kmod 设备的序列化字节逐字节相同、能力回答、没有 `pfnSetErrorCb` 时的报错路径 |
 | `d3d12_asd_test.exe` | `SHC (asd)` | `d3d12_asd_test: PASS (0 checks failed)` | 版本拼法、ABI 版本等于缓存头格式版本、编译器版本等于 `d3d12_version.h`、族名表、`pfnShaderCacheGetCaps` 的 `0118` 与 `0114` 两版回答与拒绝 |
-| `d3d12_plugin_test.exe` | `PLUGIN` | `d3d12_plugin_test: PASS (0 checks failed)` | 插件入口、两步版本查询、取表、回调表、族枚举、ABI 枚举五条、编译器版本与应用配置版本、能力回答、格式与多重采样；另一段用 `LoadLibrary` 加载构建出的 DLL 重复协商与族枚举 |
+| `d3d12_plugin_test.exe` | `PLUGIN` | `d3d12_plugin_test: PASS (0 checks failed)` | 插件入口、两步版本查询、取表、回调表、族枚举、ABI 枚举五条、编译器版本与应用配置版本、能力回答、格式与多重采样；插件日志的进程号复用，以及写满上限之后（单测上限 1024、余量 512）原因行走余量写出、运行中打开详细开关恢复写入、余量用尽时的说明行；另一段用 `LoadLibrary` 加载构建出的 DLL 重复协商与族枚举 |
 | `d3d12_plugin_e2e_test.exe` | `PLUGIN-E2E` | `d3d12_plugin_e2e_test: PASS (0 checks failed)` | 插件与用户态驱动的端到端：33 个计算管线状态与 11 组图形管线（9 组命中，2 组按设计不查缓存、插件也不存）的命中、编译次数 0、键逐字节相同；顶点段元数据的配对记录；插件的顶点段条目配另一个像素段时判 `NOPERSPECTIVE`；带几何段的管线状态之后同一顶点段的顶点加像素管线状态不命中；深度范围测试而没有像素着色器时插件不存、交 0 个键 |
 
 - 前两个目标与 `d3d12_asd_test` 不加载 DLL；`d3d12_plugin_test` 与端到端目标依赖 `rk3588gpu_d3d12plugin` 这个构建目标，测试程序链接插件的三个源文件，另一段再加载 DLL。

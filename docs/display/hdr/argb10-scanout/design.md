@@ -30,7 +30,7 @@ AFBC 的布局与 Cluster 写表见[Cluster 窗口与 AFBC](../../mpo/cluster-af
 - 提交模式只决定几何与行距：10 位 AFBC 表的格式码按分配格式配；分配格式 31 可以与提交模式的
   8 位格式 21、22 不同。分配的行距仍按 AFBC 的 Wb × 64 核（`RkgDispCalcFlipAllocPitch`）。
 - 桌面窗口取本帧要写的口：`RkgDispFlipApply` 在调用核对之前遍历 `WriteMask`，只有每个要写的口的
-  `Disp->DeskWin[Port]` 都是 CLUSTER1 或 CLUSTER2 时才把窗口交给核对；有一个不是（含记录未知）就按
+  `Disp->Desk.DeskWin[Port]` 都是 CLUSTER1 或 CLUSTER2 时才把窗口交给核对；有一个不是（含记录未知）就按
   非 Cluster 处理。复制模式下一个源接两个口时，任一口不是 Cluster 就整笔降级，与布局切换计划的
   "任一口判降级就整笔不写"同一口径。
 - 降级沿用现有路径：不写硬件、把地址记成已扫、仍然报完成，画面停在上一帧。原因码

@@ -111,9 +111,9 @@ pwsh -NoProfile -File test\compile-kernel-one.ps1 driver\engreset_calc.c
 
 ### 硬件调度下的这两步
 
-开关的缺省是开：`Parameters\HwSch` 缺省 1（`driver/rk3588gpu.inf` 写 1；没有这个值或读不出来时 `driver/ddi.c` 的 `RkgHwSchReadSwitch` 也按 1），所以装缺省包时上面第 2～4 步跑在硬件调度下，系统调的是 `ResetHwEngine` 而不是 `ResetEngine`。判据随之分三样：
+开关的缺省是开：`Parameters\HwSch` 缺省 1（`driver/rk3588gpu.inf` 写 1；没有这个值或读不出来时 `driver/feature.c` 的 `RkgHwSchReadSwitch` 也按 1），所以装缺省包时上面第 2～4 步跑在硬件调度下，系统调的是 `ResetHwEngine` 而不是 `ResetEngine`。判据随之分三样：
 
-1. 复位核心（`driver/ddi.c` 的 `RkgErRunReset`）由两个 DDI 共用，`tdr: ResetEngine node 0: fences last completed …` 与 `tdr: ResetEngine node 0: done in …` 两行在硬件调度下照样出现，内容也一样。
+1. 复位核心（`driver/engreset.c` 的 `RkgEngineResetRun`）由两个 DDI 共用，`tdr: ResetEngine node 0: fences last completed …` 与 `tdr: ResetEngine node 0: done in …` 两行在硬件调度下照样出现，内容也一样。
 2. 硬件调度另有 `driver/hwq.c` 的行：汇总行 `W hwq: reset hw engine node 0: <n> group(s) terminated, <m> hw context(s) invalidated, <f> failed; …`；每个被作废的上下文一行 `I hwq: reset hw engine node 0: hw context <指针> (group <组>, <来源>) <原因> -> STATUS_SUCCESS`；作废不成功时写 `… not invalidated: …`、`… invalidate failed … (collateral <c>) -> 0x…; escalate to adapter reset` 或（回调表里没有这个回调时）一行 `E`。上下文作废之后系统把被作废上下文所在的设备标成出错、不再向它提交，所以 `kmtsmoke -Hang` 不会以 0 退出：本片不判它的退出码与 `RESULT`，应用侧的结果（设备移除、栅栏饱和）由 `hws-reset` 判。复位核心失败时（开关 `EngineReset` = 0 的注入、引擎判死、分页未完成、快照超容量、连续答"没有未完成包"到上限）系统改走整卡复位，被驱动的作业超时杀掉的组仍在失败返回之前逐个作废：整卡复位之后不会再来一次 `ResetHwEngine`，不在这时作废就只有一个上下文拿到 `device_reset`（`DSP-SCAN-HWFQ:tdr-order` 的两个应用，见该单的读数）。
 3. 挂住的组由系统挂起超时终止，还是先被驱动的作业超时（5000 ms）杀掉、系统约 150 ms 之后补作废，两条路都不固定；不论哪一条，作废行的来源字段分别写 `terminated by this ResetHwEngine` 与 `killed earlier by the driver (timeout or job error)`。
 
@@ -152,7 +152,7 @@ S2 的期望是有前提的：只丢 `SUSPEND` 时，到上限之后按 `RKG_SUS
 
 另起的那一个 `kmtsmoke` 的 `RESULT` 行只记录：整卡/单引擎复位会终止引擎上的每一个组，它在途的包本来就随复位带错收尾；它不挂死、跑到末尾这一点由 `BG RESULT …` 这一行记下。
 
-对应的主机用例在 `test/kshim/test_kmd_sched.c`（`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched`）：`pre-reset-csg-ack-one-slot`（槽 5 的固件不确认、其余七槽确认：七个槽收到 `TERMINATE` 并 ack、槽 5 的请求字停在 `START`、那行只点名 `0x20`）、`pre-reset-csg-ack-all-slots`（账是全部槽、固件一个也不确认：一次 `TERMINATE` 都不写，后缀是点名 `0xff` 的那一句）、`pre-reset-csg-ack-no-account`（原因 2 但账为 0：同样一次都不写，后缀是固件无响应）、`term-ack-drop-off` 与 `term-ack-drop-injected`（注入开关本身：开关关时组当场终止离槽；开关开时确认当没到、排原因 2、组留槽，注入用掉之后另一个槽的 `TERMINATE` 照常确认）。前三个用例向反方向验过：把按槽记账那一句换成"原因 2 一律按固件无响应"时，`one-slot` 与 `all-slots` 当场失败（`no-account` 走的就是这个回退，照旧通过）。
+对应的主机用例在 `test/kshim/test_kmd_sched_term.c`（`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched`）：`pre-reset-csg-ack-one-slot`（槽 5 的固件不确认、其余七槽确认：七个槽收到 `TERMINATE` 并 ack、槽 5 的请求字停在 `START`、那行只点名 `0x20`）、`pre-reset-csg-ack-all-slots`（账是全部槽、固件一个也不确认：一次 `TERMINATE` 都不写，后缀是点名 `0xff` 的那一句）、`pre-reset-csg-ack-no-account`（原因 2 但账为 0：同样一次都不写，后缀是固件无响应）、`term-ack-drop-off` 与 `term-ack-drop-injected`（注入开关本身：开关关时组当场终止离槽；开关开时确认当没到、排原因 2、组留槽，注入用掉之后另一个槽的 `TERMINATE` 照常确认）。前三个用例向反方向验过：把按槽记账那一句换成"原因 2 一律按固件无响应"时，`one-slot` 与 `all-slots` 当场失败（`no-account` 走的就是这个回退，照旧通过）。
 
 ## 3. 验证记录
 
@@ -174,7 +174,7 @@ S2 的期望是有前提的：只丢 `SUSPEND` 时，到上限之后按 `RKG_SUS
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/engreset_calc.c` `gpu-win:driver/engreset.h` `gpu-win:driver/ddi.c` `gpu-win:driver/group.c` `gpu-win:driver/submit.c` `gpu-win:driver/hwq.c` `gpu-win:driver/qai.c` | `—` |
+| `code` | 源码 | `gpu-win:driver/engreset_calc.c` `gpu-win:driver/engreset.h` `gpu-win:driver/engreset.c` `gpu-win:driver/ddi_tdr.c` `gpu-win:driver/group.c` `gpu-win:driver/submit.c` `gpu-win:driver/hwq.c` `gpu-win:driver/qai.c` | `—` |
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `last-aborted` | 切片 | `KMD-RCV-ENG:last-aborted` | `—` |
@@ -183,6 +183,6 @@ S2 的期望是有前提的：只丢 `SUSPEND` 时，到上限之后按 `RKG_SUS
 | `hws-reset` | 切片 | `KMD-RCV-DET:hang-removed-hws` | `—` |
 
 - `unit` 与 `kshim` 即第 1 节的两条命令。
-- `last-aborted` 是第 2 节第 2 步在软件调度下的判定：切片的开关段写 `HwSch` = 0 并重启 GPU 设备，组末恢复原值再重启一次。`kmtsmoke -Hang` 挂死之后，每一次终止了组的 `ResetEngine`，快照行的 `last aborted` 都等于同一行的 `last submitted`；没有 `tdr: ResetFromTimeout`，开发板接着跑完一次普通 `kmtsmoke`，GPU 设备问题码 0。系统对账不等时判 0x119 蓝屏，开发板不会走到后面两步。
+- `last-aborted` 是第 2 节第 2 步在软件调度下的判定：切片的开关段写 `HwSch` = 0 并重启 GPU 设备，组末恢复原值再重启一次。`kmtsmoke -Hang` 挂死之后，每一次终止了组的 `ResetEngine`，快照行的 `last aborted` 都等于同一行的 `last submitted`；没有 `tdr: ResetFromTimeout`，开发板接着跑完一次普通 `kmtsmoke`，GPU 设备问题码 0。系统对账不等时判 0x119 蓝屏，开发板不会走到后面两步。前提与 `KMD-RCV-TDR:softreset-fail-hard-reset` 相同：挂死期间节点 0 上没有别的上下文提交（桌面静止），系统才在 `TdrDelay` 之后调 `ResetEngine`；挂死一步之后电脑侧的 `tools/host/tdr-quiet.ps1` 写一行 `TDR-QUIET tdr=<0|1> maxgap_ms=<n> …`，`tdr=0` 且 `maxgap_ms` 小于 2000 时判 INVALID（读法见 [TDR 的测试](../tdr/testing.md) 第 2 节第 8 步）。12-26 通过的一次读数 `tdr=1 maxgap_ms=2052`。
 - `hwctx-reset` 是同一步在硬件调度下的驱动侧判定：不写开关（缺省 `Parameters\HwSch` = 1），前提是 `kmtsmoke` 自报 `step=chain_path path=hwqueue`，否则判 INVALID。判 `hwq: reset hw engine node 0: <n> group(s) terminated, <m> hw context(s) invalidated, 0 failed;`（`n`、`m` 都不为 0）、至少一行逐组的 `hwq: reset hw engine node 0: hw context … (group …) … -> STATUS_SUCCESS`、作废数等于受害数，没有 `invalidate failed`、`escalate to adapter reset` 与 `tdr: ResetFromTimeout`，GPU 设备问题码 0。复位核心的两行（`fences last completed …`、`done in …`）、杀组与进度栅栏暂扣的行只记录。
 - `hws-reset` 是同一次挂死在应用侧的结果，在[故障检测](../fault-detection/testing.md)模块：`HwSch` 为一次性打开时 `d3d12probe -hang` 的挂死，判据 `reset` 要求至少两行 `hwq: reset hw engine node 0: … group(s) terminated, <n> hw context(s) invalidated`，`<n>` 不为 0；其余判据是探针的栅栏饱和、设备移除原因与重建设备。逐组的作废行由本文件的 `hwctx-reset` 判，两片不重复。

@@ -240,8 +240,8 @@ D3D12 的 `ID3D12Device::OpenSharedHandle` 先由运行时决定把分配打开�
 - 资源块总要写：没有资源块时运行时把内部标志当作 0，会按资源打开一个空描述的资源。
 - 只带头部、没有合格描述块的资源级私有数据不写运行时私有数据。
 - 描述块不带资源（只建堆的描述块；本驱动导出不论大小都带资源）时不写，kmod 写一行原因：D3D12 运行时打开时仍给驱动资源私有内存，D3D12 用户态驱动按"描述块不带资源"拒绝，写了也打不开。这种分配 D3D12 打不开。
-- 写法与 D3D12 自建对象的原文比对过：开发板实测的堆、提交缓冲与提交纹理三份 280 字节，按同一对象的描述块打包后逐双字比，运行时用的字段除有意不同的几项外都相同（单测 `pan_wddm_rt_priv`；不比与不同的双字及理由见[系统约定证据表](platform.md#系统约定证据表)）。
-- 系统 D3D12 运行时的版本不在[运行时私有数据的版本表](platform.md#运行时私有数据的版本)内或读不到时不写，kmod 写一行原因（分配大小、`D3D12Core.dll` 的路径与版本或读不到的那一步、`not in the verified table`、受影响的能力）。分配仍然建出、导出仍然成功：Vulkan 之间的导入只读资源级私有数据。
+- 写法与 D3D12 自建对象的原文比对过：开发板实测的堆、提交缓冲与提交纹理三份 280 字节（ARM64 与 x64 两个进程，样本库 `pan_wddm_rt_priv_samples.h`），按同一对象的描述块打包后逐双字比，运行时用的字段除有意不同的几项外都相同（单测 `pan_wddm_rt_priv`；比对规则只写在 `pan_wddm_rt_priv.h` 的 `pan_wddm_rt_priv_cmp_skip`、`pan_wddm_rt_priv_cmp_class`、`pan_wddm_rt_priv_cmp_own`，理由见[系统约定证据表](platform.md#系统约定证据表)）。
+- 系统 D3D12 运行时的版本分三档（[运行时私有数据的版本](platform.md#运行时私有数据的版本)，`pan_wddm_rt_priv_runtime_class`）：核实版本照写；同族修订号只在本进程按 NT 句柄导入 D3D12 自建对象时比对一致（`pan_wddm_rt_priv_compare`，结论记在 `pan_wddm_rt_version.c`）、且比的就是这一份系统运行时时写，首次写一行警告；表外、读不到版本，或同族而没有一致的结论时不写，kmod 写一行原因（分配大小、`D3D12Core.dll` 的路径与版本或读不到的那一步、`not in the verified table` 或同族原因与本进程的比对情形、受影响的能力）。分配仍然建出、导出仍然成功：Vulkan 之间的导入只读资源级私有数据。
 
 D3D11 打开本驱动导出的纹理时，两处读分配带的数据：
 
@@ -249,11 +249,11 @@ D3D11 打开本驱动导出的纹理时，两处读分配带的数据：
 2. D3D 用户态驱动的 `OpenResource` 只收 `D3D10DDIARG_OPENRESOURCE` 的资源级私有数据，不收运行时私有数据：长度不小于 208 且描述块魔数为 `'D12S'` 时按描述块打开（`SharedDesc.h` 的 `SourceOf`，要求 `CROSS_API`），头部有效与否都一样；头部有效且标着呈现用途的表面与其余情形按 `RKG_SURF_PRIV` 头部打开（`Resource.cpp` 的 `OpenResource` 与 `OpenResourceWithSharedDesc`）。
 
 `vkinterop -ext d3d11` 的 `vk_export_image_to_d3d11` 核这条路：`OpenSharedResource1` 之后核 `GetDesc` 并逐行比对内容。
-- 运行时私有数据的格式没有公开文档，取自反汇编 `[推断依据：公开符号的函数名与开发板实测的 280 字节]`。运行时以 `Portable` 命名资源描述，堆与资源字段在 x86 与 64 位上布局相同。格式只对版本表里核实过的运行时使用，表外的运行时不写（见上），不按"格式随版本变动的可能性低"按原样写。
+- 运行时私有数据的格式没有公开文档，取自反汇编 `[推断依据：公开符号的函数名与开发板实测的 280 字节]`。运行时以 `Portable` 命名资源描述，堆与资源字段在 x86 与 64 位上布局相同。格式只对版本表里核实过的运行时照写；同族修订号（只差修订号）凭本进程活数据的比对结论写、凭块结构读，表外的运行时不写（见上），不按"格式随版本变动的可能性低"按原样写。
 
 D3D12 打开方（`pfnOpenHeapAndResource`）打开描述块带 `VK_EXPORT` 的分配时：
 
-- 第一次写一行本进程装载的 `D3D12Core.dll`：路径、版本、在不在版本表内（`GetModuleHandleW` 与 `GetModuleFileNameW`，读已映射模块的版本资源，不读文件）。导出方按自己的系统运行时写那份数据，打开方装载的可以是另一份（例如应用带的 Agility 运行时），这一行用来对照。
+- 第一次写一行本进程装载的 `D3D12Core.dll`：路径、版本、在版本表的哪一档（在表内写所依据的那一行；同族写 `same family as <那一行> (only the revision differs)`；表外写 `not in the verified table`）（`GetModuleHandleW` 与 `GetModuleFileNameW`，读已映射模块的版本资源，不读文件）。导出方按自己的系统运行时写那份数据，打开方装载的可以是另一份（例如应用带的 Agility 运行时），这一行用来对照。
 - 运行时交来的形态与描述块不符时写一行原因：本驱动给 Vulkan 导出写的运行时私有数据总带资源块，按它打开时运行时都交来资源私有内存（二维纹理按资源打开，整块内存按堆打开并连带覆盖缓冲）；`hResource` 为空说明运行时没有按这份数据打开。原因行写分配句柄、描述块的 `resource_type`、`runtime hResource=NULL` 与 `runtime private data format may differ (D3D12Core <版本>)`，同一原因只写一次。打开仍然进行，返回值不变。
 - 打开入口的参数里没有运行时还原的资源描述（`D3D12DDIARG_OPENHEAP_0003` 只有私有数据与句柄 [SDK: um/d3d12umddi.h 的 `D3D12DDIARG_OPENHEAP_0003`]），"描述块是整块内存而运行时要纹理"一类不符在打开方查不出。
 
@@ -514,7 +514,7 @@ D3D12 打开方（`pfnOpenHeapAndResource`）打开描述块带 `VK_EXPORT` 的�
 | 内存的两种 KMT 句柄做导入与导出，信号量与栅栏的 KMT 句柄不做 | 内存的全局共享句柄由 `CreateShared` 不带 `NtSecuritySharing` 建出；监视栅栏按同一组标志建时图形内核返回 `STATUS_INVALID_PARAMETER` | 信号量改用旧式同步对象（硬件队列上能否等待与信号没有依据） | [SDK: shared/d3dkmthk.h:1612]；`pan_wddm_fence.c` 的建法注释 |
 | 本驱动的导出标记是描述块 `flags` 的 `VK_EXPORT`（0x8），描述块升到第 2 版 | 公共头写 `reserved` 为 0，把标记藏在里面是第二份私有约定；正式的位写入三个读者共用的核对 | 保留 `reserved` 第 0 位作标记；把缓冲大小放入 `reserved` | `pan_wddm_shared_desc.h` 的 `PAN_WDDM_SHARED_DESC_F_VK_EXPORT` |
 | 导出私有数据按 D3D12 默认堆的口径写：堆标志取运行时原值 `0x26`（CPU 可见 `0x2e`），非专用分配另带覆盖整个堆的缓冲（`Flags 0x90`、`ROW_MAJOR`） | D3D12 的打开方要求堆字段完整；运行时建 `ID3D12Heap` 时连带建这块缓冲，按 `ID3D12Heap` 打开时给驱动资源私有内存，描述块不带资源的打开被拒；堆标志的三个类别位是"允许"，0 表示三类都不允许 | 只写头部（D3D12 与 D3D 用户态驱动都打不开）；堆标志写 0、只写堆（开发板上打开回 `E_OUTOFMEMORY`）；D3D12 前端在描述块不带资源时也收下、留一个空资源（运行时按资源调用时没有可用的对象） | 开发板实测的 `pfnCreateHeapAndResource` 参数行与 `pfnOpenHeapAndResource` 拒绝行；[SDK: um/d3d12umddi.h 的堆标志字段] |
-| 导出的图像资源标志按应用给的用途换算 | D3D12 打开方按资源标志选图像用途，D3D 用户态驱动按它换算 `BindFlags`；写 0 时打开得到的资源不能采样、不能渲染；驱动为元操作补的位是内部拷贝用的 | 固定写 0；固定写 `SHADER_RESOURCE \| RENDER_TARGET`（不能渲染的格式也要求颜色附件用途，打开方建图失败）；按补过元操作位的 `vk.usage` 换算（带传输用途的块压缩与 sRGB 图像写上 `RENDER_TARGET` 与 `UNORDERED_ACCESS`，打开方同样建图失败） | `panvk_ext_mem_win32_export_resource_flags`；`src/gallium/frontends/d3d10umd/SharedDesc.h` 第 6 步；`src/panfrost/d3d12/d3d12_layout_rules.h` 的 `image_params` |
+| 导出的图像资源标志按应用给的用途换算 | D3D12 打开方按资源标志选图像用途，D3D 用户态驱动按它换算 `BindFlags`；写 0 时打开得到的资源不能采样、不能渲染；驱动为元操作补的位是内部拷贝用的 | 固定写 0；固定写 `SHADER_RESOURCE \| RENDER_TARGET`（不能渲染的格式也要求颜色附件用途，打开方建图失败）；按补过元操作位的 `vk.usage` 换算（带传输用途的块压缩与 sRGB 图像写上 `RENDER_TARGET` 与 `UNORDERED_ACCESS`，打开方同样建图失败） | `panvk_ext_mem_win32_export_resource_flags`；`src/gallium/frontends/d3d10umd/common/SharedDesc.h` 第 6 步；`src/panfrost/d3d12/d3d12_layout_rules.h` 的 `image_params` |
 | 绑定时换修饰符按建图的同一组条件核 | 建图按这组条件排除的修饰符（存储与主机拷贝用途下的 AFBC 等）换上之后，主机拷贝触发断言或拷错、存储图像写进 AFBC 数据；条件抽成一个函数由建图与绑定共用 | 只要共用布局函数认得描述的修饰符就换（原做法） | `panvk_image_mod_rules.h`；`panvk_host_copy.c` 对 AFBC 的断言 |
 | 描述块来源按描述重算的总长与描述记的总长按 4 KiB 取整后比相等，头部来源只核不超过共享分配 | 打开方按显式行距重算，总长不按 4 KiB 取整，建侧隐式布局记的是取整后的值；取整后比相等既容下这一差，又不放过多记或少记一页；头部的行距 × 高对块压缩格式与 AFBC 不是总长；三个打开方调同一个 `pan_wddm_shared_layout_check` | 单级单层要求总长严格相等（误拒 D3D11 的块压缩共享纹理、AFBC 可显示资源与大小不是 4 KiB 倍数的 D3D12 隐式布局资源）；只核"不超过"（少记一页也收下） | `pan_wddm_shared_layout.h`；`pan_wddm_shared_layout_test` |
 | 导出置 `CROSS_API` 时只在建图给了显式行距时才按显式布局比 | 与 D3D12 前端的约定相同，比较的是图像实际用的布局方式；打开方按描述里的行距显式重算，只差总长的取整，由"按 4 KiB 取整后相等"一条覆盖 | 一律把 WSI 行距当显式行距比（大小不是 4 KiB 倍数的单级图像不置 `CROSS_API`）；单级单层一律显式、比较时容忍 4 KiB 取整（要改两个前端共用的比较函数，D3D12 一侧随之改口径） | `panvk_image_shared_layout_diff`；`src/panfrost/vulkan/panvk_d3d12_image.c` 的 `panvk_d3d12_image_explicit_row_pitch` |
@@ -530,7 +530,7 @@ D3D12 打开方（`pfnOpenHeapAndResource`）打开描述块带 `VK_EXPORT` 的�
 | 打开共享栅栏先按 `NoGPUAccess=1`，被拒再按 `=0` | 本驱动自己建的栅栏两侧都是 `NoGPUAccess=1`；别的组件可能按带 GPU 地址的方式建，图形内核在标志不符时返回 `STATUS_INVALID_PARAMETER` | 固定按一种标志打开（一半的建侧打不开） | 开发板实测的两种打开返回码 |
 | 键控互斥的 GPU 等待与信号用旧式栅栏的标量值 | 键控互斥的同步对象是旧式栅栏，接受 GPU 等待与信号，不接受 CPU 等待；现有监视栅栏原语填的是值数组，会把指针当作值 | 复用监视栅栏的 GPU 等待与信号原语 | 开发板实测的 `wait_cpu_nt`；[SDK: shared/d3dkmthk.h:5056-5064、5098-5108] |
 | 键控互斥的持有状态记在内存对象上 | 旧式栅栏没有 CPU 映射，读不到当前值；规范允许一次提交取得、后一次提交释放，状态要跨提交保留 | 每次提交按同步对象的当前值推算 | `panvk_keyed_mutex.c` 的状态读写 |
-| 键控互斥的入口包住运行时提交，并在 v1 入口复制结构 | 运行时的 `struct vk_queue_submit` 不带 `pNext`；`vkQueueSubmit` 转 `VkSubmitInfo2` 时不复制 `pNext`，结构到不了运行时的入口 | 改运行时的提交路径 | `csf/panvk_vX_gpu_queue.c` 的 `panvk_per_arch(QueueSubmit)` |
+| 键控互斥的入口包住运行时提交，并在 v1 入口复制结构 | 运行时的 `struct vk_queue_submit` 不带 `pNext`；`vkQueueSubmit` 转 `VkSubmitInfo2` 时不复制 `pNext`，结构到不了运行时的入口 | 改运行时的提交路径 | `csf/panvk_vX_gpu_queue_win32.c` 的 `panvk_per_arch(QueueSubmit)` |
 | 导入的分配不导出 | 打开得到的资源句柄能否再共享，文档没有写，开发板上也没有验过 | 打开后按资源句柄再 `D3DKMTShareObjects` | `panvk_ext_mem_win32_props` 的 `exportFromImportedHandleTypes` |
 | 内存的导出参数在 `vkAllocateMemory` 里共享 | 规范把 `VkExportMemoryWin32HandleInfoKHR` 挂在 `VkMemoryAllocateInfo` 上，`VkMemoryGetWin32HandleInfoKHR` 不收 `pNext`；安全属性与名字只保证到这次调用结束，带名字的对象在分配后就要能被别的进程打开 | 在第一次 `vkGetMemoryWin32HandleKHR` 时读导出参数（读不到，名字被丢掉，对象成了匿名对象） | [参考: src/microsoft/vulkan/dzn_device.c 的 dzn_device_memory_create，在分配时 `CreateSharedHandle`] |
 | Win32 名字按会话换成完整对象路径，会话 0 用 `\BaseNamedObjects` | D3DKMT 的三个按名字入口收 `OBJECT_ATTRIBUTES`，没有根目录时只认完整路径；Win32 API 在会话 0 也按 `\BaseNamedObjects` 打开命名对象 | 一律加 `\Sessions\<n>\BaseNamedObjects\`（DXVK 与 vkd3d-proton 的写法，会话 0 的进程打不开） | [参考: ext-src/dxvk/src/d3d11/d3d11_resource.cpp 的 CreateSharedHandle]；[参考: ext-src/vkd3d-proton/libs/vkd3d/device.c 的 d3d12_device_CreateSharedHandle]；[SDK: shared/d3dkmthk.h 的 D3DKMT_OPENNTHANDLEFROMNAME] |
@@ -548,5 +548,5 @@ D3D12 打开方（`pfnOpenHeapAndResource`）打开描述块带 `VK_EXPORT` 的�
 | 硬件调度打开时不报 `VK_KHR_win32_keyed_mutex` | 开发板实测：旧式栅栏排不进硬件队列，CPU 侧等待与信号都返回 `0xc000000d` | 照报扩展、提交时才失败 | 开发板实测 |
 | 可共享布局只有一张表（线性、16x16 交错、AFBC 0x51 三行，各行的类别与行距对齐）与一个行距函数；描述块核对、共用布局函数、本驱动建图与导出、D3D12 建共享资源、D3D 用户态驱动都引用它 | 修饰符集合与行距口径各处各写一份时互相不一致，导出方写的描述块被打开方拒绝；D3D11 与 D3D12 两个创建方只建这三种，本驱动建图时限制到这三种即覆盖全部格式 | 把描述块与两个 D3D 前端扩到任意 AFBC 标志（改动跨三个前端，收益只是少数单、双通道格式导出时仍用 AFBC） | `pan_wddm_shared_desc.h` 的可共享布局表；`pan_wddm_shared_layout.c` 的 `pan_wddm_shared_wsi_row_pitch` |
 | 三个打开方（D3D12 打开方、D3D 用户态驱动按描述块打开、本驱动绑定导入的内存）调同一组"能否按布局打开"的纯函数 | 打开方各自核对时口径不对称，同一份描述块在一侧接受、另一侧拒绝；纯函数只比六项事实并交回第一处差异（字段、记录值、重算值），拒绝行三方同一格式 | 各打开方各自比较（D3D12 打开方取记录值与重算值中较大的大小，掩盖差异） | `pan_wddm_shared_layout.h` 的 `pan_wddm_shared_layout_check`、`pan_wddm_shared_layout_check_head` |
-| 运行时私有数据只对版本表里核实过的 `D3D12Core.dll` 写与读 | 格式没有公开文档，取自开发板上一份运行时的反汇编；按另一份运行时写会让 D3D12 按错误的形态打开 | 按"格式随版本变动的可能性低"对任何版本都写 | `pan_wddm_rt_priv.h` 的 `pan_wddm_rt_priv_runtime_known`；`pan_wddm_rt_version.c`；[版本表](platform.md#运行时私有数据的版本) |
+| 运行时私有数据按系统 `D3D12Core.dll` 的版本分三档：核实版本照写照读；同族修订号（只差修订号）导出凭本进程活数据的逐双字比对一致才写，按全局句柄导入凭块结构校验读、打开失败降级为不带键控互斥导入；表外不写不读 | 格式没有公开文档，取自开发板上一份运行时的反汇编；按另一份运行时写会让 D3D12 按错误的形态打开。累积更新只换修订号，精确匹配让每次系统更新都降级两项能力；同族放行时写方有活数据比对、读方有结构校验与降级兜底，不靠"可能性低" | 精确匹配（每次累积更新都降级，直到新版本进表）；按"格式随版本变动的可能性低"对任何版本都写；同族直接当核实版本（写错时 D3D12 按错误形态打开，没有证据） | `pan_wddm_rt_priv.h` 的 `pan_wddm_rt_priv_runtime_class`、`pan_wddm_rt_priv_compare`；`pan_wddm_rt_version.c` 的本进程结论；[版本表](platform.md#运行时私有数据的版本) |
 | 探针不替驱动补位：不调 `SetHandleInformation`，导出用例先在 Vulkan 一侧读回，期望值按规范与本驱动的设计写 | 探针替驱动补上缺口时，驱动的缺陷在开发板上表现为通过 | 探针按已知失败补用例、在驱动缺口处自行补位 | [testing.md](testing.md) 的结果行规则 |

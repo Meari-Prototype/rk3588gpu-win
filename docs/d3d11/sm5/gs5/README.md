@@ -2,13 +2,13 @@
 id: D11-SM5-GS5
 title: 几何着色器 5.0 指令
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
 ---
 # 几何着色器 5.0 指令
@@ -73,7 +73,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c` | 实例数的属性、流号的校验、三条发射与切断指令的翻译；操作码名字 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c` | 实例数的属性、流号的校验、三条发射与切断指令的翻译；操作码名字 |
 | 同目录 `ShaderTGSI.c` | `vGSInstanceID` 的声明（`dcl_gs_input`）与读取（`translate_src_operand`）；0 维几何着色器输入的其它类型回错 |
 | 同目录 `ShaderTGSI_priv.h` | 翻译状态里的 `gs_instance_id` |
 | 同目录 `ShaderParse.c`、`ShaderParse.h` | 117～119、143、206 的表项；`STREAM` 操作数；实例数的尾部 DWORD |

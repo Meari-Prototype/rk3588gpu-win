@@ -1139,7 +1139,7 @@ TestSubmitClass (void)
 //   显式 256 MiB 的块 0x10000000，
 //   普通分配 "seg 1 sets r/w 1 e 0"。
 //   类型、段号、集合位常量与四个函数的原型都取 dispout_calc.h（dispout_calc.c 与 alloc.c 用同一份）。门槛 200 MB
-//   是系统 DirectFlipMemoryRequirement 的缺省值；驱动侧常量 RKG_DISP_DFLIP_REQ_MB 在带内核头的 dispout.h，本文件
+//   是系统 DirectFlipMemoryRequirement 的缺省值；驱动侧常量 RKG_DISP_DFLIP_REQ_MB 在带内核头的 dispout_scan_k.h（只由 dispout.h 包含），本文件
 //   包含不了，这里按数值写一份。
 // =====================================================================================================================
 
@@ -1548,7 +1548,7 @@ TestAperturePte (void)
         "base 0x80000000: segment page 1 and aperture address 0x80001000 both give iova 0x80001000");
   P.ApertureBase = HT_AP_IOVA_BASE;
 
-  // 表项 → 物理页（表项按 video_calc.h 的 RkgVidMmuEnt 编码，与驱动写表同一份）
+  // 表项 → 物理页（表项按 rk_iommu_v2.h 的 RkgVidMmuEnt 编码，与驱动写表同一份）
   Ent = RkgVidMmuEnt(0x123456000ull, RKG_VID_MMU_ENT_VALID | RKG_VID_MMU_ENT_READ | RKG_VID_MMU_ENT_WRITE);
   Check(RkgVopMmuCalcApPteEnt(Ent, RkgVidMmuEntPa(Ent), 0xDead000ull, HT_AP_VID_DUMMY, 0ull, &Pa) == RKG_VOPMMU_APTE_OK &&
         Pa == 0x123456000ull, "mapped entry -> physical page equals the address decoded from the entry");
@@ -1568,7 +1568,7 @@ TestAperturePte (void)
         "entry without the valid bit -> refused");
   Check(RkgVopMmuCalcApPteEnt(0u, 0ull, 0xDead000ull, HT_AP_VID_DUMMY, 0ull, &Pa) == RKG_VOPMMU_APTE_DUMMY && Pa == 0ull,
         "entry 0 (no page table under the directory entry) -> refused");
-  Check(RKG_VOPMMU_ENT_VALID == RKG_VID_MMU_ENT_VALID, "vopmmu.h entry valid bit equals video_calc.h");
+  Check(RKG_VOPMMU_ENT_VALID == RKG_VID_MMU_ENT_VALID, "vopmmu.h entry valid bit equals rk_iommu_v2.h");
 }
 
 // =====================================================================================================================
@@ -1587,7 +1587,7 @@ TestAperturePte (void)
 //     * 可显示的翻页模型缓冲 1920x1080 B8G8R8A8 MiscFlags 0x20002（含 DISPLAYABLE 0x2）BindFlags 0xa8
 //       分配记录侧为 1920x1080 / pitch 7680 / fmt 21。
 //   分配快照、提交模式两个类型、函数原型与窗口号、布局常量取 dispout_calc.h 与 dispout_regs.h；分类号、原因码与
-//   标准分配类型定义在带内核头的 dispout.h，本文件包含不了，下面按数值写一份。
+//   标准分配类型定义在带内核头的 dispout_state.h（只由 dispout.h 包含），本文件包含不了，下面按数值写一份。
 // =====================================================================================================================
 
 #define HT_FLIP_CLASS_MAIN         0u
@@ -1659,8 +1659,8 @@ TestFlipAlloc (void)
         offsetof(RKG_DISP_FLIP_ALLOC, Format) == 40u && offsetof(RKG_DISP_FLIP_ALLOC, PreferredSeg) == 48u &&
         offsetof(RKG_DISP_FLIP_ALLOC, Layout) == 60u && offsetof(RKG_DISP_FLIP_ALLOC, ChromaOffset) == 64u &&
         offsetof(RKG_DISP_FLIP_ALLOC, Stereo) == 72u && offsetof(RKG_DISP_FLIP_ALLOC, RightOffset) == 80u,
-        "分配记录快照 88 字节，字段偏移与 dispout.h 相同（色度起点在 64，立体位在 72，右视图起点在 80）");
-  Check(sizeof(RKG_DISP_DFLIP_MODE) == 20u, "核对输入 5 × 32 位，与 dispout.h 同布局");
+        "分配记录快照 88 字节，字段偏移与 dispout_scan_k.h 的编译期核对相同（色度起点在 64，立体位在 72，右视图起点在 80）");
+  Check(sizeof(RKG_DISP_DFLIP_MODE) == 20u, "核对输入 5 × 32 位，与 dispout_scan_k.h 的编译期核对同布局");
   Check(HT_FLIP_STD_PRIMARY == 1u && HT_FLIP_CLASS_MAIN == 0u && HT_FLIP_CLASS_DISPLAYABLE == 1u &&
         HT_FLIP_CLASS_OTHER == 2u && HT_DFLIP_R_RECORD == 1u && HT_DFLIP_R_10BIT_LINEAR == 7u &&
         HT_DFLIP_R_10BIT_WINDOW == 8u && HT_DFLIP_R_COUNT == 9u,
@@ -1845,7 +1845,7 @@ TestFlipAlloc (void)
 // =====================================================================================================================
 // DSP-PRES-IFLIP fliptrace：翻页诊断的纯函数——记录填充、类别转变判定、分类名（含 rejected）。
 //   记录结构取 dispout_calc.h 的 RKG_DISP_FLIP_TRACE_ENTRY，布局由 Check 钉住；记录标志位 RKG_DISP_FLIP_TF_* 在
-//   带内核头的 dispout.h，本文件包含不了，下面按数值写一份。
+//   带内核头的 dispout_diagout.h（只由 dispout.h 包含），本文件包含不了，下面按数值写一份。
 //   板上原值：
 //     * 应用的共享可显示缓冲：priv 0x21、普通分配（StdType 0）、只放第 2 段（SegSet 0x2）、驻留段 2；
 //     * dwm 主表面：标准分配 type 1 / F_SCANOUT、段 2。
@@ -1871,13 +1871,13 @@ TestFlipTrace (void)
         offsetof(RKG_DISP_FLIP_TRACE_ENTRY, Seq) == 16u && offsetof(RKG_DISP_FLIP_TRACE_ENTRY, Source) == 24u &&
         offsetof(RKG_DISP_FLIP_TRACE_ENTRY, Flags) == 30u && offsetof(RKG_DISP_FLIP_TRACE_ENTRY, SegSet) == 31u &&
         offsetof(RKG_DISP_FLIP_TRACE_ENTRY, Layer) == 32u && offsetof(RKG_DISP_FLIP_TRACE_ENTRY, Window) == 33u,
-        "翻页诊断记录 40 字节，字段偏移与 dispout.h 相同");
+        "翻页诊断记录 40 字节，字段偏移与 dispout_diagout.h 的编译期核对相同");
   Check(sizeof(RKG_DISP_FLIP_TRANS) == 24u && offsetof(RKG_DISP_FLIP_TRANS, Layer) == 22u &&
         offsetof(RKG_DISP_FLIP_TRANS, Window) == 23u, "转变表条目 24 字节，层号与窗口占原补齐的两字节");
   Check(RKG_DISP_FLIP_TRACE_LAYERS == 3u && RKG_DISP_FLIP_COUNT_CLASSES == 3u && RKG_DISP_FLIP_COUNT_CELLS == 9u,
         "诊断按三层（桌面层加两层叠加层）、每层三类分开记");
   Check(RKG_DISP_FLIP_CLASS_NONE == 0xFFu && RKG_DISP_FLIP_TF_CLASS_REJECT == 0xFEu && HT_FLIP_TF_REJECT == 0x10u,
-        "占位分类 NONE 0xFF、REJECT 0xFE、拒绝位 0x10（与 dispout.h 一致）");
+        "占位分类 NONE 0xFF、REJECT 0xFE、拒绝位 0x10（与 dispout_diagout.h 一致）");
 
   // 板上原值：应用的共享可显示缓冲（priv 0x21、SegSet 0x2、驻留段 2）→ 可显示分配的记录
   A = HtDfAlloc(1920u, 1080u, 7680u, 21u);

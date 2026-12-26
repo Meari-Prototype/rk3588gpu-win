@@ -6,6 +6,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_shader.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_area.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_so.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_area.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
@@ -48,7 +49,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_so_rules.h` | 规则头：常量、声明校验、流输出表的换算、管线状态的路由、`RasterizedStream` 的两个读法 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader.c`、`.h` | 带流输出的着色器对象、私有内存布局、`d3d12_shader_get_stream_output`、建成行 |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_area.c` | 两个带流输出的建着色器入口装进设备核心表 |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`.h` | 路由、校验、表的构建、根签名一位的检查、片元段的取舍、光栅化流号、缓存与管线库的排除、`so=` 建成行、流输出摘要 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_gfx.h` | 路由、校验（`d3d12_pipeline_gfx_check.c`）、表的构建、根签名一位的检查、片元段的取舍、光栅化流号、缓存与管线库的排除、`so=` 建成行、流输出摘要 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_so.c`、`.h` | `pfnSOSetTargets`、捕获窗口的地址换算、三个录制钩子、列表上的流输出状态 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_area.c` | `pfnSOSetTargets` 装进命令列表表 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c` | 绘制准备里的两处调用（换管线状态之前、绑定管线状态之后） |

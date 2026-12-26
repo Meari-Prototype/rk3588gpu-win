@@ -23,7 +23,7 @@
     'src/panfrost/lib/kmod/pan_wddm_fence.c'
     'src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c'
     'src/panfrost/lib/kmod/pan_wddm_xport_kmt.c'
-    'src/gallium/frontends/d3d10umd/PresentHwq.h'
+    'src/gallium/frontends/d3d10umd/d3d11/PresentHwq.h'
     'mesa/tests/d3d11probe/'
     'mesa/tests/vkgfx/'
   )

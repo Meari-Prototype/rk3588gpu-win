@@ -4,7 +4,7 @@
 
 ## 主机单测
 
-`panvk_va_budget`（`tests/panvk_va_budget_test.c`）检查计算派发的 WLS、TLS 分配与分配失败的诊断行。它属于 meson 测试套件 `panfrost`，只在 x64 原生构建里注册（`src/panfrost/vulkan/meson.build`）。
+`panvk_va_budget`（`tests/panvk_va_budget_test.c`）检查计算派发的 WLS、TLS 分配与分配失败的诊断行。它属于 meson 测试套件 `panfrost`，只在 x64 原生构建里注册（`src/panfrost/vulkan/tests/meson.build`）。
 
 | 检查组 | 覆盖什么 | 输入 |
 |---|---|---|
@@ -28,7 +28,7 @@
 2. 直接运行测试程序，查看重放结果：
 
    ```
-   mesa\build\x64\src\panfrost\vulkan\panvk_va_budget_test.exe
+   mesa\build\x64\src\panfrost\vulkan\tests\panvk_va_budget_test.exe
    ```
 
    结果：

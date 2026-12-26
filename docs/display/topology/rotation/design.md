@@ -128,7 +128,7 @@ Commit 分两段：
 | 源模式宽高恒等于目标有效区，不对换 | 系统用不旋转的宽高建共享主表面，桌面才是对换后的尺寸（反汇编 `DMMVIDPNPRESENTPATH::DoSourceTargetResolutionsMatch`）；对换过的源模式会让系统在 VidPn 校验里摘掉这条路径 | 按角度对换源模式：开发板上转 90°/270° 时 GPU 显示器从桌面消失 | [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/display/supporting-rotation-in-a-display-miniport-driver]；[推断] |
 | `DescribeAllocation` 的 `Rotation` 返回 -1 | 驱动那一刻没有 VidPn，报告不准就会让这次模式设置失败（反汇编 `DXGDEVICE::SetDisplayMode`）；主表面本来也不旋转 | 按最近一次提交的角度返回：转 90°/270° 的第一次尝试必然不等，主表面被丢一次 | [推断] |
 | Commit 核对尺寸，不符就拒 | 记账的模式与目标对不上时，扫描出来是错的画面；拒比默默记账好。带缩放的路径按目标矩形核对，只有 Identity 要求源与目标尺寸相等 | 只记日志、仍然记账；所有路径都要求尺寸相等 | `driver/dispout_vidpn.c` 的 `RkgDispCommitPlanSource`、`driver/dispout_calc.c` 的 `RkgDispCalcPathScale` |
-| Present 带 `Rotate` 返回 `NOT_SUPPORTED` | 驱动不做位块旋转；这个位只在自己转的驱动上出现。返回非 0 时系统只记一条 triage，然后按成功继续 | 忽略这个位、返回成功：画面会是错的 | `driver/ddi.c` 的 `RkgDxgkPresentStub`；[dxgkrnl 的翻页与垂直同步](../../../external/dxgkrnl/flip-vsync.md#三类%20triage%20的出处) |
+| Present 带 `Rotate` 返回 `NOT_SUPPORTED` | 驱动不做位块旋转；这个位只在自己转的驱动上出现。返回非 0 时系统只记一条 triage，然后按成功继续 | 忽略这个位、返回成功：画面会是错的 | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub`；[dxgkrnl 的翻页与垂直同步](../../../external/dxgkrnl/flip-vsync.md#三类%20triage%20的出处) |
 | 旋转、缩放的“未定”值仍然接受 | 0、254、255 表示系统未 pin；拒掉等于拒掉整条路径，系统随后不会再来 pin 角度 | 只认 Identity 与四种角度：开发板上 13 次 `is supported` 全被判成不支持 | `driver/dispout_calc.c` 的 `RkgDispCalcPathFieldCheck` |
 | 偏移组合与 Custom（5）、253 按不支持拒 | 驱动没报告过这些能力位，系统不会 pin 它们；出现就是明确写了驱动不支持的值。缩放 1～4 的可行性另由缩放计划判 | 一律放过：记下的角度与目标有效区会对不上 | `driver/dispout_calc.c` 的 `RkgDispCalcPathFieldCheck` |
 | 拒因只写第一次，之后只计数 | 启动路径上同一张 VidPn 会被问十几次，逐条写会刷屏，计数放在结束行上仍可判断 | 每次都写：13 行同样的日志 | `driver/dispout_vidpn.c` 的 `RkgDispLogReject`、`RkgDispRejectTotals` |

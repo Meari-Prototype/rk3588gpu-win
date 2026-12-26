@@ -4,7 +4,7 @@
 
 ## 概述
 
-探测分三层，只传结构与计数。`DSP-PROT-SINK-DDC` 经本口的 I2CM 读三处寄存器，把原始读数、读到的字节位、两个计数与用时填进 `RKG_DISP_HDCP_PROBE`（`driver/dispout.h`）。`DSP-PROT-SINK-DEC` 是纯函数，按读数与失败原因解出 HDCP 1.x、中继器与 2.2，并归出结果码。`DSP-PROT-SINK-ESC` 把结果填入 Escape 出参 `rkgpu_disp_hdcp`，并处理端口号非法与没有显示上下文两种情况。传输层不认识结果码，解码层不访问硬件。
+探测分三层，只传结构与计数。`DSP-PROT-SINK-DDC` 经本口的 I2CM 读三处寄存器，把原始读数、读到的字节位、两个计数与用时填进 `RKG_DISP_HDCP_PROBE`（`driver/dispout_mode_k.h`）。`DSP-PROT-SINK-DEC` 是纯函数，按读数与失败原因解出 HDCP 1.x、中继器与 2.2，并归出结果码。`DSP-PROT-SINK-ESC` 把结果填入 Escape 出参 `rkgpu_disp_hdcp`，并处理端口号非法与没有显示上下文两种情况。传输层不认识结果码，解码层不访问硬件。
 
 ## DSP-PROT-SINK-DDC 逐字节读三个状态字节
 
@@ -30,7 +30,7 @@ Bcaps 读不到就停止，后面两个不读；Bksv 读不全记“部分”；
 
 - IRQL：PASSIVE。读字节在超时与 NACK 之后用 `KeDelayExecutionThread` 等待。
 - 一次探测全程持本口的 DDC 锁，从 I2CM 初始化到收尾；入口检查、映射与收尾后的解码不持锁（`RkgDispDdcXferStart`、`RkgDispDdcXferStop`）。
-- 锁序：持 `Disp->Lock` 时可以取得 DDC 锁，持 DDC 锁时不许取得 `Disp->Lock`。探测只持 DDC 锁，与读 EDID、SCDC 读写同一条规则（`driver/dispout.h` 的 `DdcLock` 注释）。
+- 锁序：持 `Disp->Lock` 时可以取得 DDC 锁，持 DDC 锁时不许取得 `Disp->Lock`。探测只持 DDC 锁，与读 EDID、SCDC 读写同一条规则（`driver/dispout_state.h` 的 `DdcLock` 注释）。
 - 同一时刻本口只有一次 I2CM 传输：4K60 下的 SCDC 守护、读 EDID 与探测互相等锁。一次探测约 3 ms，本口要初始化时另加一笔吸收传输约 1.5 ms。显示器以 NACK 应答时约 35 ms（三次尝试各等 10 ms，每次重试前多一笔吸收传输）`[推断]`。超时路径每次尝试最多 20 ms，整次受 2 s 上限约束。
 
 ## DSP-PROT-SINK-DEC 解码与结果码

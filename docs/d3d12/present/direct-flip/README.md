@@ -5,7 +5,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_dxgi.c
   - mesa:src/panfrost/d3d12/d3d12_dxgi.h
   - mesa:src/panfrost/d3d12/d3d12_present_panvk.c
-  - mesa:src/panfrost/lib/kmod/pan_wddm_display.h
+  - mesa:src/panfrost/win32_umd_common/pan_wddm_display.h
   - mesa:src/panfrost/d3d12/d3d12_present_rules.h
   - mesa:src/panfrost/d3d12/d3d12_format_support.c
   - mesa:src/panfrost/d3d12/d3d12_displayable.c
@@ -13,6 +13,7 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_present_rules_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_dflip_rules_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_format_support_test.c
+  - mesa:src/panfrost/d3d12/d3d12_present_backend.h
 ---
 # 直接翻转与多平面能力
 
@@ -43,7 +44,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_dxgi.c` | 三个叠加入口：按名字取 gdi32 的三个内核入口、经后端表取显示适配器、能力与组能力共用的内核查询、折算与日志 |
 | mesa 的 `src/panfrost/d3d12/d3d12_dxgi.h` | 三个入口的声明与单测换 gdi32 入口用的结构 |
 | mesa 的 `src/panfrost/d3d12/d3d12_present_panvk.c` | 后端表"呈现"一节的 `display_adapter`：转给 kmod 的 `pan_wddm_kmod_find_display_adapter` |
-| mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h` | 与 D3D 用户态驱动共用的显示规则：能扫描的格式、直接翻转询问、多平面能力与组能力的折算、`MULTIPLANE_OVERLAY` 的格式表 |
+| mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h` | 与 D3D 用户态驱动共用的显示规则：能扫描的格式、直接翻转询问、多平面能力与组能力的折算、`MULTIPLANE_OVERLAY` 的格式表 |
 | mesa 的 `src/panfrost/d3d12/d3d12_present_rules.h` | 源号范围与直接翻转候选的判定，能力折算与格式表经共用头（纯函数，header-only） |
 | mesa 的 `src/panfrost/d3d12/d3d12_format_support.c` | 格式能力位 `MULTIPLANE_OVERLAY` 的装位 |
 | mesa 的 `src/panfrost/d3d12/d3d12_displayable.c` | `displayable resource:` 行末尾写候选的结论与不合格的原因 |
@@ -51,6 +52,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_present_rules_test.c` | 平面数的折算、组能力的位换算、源号范围与格式表的纯函数单测（`D12-PRES-FLIP (rules)`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_dflip_rules_test.c` | 直接翻转候选的纯函数单测（`D12-PRES-DFLIP`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_format_support_test.c` | 格式能力位 `MULTIPLANE_OVERLAY` 的单测（`D12-TEX-FMT (support)`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_present_backend.h` | 设备后端表的 present 子表 `struct d3d12_present_backend`：本模块的 `display_adapter` |
 
 ## 依赖
 

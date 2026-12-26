@@ -15,10 +15,10 @@ AV1 的判定在 `VideoAv1State.h`（纯逻辑，电脑上逐值单测 `VideoAv1
 各格式共用的部分只写一份：
 
 - `VideoDecoderState.h`：表面号表的模板 `SurfaceTableOf<项>` 与查（`SurfaceFind`）、清（`SurfaceClear`）、按亮度地址清项（`SurfaceClearLuma`），项的内容由格式定（H.264 是 `SurfaceEntry`，VP9 与 HEVC 的项里直接放寄存器库的表面结构，各格式只给本格式的 `SurfaceEntryLuma`；AV1 的表面表按纹理号放在解码器里，见"AV1 的一帧"）；缓冲类型、`BufferItem` 与按规则的缓冲集合核对 `CheckBufferSet(清单, 规则)`、`CheckFrameBuffersRule(记账, 规则)`、带写日志取值的 `CheckFrameBuffersFor(记账, 规则)`（规则 `BufferSetRule` 给出图像参数与量化矩阵的结构大小、片控制一项的大小与每帧项数上限，量化矩阵 0 表示本格式没有这一类）；提交缓冲阶段的落点容量 `SubmitBufferCapacityFor`；失败之后等恢复点的状态机 `RecoveryWait`（`RecoveryWaitInit`、`RecoveryWaitMarkFailed`、`RecoveryWaitAdmit`，各格式只给"本帧是不是恢复点"：VP9 与 AV1 是关键帧，HEVC 是 IRAP 帧）。
-- `src/rockchip/vcore/vcore_decode.h`、`vcore_decode.cpp`（解码器公共层，静态库 `rkvcore`，D3D11、D3D9 与 D3D12 三侧共用）：解码器对象 `VideoCoreDecoder`（块、作业槽环、H.264/HEVC/VP9 三张表面号表与 HEVC、VP9、AV1 的跨帧状态）与它的建拆 `VideoCoreDecBuild`、`VideoCoreDecDestroy`，提交绑定 `VideoCoreDecBindings`，开始帧选槽 `VideoCoreDecPickSlot`，表面号表清项 `VideoCoreDecSurfaceClearLuma`，四种格式的结束帧 `VideoCoreDecEndFrame`。一种格式的行缓冲、四个作业槽与 colmv 块的建法只有一份（`core_build_slots`，各格式只交块大小与私有表的首写）；VP9 的上下文块、段图块与每帧块，AV1 的解码器级块、每作业块与内部参考表面经同一个建块接点，地址超过 4 GiB 拒绝。日志行的入口名与对象名由调用方给（`VideoCoreDecNames`：D3D11 是 `CreateVideoDecoder`、`DestroyVideoDecoder`、`EndFrame` 与 `video decoder`）。
-- 解码器公共层与 gallium、kmod 的接点是一张回调表 `VideoCoreOps`（`vcore_decode.h`，只有函数指针、`void *` 与 `stdint` 的类型）：建块并映射 32 位地址、放块、CPU 映射与解映射（缓冲与纹理两类照原样分成参数）、读某个节点上下文的视频栅栏当前值、CPU 等栅栏、3D → 视频与视频 → 3D 两向等待、写表提交、两个节点之间的栅栏接力、写一行与限频。表在建设备时由 `VideoCoreDecodeOps()` 取一份模板，再用本设备的 3D 上下文填 `ctx`；实现一份在 `src/gallium/frontends/d3d10umd/VideoCoreDecodeOps.cpp`，D3D11 与 D3D9 共用，每一项就是公共层抽出之前的那一处调用（`VideoCoreAllocAndMap`、`VideoCoreReleaseBuffer`、`pipe_buffer_map`／`pipe_texture_map`、`pan_wddm_fence_read`、`VideoCoreCpuWait`、`VideoCoreSyncBeforeDecode`、`VideoCoreSyncAfterSubmit`、`VideoCoreSubmitFrameTable`、`VideoCoreChainFence`、`DebugPrintf`、`d3d10umd_log_slot`）。公共层的两个节点句柄（`node_home`、`node_job`）与块里的分配对象是不透明的 `void *`（D3D 一侧分别是 `VideoNodeCtx *` 与 `pipe_resource *`），公共层不解释它们，也不包含 gallium 与 kmod 的头。
+- `src/rockchip/vcore/vcore_decode.h`、`vcore_decode.cpp`（解码器公共层，静态库 `rkvcore`，D3D11、D3D9 与 D3D12 三侧共用）：解码器对象 `VideoCoreDecoder`（块、作业槽环、H.264/HEVC/VP9 三张表面号表与 HEVC、VP9、AV1 的跨帧状态）与它的建拆 `VideoCoreDecBuild`、`VideoCoreDecDestroy`，提交绑定 `VideoCoreDecBindings`，开始帧选槽 `VideoCoreDecPickSlot`，表面号表清项 `VideoCoreDecSurfaceClearLuma`，四种格式的结束帧 `VideoCoreDecEndFrame`（入口在 `vcore_decode_endframe.cpp`，H.264、HEVC、VP9、AV1 的结束帧在 `vcore_decode_h264.cpp`、`_hevc.cpp`、`_vp9.cpp`、`_av1.cpp`）。一种格式的行缓冲、四个作业槽与 colmv 块的建法只有一份（`core_build_slots`，各格式只交块大小与私有表的首写）；VP9 的上下文块、段图块与每帧块，AV1 的解码器级块、每作业块与内部参考表面经同一个建块接点，地址超过 4 GiB 拒绝。日志行的入口名与对象名由调用方给（`VideoCoreDecNames`：D3D11 是 `CreateVideoDecoder`、`DestroyVideoDecoder`、`EndFrame` 与 `video decoder`）。
+- 解码器公共层与 gallium、kmod 的接点是一张回调表 `VideoCoreOps`（`vcore_decode.h`，只有函数指针、`void *` 与 `stdint` 的类型）：建块并映射 32 位地址、放块、CPU 映射与解映射（缓冲与纹理两类照原样分成参数）、读某个节点上下文的视频栅栏当前值、CPU 等栅栏、3D → 视频与视频 → 3D 两向等待、写表提交、两个节点之间的栅栏接力、写一行与限频。表在建设备时由 `VideoCoreDecodeOps()` 取一份模板，再用本设备的 3D 上下文填 `ctx`；实现一份在 `src/gallium/frontends/d3d10umd/video/VideoCoreDecodeOps.cpp`，D3D11 与 D3D9 共用，每一项就是公共层抽出之前的那一处调用（`VideoCoreAllocAndMap`、`VideoCoreReleaseBuffer`、`pipe_buffer_map`／`pipe_texture_map`、`pan_wddm_fence_read`、`VideoCoreCpuWait`、`VideoCoreSyncBeforeDecode`、`VideoCoreSyncAfterSubmit`、`VideoCoreSubmitFrameTable`、`VideoCoreChainFence`、`DebugPrintf`、`d3d10umd_log_slot`）。公共层的两个节点句柄（`node_home`、`node_job`）与块里的分配对象是不透明的 `void *`（D3D 一侧分别是 `VideoNodeCtx *` 与 `pipe_resource *`），公共层不解释它们，也不包含 gallium 与 kmod 的头。
 - 与 D3D 对象有关的三件事不在回调表里，仍由每帧由调用方交来的 `VideoCoreFrameSink` 带进来：取输出目标、P010 转换、输出资源记栅栏值（外加设备丢失的上报口 `VideoCoreLostSink`）。分工的理由：回调表是建解码器时定下、跟解码器走的资源与同步接点，`VideoCoreFrameSink` 是每帧由调用方给的 D3D 对象；合并会让 D3D9 与 D3D11 每帧多填一组不变的指针。
-- `VideoKmod.h`：kmod 与 panfrost 视频入口的等大小镜像（命令缓冲、栅栏、映射结果）与全部原型，前端各文件只包含它；栅栏一律按镜像 `vd_fence` 传。一个视频节点的上下文 `VideoNodeCtx`（上下文、64 KiB 命令缓冲、监视栅栏、已提交的最高栅栏值）在 `VideoCore.h`，建拆是 `VideoNodeCtxCreate(dev, 节点序, 单元号, …)` 与 `VideoNodeCtxDestroy`；每设备按单元存的 `VideoDecoderCtx` 从它派生。
+- `VideoKmod.h`：前端视频一侧取 kmod 与 panfrost 视频入口的入口头，只做包含（`pan_wddm_fence.h`、`pan_wddm_kmod_video.h`、`pan_wddm_kmod_video_core.h`、`pan_wddm_video.h`，都带 `extern "C"` 守卫），命令缓冲、栅栏、映射结果都用 kmod 的真类型，栅栏一律按 `struct pan_wddm_fence` 传。一个视频节点的上下文 `VideoNodeCtx`（上下文、64 KiB 命令缓冲、监视栅栏、已提交的最高栅栏值）在 `VideoCore.h`，建拆是 `VideoNodeCtxCreate(dev, 节点序, 单元号, …)` 与 `VideoNodeCtxDestroy`；每设备按单元存的 `VideoDecoderCtx` 从它派生。
 - `VideoDecoder.cpp`：D3D11 一侧只核描述与配置、管本设备按单元的视频上下文、填公共层的输入；建解码器与建输出视图用的能力计划取 `VideoCaps.cpp` 的 `VideoCapsPlanFor`，与能力入口同一份读数与判定。
 
 ## 表面号的语义
@@ -36,7 +36,7 @@ DXVA 用 `DXVA_PicEntry_H264`（1 字节：`Index7Bits` 七位加一位标志）
 
 运行时允许两种把表面组织成纹理的方式，两者对表面号表是同一条路径：
 
-- 纹理数组：一个数组资源的多层装多个表面。地址 = 分配起点 + 层号 × 层大小，层大小与层内平面偏移取自 `VideoFormat.h` 的布局。
+- 纹理数组：一个数组资源的多层装多个表面。地址 = 分配起点 + 层号 × 层大小，层大小与层内平面偏移取自 `VideoFormatLayout.h` 的布局。
 - 多个单层纹理：每个表面一个独立资源，号与资源一一对应。地址 = 该资源亮度平面的起点。
 
 表里存的都是折算之后的亮度与 colmv 的 GPU 地址；号与层（或资源）的对应关系只在折算那一步用一次，之后查表与组表不再区分来源。探针的 `dec_array` 与 `dec_separate` 两组分别覆盖这两种组织。
@@ -113,7 +113,7 @@ H.264 与 HEVC 的解码器各自建一块灰色的表面，作"没有可用参�
 
 `CreateVideoDecoder` 填好公共层的输入后由 `VideoCoreDecBuild` 按编码格式分到各自的块大小，建块走同一份 `core_build_slots`；VP9 独有的块也在公共层（`src/rockchip/vcore/vcore_decode.cpp`）。
 
-- 布局：`vcodec_vp9_layout(宽, 高, 位深, 行距, 对齐高度, 码流长度)`。profile 0 位深 8、行距 `align(宽, 256)`（NV12 解码纹理的行距）；profile 2 位深 10、行距 `align(⌈宽 × 10 / 8⌉, 256)`（P010 解码纹理紧凑区的行距：按 NV12 的行距给 10 位，行距小于 `align(⌈宽 × 10 / 8⌉, 64)`，布局拒绝）。对齐高度取 `align(高, 64)`，码流长度取能力报的缓冲大小。行距与对齐高度不另算，取 `VideoFormat.h` 的 `vfmtComputeLayout` 给解码纹理的布局（profile 0 取 NV12 的 `row_pitch`，profile 2 取 P010 的 `compact_pitch`，两者都取 `aligned_height`）。拒绝时写布局层的字段名与取值。
+- 布局：`vcodec_vp9_layout(宽, 高, 位深, 行距, 对齐高度, 码流长度)`。profile 0 位深 8、行距 `align(宽, 256)`（NV12 解码纹理的行距）；profile 2 位深 10、行距 `align(⌈宽 × 10 / 8⌉, 256)`（P010 解码纹理紧凑区的行距：按 NV12 的行距给 10 位，行距小于 `align(⌈宽 × 10 / 8⌉, 64)`，布局拒绝）。对齐高度取 `align(高, 64)`，码流长度取能力报的缓冲大小。行距与对齐高度不另算，取 `VideoFormatLayout.h` 的 `vfmtComputeLayout` 给解码纹理的布局（profile 0 取 NV12 的 `row_pitch`，profile 2 取 P010 的 `compact_pitch`，两者都取 `aligned_height`）。拒绝时写布局层的字段名与取值。
 - 与 H.264 共用一套建法：行缓冲一块、四个作业槽各一块码流块，经公共层的建块接点（`VideoCoreOps::block_alloc`，D3D 一侧的实现是 `VideoCoreAllocAndMap`）建 panfrost 缓冲并映射 32 位地址。VP9 没有私有表。
 - VP9 独有：公共层建上下文块（缺省表加四个帧上下文，40960 字节）、段图块（两块轮换）与四个作业槽各一份每帧块（差分表 8192 字节加计数区 16384 字节）。这些块经同一个建块接点，不走第二套映射。上下文块建成后 CPU 映射一次并按 `vcodec_vp9_ctx_init` 写缺省表；跨帧状态 `VCODEC_VP9_STATE` 放在解码器对象的 VP9 部分，用 `vcodec_vp9_state_init` 清成初值。
 - 失败逆序回退：每帧块、段图块、上下文块，再是作业槽码流块与行缓冲。
@@ -338,7 +338,7 @@ DXVA 只规定每个片段在码流缓冲里的位置（`BSNALunitDataLocation`�
 `PrepareHevcFrame` 依次做：缓冲集合 → 码流不超过作业槽码流块 → 等 IRAP 帧 → 位深与输出目标 → 片的复制计划 → 表面号表记入与组表；全部通过后才前移片段，填 `VCODEC_HEVC_BUILD_IN`（预留区两项 0，超时阈值 0 按像素数分档）。任一步不通过时码流块、表与等待状态都不改，出参带字段名与取值。
 ## AV1 的一帧
 
-AV1 的解码配置是 `ConfigBitstreamRaw = 1`：每帧收图像参数、tile 控制与码流三类缓冲。判定集中在 `VideoAv1State.h`，建毁与结束帧在解码器公共层（`src/rockchip/vcore/vcore_decode.cpp`）；本头不分配、不写日志。
+AV1 的解码配置是 `ConfigBitstreamRaw = 1`：每帧收图像参数、tile 控制与码流三类缓冲。判定集中在 `VideoAv1State.h`，建毁在解码器公共层（`src/rockchip/vcore/vcore_decode.cpp`），结束帧在 `src/rockchip/vcore/vcore_decode_av1.cpp`；本头不分配、不写日志。
 
 ### 缓冲集合
 

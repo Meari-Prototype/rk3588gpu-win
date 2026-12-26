@@ -37,7 +37,7 @@ MESA: error: panvk: out of device memory: <池或对象> needs 0x<字节> bytes 
 
 | 字段 | 取值 |
 |---|---|
-| 池或对象 | 命令缓冲内的池：`TLS pool`（WLS）、`Command buffer descriptor pool`、`Command buffer CS pool`；命令池的 `Command pool shared TLS`；设备级池的名字；应用的 `vkAllocateMemory`；队列的 `descriptor ring buffer` 与 `CS tracebuf`；稀疏绑定的 `sparse blackhole BO`；其余内部 BO 写 `driver-internal BO` |
+| 池或对象 | 命令缓冲内的池：`TLS pool`（WLS）、`Command buffer descriptor pool`、`Command buffer CS pool`；命令池的 `Command pool shared TLS`；设备级池的名字；应用的 `vkAllocateMemory`；D3D12 堆的导入 `D3D12 heap import`（取不到地址、BO 导入失败与 vm_bind 失败三种，按给定地址取不到不计入，见 [GPU 地址的参考](../../../d3d12/memory/gpu-va/reference.md)的"失败行、跨档行与建成行"）；队列的 `descriptor ring buffer` 与 `CS tracebuf`；稀疏绑定的 `sparse blackhole BO`；其余内部 BO 写 `driver-internal BO` |
 | 哪一步失败 | `GPU VA heap has no free block that large (util_vma_heap_alloc returned 0)`：驱动的地址堆不够（种类 `va_heap`）；`pan_kmod_vm_bind returned <n>`：映射或驻留失败（`vm_bind`）；`pan_kmod_bo_mmap failed`：CPU 映射失败（`cpu_map`）。后两种的 NTSTATUS 在上一行 kmod 后端自己的日志里。建分配失败（`bo_alloc`）的三种文字见下表 |
 | 已用、上限、最大空洞 | 出错时刻地址堆的已用量、总量与最大连续空闲块，都是十六进制字节数 |
 

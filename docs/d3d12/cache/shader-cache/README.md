@@ -4,6 +4,7 @@ title: 着色器缓存回调
 paths:
   - mesa:src/panfrost/d3d12/d3d12_ext_features.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
   - mesa:src/panfrost/d3d12/d3d12_cache_rules.h
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_shader_cache.c
@@ -12,6 +13,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_shader_cache.c
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_cache_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_cache_rules_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_cache.h
 ---
 # 着色器缓存回调
 
@@ -39,7 +41,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_ext_features.c` | 扩展特性表（表类型 27）的四个函数与登记表；着色器缓存一行的版本表、启用函数与收表函数 |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 设备结构末尾的两项：`shader_cache_enabled` 与 `shader_cache_callbacks`；后端表的两个读回入口与两段接口一项 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device.h`、`d3d12_shader_backend.h` | 设备结构末尾的两项：`shader_cache_enabled` 与 `shader_cache_callbacks`（前者）；后端表 shader 子表的两个读回入口与两段接口一项（后者） |
 | mesa 的 `src/panfrost/d3d12/d3d12_cache_rules.h` | 键、条目头、配对记录与两段的配对判定、库头、原因码与定宽读写（纯函数，header-only） |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_panvk.c` | 后端表 `gfx_shader_pair_interface`：从两段着色器取 varying 的槽、位宽与 noperspective 掩码 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_cache.c`、`.h` | 查、存、计数与汇总 |
@@ -48,6 +50,7 @@ paths:
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_shader_cache.c` | PanVK 一侧的序列化与反序列化两个入口 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_cache_test.c` | 本模块的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_cache_rules_test.c` | 键与头的纯函数单测 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_cache.h` | 内部接口的"着色器缓存"一节（子头，只经伞头 `panvk_d3d12.h` 包含） |
 
 ## 本目录的文件
 

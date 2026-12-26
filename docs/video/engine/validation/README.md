@@ -3,7 +3,9 @@ id: VID-ENG-VALID
 title: 作业校验
 paths:
   - driver/video_wtab.h
+  - driver/video_valid_calc.h
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/render.h
   - driver/vdec.c
   - driver/video.h
@@ -34,6 +36,7 @@ paths:
 | 内容 | 位置 |
 |---|---|
 | 三个单元的可写表、地址表、单元描述与唯一一份核对 `RkgVidValidSubmit` | `driver/video_wtab.h`，纯函数；只依赖 `driver/rk3588gpu_wddm.h`，用户态的写表库同样包含它 |
+| 提交私有数据的长度、条目上限、长度判定与标了地址条数的纯函数（`RkgVidSubPrivSize`、`RkgVidSubMaxEntries`、`RkgVidSubPrivPlan`、`RkgVidValidIovaCount`） | `driver/video_valid_calc.h`（经伞头 `driver/video_calc.h` 包含），纯函数 |
 | 预留区范围的取得 | `driver/render.h` 的 `RKG_RESV_SIZE` 与 `RKG_PROCESS` 的 `ResvStart`、`ResvSize` |
 | 校验的调用点 | `driver/vdec.c` 的提交入口 |
 | 计数器 | `driver/video.h` 的 `RKG_VID_JOB_ENG`（每个引擎一份） |

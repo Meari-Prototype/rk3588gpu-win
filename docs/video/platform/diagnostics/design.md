@@ -17,7 +17,7 @@
 
 ## 视频状态的只读 Escape（`0xE08 VIDEO_STATE`）
 
-- 归属：码在 GPU 内核驱动的诊断类 Escape 码表里（`driver/rk3588gpu_wddm.h` 的码表行 `0xE08`），分发点是 `driver/escape.c` 的 `RkgEscVideoState`；出参 `rkgpu_video_state` 版本 4 共 168 字节（版本 1 是 64 字节的 vdec0 段，版本 2 在末尾追加 40 字节的 AV1 段，版本 3 再追加 40 字节的编码段，版本 4 再追加 24 字节的在途作业段，已有字段的偏移不变；出参容量只够版本 3 的调用方收到 144 字节的版本 3），逐字段的偏移与含义见[诊断类 Escape 的接口](../../../kmd/diagnostics/diag-escapes/reference.md#0xE08%20VIDEO_STATE)与本目录的 [reference.md](reference.md#escape-video_state)。
+- 归属：码在 GPU 内核驱动的诊断类 Escape 码表里（`driver/rk3588gpu_wddm.h` 的码表行 `0xE08`），分发点是 `driver/escape.c` 的 `RkgEscVideoState`，取数在 `driver/video_hw.c` 的 `RkgVidDiagFill`；出参 `rkgpu_video_state` 版本 4 共 168 字节（版本 1 是 64 字节的 vdec0 段，版本 2 在末尾追加 40 字节的 AV1 段，版本 3 再追加 40 字节的编码段，版本 4 再追加 24 字节的在途作业段，已有字段的偏移不变；出参容量只够版本 3 的调用方收到 144 字节的版本 3），逐字段的偏移与含义见[诊断类 Escape 的接口](../../../kmd/diagnostics/diag-escapes/reference.md#0xE08%20VIDEO_STATE)与本目录的 [reference.md](reference.md#escape-video_state)。
 - 只读 `GPU_VIDEO` 的计数字段，不读写任何视频寄存器：视频关闭、上电链没有走过、vdec0 窗口没有映射时都可以调用，出参照样填写。公开级，不带 `hDevice`、不置 `HardwareAccess`。
 - 读法：`gpudiag state` 的 `video_jobs` 一行是 vdec0 段，`video_jobs_av1` 一行是 AV1 段，`video_jobs_enc` 一行是编码段，`video_jobs_inflight` 一行是每个视频节点的在途作业数最大值。行文与字段的对应关系见[作业执行与完成的接口](../../engine/jobs/reference.md)第 8 节，例如：
 
@@ -46,8 +46,8 @@
 | 事件 | 级别 | 字段 | 对应日志行 | 挂点（文件与函数） | IRQL |
 |---|---|---|---|---|---|
 | `VideoJobFailed` | 2 错误 | `Node`、`Fence`、`Reason`、`Vdec0` | `E vdec: job <N> failed (<原因>): …`（每个失败的作业一行） | `driver/vdec.c` 的 `RkgVidJobDpc`，错误位与硬件超时分支 | DISPATCH（DPC） |
-| `VideoEngineReset` | 4 信息 | `Node`、`Soft`、`Hard`、`Status0`、`Status1` | 三个视频引擎的复位完成行（`I vdec: engine reset (<原因>) done: … soft <n> hard <n>, node <n> resumes …`，AV1 与编码核的行首见[超时与单引擎复位](../../engine/engine-reset/design.md)；每次复位成功一行） | `driver/vdec.c` 的 `vidRecoverRun`，复位成功出口 | PASSIVE（复位工作项） |
-| `VideoMmuFault` | 2 错误 | `Group`、`Iova`、`Write`、`Status`、`Pid`、`Fence` | `E vdec: page fault group <g> addr <a> <rw> (STATUS …): pid … ctx … fence <f>`（每次上报一行） | `driver/vdec.c` 的 `RkgVidJobDpc`，页错误上报分支 | DISPATCH（DPC） |
+| `VideoEngineReset` | 4 信息 | `Node`、`Soft`、`Hard`、`Status0`、`Status1` | 三个视频引擎的复位完成行（`I vdec: engine reset (<原因>) done: … soft <n> hard <n>, node <n> resumes …`，AV1 与编码核的行首见[超时与单引擎复位](../../engine/engine-reset/design.md)；每次复位成功一行） | `driver/vid_reset.c` 的 `vidRecoverRun`，复位成功出口 | PASSIVE（复位工作项） |
+| `VideoMmuFault` | 2 错误 | `Group`、`Iova`、`Write`、`Status`、`Pid`、`Fence` | `E vdec: page fault group <g> addr <a> <rw> (STATUS …): pid … ctx … fence <f>`（每次上报一行） | `driver/vid_reset.c` 的 `vidPfReport`（`RkgVidJobDpc` 判出页错误之后由复位工作项上报） | DISPATCH（DPC） |
 
 ### `VideoJobFailed`
 
@@ -59,7 +59,7 @@
 ### `VideoEngineReset`
 
 - 用途：记录一次成功的视频引擎复位，三个引擎（vdec0、AV1、编码核 0）都输出，`Node` 是被复位引擎的节点序。`Soft` 与 `Hard` 是该引擎软复位与硬复位的累计次数（`RKG_VID_JOB_ENG` 的 `VidRecoverSoft`、`VidRecoverHard`），`Status0` 与 `Status1` 是复位之后两组 IOMMU 的 `STATUS` 读数，与复位完成行的 `after: iommu status` 两个数相同；AV1 没有两组 IOMMU，两项恒为 `0xFFFFFFFF`。该行的行文见[超时与单引擎复位的接口](../../engine/engine-reset/reference.md)第 6 节。
-- `STATUS` 为 `0xFFFFFFFF` 表示未读到：单元不在运行或窗口没有映射时，`vidMmuSnap` 与 `vidVencMmuSnap`（`driver/vdec.c`）以这个值填未读到的各项。
+- `STATUS` 为 `0xFFFFFFFF` 表示未读到：单元不在运行或窗口没有映射时，`vidMmuSnap`（`driver/vdec.c`）与 `vidVencMmuSnap`（`driver/video_venc_hw.c`）以这个值填未读到的各项。
 - 复位失败的出口只有一行 `E`（节点停止，单元是否标为失效见那一行），没有"完成"可记录，因此不打事件。
 
 ### `VideoMmuFault`

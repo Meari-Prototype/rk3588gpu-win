@@ -32,7 +32,7 @@
 
 ## 纯函数与开关
 
-`RkgDispCalcMonitorLinkCaps`（`driver/dispout_calc.c`，声明在 `driver/dispout.h`）：
+`RkgDispCalcMonitorLinkCaps`（`driver/dispout_calc.c`，声明在 `driver/dispout_calc_decls.h`）：
 
 - `CtaBt2020` 或 `CtaXvYcc` 任一为 1 → 位 1（`0x2`）；
 - `HasCtaHdrStatic` = 1 且 `CtaHdrSt2084` 或 `CtaHdrGamma` 为 1 → 位 2（`0x4`）；
@@ -149,19 +149,19 @@ Pixio 的 EDID 换成信息帧的算例（单测 `D115` 的基准）：原色 10
 
 VIC 16、Q 缺省、RGB 的帧加 BT.2020 后：数据字节 2 从 `0x00` 变成 `0xC0`、数据字节 3 从 `0x00` 变成 `0x60`，校验和从 `0x5D` 变成 `0x3D`；Q = 2、ITC = 1 时数据字节 3 是 `0xE8`，校验和 `0xB5`。C 与 EC 与 Q（`[3:2]`）、ITC（bit7）、CN（数据字节 5）各占自己的位。
 
-`RKG_DISP_HDMIQP_AVI_CFG` 的 `Colorimetry` 字段随 AVI 一起记进 `Disp->AviLast[Port]`：控制器配置与 AVI 重写按它造帧，只换内容类型时 `RkgDispHdmiQpAviContentSet` 按 `AviLast` 重建同一帧，色度不会丢。现有调用都填 0，帧与改动前逐字节相同。
+`RKG_DISP_HDMIQP_AVI_CFG` 的 `Colorimetry` 字段随 AVI 一起记进 `Disp->InfoFrame.AviLast[Port]`：控制器配置与 AVI 重写按它造帧，只换内容类型时 `RkgDispHdmiQpAviContentSet` 按 `AviLast` 重建同一帧，色度不会丢。现有调用都填 0，帧与改动前逐字节相同。
 
 ### 信息帧的写序列
 
 `RkgDispCalcDrmWriteTable`（`dispout_calc.c`）把 30 字节帧按 dw-hdmi-qp 的打包排成八个字：第一个字是版本与长度（`版本 << 8 | 长度 << 16`，类型 `0x87` 由硬件固定，不写），之后从校验和起每 4 字节一个字，最后一字只放 3 个字节、高字节为 0。`RkgDispCalcDrmPktEn` 只置或清 `PKTSCHED_PKT_EN` 的 `DRMI_TX_EN`（bit17），其余位原样保留。
 
-执行入口 `RkgDispHdmiQpDrmFrameSet`（`dispout_hdmiqp.c`）在 PASSIVE、持 `Disp->Lock` 时调用：给帧时清使能 → 写八个字 → 清 `DRMI_FIELDRATE` → 置 `DRMI_TX_EN` → 读回八个字与使能位比对；给空时只清使能并读回。每口的状态在 `Disp->Drm[Port]`（在发与否、当前帧、已写序号、同一帧重写次数）。换帧写一行日志（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果），同一帧重写只加计数。时序提交、点亮、换模式与显示器电源恢复的接线见下一节。
+执行入口 `RkgDispHdmiQpDrmFrameSet`（`dispout_hdmiqp.c`）在 PASSIVE、持 `Disp->Lock` 时调用：给帧时清使能 → 写八个字 → 清 `DRMI_FIELDRATE` → 置 `DRMI_TX_EN` → 读回八个字与使能位比对；给空时只清使能并读回。每口的状态在 `Disp->InfoFrame.Drm[Port]`（在发与否、当前帧、已写序号、同一帧重写次数）。换帧写一行日志（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果），同一帧重写只加计数。时序提交、点亮、换模式与显示器电源恢复的接线见下一节。
 
 ### 翻页路径的元数据交接与热插拔线程的重写
 
 第 3 版设扫描地址的 DDI 入口（`dispout_flip.c` 的 `RkgDispSetVidPnSourceAddressWithMultiPlaneOverlay3`）在调用翻页本体之前处理 `pHDRMetaData`：非空时用 `RkgDispHdmiQpHdrMetaTake` 判，收下（`RKG_DISP_HDR_META_OK` 或 `RKG_DISP_HDR_META_DEFAULT`）就按序号锁写进待写槽：先用 `InterlockedIncrement` 把 `Src[].HdrMetaSeq` 加 1（奇数表示正在写），再把 `RkgDispHdmiQpHdrMetaSlot` 取出的 28 字节拷进 `Src[].HdrMeta`，再加 1（偶数表示完整）。这一段不拿锁、不访问控制器，翻页路径在 DIRQL 也能走。读侧只有一个函数 `RkgDispHdmiQpHdrMetaRead`，时序提交一侧的 `RkgDispModeHdrInfo` 与热插拔线程的 `RkgDispHdmiQpDrmTick` 都调它：拷之前与拷之后各取一次序号，两次相同且是偶数才用这份元数据（`RkgDispHdmiQpHdrMetaSeqOk`），否则重读，至多 4 次；4 次都在写时这一拍放弃——热插拔线程下一拍再读，时序提交一侧按缺省帧发、序号记 0，由热插拔线程按稳定的序号重发。前提是同一个源的写侧不并发（系统对同一个源的设扫描地址调用依次进行）。不收时每源每原因只写第一行原因（源、`Type`、`Size`、原因名与次数），之后只加 `Src[].HdrMetaRejectCount[]`。
 
-热插拔线程每一拍调 `RkgDispHdmiQpDrmTick`（`dispout_hdmiqp.c`）：对 HDR 开着（`Tgt[].SetTimingValid` = 1 且 `SetTimingColorSpace` = 12）、向本口送像素的源 `HdrMetaSeq` 非 0 且与本口 `Drm[Port].Seq`、`Drm[Port].Attempt` 都不同的口，持 `Disp->Lock` 按待写槽的 28 字节造帧并调 `RkgDispHdmiQpDrmFrameSet` 重写。写之前取 `Drm[Port].Attempt` 为上一值，写完之后按结果（纯函数 `RkgDispHdmiQpDrmAttemptNext`）记：写成记这次的序号；写失败也记，同一个序号不再每拍重试；被控制器时钟守卫跳过（三路时钟没全开，硬件一笔没写）时保持上一值，下一拍按同一序号重发。守卫跳过另按（口，序号）写一行 `W` 限流（`RkgDispHdmiQpDrmDeferLog`：同一序号只写一次，之后只计数），写成时若此前有跳过，补一行 `I` 带累计次数；这条路上 `RkgDispHdmiQpDrmFrameSet` 的守卫行降为 `D`，`Disp->Drm[Port].Attempt` 以外的分支与日志与原来逐字相同。锁序只拿 `Disp->Lock`，不拿 `DdcLock`（写信息帧不访问显示器一侧的 I2C）。显示器关着的口（`PortPowerOff` 非 0）这一拍不写，也不记尝试序号：判定与色彩空间切换同一个纯函数 `RkgDispCalcHdrSwitchGate`，唤醒的换模式或点亮按当时的待写序号发帧，没发成时下一拍再试。序号 0 表示没有收到过元数据，开信息帧时已经发过缺省帧，这一拍不重写。热插拔线程没起时（没有要采的口），元数据在下一次时序提交、点亮或换模式时生效。
+热插拔线程每一拍调 `RkgDispHdmiQpDrmTick`（`dispout_hdmiqp.c`）：对 HDR 开着（`Tgt[].SetTimingValid` = 1 且 `SetTimingColorSpace` = 12）、向本口送像素的源 `HdrMetaSeq` 非 0 且与本口 `Drm[Port].Seq`、`Drm[Port].Attempt` 都不同的口，持 `Disp->Lock` 按待写槽的 28 字节造帧并调 `RkgDispHdmiQpDrmFrameSet` 重写。写之前取 `Drm[Port].Attempt` 为上一值，写完之后按结果（纯函数 `RkgDispHdmiQpDrmAttemptNext`）记：写成记这次的序号；写失败也记，同一个序号不再每拍重试；被控制器时钟守卫跳过（三路时钟没全开，硬件一笔没写）时保持上一值，下一拍按同一序号重发。守卫跳过另按（口，序号）写一行 `W` 限流（`RkgDispHdmiQpDrmDeferLog`：同一序号只写一次，之后只计数），写成时若此前有跳过，补一行 `I` 带累计次数；这条路上 `RkgDispHdmiQpDrmFrameSet` 的守卫行降为 `D`，`Disp->InfoFrame.Drm[Port].Attempt` 以外的分支与日志与原来逐字相同。锁序只拿 `Disp->Lock`，不拿 `DdcLock`（写信息帧不访问显示器一侧的 I2C）。显示器关着的口（`PortPowerOff` 非 0）这一拍不写，也不记尝试序号：判定与色彩空间切换同一个纯函数 `RkgDispCalcHdrSwitchGate`，唤醒的换模式或点亮按当时的待写序号发帧，没发成时下一拍再试。序号 0 表示没有收到过元数据，开信息帧时已经发过缺省帧，这一拍不重写。热插拔线程没起时（没有要采的口），元数据在下一次时序提交、点亮或换模式时生效。
 
 ## 输出色彩空间的切换与重发
 

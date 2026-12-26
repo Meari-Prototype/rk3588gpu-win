@@ -5,6 +5,7 @@ paths:
   - mesa:meson.options
   - mesa:src/panfrost/meson.build
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/d3d12umd.def.in
   - mesa:src/panfrost/d3d12/rk3588gpu_umd12.rc.in
   - mesa/build.ps1
@@ -55,7 +56,8 @@ paths:
 |---|---|
 | mesa 的 `meson.options` | 选项 `panfrost-d3d12`，缺省关 |
 | mesa 的 `src/panfrost/meson.build` | 选项打开时进入 `d3d12` 子目录 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | DLL 目标 `rk3588gpu_umd12`、导出表、版本资源、单测 |
+| mesa 的 `src/panfrost/d3d12/meson.build` | DLL 目标 `rk3588gpu_umd12`、导出表、版本资源 |
+| mesa 的 `src/panfrost/d3d12/tests/meson.build` | 单测登记（`D12-LOAD-ADPT` 等） |
 | mesa 的 `src/panfrost/d3d12/d3d12umd.def.in` | 导出表，仅 `OpenAdapter12` |
 | mesa 的 `src/panfrost/d3d12/rk3588gpu_umd12.rc.in` | 版本资源模板 |
 | `mesa/build.ps1` | `-D3d12` 档：打开选项、WDK 头进 `INCLUDE`、复制产物 |

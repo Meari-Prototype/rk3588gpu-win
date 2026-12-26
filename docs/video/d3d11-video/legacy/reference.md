@@ -81,7 +81,7 @@ VP8 量化矩阵的缺失是规则的一部分（第 1 节）：`qmSize` 为 0 �
 
 ## 6. 结束帧
 
-结束帧在 `vcore_decode.cpp`（`core_end_frame_legacy`），D3D11 与 D3D9 共用，日志行的入口名与对象名按侧取（D3D11 `EndFrame` 与 `video decoder`，D3D9 `DecodeEndFrame` 与 `decode device`），行尾的格式标记按帧格式为 ` (mpeg2)`、` (mpeg1)`、` (mpeg2and1)`、` (mpeg4)`、` (vp8)`。同一原因每个解码器只写第一次；`native copy` 一类没有解码器状态可记的原因写全进程限频。
+结束帧在 `vcore_decode_legacy.cpp`（`core_end_frame_legacy`），D3D11 与 D3D9 共用，日志行的入口名与对象名按侧取（D3D11 `EndFrame` 与 `video decoder`，D3D9 `DecodeEndFrame` 与 `decode device`），行尾的格式标记按帧格式为 ` (mpeg2)`、` (mpeg1)`、` (mpeg2and1)`、` (mpeg4)`、` (vp8)`。同一原因每个解码器只写第一次；`native copy` 一类没有解码器状态可记的原因写全进程限频。
 
 一帧的结果与 stage：
 
@@ -126,7 +126,7 @@ VP8 量化矩阵的缺失是规则的一部分（第 1 节）：`qmSize` 为 0 �
 
 ## 7. 3D 拷贝的状态对象、日志与计数
 
-拷贝在公共层（`d3d10umd/VideoCore.cpp` 的 `VideoCoreNativeCopy`）实现，每台设备一份状态对象 `VideoCoreNative`：顶点着色器、亮度与色度两个片元着色器、混合/深度模板/光栅化/顶点元素/采样器五个状态对象与本设备的计数。对象在第一次拷贝时建，着色器与状态对象在第一次要画时一次建齐（建不齐记 failed，此后按同一原因拒绝、不再重试）；设备销毁时拆（D3D11 的 `DestroyVideoDevice`、D3D9 的 `DestroyDevice`）。计数与日志照 10 位转换的同一套（`VideoCoreB10Reason` 与 `VideoCoreB10LogFirst`）：每个原因只写第一行，成功计数。
+拷贝在公共层（`d3d10umd/video/VideoCore.cpp` 的 `VideoCoreNativeCopy`）实现，每台设备一份状态对象 `VideoCoreNative`：顶点着色器、亮度与色度两个片元着色器、混合/深度模板/光栅化/顶点元素/采样器五个状态对象与本设备的计数。对象在第一次拷贝时建，着色器与状态对象在第一次要画时一次建齐（建不齐记 failed，此后按同一原因拒绝、不再重试）；设备销毁时拆（D3D11 的 `DestroyVideoDevice`、D3D9 的 `DestroyDevice`）。计数与日志照 10 位转换的同一套（`VideoCoreB10Reason` 与 `VideoCoreB10LogFirst`）：每个原因只写第一行，成功计数。
 
 一次拷贝的资源读数 `VideoCoreNativeDesc`：源块资源（`PIPE_BUFFER`、`R8_UINT`）、布局的 FrameSize、Pitch、ChromaOffset、本帧像素宽高与两个目标平面别名（R8 亮度、R8G8 色度）。源块的 texel buffer 视图按 `u.buf.offset` 0、`u.buf.size` = FrameSize 建；`{Pitch, ChromaOffset}` 从 0 号常量缓冲读（绑定在状态保存与还原之间，还原写回应用的绑定）。
 

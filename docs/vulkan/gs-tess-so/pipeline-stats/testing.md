@@ -66,7 +66,7 @@ Vulkan 的 `VkQueryPipelineStatisticFlagBits` 一共 11 位：输入装配顶点
 - 统计地址：11 个计数器逐位单独打开、两位一起打开、全部打开各算一遍，核对压缩寻址。`api_gs` 为 0 时只有几何调用与几何图元两项指汇点，裁剪两项的地址不变。
 - 片元调用：同一个片元着色器在能力打开与不打开时各编一遍。打开时多一条原子加与一条取 `sample_mask_in`；不打开时二进制与起点逐字节相同，单测里存了那 128 字节的原文。
 
-用例在 `<mesa 源码树>\src\panfrost\vulkan\tests\panvk_nir_lower_poly_test.c`，片元着色器的源码在 `tests\poly_shaders\fs_stats.frag`，编出的 SPIR-V 在 `tests\poly_shaders\fs_stats.spv`。
+用例在 `<mesa 源码树>\src\panfrost\vulkan\tests\panvk_nir_lower_poly_test_gs.c`，片元着色器的源码在 `tests\poly_shaders\fs_stats.frag`，编出的 SPIR-V 在 `tests\poly_shaders\fs_stats.spv`。
 
 `panvk_query_pool_create` 的单测（`src\panfrost\vulkan\tests\panvk_query_pool_create_test.c`）经离线设备调用驱动的 `CreateQueryPool`，核对拒绝创建时返回 `VK_ERROR_VALIDATION_FAILED`、不交出池子句柄。输入：`pipelineStatistics` 为 0；驱动不支持的三位（任务着色器 `0x800`、网格着色器 `0x1000`、簇剔除着色器 `0x2000`，取值见 `vulkan_core.h`）各单独请求一次；支持的全部位加任务着色器一位。
 

@@ -113,7 +113,7 @@ mip 区域每一维是 2 的幂、不小于 4、不大于配对纹理 0 级的�
 
 ## 层级的判定
 
-能力 1070 与 1006 的 `SamplerFeedbackTier` 按下面的次序判定（`d3d12_caps.c` 的 `caps_sampler_feedback_from`，两处共用）：
+能力 1070 与 1006 的 `SamplerFeedbackTier` 按下面的次序判定（`d3d12_caps_options.c` 的 `caps_sampler_feedback_from`，两处共用）：
 
 1. 后端不报 `shaderInt64` 时回答 0，原因写"缺少 64 位整数着色器支持"。反馈纹理的写入是一次 64 位图像原子，缺这一项写不进。
 2. 报出的最高着色器模型低于 6.5 时回答 0。D3D12 运行时要求层级高于 0 的驱动报 6.5，不满足时报非 0 会在建设备时移除设备。
@@ -155,7 +155,7 @@ mip 区域每一维是 2 的幂、不小于 4、不大于配对纹理 0 级的�
 | 拷贝：只有 `CopyResource`，两端描述相同；`CopyTextureRegion` 任一侧是反馈图时跳过 | [参考: ext-src/DirectX-Specs/d3d/SamplerFeedback.md:497-500] | `d3d12_cmd_copy.c`、`d3d12_cmd_tcopy.c` | 一致 |
 | 状态与屏障：反馈图可带 `SIMULTANEOUS_ACCESS`，`RESOLVE_SOURCE`、`RESOLVE_DEST` 可由 `COMMON` 隐式提升 | [参考: ext-src/DirectX-Specs/d3d/SamplerFeedback.md:495] | 增强屏障（运行时交下的反馈图布局保持 `COMMON`，`RESOLVE` 同步与访问并入全局屏障） | 一致；开发板实测：反馈图的屏障 `layouts 0x0->0x0`，转码纹理 `sync 0x1->0x400 access 0x0->0x1000 layouts 0x0->0xa` 由驱动收下 |
 | 命令列表记录：MipRegionUsed 级与级之间的计算屏障 | 本文件"转码"一节 | `d3d12_cmd_resolve.c` 的 `resolve_feedback_record` | 一致 |
-| 能力层级 | 运行时 `NDXGI::CDevice::OverrideDriverDDIs`（见"层级的判定"） | `d3d12_caps.c` | 按可编程采样位置层级回答 0；报 0.9 时转码被运行时拦下 |
+| 能力层级 | 运行时 `NDXGI::CDevice::OverrideDriverDDIs`（见"层级的判定"） | `d3d12_caps_options.c` | 按可编程采样位置层级回答 0；报 0.9 时转码被运行时拦下 |
 
 ## 与 vkd3d-proton 的不同
 

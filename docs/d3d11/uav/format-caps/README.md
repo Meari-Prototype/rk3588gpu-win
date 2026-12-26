@@ -2,8 +2,8 @@
 id: D11-UAV-FMT
 title: 格式能力位
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UavFormatCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/UavFormatCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
 ---
@@ -100,8 +100,8 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/UavFormatCaps.h` | 纯逻辑：40 个写格式、39 个读格式、等级门、Mali 图像格式规则、位合成 |
-| `src/gallium/frontends/d3d10umd/UavFormatCaps_test.cpp` | 上者的 PC 单测 |
+| `src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h` | 纯逻辑：40 个写格式、39 个读格式、等级门、Mali 图像格式规则、位合成 |
+| `src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps_test.cpp` | 上者的 PC 单测 |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | `CheckFormatSupportCaps` 里 11.1 位之后接 UAV 的两位 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | `TYPED_UAV_LOAD_ADDITIONAL_FORMATS` 与 WDK 宏同判的 `static_assert` |
 

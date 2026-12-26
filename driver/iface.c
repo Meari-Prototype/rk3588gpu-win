@@ -13,6 +13,8 @@
 #include "reset.h"
 #include "rk3588gpu_wddm.h"                          // Escape 0x815 的出参与样本布局的判定函数
 
+static LONG GpuGlbIdleAcks;                          // 只带 GLB_IDLE 的固件事件次数（GpuIfaceGlbEvents 日志限频的累计数）
+
 _Use_decl_annotations_
 VOID
 GpuRingDoorbell (PGPU_DEVICE Dev, ULONG Id)
@@ -113,7 +115,15 @@ GpuIfaceGlbEvents (PGPU_DEVICE Dev)
   if ((Evts & CSF_GLB_IDLE) != 0) {
     GpuLoadSet(Dev, FALSE);                          // 全部任务组空闲 = 闲（GpuLoadLock；这里不写日志）
   }
-  if (Evts != 0) {
+  if (Evts == CSF_GLB_IDLE) {
+    // 只有 GLB_IDLE：按提交频率出现，首次与每 1024 次一行，行尾 idle ack #n 是累计数，见 rk3588gpu.h 的 GpuLogSampled
+    LONG n = InterlockedIncrement(&GpuGlbIdleAcks);
+
+    if (GpuLogSampled(n, 1)) {
+      GpuLog('D', "glb: events %08x (req %08x ack %08x), GLB_IDLE acked (idle ack #%ld)", Evts, Req, Ack, n);
+    }
+  } else if (Evts != 0) {
+    // 带别的位的固件事件照常每次写，不计入 GpuGlbIdleAcks
     GpuLog('D', "glb: events %08x (req %08x ack %08x)%s", Evts, Req, Ack, (Evts & CSF_GLB_IDLE) ? ", GLB_IDLE acked" : "");
   }
 }

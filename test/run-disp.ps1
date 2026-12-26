@@ -15,8 +15,9 @@
 # D41 硬件光标图层的绑定计划、ESMART3 写表与快照里光标的 6 项（输入开发板实测两种槽布局，状态 B 取自 Linux 会话）；
 # D42～D44 光标的形状转 ARGB、位置裁剪与窗口写表、整组写回之后的重绑与指针的源核对；
 # 另一支跑 EDID 解析的全部用例（原 display/test/edid_test.c）。
-# M1 图层池规划：test\hosttest_mpo.c + driver\dispout_mpo_calc.c，单独一支可执行文件，喂开发板实测状态 A 与
-# 状态 B 两组层序与归属读数，核对每口的桌面窗口与叠加窗口表（槽、混合器偏移、总线、读通道号）或不可用原因。
+# M1 图层池规划：test\hosttest_mpo.c（骨架与 main）、test\disp\mpo_*.c（各节用例）+ driver\dispout_mpo_calc.c，单独
+# 一支可执行文件，喂开发板实测状态 A 与状态 B 两组层序与归属读数，核对每口的桌面窗口与叠加窗口表（槽、混合器偏移、
+# 总线、读通道号）或不可用原因。
 # C1～C6 色彩变换矩阵：test\hosttest_ctm.c + driver\dispout_ctm_calc.c，核对类型与大小、矩阵解成 Q16、
 # 3D 表与 1D 表的生成、恒等判定与第一个口快照写回；类型 0、1 按 SDK 各输入一遍。
 # D1～D6 DDC/CI 传输的纯函数：test\hosttest_ddcci.c，核对目标号、七位地址、长度、位序列、应答判读与设备自报长度。
@@ -26,7 +27,7 @@
 # 提交判定、帧开始时的选择、翻页日志、完成上报与取消。
 # 开关与 V1～V6 可变刷新率、呈现时长与周期帧通知的纯函数：test\hosttest_vrr.c + driver\dispout_vrr_calc.c，
 # 核对 EDID 的范围与判定、HF-VSDB、链路能力、最长帧与当前行连读、不撕裂翻页的写入值、可达帧长与行号。
-# W1 画面回读的纯函数：test\hosttest_wb.c + test\disp\test_wb.c + driver\dispout_calc.c，核对出图尺寸、缩放
+# W1 画面回读的纯函数：test\hosttest_wb.c + test\disp\test_wb.c + driver\dispout_wb_calc.c，核对出图尺寸、缩放
 # 因子、WB_CTRL0 与 WB_XSPD_FACTOR 的写值、LUT_PORT_SEL 的读改写、校准结论与尾段区间。
 # KMD-DIAG-DDIAG 显示诊断的纯映射：driver\dispout_diag_calc.c，核对两种读法的每个字段、采样伽马与 float 位型。
 # 全部通过退出码 0。
@@ -92,7 +93,8 @@ Merge-DuplicateEnvironment
 # vcvars64.bat 的环境：父脚本已导入时沿用，否则先查 test\out\vcvars\ 下的缓存（tools\env-dedup.ps1 的 Import-VcVars64）。
 $null = Import-VcVars64 -CacheDir (Join-Path $PSScriptRoot 'out\vcvars')
 $srcs = @('test\hosttest_disp.c') + @(Get-ChildItem -LiteralPath (Join-Path $root 'test\disp') -Filter 'test_*.c' -File |
-  Sort-Object Name | ForEach-Object { "test\disp\$($_.Name)" }) + @('driver\dispout_calc.c', 'driver\dispout_ctm_calc.c', 'driver\dispout_pll.c',
+  Sort-Object Name | ForEach-Object { "test\disp\$($_.Name)" }) + @('driver\dispout_calc.c', 'driver\dispout_wb_calc.c',
+  'driver\dispout_ctm_calc.c', 'driver\dispout_pll.c',
   'driver\dispout_edid.c', 'driver\dispout_s3d_calc.c', 'driver\dispout_diag_calc.c', 'driver\dispout_mpo_calc.c') |
   ForEach-Object { Join-Path $root $_ }
 $clArgs = @('/nologo', '/W4', '/WX', '/utf-8', '/O2', '/Zi', '/D_CRT_SECURE_NO_WARNINGS',
@@ -141,11 +143,17 @@ $edidSum = @($ed | Where-Object { $_ -match '^edid_test: \d+ checks' }) -join ''
 $edidSum = $edidSum -replace '^edid_test: ', ''
 [Console]::WriteLine("edid_test: $edidSum, exit $edExit (full log $out\edid_test.txt)")
 
-# ---- 4. 多平面叠加的图层池规划：test\hosttest_mpo.c + driver\dispout_mpo_calc.c ------------------------------------
+# ---- 4. 多平面叠加的图层池规划：test\hosttest_mpo.c + test\disp\mpo_*.c + driver\dispout_mpo_calc.c ------------------
 #   混合器、槽区间与归属不重写：与 hosttest_disp 共用 driver\dispout_calc.c 的纯函数，所以这支也链它。
+#   test\hosttest_mpo.c 是检查骨架、影子寄存器夹具与 main（main 的调用顺序就是输出顺序），各节用例按主题分在
+#   test\disp\mpo_*.c（按文件名取、排序，新增一份不用改本脚本），共用声明在 test\disp\hosttest_mpo.h。文件名不用
+#   test_ 前缀：第 1 节按 test\disp\test_*.c 收 hosttest_disp 的源文件，用了会多出一个 main。driver 的两个源文件
+#   照旧写成字面量（tools\ci\host-ci.py 只认正文里写全的 driver\<名>.c）。
+$mpoSrcs = @('test\hosttest_mpo.c') + @(Get-ChildItem -LiteralPath (Join-Path $root 'test\disp') -Filter 'mpo_*.c' -File |
+  Sort-Object Name | ForEach-Object { "test\disp\$($_.Name)" }) + @('driver\dispout_mpo_calc.c', 'driver\dispout_calc.c') |
+  ForEach-Object { Join-Path $root $_ }
 $mpoArgs = @('/nologo', '/W4', '/WX', '/utf-8', '/O2', '/Zi', '/D_CRT_SECURE_NO_WARNINGS',
-  "/I$root\driver", "/Fe$bin\hosttest_mpo.exe", "/Fo$bin\", "/Fd$bin\hosttest_mpo.pdb",
-  "$root\test\hosttest_mpo.c", "$root\driver\dispout_mpo_calc.c", "$root\driver\dispout_calc.c")
+  "/I$root\driver", "/Fe$bin\hosttest_mpo.exe", "/Fo$bin\", "/Fd$bin\hosttest_mpo.pdb") + $mpoSrcs
 $mpoClOut = Invoke-HostCl $mpoArgs -Asan:$asan
 $mpoClExit = $LASTEXITCODE
 Save-Lines (Join-Path $bin 'cl-mpo.log') (@("cl.exe $($mpoArgs -join ' ')", "asan $asan", "exit $mpoClExit") + $mpoClOut)
@@ -297,13 +305,13 @@ if ($vrExit -ne 0 -or $vrFail -ne 0 -or -not ($vr -contains 'RESULT: PASS')) {
   exit 1
 }
 
-# ---- 10. 画面回读的纯函数：test\hosttest_wb.c + test\disp\test_wb.c + driver\dispout_calc.c ----------------------------
+# ---- 10. 画面回读的纯函数：test\hosttest_wb.c + test\disp\test_wb.c + driver\dispout_wb_calc.c -------------------------
 #   用例与 hosttest_disp 共用 test\disp\test_wb.c；本支单独链接一份，只跑画面回读一组，不重编 hosttest_disp。
 #   出图尺寸、缩放因子、写回寄存器写值、校准结论与尾段核对都是算术与位操作，不含 WDK 头。
 $wbArgs = @('/nologo', '/W4', '/WX', '/utf-8', '/O2', '/Zi', '/D_CRT_SECURE_NO_WARNINGS',
   "/I$root\driver", "/I$root\test\disp", "/Fe$bin\hosttest_wb.exe", "/Fo$bin\", "/Fd$bin\hosttest_wb.pdb",
   "$root\test\hosttest_wb.c", "$root\test\disp\test_wb.c", "$root\driver\dispout_calc.c",
-  "$root\driver\dispout_ctm_calc.c", "$root\driver\dispout_pll.c", "$root\driver\dispout_edid.c",
+  "$root\driver\dispout_wb_calc.c", "$root\driver\dispout_ctm_calc.c", "$root\driver\dispout_pll.c", "$root\driver\dispout_edid.c",
   "$root\driver\dispout_s3d_calc.c", "$root\driver\dispout_diag_calc.c")
 $wbClOut = Invoke-HostCl $wbArgs -Asan:$asan
 $wbClExit = $LASTEXITCODE

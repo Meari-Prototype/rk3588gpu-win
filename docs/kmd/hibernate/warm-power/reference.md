@@ -95,7 +95,7 @@
 | 4 | `BROKEN` | 停机失败，内存故意保留，需重启 | 冷路径失败 |
 | 5 | `OFF_KEPT` | 断电且保留内存：寄存器不可访问，段、AS0 页表、池与镜像副本都在 | 温断电成功 |
 
-`OFF_KEPT` 定义在 `driver/rk3588gpu_wddm.h`（`RKGPU_ESC_HW_OFF_KEPT`，驱动内部用别名 `RK3588GPU_HW_OFF_KEPT`），名字表在 `driver/escape.c` 的 `GpuStateName`。
+`OFF_KEPT` 定义在 `driver/rk3588gpu_wddm.h`（`RKGPU_ESC_HW_OFF_KEPT`，驱动内部用别名 `RK3588GPU_HW_OFF_KEPT`），名字表在 `driver/core_state.c` 的 `GpuStateName`。
 
 ## 日志行
 

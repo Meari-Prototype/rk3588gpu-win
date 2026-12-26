@@ -86,7 +86,7 @@
 | 数据 | 谁写 | 谁读 | 锁 |
 |---|---|---|---|
 | `RtpmQueued`、`RtpmRequeue`、`RtpmStopping`、每组件的"要打开" | 提交入口（不高于 `DISPATCH`）、工作项与启动设备 | 工作项、停止一侧、提交入口 | `RtpmLock`（自旋锁）；"核对停止中、置已排队并排工作项（或置收尾再排一次）"在同一段临界区里；启动设备复用上一次留下、仍在队列里的工作项时不清 `RtpmQueued`（那一项还在队列里或正在执行，清掉之后下一次排入会重复排同一个工作项，第二次排队丢失） |
-| `RtpmSwitching`、`RtpmQuiet` | 工作项（持 `CtlLock`） | 各单元的链（`RkgVidEngPowerDownStop`、`RkgVidRstInit`、`RkgVidSeqCtxInit`，都在持 `CtlLock` 的链里） | 无：只由工作项在持 `CtlLock` 时写，链在同一个 `CtlLock` 下读 |
+| `RtpmSwitching`、`RtpmQuiet` | 工作项（持 `CtlLock`；`RtpmSwitching` 一律经 `RkgRtpmSwitchingSet` 写，它同时维护 `GPU_DEVICE.RtpmHub.Quiet[RKG_RTPM_DOM_VID]`） | 各单元的链（`RkgVidEngPowerDownStop`、`RkgVidRstInit`、`RkgVidSeqCtxInit`，都在持 `CtlLock` 的链里） | 无：只由工作项在持 `CtlLock` 时写，链在同一个 `CtlLock` 下读 |
 | 各引擎的 `RtpmOff`、`RtpmHold` | 工作项（持 `CtlLock`）与重同步 | 提交入口、两引擎节点的分派、推队列、探测的忙判定 | 原子操作；下电时 `RtpmHold` 的置与"队列为空、没有作业在执行"的判定在同一把 `VidJobLock` 下。上电时 `RtpmHold` 在链置"在运行"之前写好，不取锁：推队列在 `VidJobLock` 内先读"在运行"、再以互锁操作读两项。引擎的队列还没有建立（`VidJobReady` 为 0）时不取这把锁，按队列为空判定：锁由第一个视频上下文建立时初始化，此前没有任何作业能排队 |
 | 工作项指针 `RtpmWork` | 启动设备分配、停止设备释放 | 提交入口与 DDI 排队 | `RtpmLock` |
 
@@ -165,7 +165,8 @@ F1 不让任何作业失败，因此切换期间的两次清队列与起点不�
 
 - 每次下电与上电一行 `I`：`video: rtpm: component <k> (node <n> <名字>) F<a> -> F<b>: <结果> in <µs> us (<来源>)`，本设备前 64 次之后只计数。`<结果>` 是这一次的真实结果：全部单元成功写 `ok`，有单元失败写 `fail <失败单元数>/<单元数>`（失败的单元另有 `W` 行，写明引擎、单元与链给出的原因）。
 - 拒绝与跳过一行 `W`：组件、节点、方向、原因与各判据的取值（队列为空、有作业在执行、复位待处理、整卡复位），同一组件同一原因只写第一次。判据的取值来自这一次的判定（含"复位待处理 / 等复位"归入的原因），不是常数。
-- 链里的 `D` 行与落盘从每个组件的第 2 次切换起跳过（`RkgVidSeqQuiet`，执行器的 `Quiet` 与单元链里直接写的 `D` 行同一判据）；第 1 次仍然写，用它在第一次上电挂死时指出最后一步。
+- 链里的 `D` 行从每个组件的第 2 次切换起跳过（`RkgVidSeqQuiet`，执行器的 `Quiet` 与单元链里直接写的 `D` 行同一判据）；第 1 次仍然写，用它在第一次上电挂死时指出最后一步。
+- 落盘与 `D` 行解耦，另按 `RkgVidSeqSyncPersist`：运行期按需切换（含每个组件的第 1 次）只叫醒落盘线程（`GpuLogPersistAsync`），冷启动、探针、失败回退与复位同步写穿（`GpuLogPersist`）。各单元链在序列起点与第一笔访问本单元窗口之前的落盘都调 `video_hw.c` 的 `RkgVidPersistForSeq`（只此一份），执行器逐笔写前的落盘按同一判据。
 
 ## VID-PLAT-RTPM-FST 系统请求的 F 状态
 
@@ -176,6 +177,7 @@ F1 不让任何作业失败，因此切换期间的两次清队列与起点不�
 | `DxgkDdiSetPowerComponentFState` | 系统对某个组件请求 F0 或 F1 | 不高于 `DISPATCH` | 判定入参，记目标与"完成回调未调"，排一次工作项 |
 | `DxgkDdiPowerRuntimeControlRequest` | PEP 与 dxgkrnl | 不高于 `DISPATCH` | 三个电源管理 GUID 记状态，其余 GUID 返回 `STATUS_NOT_SUPPORTED` 并写原因 |
 
+- 两个 DDI 的本体在 `driver/rtpm_hub.c`：入参判定、计数与分派在那里，视频组件的请求经 `GPU_DEVICE.RtpmHub.Sinks` 交本模块的 `RkgVidRtpmSysRequest` 执行。
 - 两个 DDI 在 `DriverEntry` 无条件登记，两个变体相同。系统只在 `DRIVERCAPS.SupportRuntimePowerManagement` 为真时调用它们；能力位由报告的组件数决定。开关为 0 或 2 时报告的组件数为 0，两个 DDI 登记了但不会被调用。
 - `DxgkDdiSetPowerComponentFState` 的入参：组件序不小于报告的组件数、F 状态不小于该组件的状态数时返回 `STATUS_INVALID_PARAMETER`，写一行 `W` 带入参，不调完成回调。组件 0 只有 F0：收到 F0 时返回 `STATUS_SUCCESS`，不动作、不调完成回调。开关 `GpuRtpm` 为 1 时组件 0 的请求在入参检查之前转交运行时电源组件。
 - 视频组件的请求在 `RtpmLock` 下记目标（`RtpmSysTarget`）与"完成回调未调"（`RtpmSysPending`），没有排着的工作项时排一次，返回 `STATUS_SUCCESS`。DDI 不取 `CtlLock`、不访问硬件、不等待：链要 `PASSIVE` 与 `CtlLock`，这些都在工作项里做。
@@ -196,18 +198,18 @@ F1 不让任何作业失败，因此切换期间的两次清队列与起点不�
 
 ### 与整卡复位的互斥
 
-- 整卡复位不取 `CtlLock`（它持 `HwGate` 独占），工作项持有 `CtlLock`，两者不能靠锁互斥。用一对标志：工作项在每次节点切换之前先写"切换中"（`RtpmSwitching`），再读整卡复位进行中的 `Tdr.Active`；整卡复位在入口已置 `Tdr.Active`，随后每 1 ms 读一次"切换中"，至多 1000 次。
-- 两边各自先写自己的、再读对方的，读与写都用互锁操作，因此至少有一边看到对方：要么工作项看到复位进行中而不动硬件（F1 拒绝、F0 推迟），要么复位等到这一次切换做完再访问单元。等满 1 s 仍不归零时写一行 `E`（组件与已等时长）并继续；一次切换最长是一条链，远小于 TDR 的时限。
+- 整卡复位不取 `CtlLock`（它持 `HwGate` 独占），工作项持有 `CtlLock`，两者不能靠锁互斥。用一对标志：工作项在每次节点切换之前先写"切换中"（`RtpmSwitching`），再读整卡复位进行中的 `Tdr.Active`；整卡复位在入口已置 `Tdr.Active`，随后在取 `HwGate` 独占之前经 `driver/rtpm_hub.c` 的 `RkgRtpmHubTdrQuiesce` 调本模块的 `RkgVidRtpmTdrWait`（在组件 0 一段之后）：不在切换中时直接返回，否则等静默事件 `GPU_DEVICE.RtpmHub.Quiet[RKG_RTPM_DOM_VID]`（`RtpmSwitching` 一律经 `RkgRtpmSwitchingSet` 写：置 1 先清事件，置 0 后置事件），按事件醒、不睡眠轮询，直到与组件 0 一段共用的截止时刻：本次整卡复位的 `Tdr.T0` + `RKG_TDR_RTPM_QUIESCE_MS`（3000 ms，见[运行时电源组件的设计](../../../kmd/power/runtime-pm/design.md)"与整卡复位的互斥"）。链不取 `HwGate`，在取 `HwGate` 独占之前等不会与复位相撞；`RkgVidTdrReset` 只按引擎复位，不再等。
+- 两边各自先写自己的、再读对方的，读与写都用互锁操作，因此至少有一边看到对方：要么工作项看到复位进行中而不动硬件（F1 拒绝、F0 推迟），要么复位等到这一次切换做完再访问单元。到截止时刻仍不归零时写一行 `E`（组件、本段实测毫秒、共用预算）并继续；一次切换最长是一条链，远小于 TDR 的时限。
 - 推迟的 F0 请求留在 `RtpmSysPending` 里；`RestartFromTimeout` 末尾（`Tdr.Active` 已清）排一次工作项，由它按当时的状态完成。
 
 ### 状态与锁
 
 | 数据 | 谁写 | 谁读 | 锁 |
 |---|---|---|---|
-| `RtpmSysPending`、`RtpmSysTarget`、`RtpmRequeue`、`RtpmQueued`、`RtpmStopping` | 两个 DDI、工作项、停止一侧 | 同上 | `RtpmLock`（自旋锁）；"核对停止中、置请求、置已排队、排工作项"在同一段临界区里 |
-| `RtpmSwitching`、`RtpmSwitchComp` | 工作项（持 `CtlLock`） | 整卡复位一侧的工作项外入口与链 | 互锁操作；写与读的次序见上一节 |
-| `RtpmPmState`、控制请求的 GUID 去重表 | 控制请求 DDI | 停止设备的补调、诊断出参 | `RtpmPmState` 用互锁交换；去重表在 `RtpmLock` 下比较与拷贝，日志在锁外写 |
-| 完成回调 | 工作项（放掉全部锁之后）、DDI 的同步那一支、停止设备 | — | 不持任何驱动锁 |
+| `RtpmSysPending`、`RtpmSysTarget`、`RtpmRequeue`、`RtpmQueued`、`RtpmStopping` | 系统请求（`RkgVidRtpmSysRequest`，由 `driver/rtpm_hub.c` 的 F 状态 DDI 经登记表调用）、工作项、停止一侧 | 同上 | `RtpmLock`（自旋锁）；"核对停止中、置请求、置已排队、排工作项"在同一段临界区里 |
+| `RtpmSwitching`、`RtpmSwitchComp` | 工作项（持 `CtlLock`；`RtpmSwitching` 经 `RkgRtpmSwitchingSet` 写，同时维护 `RtpmHub.Quiet[RKG_RTPM_DOM_VID]`） | 整卡复位一侧的工作项外入口与链 | 互锁操作；写与读的次序见上一节 |
+| `GPU_DEVICE.RtpmHub.PmState`、控制请求的 GUID 去重表（`RtpmHub.CtlShown`） | 控制请求 DDI（`driver/rtpm_hub.c`） | 停止设备的补调、诊断出参 | `PmState` 用互锁交换；去重表在 `RtpmHub.Lock`（叶级自旋锁）下比较与拷贝，日志在锁外写 |
+| 完成回调 | 工作项（放掉全部锁之后）、`RkgVidRtpmSysRequest` 的同步那一支、停止设备 | — | 不持任何驱动锁 |
 
 ## VID-PLAT-RTPM-IDLE 驱动自管的空闲下电
 

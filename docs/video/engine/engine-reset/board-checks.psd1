@@ -1,5 +1,6 @@
 # 视频引擎复位的开发板判据。格式见 tools\ci\lib\board-checks.ps1 的文件头；由 tools\ci\board-run.ps1 读取。
-# 判据的文字说明在同目录 testing.md 的“开发板测试”一节；本文件写由系统复位视频节点的一条（解码探针的 -enginetdr）。
+# 判据的文字说明在同目录 testing.md 的“开发板测试”一节；本文件写三片：由系统复位视频节点（enginetdr，解码探针的
+# -enginetdr）、别的 GPU 进程退出时不误复位（proc-exit）与解码进行中的手动整卡慢复位（slow-reset-decode）。
 # 前提与其他视频切片相同：VideoEnable = 1、HwSch 为 0、以管理员运行，这些是开发板上的常设设置，本切片不改。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
@@ -10,8 +11,8 @@
   Minutes = 3
   # 探针离屏解码，屏幕上不绘制任何内容。
   Visible = 'none'
-  # 探针的源文件在本仓库的 mesa\tests\vdecprobe\；复位的判定在 video_calc.h，执行在 vdec.c，ResetEngine 的分流在 ddi.c。
-  Paths   = @('mesa/tests/vdecprobe/', 'driver/video_calc.h', 'driver/vdec.c', 'driver/ddi.c')
+  # 探针的源文件在本仓库的 mesa\tests\vdecprobe\；复位的判定在 video_rst_calc.h（经 video_calc.h 包含），执行在 vid_reset.c，ResetEngine 的分流在 ddi_tdr.c（ddi.c 分发）。
+  Paths   = @('mesa/tests/vdecprobe/', 'driver/video_calc.h', 'driver/video_rst_calc.h', 'driver/video_seq_calc.h', 'driver/rk_iommu_v2.h', 'driver/vdec.c', 'driver/vid_reset.c', 'driver/ddi.c', 'driver/ddi_tdr.c')
   Slices  = @(
     # enginetdr：探针在节点 1 上不等完成连续提交 32 帧 1920x1080 I_PCM，经标准转义 D3DKMT_TDRDBGCTRLTYPE_ENGINETDR
     # 请系统模拟一次节点 1 的引擎超时；系统走与真实超时相同的 DxgkDdiResetEngine 路径。探针读驱动的结论行，核对回给
@@ -202,7 +203,7 @@ exit 0
         # 复位计数增量为 0：整卡复位与单引擎复位两个计数。出处是 reference.md 第 4 节（VidRecover 为“本引擎开始过的复位次数”）
         # 与 engine.c 的 DEVICE_INFO（reset_count 是整卡复位、engine_reset_count 是单引擎复位成功的次数）。
         @{ Id = 'reset.single'; Kind = 'value'; Value = '{single_a}-{single_b}'; Equals = 0
-          Source = 'testing.md board test item 7: another GPU process exiting must not reset the video engine, so the single-engine reset count EngineResetCount (ddi.c RkgErRunReset, engine.c DEVICE_INFO) stays put' }
+          Source = 'testing.md board test item 7: another GPU process exiting must not reset the video engine, so the single-engine reset count EngineResetCount (engreset.c RkgEngineResetRun, engine.c DEVICE_INFO) stays put' }
         @{ Id = 'reset.adapter'; Kind = 'value'; Value = '{adapter_a}-{adapter_b}'; Equals = 0
           Source = 'testing.md board test item 7: no adapter reset either, so reset_count (driver/reset.c, engine.c DEVICE_INFO) stays put over the window' }
         # vdec0 的作业计数：拒绝启动、失败与超时都不增，完成数增加。VidRefused 的“等复位”一档是留在队里等复位的作业，
@@ -229,6 +230,107 @@ exit 0
         @{ Id = 'info.jobs'; From = 'after'; Kind = 'info'; Pattern = '^(JOBS|RESETS) ' }
         @{ Id = 'info.decode'; From = 'decode'; Kind = 'info'; Pattern = '^DECODE ' }
         @{ Id = 'info.churn'; From = 'churn'; Kind = 'info'; Pattern = '^CHURN ' }
+      )
+    }
+
+    # slow-reset-decode：解码进行中的慢复位（原因 7，manual）。整卡复位的第 ⑧ 步之后，reset.c 的 RkgResetRun 经
+    # RKG_CORE_HOOKS.VidSlowReset 调 vid_reset.c 的 RkgVidSlowReset：运行中的单元走它的复位体，不在运行的只清队列；复位
+    # 之后视频照常可用。按片前提同 proc-exit：vdec0（VDPU381）有节点，H.264 的帧才会成为视频作业。从缺省状态验证，
+    # 不写开关；判据步骤之间不重启；收尾重启一次 GPU 设备，让 dwm 等会话进程的死组随设备重建，不把死组留给下一片。
+    # 收尾重启的缘由：手动整卡慢复位把在槽与离槽的组都置 DEAD、等用户 GROUP_DESTROY
+    # （group.c 的 RkgSchedTerminateAllLocked），死组的新提交当场作废而进度栅栏照推，系统与 dwm 收不到设备丢失，桌面合成
+    # 停到下次 GPU 设备重启。2026-12-26 的开发板实测里本片之后 111 s 作废 6648 笔提交，紧接着的
+    # D12-LAYR-ON12:d9on12-groups 屏上取点全黑，直到 DSP-HDMI-P0SW:takeover 的 restart0 才销毁这些死组。
+    # 步骤：
+    #   decode（后台、取内核日志）：写"已开始"标记，然后一轮接一轮运行 vdecprobe -h264，每轮写一行 DECODE，直到看到
+    #     reset 写的"已结束"标记或满 60 轮。复位落在某一轮中间时那一轮可能失败，这一步的结果只记录、不判。
+    #   reset（取内核日志）：等到"已开始"标记再等 2 s（解码确实在跑），gpudiag engine reset（ENGINE_CTL RESET，调度线程的
+    #     慢复位，见 docs/kmd/firmware/reload/reference.md），再等 3 s 让复位完成行落进日志，然后写"已结束"标记。
+    #   join：回收 decode。after：复位之后再解一轮 vdecprobe -h264。device：设备状态。
+    #   restore（Finally，前序成败都做）：重启 GPU 设备，结果行 restore.restart（固件重新启动、设备 0 OK）。屏幕黑约 2 秒
+    #     后恢复，一次变黑一次恢复，不闪烁（docs/testing/display-safety.md“运行规则”：重启 GPU 设备直接运行）。
+    # 判据：复位开始与完成行（原因名照 reset.c 的 RkgResetReasonName 写 manual）；这次复位之后有视频慢复位的行——运行中的
+    #   单元写复位体的行（<单元行首> (slow reset): <n> step(s) …），不在运行、队里有作业的单元写清队列行（vdec: slow reset
+    #   (the unit was not running): <n> job(s) dropped …），至少一种出现；没有系统的超时恢复；复位之后那一轮解码通过、
+    #   内核日志干净；设备 OK。
+    @{
+      Name     = 'slow-reset-decode'
+      # 重启的分类（criteria.md 第 3 节）：诊断注入。gpudiag engine reset 经诊断路径注入一次手动整卡慢复位，收尾重启销毁
+      # 它留下的死组（见切片前的注释）。
+      # 开发板实测：包 30.26.1226.941（2026-12-26）PASS 27.8 s，那时还没有收尾重启。
+      # 时间在后台 vdecprobe -h264 一轮 13 帧（proc-exit 同一写法）、gpudiag engine reset 一次（慢复位在调度线程里做完，
+      # gpudiag 等它的结果）、前后各等几秒、复位之后再解一轮与一次设备检查；收尾重启 GPU 设备另加约 30 s，预算取原来的
+      # 180 s 加 30 s。
+      Seconds  = 210
+      Why      = 'diagnostic injection: gpudiag engine reset forces a manual adapter slow reset, which leaves every GPU group (dwm included) dead until the next GPU device restart, so the closing restart-gpu step destroys them instead of leaving a stopped desktop compositor to the next slice; budget: measured 27.8 s on the board before the closing restart was added (package 30.26.1226.941, 2026-12-26) for a background vdecprobe -h264 loop, one gpudiag engine reset that waits for the slow reset on the scheduler thread, 2 s before and 3 s after it, one more vdecprobe -h264 run and a device check; the closing GPU device restart adds about 30 s, so the earlier 180 s plus 30 s'
+      Minutes  = 3
+      Requires = @(
+        @{ Fact = 'video.node.vdec'; Min = 1; Text = 'the VDPU381 decoding unit (vdec0) has a node, so the H.264 frames run as video jobs' }
+      )
+      Steps    = @(
+        @{ Name = 'decode'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; Background = $true; KernelLog = $true
+          Args = @('-NoProfile', '-Command', @'
+$dir = 'C:\rock5t\tmp\vid-rst-slowreset'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Remove-Item -LiteralPath (Join-Path $dir 'reset-done.txt') -ErrorAction SilentlyContinue
+Set-Content -LiteralPath (Join-Path $dir 'decode-started.txt') -Value '1'
+$k = 0
+$stopped = 0
+while ($true) {
+  $k++
+  $o = @(& '{probe}\vdecprobe.exe' -h264 2>&1 | ForEach-Object { "$_" })
+  $rc = $LASTEXITCODE
+  $r = @($o | Where-Object { $_ -match '^RESULT ' }) | Select-Object -Last 1
+  if (-not $r) { $r = 'none' }
+  "DECODE k=$k rc=$rc result=$r"
+  if (Test-Path -LiteralPath (Join-Path $dir 'reset-done.txt')) { $stopped = 1; break }
+  if ($k -ge 60) { break }
+}
+"DECODE-WINDOW runs=$k stopped=$stopped"
+exit 0
+'@) }
+        @{ Name = 'reset'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 180; KernelLog = $true
+          Args = @('-NoProfile', '-Command', @'
+$pkg = '{pkg}'
+$dir = 'C:\rock5t\tmp\vid-rst-slowreset'
+$w0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$started = 0
+while (([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $w0) -lt 30000) {
+  if (Test-Path -LiteralPath (Join-Path $dir 'decode-started.txt')) { $started = 1; break }
+  Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Seconds 2
+@(& 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -File "$pkg\gpudiag.ps1" engine reset 2>&1 | ForEach-Object { "$_" }) | ForEach-Object { 'RESET ' + $_.Trim() }
+Start-Sleep -Seconds 3
+Set-Content -LiteralPath (Join-Path $dir 'reset-done.txt') -Value '1'
+"RESET-WINDOW started=$started"
+exit 0
+'@) }
+        @{ Name = 'join'; Action = 'join'; Target = 'decode'; TimeoutSec = 120 }
+        @{ Name = 'after'; Session = 'service'; Exe = '{pkg}\vdecprobe.exe'; Args = @('-h264'); TimeoutSec = 180; KernelLog = $true }
+        @{ Name = 'device'; Action = 'pnp-check' }
+        # 收尾：重启 GPU 设备，销毁慢复位留下的死组（见切片前的注释）。写 Finally：前面哪一步失败或超时都照做。
+        @{ Name = 'restore'; Action = 'restart-gpu'; Finally = $true }
+      )
+      Checks   = @(
+        @{ Id = 'started'; From = 'reset'; Kind = 'match'; Pattern = '^RESET-WINDOW started=1$' }
+        @{ Id = 'reset.ok'; From = 'reset'; Kind = 'match'; Pattern = '^RESET engine reset: OK ' }
+        # 复位开始与完成行（reset.c 的 RkgResetRun，原因 7 的名字是 manual）。
+        @{ Id = 'reset.begin'; From = 'reset:klog'; Kind = 'match'; Pattern = 'reset: begin \(manual\)' }
+        @{ Id = 'reset.done'; From = 'reset:klog'; Kind = 'match'; Pattern = 'reset: done in [0-9]+ us \(manual\), engine READY' }
+        # 这次复位之后的视频慢复位（vid_reset.c 的 RkgVidSlowReset）：复位体的行或清队列行，至少一种出现。
+        @{ Id = 'vid.slow'; From = 'reset:klog'; Kind = 'match'; Pattern = '(engine reset \(slow reset\): |slow reset \(the unit was not running\): [0-9]+ job\(s\) dropped)' }
+        # 没有系统的超时恢复（TDR）：整卡与单引擎两种入口、超时恢复的取证请求都不出现。
+        @{ Id = 'tdr.adapter'; From = 'reset:klog'; Kind = 'absent'; Pattern = 'tdr: ResetFromTimeout' }
+        @{ Id = 'tdr.engine'; From = 'reset:klog'; Kind = 'absent'; Pattern = 'tdr: ResetEngine node' }
+        @{ Id = 'tdr.dbg'; From = 'reset:klog'; Kind = 'absent'; Pattern = 'ddi: CollectDbgInfo reason' }
+        # 复位之后那一轮解码通过（vdecprobe 的 RESULT 行不带 skip= 一项，按原文匹配），内核日志干净。
+        @{ Id = 'after.result'; From = 'after'; Kind = 'match'; Pattern = '^RESULT pass=[1-9]\d* fail=0 exit=0( |$)' }
+        @{ Id = 'after.klog'; From = 'after:klog'; Kind = 'klog-clean' }
+        @{ Id = 'device'; From = 'device'; Kind = 'match'; Pattern = 'PNPPROB 0 OK' }
+        @{ Id = 'decode.window'; From = 'decode'; Kind = 'match'; Pattern = '^DECODE-WINDOW runs=[1-9][0-9]* stopped=1$'; Count = 1 }
+        @{ Id = 'info.decode'; From = 'decode'; Kind = 'info'; Pattern = '^DECODE ' }
+        @{ Id = 'info.reset'; From = 'reset'; Kind = 'info'; Pattern = '^RESET ' }
       )
     }
   )

@@ -22,6 +22,7 @@
 //  - RkgResetRequest 可在 DISPATCH 及以下任何地方调（DPC、持任何锁）：只做原子操作 + RkgEngineWake。
 //  - RkgResetManual 由 ENGINE_CTL 在不持 CtlLock 时调，轮询等结果。
 #include "reset.h"
+#include "core_hooks.h"       // RKG_CORE_HOOKS：整卡复位的视频慢复位（VidSlowReset，vid_reset.c 的 RkgVidSlowReset）
 #include "etw.h"                                       // 复位请求事件（RkgEtwResetRequest）
 
 #define RKG_RESET_CTL_POLL_MS    20u        // RkgResetRun 拿 CtlLock 的每轮超时
@@ -386,8 +387,8 @@ RkgResetRun (PRKG_ENGINE Eng)
   (VOID)GpuLogPersistAsync();
   // VID-ENG-RST：⑧ 之后清视频队列并复位视频单元。视频队列里的作业此刻已经没有可能完成（整个 GPU 被复位、所有在槽组
   //   失效），不清的话下一次提交会往一个停在中间状态的单元写寄存器；视频没有作业时只停计时器。调用者持 CtlLock，因此
-  //   那一条入口不取它。
-  RkgVidSlowReset(Dev);
+  //   那一条入口不取它（经 RKG_CORE_HOOKS.VidSlowReset，vid_reset.c 的 RkgVidSlowReset）。
+  Dev->CoreHooks->VidSlowReset(Dev);
   RkgLockRelease(&Dev->CtlLock);
   // 放锁之后的写穿：复位结果已定，卡死时文件末尾就是这一段的结论；此时不再持 CtlLock，写文件挡不住调度线程。
   GpuLogPersist();

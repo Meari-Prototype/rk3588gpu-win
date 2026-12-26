@@ -10,7 +10,7 @@
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp`、`mesa:src/gallium/frontends/d3d10umd/D3D9SharedDesc.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9Offer.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9UserMem.h` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9SharedDesc.h`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Offer.h`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9UserMem.h` | — |
 | `unit` | L2 | `pwsh -NoProfile -File mesa/build.ps1 -D3d12 -Arch x64 -Src {mesa-src} -BuildDir {mesa-build-x64} -Test -Suites d3d10umd-d3d9` | `^meson test 退出码 0（` |
 | `share-d3d12` | 切片 | `D9-RES-SHR:share-d3d12` | — |
 | `share-formats` | 切片 | `D9-RES-SHR:share-formats` | — |

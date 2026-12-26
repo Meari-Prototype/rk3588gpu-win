@@ -15,7 +15,7 @@ paths:
 
 - 负责：驱动为自动面包屑提供的立即写入。`pfnWriteBufferImmediate` 经后端表录进命令缓冲，一次写 4 字节；模式 `MARKER_OUT` 先录一条全局屏障再写，使这一项之前的命令全部完成（`d3d12_cmd_copy.c` 的 `d3d12_cmd_list_write_buffer_immediate`）。
 - 负责：说明面包屑的插入、计数与读回由运行时做：运行时为每张图形命令列表建一个 `D3D12_AUTO_BREADCRUMB_NODE`，设备移除被检出后把节点串成链表交给应用；驱动只保证自己写的标记按时序执行。
-- 负责：页错误一侧的两种上报。硬件调度未声明时报 `DXGK_INTERRUPT_DMA_PAGE_FAULTED`（`RkgReportPageFaulted`，`driver/ddi.c`；调用点在 `driver/submit.c` 与 `driver/vdec.c`）。
+- 负责：页错误一侧的两种上报。硬件调度未声明时报 `DXGK_INTERRUPT_DMA_PAGE_FAULTED`（`RkgReportPageFaulted`，`driver/report.c`；调用点在 `driver/submit.c` 与 `driver/vid_reset.c`）。
 - 负责：已声明硬件调度时报 `DXGK_INTERRUPT_HWQUEUE_PAGE_FAULTED`（`RkgHwqReportPageFaulted`，`driver/hwq.c`），肇事作业由 `RkgHwqFaultPlan` 选出。两种上报的规则见[页错误处理](../../../kmd/recovery/page-faults/README.md)（`KMD-RCV-PF`）。
 - 不负责：页错误时的分配信息（`GetPageFaultAllocationOutput` 返回的分配、地址与历史）。它经运行时的 `ID3D12DeviceRemovedExtendedData` 交出，由设备 `QueryInterface` 取到；`driver/` 与 mesa 的 d3d12 侧都没有这项入口。
 - 不负责：设备移除的判定、置位与提交处置，归[设备移除与恢复](../device-removed/README.md)（`D12-INTG-RMVD`）。

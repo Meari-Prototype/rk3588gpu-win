@@ -1,4 +1,4 @@
-// hwq_calc.h：引擎复位窗口里的中断上报判定（纯函数在 hwq_calc.c，内核侧的门控在 hwq.c 与 ddi.c）。
+// hwq_calc.h：引擎复位窗口里的中断上报判定（纯函数在 hwq_calc.c，内核侧的门控在 hwq.c 与 report.c）。
 // 文档：KMD-HWS-SUSP
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
@@ -105,7 +105,7 @@ const char *RkgHwqWinTypeName(uint32_t Type);
 
 // ---- 整卡复位清理期（Tdr.Active 为 1）的系统上下文提交与上报：限次与合计（纯判定） --------------------------------
 // 开发板现场（0x9F 子码 4）：ResetFromTimeout 返回之后 VidMm 在 PurgeAllSegments 里交一条系统命令并一直等它的进度栅栏，
-// 系统因此不调 RestartFromTimeout，适配器复位锁被占住。这一段里驱动原有的两行（submit.c 的 submit to system context 与
+// 系统因此不调 RestartFromTimeout，适配器复位锁被占住。这一段里驱动原有的两行（hwq_exec.c 的 submit to system context 与
 // hwq.c 的 progress fence written）只在前 32 次写 'I'，之后是 'D'，不进内核日志，所以现有日志分不出两件事：
 //   A. 这条系统命令根本没交到驱动（本轮一笔 SEEN 都没有）；
 //   B. 交到了、也执行了，但完成没报出去（有 SEEN，带一行 RKG_HWQ_TDRK_HELD 的原因）。
@@ -157,7 +157,7 @@ uint32_t RkgHwqTdrLogClose(RKG_HWQ_TDRLOG *L, uint64_t Round, RKG_HWQ_TDRCNT *Co
 #define RKG_HWQ_RSTEP_GATE        0u   // ResetHwEngine 自行复位：取 HwGate 独占（限时）
 #define RKG_HWQ_RSTEP_HW          1u   // RkgResetSteps 的硬件步骤 ②～⑦：MCU 停、软复位（失败补一次 CRU 硬复位）、AS0、
                                        // 段重拷与 MCU 启动、GLB 的 CFG 应答（各步各自限时，见 regs.h 的 GPU_TIMEOUT_*）
-#define RKG_HWQ_RSTEP_CORE        2u   // 单引擎复位核心（RkgErRunReset：HwGate 独占不限时，PING、TERMINATE 应答各 100 ms；观察）
+#define RKG_HWQ_RSTEP_CORE        2u   // 单引擎复位核心（RkgEngineResetRun：HwGate 独占不限时，PING、TERMINATE 应答各 100 ms；观察）
 #define RKG_HWQ_RSTEP_PEND        3u   // 取 SchedLock 把作业超时杀掉的组补进受害表（观察）
 #define RKG_HWQ_RSTEP_INVALIDATE  4u   // 逐个调 DxgkCbInvalidateHwContext（观察）
 #define RKG_HWQ_RSTEP_WINDOW      5u   // 开复位窗口（DxgkCbSynchronizeExecution 的同步例程，观察）
@@ -358,7 +358,7 @@ const char *RkgHwqHoldReasonName(uint32_t Reason);
 const char *RkgHwqHoldSettleName(uint32_t Action);
 const char *RkgHwqHoldSrcName(uint32_t Src);
 
-// ---- 内核侧入口（hwq.c 实现；ddi.c 的上报原语调用） ------------------------------------------------------------------
+// ---- 内核侧入口（hwq.c 实现，report.c 的上报原语调用；RkgNotifyInterruptValue 实现在 report.c） ----------------------
 #if defined(_KERNEL_MODE)
 // 一次被门控截下的上报（同步例程里填，放锁之后写日志）。
 typedef struct _RKG_HWQ_WIN_NOTE {
@@ -370,12 +370,12 @@ typedef struct _RKG_HWQ_WIN_NOTE {
   LONG    Nth;            // 这一原因累计的次数（1 = 第一次，写全原因）
 } RKG_HWQ_WIN_NOTE;
 
-// ddi.c 的同步例程（DIRQL，持中断锁，与 ISR、与其它同步例程互斥）里调：按载荷的类型与节点查窗口表并判定，返回
+// report.c 的同步例程（DIRQL，持中断锁，与 ISR、与其它同步例程互斥）里调：按载荷的类型与节点查窗口表并判定，返回
 // RKG_HWQ_WIN_REPORT 时调用方仍然调 DxgkCbNotifyInterrupt。不写日志、不取锁。Value 见 RkgHwqWinPlan。
 ULONG RkgHwqWinGateSync(_In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data, _In_ ULONG64 Value, _Out_ RKG_HWQ_WIN_NOTE *Note);
-// ddi.c：门控截下之后、放掉中断锁再调（≤ DISPATCH）：同一原因只写第一次，之后只计数。
+// report.c：门控截下之后、放掉中断锁再调（≤ DISPATCH）：同一原因只写第一次，之后只计数。
 VOID RkgHwqWinGateLog(_In_ const RKG_HWQ_WIN_NOTE *Note);
-// ddi.c：RkgNotifyInterrupt 的带值版本。MONITORED_FENCE_SIGNALED 的载荷不带进度值，复位窗口的日志与补报要它，
+// report.c：RkgNotifyInterrupt 的带值版本。MONITORED_FENCE_SIGNALED 的载荷不带进度值，复位窗口的日志与补报要它，
 // 由调用方另给；其余类型的值从载荷里取，Value 不用。返回值同 RkgNotifyInterrupt（被门控截下时返回 FALSE）。
 BOOLEAN RkgNotifyInterruptValue(_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data, _In_ ULONG64 Value);
 // hwq.c：系统不会再为开着的复位窗口调 ResumeHwEngine 时关掉全部节点的窗口（RkgHwqWinAbandon），压住的上报丢弃，

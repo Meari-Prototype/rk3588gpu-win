@@ -23,4 +23,4 @@
 |---|---|---|
 | `ddi: create context on device %p: flags 0x%x ask for a system protected context -> STATUS_NOT_SUPPORTED: no video protected region (VPRPagingContextRequired = 0)` | `W` | 建上下文带着受保护系统上下文标志。`device` 后是驱动设备上下文指针，`flags` 后是整个标志字的取值。系统只在驱动要求保护区分页上下文时才送这个标志，本驱动不要求，正常不会出现；出现时同一原因只记第一次，之后只计数 |
 
-拒绝发生在 `RkgDxgkCreateContext`（`driver/ddi.c`）开头、判 `Flags.SystemContext` 之前，返回 `STATUS_NOT_SUPPORTED`；返回码不变动其它路径。
+拒绝发生在 `RkgDxgkCreateContext`（`driver/ddi_ctx.c`）开头、判 `Flags.SystemContext` 之前，返回 `STATUS_NOT_SUPPORTED`；返回码不变动其它路径。

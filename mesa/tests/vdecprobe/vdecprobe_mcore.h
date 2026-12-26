@@ -8,7 +8,7 @@
  *
  * 纯逻辑（前缀 Vpm）：先手重复提交的计划、组的前置判定、按次运行的判定与故障隔离的判定。
  * 它们只用整数与共享头 rkgpu_video_state 的字段，不调系统接口、不分配内存、不写日志，
- * 由 vdecprobe_test.c 定义 VDECPROBE_MCORE_PURE 后单独包含（与 vdecprobe_d3d9.h 的
+ * 由 vdecprobe_test_probe.c 定义 VDECPROBE_MCORE_PURE 后单独包含（与 vdecprobe_d3d9.h 的
  * VDECPROBE_D3D9_PURE 同一写法）。
  *
  * 设备部分（-mcore 与 -mcorefault 两组的第二台设备、每帧的准备与提交、组入口）在纯函数段之后，
@@ -1466,7 +1466,7 @@ VpmSecondClose (APP *B)
 /* 坏帧落错时的重试上限：3 次都落错时这一次运行的判定项都记 FAIL。 */
 #define VPM_FAULT_TRIES 3u
 
-/* 复位行的行首按引擎取：驱动给每个引擎各写一个行首（`driver/vdec.c` 的引擎描述表的 `RstLine`，行首之后接
+/* 复位行的行首按引擎取：驱动给每个引擎各写一个行首（引擎描述的 `RstLine`：vdec0 的在 `driver/vdec.c`，vdec1 的在 `driver/video_vdec1_hw.c`；行首之后接
    " (...)"）。引擎 0（vdec0）是 "vdec: engine reset ("，引擎 1（vdec1）是 "vdec: engine 3 (node 1): engine
    reset ("（引擎号 RKG_VID_ENGINE_VDEC1、它的节点序 1）。两个行首按行首匹配分得开：vdec1 的行里
    "engine reset (" 之前隔着 "engine 3 (node 1): "，不会命中 vdec0 的行首。下标 0 = vdec0、1 = vdec1，与

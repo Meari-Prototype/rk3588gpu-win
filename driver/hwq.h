@@ -1,16 +1,16 @@
 // hwq.h：硬件调度（HAGS）的判定与声明。开关与特性握手：Parameters\HwSch 的取值归一、向系统询问
-// DXGK_FEATURE_HWSCH 之后的判定、节点元数据要报的三个位；另声明内核侧两个入口（ddi.c 读开关、device.c 取开关）。
+// DXGK_FEATURE_HWSCH 之后的判定、节点元数据要报的三个位；另声明内核侧两个入口（feature.c 读开关、取开关）。
 // 硬件上下文与硬件队列：四个建毁 DDI 的参数判定与队列号分配（hwq_calc.c）、驱动侧对象（RKG_HWCTX /
 // RKG_HWQ）、四个 DDI 入口的声明（hwq.c 实现，ddi.c 只在开关 1 时挂表）与 DDI 计数。
 // 提交到硬件队列：SubmitCommandToHwQueue 的入参判定与进度栅栏的顺序（纯函数，本文件上半 +
-// hwq_calc.c）、RKG_HWQ 的待发表、DDI 入口（hwq.c）与 submit.c 的作业交接。
+// hwq_calc.c）、RKG_HWQ 的待发表、DDI 入口（hwq.c）与 hwq_exec.c 的作业交接。
 // 完成与故障的上报：MONITORED_FENCE_SIGNALED、HWQUEUE_PAGE_FAULTED、GPU_ENGINE_TIMEOUT 的判定
-// （纯函数，hwq_calc.c）与载荷（hwq.c），仍走 ddi.c 的同步例程。
+// （纯函数，hwq_calc.c）与载荷（hwq.c），仍走 report.c 的同步例程。
 // 优先级带与调度属性：SetupPriorityBands 存带参数，SetContextSchedulingProperties 把带映射到档位、
 // 把量子与宽限期换算成时间片（纯函数，hwq_calc.c），NotifyFocusPresent 让调度线程立即做一次让出检查。
 // 上下文挂起恢复：SuspendContext 按四种现场判定发不发 CSG SUSPEND（纯函数，hwq_calc.c），
 // 调度线程收 ack 后报 SUSPEND_CONTEXT_COMPLETED；ResumeContext 清标记并叫醒调度线程。
-// 引擎复位与恢复：ResetHwEngine 复用单引擎复位（ddi.c 的 RkgErRunReset），对受影响的硬件上下文调
+// 引擎复位与恢复：ResetHwEngine 复用单引擎复位（engreset.c 的 RkgEngineResetRun），对受影响的硬件上下文调
 // DxgkCbInvalidateHwContext（旁观者置连带位）；ResumeHwEngine 恢复其余上下文的调度，失败返回错误让系统整卡复位。
 // 内核提交的栅栏：SignalMonitoredFence 在分页与内核提交的私有命令表末尾追加一条"写栅栏"记录（序号、GPU VA、
 // CPU VA、值），CPU 执行到这条时写值；记录格式、判定与执行都是纯函数（本文件下半 + hwq_calc.c）。
@@ -327,8 +327,8 @@ const char *RkgHwqSysSubReasonName(uint32_t Reason);
 uint32_t RkgHwqNullCtxPlan(uint32_t Flags, uint32_t HwSchActive, uint32_t HwQueueDdiHooked);
 
 // GDI 队列的提交按 RkgSubmitNull 的同一条判定执行私有数据里的 blt/fill 记录：头是 'DBLT' 且长度与 Size 都合格才执行。
-#define RKG_HWQ_GDI_REC_MAGIC 0x544C4244u   // = dispout.h 的 RKG_DISP_BLT_MAGIC（'DBLT'）
-#define RKG_HWQ_GDI_REC_BYTES 336u          // = sizeof(RKG_DISP_BLT_REC)（ddi.c 有 C_ASSERT）
+#define RKG_HWQ_GDI_REC_MAGIC 0x544C4244u   // = dispout_scan_k.h 的 RKG_DISP_BLT_MAGIC（'DBLT'）
+#define RKG_HWQ_GDI_REC_BYTES 336u          // = sizeof(RKG_DISP_BLT_REC)（hwq_exec.c 有 C_ASSERT）
 #define RKG_HWQ_GDI_NOP        0u   // 私有数据没有 'DBLT' 头：无操作
 #define RKG_HWQ_GDI_EXEC       1u   // 记录合格：执行
 #define RKG_HWQ_GDI_SKIP_SHORT 2u   // 头是 'DBLT'，但私有数据放不下一条记录：不执行
@@ -674,7 +674,7 @@ typedef struct _RKG_SCHED_STALL_PLAN {
 // 返回 Out->Log；In 为空时返回 0（Out 清零）。
 uint32_t RkgSchedStallPlan(const RKG_SCHED_STALL_IN *In, RKG_SCHED_STALL_PLAN *Out);
 
-// ---- 完成与故障的上报（纯判定，实体在 hwq_calc.c；中断走 ddi.c 的同步例程） ---------------------------------
+// ---- 完成与故障的上报（纯判定，实体在 hwq_calc.c；中断走 report.c 的同步例程） ------------------------------
 // 页错误归属：软件调度的包仍然报 DMA_PAGE_FAULTED（DmaPageFaulted，载提交 fence）；硬件调度下报
 // HWQUEUE_PAGE_FAULTED（HwQueuePageFaulted，载进度栅栏号与运行时队列句柄）[SDK: shared/d3dkmddi.h]。
 // 进度值与队列句柄都找到时载队列句柄；只找到组的硬件上下文时载硬件上下文并置 DXGK_PAGE_FAULT_HW_CONTEXT_VALID；
@@ -1038,7 +1038,7 @@ uint32_t RkgHwqSuspendReportPlan(uint64_t RtHandle, uint64_t DrvHandle, uint32_t
 // 上面那个判定值的英文名，日志用；不认识的值回 "?"。
 const char *RkgHwqSuspendReportName(uint32_t Plan);
 
-// ---- 引擎复位与恢复（纯判定，实体在 hwq_calc.c；DDI 入口在 hwq.c，核心复用 ddi.c 的 RkgErRunReset） ----------
+// ---- 引擎复位与恢复（纯判定，实体在 hwq_calc.c；DDI 入口在 hwq.c，核心复用 engreset.c 的 RkgEngineResetRun） ----
 // ResetHwEngine（节点 0）[SDK: shared/d3dkmddi.h]：复用单引擎复位——终止出错的组，再对受影响的硬件上下文调
 // DxgkCbInvalidateHwContext [SDK: shared/d3dkmddi.h]。旁观者（被牵连、自己没有未完成作业的组）置连带位
 // CollateralDamage。ResumeHwEngine [SDK: shared/d3dkmddi.h]：恢复其余上下文的调度；判不过就返回失败，由系统整卡复位。
@@ -1308,12 +1308,13 @@ const char *RkgHwqSchedLogReasonName(uint32_t Reason);
 // ---- 内核侧入口 -------------------------------------------------------------------------------------------------------
 #if defined(_KERNEL_MODE)
 #include "render.h"
-// ddi.c：DriverEntry 在 DxgkInitialize 之前读 Parameters\HwSch，只读这一次（同 GpuDisplay 的做法）。
+// feature.c：DriverEntry 在 DxgkInitialize 之前读 Parameters\HwSch，只读这一次（同 GpuDisplay 的做法）。
 // DriverEntry 还按归一后的取值挂硬件调度一族的四个建毁 DDI；改这个开关后要重载驱动。
 // 注册表写 2 时先把它写回 0（RkgHwSchRegMap），这一次加载按 1 处理。
 // 开关没有或为 0 时一句日志都不记。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHwSchReadSwitch(_In_ PCUNICODE_STRING RegistryPath);
-// device.c：取 RkgHwSchReadSwitch 记下的开关。Present = 注册表里有这个值（0 = 没有，Value 返回 0）；Value 是
+// 定义在 feature.c；DriverEntry、device.c 与 feature.c 的特性表取它：RkgHwSchReadSwitch 记下的开关。Present = 注册表里
+// 有这个值（0 = 没有，Value 返回 0）；Value 是
 // RkgHwSchRegMap 换算后的内部开关值（一次性开关写回成功时为 1）。
 VOID RkgHwSchLoadValue(_Out_ BOOLEAN *Present, _Out_ ULONG *Value);
 
@@ -1410,25 +1411,25 @@ DXGKDDI_DESTROYHWQUEUE    RkgDxgkDestroyHwQueue;     // 2.2 接口块（PASSIVE�
 // ddi.c 的 DestroyDevice 调：还挂着的硬件上下文代为销毁（与普通上下文的处理相同）。PASSIVE。
 VOID RkgHwCtxCleanupDevice(_In_ PRKG_DEVICE D);
 
-// ---- 建上下文入口建出的上下文上的硬件队列（hwq.c 实现；提交路径在 submit.c） ---------------------------------
+// ---- 建上下文入口建出的上下文上的硬件队列（hwq.c 实现；提交路径在 hwq_exec.c） ---------------------------------
 // 拆一个上下文上还挂着的硬件队列（上下文的唯一销毁 RkgContextDestroy 调，DestroyContext 与 DestroyDevice 的最后处理都经它，
 // PASSIVE）。先作废未执行的提交（进度栅栏按序推进），再从归属链与 Device->SysHwQList 摘下、放簿记。四种上下文都挂
 // Device->CtxList，系统与 GDI 上下文上的无组队列也由这里拆。C->HwQList 在 C 里，调用方保证 C 还活着。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHwqTeardownContextQueues(_Inout_ PRKG_CONTEXT C, _In_z_ PCSTR Why);
-// submit.c：系统上下文队列的提交（不高于 DISPATCH 调；入参已由 RkgHwqSubmitToQueue 判定）。PASSIVE 当场执行分页
+// hwq_exec.c：系统上下文队列的提交（不高于 DISPATCH 调；入参已由 RkgHwqSubmitToQueue 判定）。PASSIVE 当场执行分页
 // 命令表并推进栅栏；更高 IRQL 把命令表拷进非分页内存、挂该队列的待发表并叫醒调度线程（PagingLock 与 HwGate 都是
 // KMUTEX，DISPATCH 下绝不拿）。只对 OwnerKind = CONTEXT 且没有组的队列调用。FenceCpuVa 是进度栅栏的写地址
 // （写地址二选一：提交给的 → 驱动映射；建队列时映射还没建成时为 NULL，完成路径补建）。
 NTSTATUS RkgHwqSubmitToSystemQueue(_In_ PGPU_DEVICE Dev, _In_ PRKG_HWQ W,
                                    _In_ const DXGKARG_SUBMITCOMMANDTOHWQUEUE *A, _In_opt_ PVOID FenceCpuVa);
-// submit.c：调度线程执行无组队列（系统 / GDI）上排队的提交（PASSIVE；调用方不持 SchedLock / HwGate / PagingLock，
+// hwq_exec.c：调度线程执行无组队列（系统 / GDI）上排队的提交（PASSIVE；调用方不持 SchedLock / HwGate / PagingLock，
 // 本函数自己拿 SysRunLock 与 PagingLock）。按 RKG_HWQ.QueuePath 分路：系统上下文执行分页命令表，GDI 上下文执行
 // 至多一条 blt/fill 记录。没有排队的提交时立即返回。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHwqRunSystemSubmits(_In_ PRKG_ENGINE Eng);
-// submit.c：把一张分页命令表按 RKG_PAGING_REC 逐条执行（PASSIVE；调用方持 PagingLock）。返回执行的记录条数。
+// hwq_exec.c：把一张分页命令表按 RKG_PAGING_REC 逐条执行（PASSIVE；调用方持 PagingLock）。返回执行的记录条数。
 _IRQL_requires_(PASSIVE_LEVEL) ULONG RkgHwqRunPagingTable(_In_ PGPU_DEVICE Dev, _In_reads_bytes_opt_(PrivBytes) PVOID PrivData,
                                                           _In_ ULONG PrivBytes, _In_ ULONG DmaBytes, _In_ ULONG64 FenceId);
-// ddi.c：GDI 队列与空上下文一笔提交的执行（PASSIVE；调用方持 PagingLock），GDI 呈现记录只有这一份执行实现。私有数据以
+// hwq_exec.c：GDI 队列与空上下文一笔提交的执行（PASSIVE；调用方持 PagingLock），GDI 呈现记录只有这一份执行实现。私有数据以
 // 'DBLT' 记录开头、长度与 Size 合格、且与 DxgkDdiPresent 登记的一条记录逐字节相同时，用 CPU 执行拷出的那一份，
 // 执行后清 magic；随后执行紧跟其后（没有 'DBLT' 记录时从头开始）的 SignalMonitoredFence 写栅栏记录。返回 1 = 执行了 blt/fill 记录，0 = 没有；*PlanOut 给 RKG_HWQ_GDI_* 档，提交路径
 // 据此记日志。Src 与 SrcKind 是提交所在的对象（空上下文或 GDI 硬件队列），只进拒绝日志。
@@ -1448,23 +1449,23 @@ _IRQL_requires_(PASSIVE_LEVEL) PVOID RkgPagingFenceMap(_In_opt_ PRKG_PROCESS Pro
 // 放 RkgPagingFenceMap 的映射。任一参数为 NULL（没建过）就什么都不做。不高于 DISPATCH（系统 VA 的 MmUnmapLockedPages）。
 VOID RkgPagingFenceUnmap(_In_opt_ PVOID Va, _In_opt_ PMDL Mdl);
 
-// ---- 提交到硬件队列（hwq.c 的 DDI 入口；判定与作业在 hwq_calc.c / submit.c） ---------------------------
+// ---- 提交到硬件队列（hwq.c 的 DDI 入口；判定与作业在 hwq_calc.c / hwq_exec.c） ---------------------------
 // DXGKDDI_SUBMITCOMMANDTOHWQUEUE，IRQL 不高于 DISPATCH。这条路径只用自旋锁与原子操作：不等待、不拿 KMUTEX / ERESOURCE、
 // 不分配分页内存（作业对象用 NonPaged 池）。DMA 地址、长度、私有数据与进度栅栏的判定是纯函数 RkgHwqSubmitPlan。
 DXGKDDI_SUBMITCOMMANDTOHWQUEUE RkgDxgkSubmitCommandToHwQueue;
 
-// submit.c：判定、建作业、挂进硬件队列的待发表（hwq.c 的 DDI 调；≤ DISPATCH）。返回 NT_SUCCESS 之前作业已挂在
+// hwq_exec.c：判定、建作业、挂进硬件队列的待发表（hwq.c 的 DDI 调；≤ DISPATCH）。返回 NT_SUCCESS 之前作业已挂在
 // W->Subs 上并叫醒调度线程；失败时写出对象、字段与取值。
 NTSTATUS RkgHwqSubmitToQueue(_In_ PGPU_DEVICE Dev, _In_ PRKG_HWQ W, _In_ const DXGKARG_SUBMITCOMMANDTOHWQUEUE *A);
 
-// submit.c：把各硬件队列的待发表摘下来，按队列顺序挂进待发链或作废（调度线程，持 SchedLock；不分配内存）。
+// hwq_exec.c：把各硬件队列的待发表摘下来，按队列顺序挂进待发链或作废（调度线程，持 SchedLock；不分配内存）。
 VOID RkgHwqDrainSubmitLocked(_In_ PRKG_ENGINE Eng);
 
-// submit.c：摘下并作废一个硬件队列上的待发作业（拆队列 / 拆上下文前调，PASSIVE；自己拿 HwGate 共享与 SchedLock）。
+// hwq_exec.c：摘下并作废一个硬件队列上的待发作业（拆队列 / 拆上下文前调，PASSIVE；自己拿 HwGate 共享与 SchedLock）。
 VOID RkgHwqDrainQueue(_In_ PRKG_ENGINE Eng, _Inout_ PRKG_HWQ W);
 
 // hwq.c：一个硬件队列作业完成（或作废）时推进度栅栏：只按序前进，64 位值原子写；写成功后报
-// DXGK_INTERRUPT_MONITORED_FENCE_SIGNALED（节点 0、引擎 0），走 ddi.c 的同步例程 [SDK: shared/d3dkmddi.h]。
+// DXGK_INTERRUPT_MONITORED_FENCE_SIGNALED（节点 0、引擎 0），走 report.c 的同步例程 [SDK: shared/d3dkmddi.h]。
 // submit.c 的 RkgJobRetire 调（持 SchedLock，按队列顺序）。CpuVa 是提交入参里的内核映射，Value 是 HwQueueProgressFenceId。
 // 这里只访问这块系统给的内存，不访问 RKG_HWQ——拆队列时作业已退完，但组终止那条路会晚一步退作业，不能让它访问可能已释放的
 // 队列对象。另要 Dev 用于上报；返回值表示"这一次完成报出去了没有"：值已经到位时也会报
@@ -1475,7 +1476,7 @@ BOOLEAN RkgHwqProgressSignal(_In_ PGPU_DEVICE Dev, _In_opt_ PVOID CpuVa, _In_ UL
 // RkgHwqHoldArmGroup：收尾一个组之前调，回暂扣来源 Src = 这个组这段收尾里带错退役的作业暂扣（调用方置
 //   G->HwqHoldArm、收尾之后恢复原值），返回 RKG_HWQ_HOLD_SRC_NONE = 按原样写。Listed = 组会被作废：复位核心（RESET）给"记进了
 //   受害表"，杀组（KILL）与待作废组的提交（WAITCTX）给"带待作废标记"。不暂扣时按原因写日志：同一原因第一次写全，
-//   之后每 64 次一行计数。调用点：group.c 的 RkgSchedTerminateVictimsLocked、RkgGroupKillExLocked，submit.c 的
+//   之后每 64 次一行计数。调用点：group.c 的 RkgSchedTerminateVictimsLocked、RkgGroupKillExLocked，hwq_exec.c 的
 //   RkgHwqDrainSubmitLocked。持 SchedLock。
 // RkgHwqHoldJob：submit.c 的 RkgJobRetire 在写进度栅栏之前调。组带 HwqHoldArm、作业失败、队列号没拆时把这一笔记进暂扣
 //   表并返回 TRUE（调用方不写栅栏）；其余返回 FALSE（按原样写）。持 SchedLock。
@@ -1494,16 +1495,17 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHwqHoldAbandonAll(_In_opt_ PRKG_ENGINE En
 ULONG64 RkgHwqFencePeek(_In_opt_ PVOID CpuVa);
 
 // hwq.c：执行一条写栅栏记录的载荷（RKG_HWQ_FENCE_REC）。分页命令表（paging.c 的 RkgPagingExecute）与 GDI 执行端
-// （ddi.c）都只经这一处写栅栏。载荷只用来查 SignalMonitoredFence 的登记表（规则见 RkgHwqFenceSlotClaim），写的地址与
+// （hwq_exec.c）都只经这一处写栅栏。载荷只用来查 SignalMonitoredFence 的登记表（规则见 RkgHwqFenceSlotClaim），写的地址与
 // 值取登记的那一份，与进度栅栏同一条只增不减的写法。查不到或不一致时不写，按原因写日志（来源、来源对象、提交号、
 // 记录的四个字段与登记的内容），返回 STATUS_INVALID_PARAMETER；重放回 STATUS_SUCCESS、不写。PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgHwqFenceRecExecute(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR SrcKind, _In_opt_ const VOID *Src,
                                                               _In_ ULONG64 SubmitId, _In_reads_bytes_(Bytes) const VOID *Payload,
                                                               _In_ ULONG Bytes);
 
-// hwq.c：'DBLT' 记录的登记与认领（规则见 RkgHwqGdiSealPut / RkgHwqGdiSealClaim）。登记在 ddi.c 的 DxgkDdiPresent
-// 写好记录之后（Rec 是刚写好的私有数据，Src 是呈现所在的上下文，只进日志），认领在 GDI 执行端（Rec 是执行端从私有数据
-// 拷出的那一份；返回 TRUE = 与一条登记逐字节相同，可以执行这份拷贝）。PASSIVE。
+// hwq.c：'DBLT' 记录的登记与认领（规则见 RkgHwqGdiSealPut / RkgHwqGdiSealClaim）。登记在 dispout_blt.c 的
+// RkgDispBltPresent 写好记录之后，经 host_gdi.h 的 RkgGpuGdiRecRegister 转调（Rec 是刚写好的栈上那一份，Src 是呈现所在的
+// 上下文，只进日志），认领在 GDI 执行端（Rec 是执行端从私有数据拷出的那一份；返回 TRUE = 与一条登记逐字节相同，可以
+// 执行这份拷贝）。PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHwqGdiRecRegister(_In_ PGPU_DEVICE Dev, _In_opt_ const VOID *Src,
                                                          _In_reads_bytes_(RKG_HWQ_GDI_REC_BYTES) const VOID *Rec);
 _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgHwqGdiRecClaim(_In_ PGPU_DEVICE Dev,
@@ -1516,7 +1518,7 @@ typedef struct _RKG_HWQ_HANG_REPORT {
   ULONG          Repeat;       // 栅栏现场与上一次写出的表相同、只计数的连续次数
 } RKG_HWQ_HANG_REPORT;
 
-// submit.c：系统调 ResetHwEngine 时（PASSIVE，调用方不持任何驱动锁）先做的两件事，Why 进日志：
+// hwq_exec.c：系统调 ResetHwEngine 时（PASSIVE，调用方不持任何驱动锁）先做的两件事，Why 进日志：
 //   逐个硬件队列取栅栏现场：栅栏内存里的值、驱动最后完成的值、系统最后提交的值、待发数、推进值、驱动手里的作业数
 //   与最近被拒的那一笔，并按 RkgHwqHangPlan 分类。现场与上一次写出的表不同（指纹不同），或这是整卡复位之后第一次
 //   进来时，写一行表头与每条队列一行；相同时只计数（Out->Repeat）。
@@ -1577,7 +1579,7 @@ DXGKDDI_RESUMECONTEXT  RkgDxgkResumeContext;   // DXGKARG_RESUMECONTEXT：句柄
 ULONG RkgHwqReportSuspendCompleted(_In_ PGPU_DEVICE Dev, _In_opt_ HANDLE hRtContext, _In_opt_ HANDLE hDrvContext,
                                    _In_ ULONG64 Fence, _In_ ULONG Destroyed, _In_ ULONG Group);
 
-// ---- 引擎复位与恢复（hwq.c 的 DDI 入口；核心复用 ddi.c 的 RkgErRunReset） ----------------------------------
+// ---- 引擎复位与恢复（hwq.c 的 DDI 入口；核心复用 engreset.c 的 RkgEngineResetRun） ------------------------
 // ResetHwEngine 在 2.2 接口块（PASSIVE）[SDK: km/dispmprt.h]，ResumeHwEngine 在 2.4 接口块（PASSIVE）
 // [SDK: km/dispmprt.h]。两个槽位与其它硬件调度 DDI 一起只在 HwSch = 1 时挂表。
 DXGKDDI_RESETHWENGINE  RkgDxgkResetHwEngine;   // DXGKARG_RESETHWENGINE：节点 0；复用单引擎复位并作废受影响的上下文

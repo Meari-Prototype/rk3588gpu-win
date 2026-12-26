@@ -5,6 +5,8 @@ paths:
   - driver/ddilevel.h
   - driver/rk3588gpu.vcxproj
   - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_misc.c
   - driver/qai.c
   - driver/alloc.c
   - driver/feature.h
@@ -57,7 +59,7 @@ paths:
 |---|---|
 | `driver/ddilevel.h` | 级别到接口版本、`WDDMVersion`、名字的对照与三个取值函数；`RKG_DDI_LEVEL` 的缺省值，以及拦下不认识的级别；按级别的分配规则；十个槽位与"挂不挂"的判定；34～46 的回答方式 |
 | `driver/rk3588gpu.vcxproj` | 属性 `RkgDdiLevel` 与 `RkgDdiLevelMacro`；编译宏 `DXGKDDI_INTERFACE_VERSION`、`RKG_DDI_LEVEL`；级别不认识时的 `RkgCheckDdiLevel` 目标 |
-| `driver/ddi.c` | 版本值与初始化表大小、偏移的 `C_ASSERT`；`loaded` 行；十个记录桩、开关 `NewDdiStubs` 的读取与挂表；`TestContext` 的拒绝；`GUID_WDDM_INTERFACE_FEATURE` 的分流 |
+| `driver/ddi.c`、`driver/ddi_ctx.c`、`driver/ddi_misc.c` | 版本值与初始化表大小、偏移的 `C_ASSERT`、`loaded` 行、十个记录桩、开关 `NewDdiStubs` 的读取与挂表（`ddi.c`）；`TestContext` 的拒绝（`ddi_ctx.c`）；`GUID_WDDM_INTERFACE_FEATURE` 的分流（`ddi_misc.c`） |
 | `driver/qai.c` | 两处 `WDDMVersion`；`DRIVERCAPS` 与两个查询输出结构的大小 `C_ASSERT`；新级别能力位的显式 0 |
 | `driver/alloc.c` | 建分配时按级别改报 `CpuVisible` 的调用点 |
 | `driver/feature.h` | 特性号、接口版本与大小的常量，特性表项与两个查询的声明；系统侧三条路的选路、答复整理与路名 |

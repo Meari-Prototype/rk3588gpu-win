@@ -139,7 +139,7 @@ uuid5(NAMESPACE_URL, "rk3588gpu/power-component/" + 节点名)
 | 出参不足 336 字节 | `STATUS_BUFFER_TOO_SMALL` | 无 |
 | 报告的组件数为 0 | `STATUS_NOT_SUPPORTED`，类型号进未知类型表 | 按未知类型的既有规则 |
 
-两种拒绝各只写第一次，之后只计数（`GPU_VIDEO` 的 `RtpmPcRefused` 与 `RtpmPcShown`）。
+两种拒绝各只写第一次，之后只计数（`GPU_DEVICE.RtpmHub` 的 `PcRefused` 与 `PcShown`）。
 
 ## 日志行
 
@@ -179,12 +179,12 @@ W video: rtpm: the runtime power work item could not be allocated (driver object
 | 计数 | 含义 |
 |---|---|
 | `GPU_VIDEO.RtpmSwShown` | 两个开关拒绝原因的去重位 |
-| `GPU_VIDEO.RtpmPcRefused` | `POWERCOMPONENTINFO` 的入参拒绝次数 |
-| `GPU_VIDEO.RtpmPcShown` | 两个入参拒绝原因的去重位 |
+| `GPU_DEVICE.RtpmHub.PcRefused` | `POWERCOMPONENTINFO` 的入参拒绝次数 |
+| `GPU_DEVICE.RtpmHub.PcShown` | 两个入参拒绝原因的去重位 |
 
 ## 诊断出参
 
-每条组件的状态与计数进 Escape `0xE08` 的 `VIDEO_STATE`（`driver/rk3588gpu_wddm.h` 的 §16e，第 7 版 1048 字节），`gpudiag state` 打印为 `video_rtpm` 各行。取数在 `driver/video_rtpm.c` 的 `RkgVidRtpmStateFill` 里于运行时电源的自旋锁下取一份，`driver/escape.c` 的 `RkgEscVideoState` 只把这份填进出参。
+每条组件的状态与计数进 Escape `0xE08` 的 `VIDEO_STATE`（`driver/rk3588gpu_wddm.h` 的 §16e，第 7 版 1048 字节），`gpudiag state` 打印为 `video_rtpm` 各行。取数在 `driver/video_rtpm.c` 的 `RkgVidRtpmStateFill` 里于运行时电源的自旋锁下取一份，`driver/video_hw.c` 的 `RkgVidDiagFill` 把这份填进出参（`driver/escape.c` 的 `RkgEscVideoState` 转交）。
 
 | 偏移 | 字段 | 含义 |
 |---|---|---|

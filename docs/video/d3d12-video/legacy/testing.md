@@ -19,7 +19,7 @@
 
 ## 真实输入
 
-- 旧格式与 JPEG 的 DXVA 结构与码流取 `src/rockchip/vcore/VideoLegacyState_test.cpp`、`VideoJpegState_test.cpp` 与 `vcore_decode_test.cpp` 的旧格式、JPEG 用例里的那几帧；它们取自开发板上运行通过的码流。
+- 旧格式与 JPEG 的 DXVA 结构与码流取 `src/rockchip/vcore/VideoLegacyState_test.cpp`、`VideoJpegState_test.cpp` 与 `vcore_decode_legacy_test.cpp`、`vcore_decode_jpeg_test.cpp` 的用例里的那几帧；它们取自开发板上运行通过的码流。
 - 单分量 JPEG 的尺寸取开发板实测：`d3d12probe -vdecjpeg` 的 `jpeg-gray` 一图，驱动日志 `chroma fill words=6144`、`gray=1`、`result=0 status=0`。
 - D3D12 一侧的入参按运行时与探针的写法组织：参考数组即纹理数组，表面号即层号，输出纹理的布局取视频资源的布局函数。
 - 尚未上板的 DDI 枚举各输入一遍：帧参数种类 0～3 与表外的 4、`0xFFFFFFFF`。

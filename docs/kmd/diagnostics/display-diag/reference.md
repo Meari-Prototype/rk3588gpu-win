@@ -21,7 +21,7 @@
 NTSTATUS RkgDispDiagProvideInterface(PGPU_DEVICE Dev, PQUERY_INTERFACE QueryInterface);
 ```
 
-`RkgDxgkQueryInterface`（`driver/ddi.c`）按 GUID 找到这一支后整段转给上面这个函数。判定次序就是下表行的次序：`Dev` 为空时 `RkgDispDiagProvideInterface` 当场返回，其余各行在 `driver/dispdiag.h` 的 `RkgDispDiagIfaceVerdict`，四项输入是"有没有显示上下文、系统给的版本、系统给的大小、接口缓冲是否为空"：
+`RkgDxgkQueryInterface`（`driver/ddi_misc.c`）按 GUID 找到这一支后整段转给上面这个函数。判定次序就是下表行的次序：`Dev` 为空时 `RkgDispDiagProvideInterface` 当场返回，其余各行在 `driver/dispdiag.h` 的 `RkgDispDiagIfaceVerdict`，四项输入是"有没有显示上下文、系统给的版本、系统给的大小、接口缓冲是否为空"：
 
 | 次序 | 条件 | 回码 | 日志 |
 |---|---|---|---|
@@ -123,23 +123,23 @@ NTSTATUS RkgDispDiagProvideInterface(PGPU_DEVICE Dev, PQUERY_INTERFACE QueryInte
 | `EdidValid` | `Disp->Tgt[目标].EdidValid` | DP 目标由接上处置写 |
 | `LinkKind` | 目标 0、1 填 TMDS，目标 2 填 DP | 本驱动未实施 HDMI 的 FRL |
 | `FrlTrained`、`FrlOk` | 恒 0 | FRL 未实施，映射函数按链路种类不用它们 |
-| `DpCapsValid` | `Disp->Dp.CapsValid` | 能力区读到并解析成功 |
-| `DpDownstreamPort` | `Disp->Dp.Caps.IsBranch`（DPCD 0x005 的 bit0） | 只在能力有效时取 |
-| `DpTrained`、`DpLanes`、`DpRateKhz` | `Disp->Dp.Trained`、`.Lanes`、`.Rate` | 当前链路参数 |
-| `DpClockKhz` | `Disp->Dp.Timing.ClockKhz` | 最近一次打开的视频时序 |
+| `DpCapsValid` | `Disp->DpTgt.Dp.CapsValid` | 能力区读到并解析成功 |
+| `DpDownstreamPort` | `Disp->DpTgt.Dp.Caps.IsBranch`（DPCD 0x005 的 bit0） | 只在能力有效时取 |
+| `DpTrained`、`DpLanes`、`DpRateKhz` | `Disp->DpTgt.Dp.Trained`、`.Lanes`、`.Rate` | 当前链路参数 |
+| `DpClockKhz` | `Disp->DpTgt.Dp.Timing.ClockKhz` | 最近一次打开的视频时序 |
 | `DpBitsPerPixel` | 恒 24 | 每像素位数（8 位 RGB 三个分量）。与 `RkgDpCalcBandwidthOk` 训练时的口径相同，填位深会把码率少算三倍 |
-| `DpStreamOn` | `Disp->Dp.StreamOn` | 目标 2 的视频流是否打开 |
-| `DpLinkStatus[6]` | `Disp->Dp.LinkStatus` | 最近一次读到的 DPCD 0x202～0x207 |
+| `DpStreamOn` | `Disp->DpTgt.Dp.StreamOn` | 目标 2 的视频流是否打开 |
+| `DpLinkStatus[6]` | `Disp->DpTgt.Dp.LinkStatus` | 最近一次读到的 DPCD 0x202～0x207 |
 | `SetTimingValid`、`SetTimingActive` | `Disp->Tgt[目标].SetTimingValid`、`.SetTimingActive` | 最近一次 `SetTimingsFromVidPn` 的路径 |
-| `PortPowerOff` | `Disp->PortPowerOff[目标]` | 只对目标 0、1 取，目标 2 为 0 |
+| `PortPowerOff` | `Disp->Mon.PortPowerOff[目标]` | 只对目标 0、1 取，目标 2 为 0 |
 | `VpLit` | `RkgDispLinkQuery(Disp, &Link, FALSE)` 的 `Lit[口]`：端口掩码含这一位、这一口没有按显示器电源关停，目标 1 另要求 `RkgDispVpLit(Disp, 1)` | 与 0xE04 的 `Lit` 同一个函数、同一个值。端口 0 由固件点亮时没有点亮记录，0xE04 也不看它。目标 2 为 0 |
 | `EnabledLayers` | 归属本口 VP 的窗口里使能位为 1 的个数 | 归属取 `OVL_PORT_SEL` 的 2 位字段（序号见窗口表），使能位是 Esmart 的 `REGION0_CTRL`、Cluster 的 `WIN_CTRL0` 的 bit0 |
 | `IntRaw` | 本口 VP 的 `INT_RAW`（目标 0 是 VP2、目标 1 是 VP1、目标 2 是 VP0） | 只读不清，bit4 是 `POST_BUF_EMPTY` |
 | `RegsRead` | 1 表示上面两项读到了 | VOP2 窗口没映射时为 0 |
 | `CharRateKhz`、`LinkMaxKhz`、`LinkWhy` | `RkgDispLinkQuery(Disp, &Link, FALSE)` 的两个口记录 | 与 0xE04 同一个函数、同一套软件记录 |
-| `DpcdSetPowerValid`、`DpcdSetPower` | `RkgDpDpcdRead(&Disp->Dp, RKG_DP_DPCD_SET_POWER, …)`，1 字节 | 只在侵入读法、目标 2 已接、硬件可读时现读。0xE04 第 2 版块那一趟（`NoAux = TRUE`）不发 AUX：有效位置 1，值是 DP 视频流已开时的 D0（1）或未开时的 D3（3） |
-| `GammaValid`、`Gamma[1024]` | `Disp->TgtGammaCount[目标]` 非 0 时为 1，LUT 取 `Disp->TgtGamma[目标]` | 只在侵入读法拷 |
-| `CtmValid`、`Ctm[3][4]` | `Disp->Ctm.Port[口].On` 与 `.Valid` 都为 1 时取 `.Matrix` | 只在侵入读法拷；目标 2 没有 3D 表路径，保持 0 |
+| `DpcdSetPowerValid`、`DpcdSetPower` | `RkgDpDpcdRead(&Disp->DpTgt.Dp, RKG_DP_DPCD_SET_POWER, …)`，1 字节 | 只在侵入读法、目标 2 已接、硬件可读时现读。0xE04 第 2 版块那一趟（`NoAux = TRUE`）不发 AUX：有效位置 1，值是 DP 视频流已开时的 D0（1）或未开时的 D3（3） |
+| `GammaValid`、`Gamma[1024]` | `Disp->Color.TgtGammaCount[目标]` 非 0 时为 1，LUT 取 `Disp->Color.TgtGamma[目标]` | 只在侵入读法拷 |
+| `CtmValid`、`Ctm[3][4]` | `Disp->Color.Ctm.Port[口].On` 与 `.Valid` 都为 1 时取 `.Matrix` | 只在侵入读法拷；目标 2 没有 3D 表路径，保持 0 |
 
 两个 HDMI 目标的快照与 0xE04 的字段对照：
 

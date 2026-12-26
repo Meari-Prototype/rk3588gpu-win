@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-主机单测在 `test/disp/test_link.c`、`test/disp/test_irq.c`、`test/disp/test_vop.c`（`hosttest_disp`）、`test/hosttest_dp.c` 与 `test/hosttest_mpo.c`，与驱动共用纯函数所在的头文件，在电脑上以 MSVC x64 用户态编译运行。输入除设想的取值外，还包括开发板实测的资源表、连接器快照、两个 HDMI 口的掩码组合与三份真实 EDID。DP 控制器一侧的单元测试见[DP 控制器与链路训练的测试](../controller/testing.md)。
+主机单测在 `test/disp/test_link.c`、`test/disp/test_irq.c`、`test/disp/test_vop.c`（`hosttest_disp`）、`test/hosttest_dp.c` 与 `test/disp/mpo_pool.c`（`hosttest_mpo`），与驱动共用纯函数所在的头文件，在电脑上以 MSVC x64 用户态编译运行。输入除设想的取值外，还包括开发板实测的资源表、连接器快照、两个 HDMI 口的掩码组合与三份真实 EDID。DP 控制器一侧的单元测试见[DP 控制器与链路训练的测试](../controller/testing.md)。
 
 | 组 | 测试程序与节 | 项数 | 覆盖 |
 |---|---|---|---|

@@ -36,9 +36,9 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/hw.c` | `GpuGpuReset`、`GpuCruHardReset`、`GpuL2Power`、`GpuFlushCaches`；`GpuOpReset`、`GpuOpL2Power` 两个包装；`GpuDumpState` 的失败现场 |
+| `driver/hw.c` | `GpuGpuReset`、`GpuCruHardReset`、`GpuL2Power`、`GpuFlushCaches`；清缓存的设备级实现 `GpuDevFlushCaches`、`GpuDevFlushCachesLocked`；`GpuOpL2Power` 包装；`GpuDumpState` 的失败现场 |
 | `driver/reset.c` | 调度线程的慢复位：改状态、屏蔽、调用本模块序列、按成败复位屏蔽 |
-| `driver/fw.c` | `GpuFwResetHalt` 组合清缓存、软复位与 L2 上电三条序列 |
+| `driver/fw.c` | `GpuFwResetHalt` 组合清缓存、软复位与 L2 上电三条序列；`GpuOpReset` 包装（第 0 段操作，上电 bringup 时调） |
 | `driver/regs.h`、`driver/rk3588gpu.h` | 寄存器偏移、命令字、超时、64 位读写助手 |
 
 ## 依赖
@@ -46,7 +46,7 @@ paths:
 - 依赖 `driver/hw.c` 自己的 `GpuWaitIrq`、`GpuArmWait`、`GpuPoll32`；`GpuSetHwOn` 与 `GpuReprogramMasks` 处理 `HwOn` 和三组屏蔽。
 - 依赖驱动共用的日志与现场导出 `GpuLog`、`GpuLogPersist`、`GpuDumpState`。
 - 被依赖：`driver/fw.c` 的 `GpuFwResetHalt` 依次调本模块的清缓存、软复位与 L2 上电三条序列；停接口与停 MCU 由 `driver/fw.c` 自己做。`GpuOpFwStart` 另调清缓存。序列的步骤见[固件重载](../../firmware/reload/design.md)。
-- 被依赖：`driver/ddi.c` 的 TDR 两段在独占窗口里调 `GpuFwResetHalt`，软复位超时后补一次 CRU 硬复位。TDR 流程本身不在本模块。
+- 被依赖：`driver/ddi_tdr.c` 的 TDR 两段在独占窗口里调 `GpuFwResetHalt`，软复位超时后补一次 CRU 硬复位。TDR 流程本身不在本模块。
 - 被依赖：`driver/device.c` 的上电 bringup 与拆除；`driver/reset.c` 的慢复位；`driver/vm.c` 的 AS 刷新用的是同一套寄存器动作。
 
 ## 限制

@@ -1428,8 +1428,47 @@ static int SinkWriterManager(Enc *e, const EncArgs *a)
   return a->input == ENC_IN_MEM ? 1 : GpuInputInit(e, a);
 }
 
-/* 取 Sink Writer 为该流选用的编码器：逐个序号取变换，直到类别为 MFT_CATEGORY_VIDEO_ENCODER 的一个，读它的
- * 友好名与 URL（取不到时为 NULL）。序号越界时 GetTransformForStream 返回失败，即链上的变换已取完。 */
+/* SINKWRITER transform 行的类别名，与 capprobe 的 REC transform 行同名（mesa/tests/capprobe/cap_rec.c 的
+ * cap_rec_category_name）。 */
+static const char *TransformCategory(const GUID *g)
+{
+  if (IsEqualGUID(g, &MFT_CATEGORY_VIDEO_ENCODER)) return "video-encoder";
+  if (IsEqualGUID(g, &MFT_CATEGORY_VIDEO_PROCESSOR)) return "video-processor";
+  if (IsEqualGUID(g, &MFT_CATEGORY_VIDEO_EFFECT)) return "video-effect";
+  if (IsEqualGUID(g, &MFT_CATEGORY_VIDEO_DECODER)) return "video-decoder";
+  if (IsEqualGUID(g, &MFT_CATEGORY_MULTIPLEXER)) return "multiplexer";
+  return "unknown";
+}
+
+/* 实现这个变换的模块的文件名：取虚表首项（QueryInterface）所在的已装载模块。系统软件编码器写出 mfh264enc.dll
+ * 一类的系统 DLL，商店扩展写出 mfH265Enc.dll，本项目的 HMFT 写出驱动包里的 DLL；地址不在任何模块里时写 "-"，
+ * 取不到文件名时写 "?"。 */
+static const char *TransformModule(IMFTransform *t, char *buf, int cb)
+{
+  HMODULE m = NULL;
+  WCHAR w[MAX_PATH];
+  const WCHAR *base;
+  DWORD n;
+
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          (LPCWSTR)(*(void ***)t)[0], &m)) {
+    snprintf(buf, (size_t)cb, "-");
+    return buf;
+  }
+  n = GetModuleFileNameW(m, w, MAX_PATH);
+  if (n == 0u || n >= MAX_PATH) {
+    snprintf(buf, (size_t)cb, "?");
+    return buf;
+  }
+  base = wcsrchr(w, L'\\');
+  return U8(base ? base + 1 : w, buf, cb);
+}
+
+/* 取 Sink Writer 为该流装上的变换链：逐个序号取变换，直到序号越界（GetTransformForStream 返回失败，链上的变换
+ * 已取完）。每个变换写一行 SINKWRITER transform=<序号> category=<类别> module=<模块文件名> name="<友好名>"，
+ * 一眼看出选中的编码器是谁：系统与商店的软件编码器没有友好名（name 写 "-"），模块是系统或商店的 DLL
+ * （Sink Writer 拿到 D3D12 设备管理器时选的是这一类，见 docs/video/encode/hmft/platform.md）。
+ * 第一个类别为 MFT_CATEGORY_VIDEO_ENCODER 的变换是选用的编码器，交出它的友好名与 URL（取不到时为 NULL）。 */
 static int SinkWriterEncoder(Enc *e, DWORD stream, WCHAR **friendly, WCHAR **url)
 {
   IMFSinkWriterEx *ex = NULL;
@@ -1438,19 +1477,28 @@ static int SinkWriterEncoder(Enc *e, DWORD stream, WCHAR **friendly, WCHAR **url
   HRESULT hr = IMFSinkWriter_QueryInterface(e->writer, &IID_IMFSinkWriterEx, (void **)&ex);
 
   if (FAILED(hr)) return Why("IMFSinkWriter::QueryInterface(IID_IMFSinkWriterEx) failed (hr=0x%08lX)", (unsigned long)hr);
-  for (i = 0; !found; i++) {
+  for (i = 0;; i++) {
     GUID category;
     IMFTransform *t = NULL;
     IMFAttributes *attrs = NULL;
+    WCHAR *name = NULL;
+    char mb[MAX_PATH * 3], nb[256];
+    int encoder;
     if (FAILED(IMFSinkWriterEx_GetTransformForStream(ex, stream, i, &category, &t))) break;
-    if (IsEqualGUID(&category, &MFT_CATEGORY_VIDEO_ENCODER)) {
-      found = 1;
-      if (SUCCEEDED(IMFTransform_GetAttributes(t, &attrs))) {
-        (void)IMFAttributes_GetAllocatedString(attrs, &MFT_FRIENDLY_NAME_Attribute, friendly, NULL);
-        (void)IMFAttributes_GetAllocatedString(attrs, &MFT_ENUM_HARDWARE_URL_Attribute, url, NULL);
-        IMFAttributes_Release(attrs);
-      }
+    encoder = !found && IsEqualGUID(&category, &MFT_CATEGORY_VIDEO_ENCODER);
+    if (SUCCEEDED(IMFTransform_GetAttributes(t, &attrs))) {
+      (void)IMFAttributes_GetAllocatedString(attrs, &MFT_FRIENDLY_NAME_Attribute, &name, NULL);
+      if (encoder) (void)IMFAttributes_GetAllocatedString(attrs, &MFT_ENUM_HARDWARE_URL_Attribute, url, NULL);
+      IMFAttributes_Release(attrs);
     }
+    printf("SINKWRITER transform=%lu category=%s module=%s name=\"%s\"\n", (unsigned long)i, TransformCategory(&category),
+           TransformModule(t, mb, sizeof(mb)), U8(name, nb, sizeof(nb)));
+    if (encoder) {
+      found = 1;
+      *friendly = name;
+      name = NULL;
+    }
+    CoTaskMemFree(name);
     IMFTransform_Release(t);
   }
   IMFSinkWriterEx_Release(ex);

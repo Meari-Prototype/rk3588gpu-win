@@ -6,11 +6,14 @@
 // 系统的接口、VOP2 的寄存器、合成方法与误差见 [DSP-HDR-CTM]。
 // 本文件不包含 rk3588gpu.h/ntddk.h，类型用 uint32_t 等，才能进主机单测 test/run-disp.ps1 的 hosttest_ctm。
 // 内核不做浮点运算：float 只读 IEEE 754 位型，换算与求值都在整数域。
-// 1D 表的打包与恒等判定复用 dispout_calc.c 的两个纯函数（原型在 dispout.h，本文件不包含它，照这里声明一份）。
+// 1D 表的打包与恒等判定复用 dispout_calc.c 的两个纯函数（RkgDispCalcGammaPack、RkgDispCalcGammaRampIsIdentity）：原型取
+// dispout_calc.h 的生成段，本文件不包含带内核头的 dispout.h，在包含之前定义 RKG_DISP_CALC_PROTOTYPES 展开那一段
+// （与 test/hosttest_ctm.c 同一做法），原型只有那一份。
+#ifndef RKG_DISP_CALC_PROTOTYPES
+#define RKG_DISP_CALC_PROTOTYPES   // 展开 dispout_calc.h 的原型段（主机可编，不含内核头）
+#endif
 #include "dispout_ctm.h"
-
-uint32_t RkgDispCalcGammaPack(uint32_t R, uint32_t G, uint32_t B);
-uint32_t RkgDispCalcGammaRampIsIdentity(const uint32_t *Entries, uint32_t Count);
+#include "dispout_calc.h"   // RkgDispCalcGammaPack、RkgDispCalcGammaRampIsIdentity（生成段）
 
 // 一个 float 位型解成有符号 S15.16 定点（1 位符号、15 位整数、16 位小数；1.0 = 65536）。矩阵元素与 ScalarMultiplier
 // 用它：SDK 与微软文档都没有限定这两类值的值域（[SDK: d3dukmdt.h] 只有 float 的定义），

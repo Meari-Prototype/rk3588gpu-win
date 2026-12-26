@@ -4,8 +4,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 纯函数头：不包含内核头，主机单测 test/hosttest_hrx.c 经 hrx_calc.h 间接取得类型后包含本
-// 文件；实现 hrx_conv.c 是普通 C，不用浮点、不调用内核函数，驱动与主机单测两侧编译同一份
+// 纯函数头：不包含内核头，主机单测的共用头 test/hrx/hosttest_hrx.h 经 hrx_calc.h 间接取得类型后
+// 包含本文件（格式转换的用例在 test/hrx/test_conv.c）；实现 hrx_conv.c 是普通 C，不用浮点、不调用内核函数，驱动与主机单测两侧编译同一份
 // 文件（/W4 /WX）。
 // 一条转换规则覆盖全部组合与缩放（[HRX-CAP-FDMA] 的"格式转换"一节）：
 // - 输出像素 (x, y) 取源像素 (MapX[x], MapY[y])（最近邻）；

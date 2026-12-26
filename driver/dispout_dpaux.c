@@ -55,7 +55,7 @@ RkgDpAuxiEnter (_In_ HANDLE Context, _In_ ULONG Call, _In_ const char *Name, _Ou
            (adapter != NULL) ? adapter->Disp : NULL, STATUS_INVALID_PARAMETER);
     return STATUS_INVALID_PARAMETER;
   }
-  dp = &adapter->Disp->Dp;
+  dp = &adapter->Disp->DpTgt.Dp;
   (VOID)InterlockedIncrement(&dp->AuxiCalls[Call]);
   if (KeGetCurrentIrql() != PASSIVE_LEVEL) {
     if (RkgDpAuxiFirstReason(dp, RKG_DP_AUXI_IRQL)) {
@@ -88,18 +88,18 @@ RkgDpAuxiReady (_In_ PRKG_DISP Disp, _In_ const char *Name)
   connected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
   RkgLockRelease(&Disp->Lock);
   if (connected == 0) {
-    if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_NOT_CONNECTED)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_NOT_CONNECTED)) {
       GpuLog('W', RKG_DPAUX_LOG " %s: target %u is not connected (connected %lu), nothing done -> 0x%08x; further "
              "calls of this kind are only counted", Name, RKG_DISP_TGT_DP, connected, STATUS_DEVICE_NOT_CONNECTED);
     }
     return STATUS_DEVICE_NOT_CONNECTED;
   }
-  ExAcquireFastMutex(&Disp->Dp.Lock);
-  powered = Disp->Dp.Powered;
-  phyOn = Disp->Dp.PhyOn;
-  ExReleaseFastMutex(&Disp->Dp.Lock);
+  ExAcquireFastMutex(&Disp->DpTgt.Dp.Lock);
+  powered = Disp->DpTgt.Dp.Powered;
+  phyOn = Disp->DpTgt.Dp.PhyOn;
+  ExReleaseFastMutex(&Disp->DpTgt.Dp.Lock);
   if (!powered || !phyOn) {
-    if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_POWERED_OFF)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_POWERED_OFF)) {
       GpuLog('W', RKG_DPAUX_LOG " %s: the controller is not ready (powered %u, phy %u), nothing done -> 0x%08x; "
              "further calls of this kind are only counted", Name, powered, phyOn, STATUS_DEVICE_POWERED_OFF);
     }
@@ -112,7 +112,7 @@ RkgDpAuxiReady (_In_ PRKG_DISP Disp, _In_ const char *Name)
 static NTSTATUS
 RkgDpAuxiArgsNull (_In_ PRKG_DISP Disp, _In_ const char *Name)
 {
-  if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_ARGS)) {
+  if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_ARGS)) {
     GpuLog('W', RKG_DPAUX_LOG " %s: the argument structure is null, nothing done -> 0x%08x; further calls of this "
            "kind are only counted", Name, STATUS_INVALID_PARAMETER);
   }
@@ -156,7 +156,7 @@ RkgDpAuxiGetDPAddress (_In_ HANDLE Context, _Inout_ PDXGKARG_GETDPADDRESS pArgs)
     return RkgDpAuxiArgsNull(Dev->Disp, "GetDPAddress");
   }
   if (pArgs->TargetId != RKG_DISP_TGT_DP) {
-    if (RkgDpAuxiFirstReason(&Dev->Disp->Dp, RKG_DP_AUXI_NO_TARGET)) {
+    if (RkgDpAuxiFirstReason(&Dev->Disp->DpTgt.Dp, RKG_DP_AUXI_NO_TARGET)) {
       GpuLog('W', RKG_DPAUX_LOG " GetDPAddress: target %u is not the dp target (%u), nothing filled -> 0x%08x; "
              "further calls of this kind are only counted", (ULONG)pArgs->TargetId, RKG_DISP_TGT_DP,
              STATUS_INVALID_PARAMETER);
@@ -201,7 +201,7 @@ RkgDpAuxiAuxIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPAUXIOTRANSMI
   reason = RkgDpCalcAuxIoCheck(write, pArgs->RootPortIndex, (ULONG)pArgs->DPCDAddress, size);
   if (reason != RKG_DP_AUXI_OK) {
     status = (reason == RKG_DP_AUXI_WRITE) ? STATUS_ACCESS_DENIED : STATUS_INVALID_PARAMETER;
-    if (RkgDpAuxiFirstReason(&Disp->Dp, reason)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, reason)) {
       GpuLog('W', RKG_DPAUX_LOG " aux io rejected: %s (root port %lu, dpcd address 0x%05lx, %lu byte(s), write %lu) "
              "-> 0x%08x; further rejections of this reason are only counted", RkgDpCalcAuxiReasonName(reason),
              (ULONG)pArgs->RootPortIndex, (ULONG)pArgs->DPCDAddress, size, write, status);
@@ -211,25 +211,25 @@ RkgDpAuxiAuxIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPAUXIOTRANSMI
   // 缓存：读能力时读进的 0x000～0x00F 原样回答，不发 AUX。能力区还没读到时不答，仍然发 AUX。命中判定与
   // 复制同在 Dp->Lock 内；写缓存的一方也在这把锁内整代发布。
   if (pArgs->CanUseCachedData != 0) {
-    ExAcquireFastMutex(&Disp->Dp.Lock);
-    if (RkgDpCalcDpcdCacheHit((Disp->Dp.CapsValid != FALSE) ? 1u : 0u, (uint32_t)pArgs->DPCDAddress,
+    ExAcquireFastMutex(&Disp->DpTgt.Dp.Lock);
+    if (RkgDpCalcDpcdCacheHit((Disp->DpTgt.Dp.CapsValid != FALSE) ? 1u : 0u, (uint32_t)pArgs->DPCDAddress,
                               (uint32_t)size) != 0u) {
-      RtlCopyMemory(pArgs->Data, Disp->Dp.Dpcd + pArgs->DPCDAddress, size);
+      RtlCopyMemory(pArgs->Data, Disp->DpTgt.Dp.Dpcd + pArgs->DPCDAddress, size);
       pArgs->NumBytesDone = (BYTE)size;
     }
-    ExReleaseFastMutex(&Disp->Dp.Lock);
+    ExReleaseFastMutex(&Disp->DpTgt.Dp.Lock);
     if ((ULONG)pArgs->NumBytesDone == size) {
       return STATUS_SUCCESS;
     }
   }
   // 就绪判定与传输必须同属一次目标 2 慢操作：否则断开/停止可能在判定之后、第一笔 AUX 之前把控制器或
   // 组合 PHY 关掉。OpLock 是 PASSIVE 的 KMUTEX；本入口不持它调回任何目标 2 入口，锁序与驱动自己的训练相同。
-  RkgLockAcquire(&Disp->Dp.OpLock);
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
   status = RkgDpAuxiReady(Disp, "DPAuxIoTransmission");
   if (NT_SUCCESS(status)) {
-    status = RkgDpAuxRead(&Disp->Dp, (ULONG)pArgs->DPCDAddress, pArgs->Data, size, &done, &native);
+    status = RkgDpAuxRead(&Disp->DpTgt.Dp, (ULONG)pArgs->DPCDAddress, pArgs->Data, size, &done, &native);
   }
-  RkgLockRelease(&Disp->Dp.OpLock);
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
   if (!NT_SUCCESS(status) && done == 0 &&
       (status == STATUS_DEVICE_NOT_CONNECTED || status == STATUS_DEVICE_POWERED_OFF)) {
     return status;
@@ -237,7 +237,7 @@ RkgDpAuxiAuxIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPAUXIOTRANSMI
   pArgs->NumBytesDone = (BYTE)done;
   if (!NT_SUCCESS(status)) {
     pArgs->DPNativeError = native;
-    if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_XFER)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_XFER)) {
       GpuLog('W', RKG_DPAUX_LOG " aux io failed: dpcd address 0x%05lx, %lu byte(s), %lu done, native 0x%08lx, "
              "status 0x%08lx; further failures of this kind are only counted", (ULONG)pArgs->DPCDAddress, size, done,
              native, status);
@@ -296,7 +296,7 @@ RkgDpAuxiI2cIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPI2CIOTRANSMI
                                pArgs->BytesToWrite, pArgs->BytesToRead);
   if (reason != RKG_DP_AUXI_OK) {
     status = (reason == RKG_DP_AUXI_MCCS) ? STATUS_ACCESS_DENIED : STATUS_INVALID_PARAMETER;
-    if (RkgDpAuxiFirstReason(&Disp->Dp, reason)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, reason)) {
       GpuLog('W', RKG_DPAUX_LOG " i2c io rejected: %s (root port %lu, i2c address 0x%02lx, buffer %lu byte(s), write "
              "%lu, read %lu, offset size %lu, offset 0x%04lx, flags 0x%02x) -> 0x%08x; further rejections of this "
              "reason are only counted", RkgDpCalcAuxiReasonName(reason), (ULONG)pArgs->RootPortIndex,
@@ -310,12 +310,12 @@ RkgDpAuxiI2cIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPI2CIOTRANSMI
       pArgs->Read != 0 && pArgs->Write == 0) {
     ULONG base = (ULONG)pArgs->SegmentPointer * RKG_DPAUX_SEGMENT_BYTES + (ULONG)pArgs->WordOffset;
 
-    ExAcquireFastMutex(&Disp->Dp.Lock);
-    if (RkgDpCalcEdidCacheHit((uint32_t)Disp->Dp.EdidLen, (uint32_t)base, (uint32_t)pArgs->BytesToRead) != 0u) {
-      RtlCopyMemory(pArgs->Data, Disp->Dp.Edid + base, pArgs->BytesToRead);
+    ExAcquireFastMutex(&Disp->DpTgt.Dp.Lock);
+    if (RkgDpCalcEdidCacheHit((uint32_t)Disp->DpTgt.Dp.EdidLen, (uint32_t)base, (uint32_t)pArgs->BytesToRead) != 0u) {
+      RtlCopyMemory(pArgs->Data, Disp->DpTgt.Dp.Edid + base, pArgs->BytesToRead);
       pArgs->BytesRead = (ULONG)pArgs->BytesToRead;
     }
-    ExReleaseFastMutex(&Disp->Dp.Lock);
+    ExReleaseFastMutex(&Disp->DpTgt.Dp.Lock);
     if (pArgs->BytesRead != 0) {
       return STATUS_SUCCESS;
     }
@@ -324,7 +324,7 @@ RkgDpAuxiI2cIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPI2CIOTRANSMI
                              RKG_DP_AUXI_PLAN_MAX);
   if (steps == 0) {
     // 核对通过之后不会发生：18 步覆盖最长的一串（偏移 4 加写 128 按 16 字节拆 9 笔、读 8 笔、结束 1 笔）。
-    if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_LENGTH)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_LENGTH)) {
       GpuLog('W', RKG_DPAUX_LOG " i2c io rejected: the request does not fit the plan (%lu byte(s) to write, %lu to "
              "read, offset size %lu) -> 0x%08x; further rejections of this reason are only counted",
              (ULONG)pArgs->BytesToWrite, (ULONG)pArgs->BytesToRead, (ULONG)pArgs->OffsetSizeInBytes,
@@ -335,10 +335,10 @@ RkgDpAuxiI2cIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPI2CIOTRANSMI
   // 就绪判定与整串计划同属一次目标 2 慢操作。它不仅挡住断电，也挡住驱动自己的 EDID 重读：E-DDC 的段指针
   // 是粘滞状态，整串在 OpLock 内时不会在两笔事务之间被另一个 EDID 读改写。最长阻塞与一次训练/EDID 读同级，
   // 但入口都在 PASSIVE，且不存在反向拿锁路径。
-  RkgLockAcquire(&Disp->Dp.OpLock);
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
   status = RkgDpAuxiReady(Disp, "DPI2CIoTransmission");
   if (!NT_SUCCESS(status)) {
-    RkgLockRelease(&Disp->Dp.OpLock);
+    RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
     return status;
   }
   // 按从机地址分组：同一地址的写段（偏移字节加数据）与读段各拼成一段，调一次 RkgDpI2cTransfer。
@@ -367,18 +367,18 @@ RkgDpAuxiI2cIoTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPI2CIOTRANSMI
       }
       index++;
     }
-    status = RkgDpI2cTransfer(&Disp->Dp, address, (writeLen > 0) ? write : NULL, writeLen,
+    status = RkgDpI2cTransfer(&Disp->DpTgt.Dp, address, (writeLen > 0) ? write : NULL, writeLen,
                               (readLen > 0) ? pArgs->Data + readOffset : NULL, readLen, &partWritten, &partRead,
                               &native);
     written += partWritten;
     read += partRead;
   }
-  RkgLockRelease(&Disp->Dp.OpLock);
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
   pArgs->BytesWritten = written;
   pArgs->BytesRead = read;
   if (!NT_SUCCESS(status)) {
     pArgs->DPNativeError = native;
-    if (RkgDpAuxiFirstReason(&Disp->Dp, RKG_DP_AUXI_XFER)) {
+    if (RkgDpAuxiFirstReason(&Disp->DpTgt.Dp, RKG_DP_AUXI_XFER)) {
       GpuLog('W', RKG_DPAUX_LOG " i2c io failed: i2c address 0x%02lx, %lu byte(s) written, %lu byte(s) read, native "
              "0x%08lx, status 0x%08lx; further failures of this kind are only counted", (ULONG)pArgs->I2CAddress,
              written, read, native, status);
@@ -404,7 +404,7 @@ RkgDpAuxiSbmTransmission (_In_ HANDLE Context, _Inout_ PDXGKARG_DPSBMTRANSMISSIO
     pArgs->DPNativeError = 0;
     pArgs->ActualReplyLength = 0;
   }
-  if (RkgDpAuxiFirstReason(&Dev->Disp->Dp, RKG_DP_AUXI_SIDEBAND)) {
+  if (RkgDpAuxiFirstReason(&Dev->Disp->DpTgt.Dp, RKG_DP_AUXI_SIDEBAND)) {
     GpuLog('W', RKG_DPAUX_LOG " DPSBMTransmission: DP0 is single-stream only, sideband messages are not sent (root "
            "port %lu, request length %lu byte(s), reply length at most %lu) -> 0x%08x; further calls are only counted",
            (pArgs != NULL) ? (ULONG)pArgs->RootPortIndex : 0u, (pArgs != NULL) ? (ULONG)pArgs->RequestLength : 0u,

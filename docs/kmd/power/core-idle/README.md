@@ -65,7 +65,7 @@ paths:
 - 请求位用例核对 ack 为 0 时全局初始化的 `req` 为 `0x48E`，以及 `GLB_IDLE` 事件把 ack 的 bit26 抄回 req。
 - 字段偏移用编译期断言核对：`PoweroffTimer` 在 0x14、`CoreEnMask` 在 0x18、`IdleTimer` 在 0x80。
 - 计时频率怎样选由 `test\run-core.ps1` 的 `KMD-DIAG-PERF timebase` 一节覆盖，用例见[性能数据与时钟校准的测试](../../diagnostics/perf-data/testing.md)。
-- 板上判据：`glb: init core_en_mask … poweroff_timer 0xeb … idle_timer 0x13 … (cntfrq 24000000)` 之后出现 `glb: CFG request acked`；空闲时另有 `glb: events 04000000 …, GLB_IDLE acked`。
+- 板上判据：`glb: init core_en_mask … poweroff_timer 0xeb … idle_timer 0x13 … (cntfrq 24000000)` 之后出现 `glb: CFG request acked`；空闲时另有 `glb: events 04000000 …, GLB_IDLE acked`（首次与每 1024 次一行，行尾 `(idle ack #n)`）。
 - 开发板实测：全局初始化的取值与主机自测一致，`core_en_mask` 为 `0000000000050005`，`poweroff_timer` 为 `0xeb`，`idle_timer` 为 `0x13`，`cntfrq` 为 24000000；开机后出现过 `GLB_IDLE acked`。
 
 ## 本目录文件

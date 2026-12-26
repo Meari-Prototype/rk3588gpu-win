@@ -2,7 +2,7 @@
 
 ## 主机自测
 
-本模块没有主机单元测试。`driver/ddi.c` 与 `driver/group.c` 依赖 WDK 和硬件，主机自测不编译它们；`test/run.ps1` 编译 `test/hosttest.c`、`driver/csffw.c`、`driver/mcupt.c` 的纯逻辑，覆盖固件解析、uapi 布局和页表。
+本模块没有主机单元测试。`driver/ddi_ctx.c` 与 `driver/group.c` 依赖 WDK 和硬件，主机自测不编译它们；`test/run.ps1` 编译 `test/hosttest.c`、`driver/csffw.c`、`driver/mcupt.c` 的纯逻辑，覆盖固件解析、uapi 布局和页表。
 
 可以离线检查的部分：
 

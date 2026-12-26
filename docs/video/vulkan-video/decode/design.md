@@ -98,7 +98,7 @@ D3D12 的视频队列有伴随段与第三条栅栏。Vulkan 视频队列上没�
 
 ### 图像格式与布局
 
-视频图像是线性的多平面图像，布局只有一处公式：公共层 `VideoFormat.h` 的 `vfmtComputeD3d12Layout`。行距按 256 字节取整，对齐高度按 64 行取整，色度平面接在亮度平面之后，层按 4096 字节取整，层距在单层时为 0。`usage` 带 `VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR` 或 `VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR` 的图像，不论 `tiling` 是线性还是最优，都按这一种排法落位。
+视频图像是线性的多平面图像，布局只有一处公式：公共层 `VideoFormatLayout.h` 的 `vfmtComputeD3d12Layout`。行距按 256 字节取整，对齐高度按 64 行取整，色度平面接在亮度平面之后，层按 4096 字节取整，层距在单层时为 0。`usage` 带 `VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR` 或 `VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR` 的图像，不论 `tiling` 是线性还是最优，都按这一种排法落位。
 
 两种视频格式与公共层的两种格式一一对应：
 
@@ -245,7 +245,7 @@ AV1 的作业提交到 VDPU981 的影子上下文；该单元没有节点时不�
 | 换算在录制时做完 | `pNext` 链上的指针在录制返回之后不再有效；参数集对象可以在录制之后追加内容；录制时取值没有歧义 | 执行时再读应用的结构 | `panvk_video_cmd.c` 的 `panvk_video_CmdDecodeVideoKHR` |
 | 表面号等于 DPB 槽号 | 公共层的 colmv、紧凑面、AV1 内部参考面与 CDF 都按表面号放；槽号在会话内唯一且上限远小于 128 | 另造一套与槽号无关的表面编号 | `panvk_video_decode.c` 的 `panvk_video_decode_frame`；`panvk_video_session.c` |
 | 只报 DPB 与输出重合，同时报分开的参考图像 | 8 位格式的解码单元直接写应用图像，同一图像即参考；分开的输出要多一次拷贝；FFmpeg 要求只报重合的驱动同时报分开 | 只报重合、不报分开；或报分开并要求应用准备两套图像 | `panvk_video_rules.h` 的 `panvk_video_fill_capabilities`；`panvk_video_decode.c` 的重建槽核对 |
-| 线性多平面图像，固定布局 | 视频单元只认这一种排法；两种 tiling 按同一种排法落位，应用不必另选 | 按 `tiling` 分别排；或按应用给的显式修饰符落位 | `panvk_video_image.c`；公共层 `VideoFormat.h` 的 `vfmtComputeD3d12Layout` |
+| 线性多平面图像，固定布局 | 视频单元只认这一种排法；两种 tiling 按同一种排法落位，应用不必另选 | 按 `tiling` 分别排；或按应用给的显式修饰符落位 | `panvk_video_image.c`；公共层 `VideoFormatLayout.h` 的 `vfmtComputeD3d12Layout` |
 | 10 位格式报 `G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16`，平面按 R16 采样 | 应用只认这一格式；硬件的 16 位格式直接可用，照 ANV 的取法 | 报 `G16_B16R16`；或按位换算取样 | `panvk_video_rules.h` 的 `panvk_video_format_for_profile`；`pan_format.c` 的 `X6R10_UNORM`、`X6R10X6G10_UNORM` |
 | 一条视频队列由主上下文、影子上下文、两条栅栏、一个工作线程与一条内部队列组成 | PanVK 的同步类型支持等待先于信号，而 `vkQueueSubmit` 的调用线程不能 CPU 等；公共层要 CPU 等待 | 在 `vkQueueSubmit` 的调用线程上 CPU 等；或用运行时的提交线程 | `panvk_video_queue.c` 的 `panvk_video_queue_submit` 与工作线程 |
 | 码流由内部 GPU 队列拷进公共层的作业槽 | 应用的缓冲可以在 CPU 不可见的类型上；公共层要在 CPU 上就地改排码流；经同一 GPU 读不必另做缓存维护 | 让公共层直接读应用缓冲；或经 CPU 映射复制 | `panvk_video_gpu.c` 的 `panvk_video_gpu_record_bitstream_copy` |

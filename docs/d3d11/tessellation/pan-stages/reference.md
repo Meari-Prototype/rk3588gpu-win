@@ -91,7 +91,7 @@ panfrost: set_patch_vertices #1 got 33 control points per patch, outside 1..32 -
 panfrost: draw with patch topology (MESA_PRIM_PATCHES = 14) skipped: the tessellation stages are not enabled (v10+ with RK_GS only) (8 vertices x 1 instances; #1 of this kind)
 ```
 
-第二行的 `NOT created` 是建状态失败：前端把它报成 `E_OUTOFMEMORY`，真实原因在这一行里（阶段、序号、哪个字段、收到的取值）。第四行是细分两阶段没开（架构低于 v10，或 `RK_GS=0`）时补丁绘制的跳过行，由 `pan_cmdstream.c` 的 `pan_tess_draw_skip` 写：原因、拓扑取值、数量与序号，头 4 次与之后每 1024 次一行；其余不接的形态见[补丁派发链](../dispatch-chain/reference.md)的拒绝与日志表。
+第二行的 `NOT created` 是建状态失败：前端把它报成 `E_OUTOFMEMORY`，真实原因在这一行里（阶段、序号、哪个字段、收到的取值）。第四行是细分两阶段没开（架构低于 v10，或 `RK_GS=0`）时补丁绘制的跳过行，由 `pan_cmdstream_tess.c` 的 `pan_tess_draw_skip` 写：原因、拓扑取值、数量与序号，头 4 次与之后每 1024 次一行；其余不接的形态见[补丁派发链](../dispatch-chain/reference.md)的拒绝与日志表。
 
 两行建状态日志里的 `primitive mode` 是 NIR 的 `_primitive_mode`——这个字段是外壳声明的域（外壳与域各声明一份，`ShaderTGSI_hs.c` 的 `hs_emit_tes_properties` 按各自的声明发 `TGSI_PROPERTY_TES_PRIM_MODE`，`tgsi_to_nir` 对两个阶段都收），不是输出拓扑；两行因此是同一个值。输出拓扑与绕向不在这个字段，在 `point mode` 与 `ccw` 两个位段（同一函数的 point mode 与 winding 分支发出，外壳与域各发一份），落到绘制图元与绕向的换算见[域着色器绘制](../ds-draw/design.md)的“输出拓扑与绕向”。
 

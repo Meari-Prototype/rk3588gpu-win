@@ -26,9 +26,11 @@
        2. 含 src/panfrost/d3d12/：取 d12-regress-files.psd1 里这个文件的中模块；结果只有 VID 时不选组，
           理由 video: vid-regress.ps1 -D3d12Video；文件不在表里时全选，理由 not in the map。
        3. 是共享代码（d12-regress-groups.psd1 的 PathAll）：全选，理由 shared code。
-       4. 是 mesa/tests/d3d12probe/d3d12probe_<名>.h：只选探针组 <名>；是 d3d12probe.c 或 gen-pso-dxil.ps1：
-          选全部探针组；组表里没有 <名> 时全选，理由 not in the map（新加的探针组不能静默漏测）。
-       5. 其余：不选组，理由 outside D3D12。
+       4. 是 mesa/tests/d3d12probe/ 下的 d3d12probe*.c（主程序与拆出的各 .c）、d3d12probe*_priv.h（私有头）、
+          d3d12probe.h 或 gen-pso-dxil.ps1：选全部探针组，理由 probe main。
+       5. 是 mesa/tests/d3d12probe/d3d12probe_<名>[_<后缀>…].h：只选探针组 <名>（d3d12probe_ 后的第一段）；
+          组表里没有 <名> 时全选，理由 not in the map（新加的探针组不能静默漏测）。
+       6. 其余：不选组，理由 outside D3D12。
     4. 模块集合与每个组的模块集合有交集即选；-Suite 没给时不选测试集的组。
     5. 要 -Session1 的组（present、dflip）、要 -Fault 的组（hang）、要包里有 x64 与 x86 探针的组（arch）
        在条件不满足时不选，计划里写 skipped: 与原因。
@@ -188,11 +190,14 @@ function Get-D12PathModules([string]$Path, [hashtable]$FileMap, [string[]]$PathA
     if (-not $s) { continue }
     if ($p.StartsWith($s) -or $p.Contains("/$s")) { $r.All = $true; $r.Reason = 'shared code'; return $r }
   }
-  # 探针的头文件与主程序。
-  $m = [regex]::Match($p, '(^|/)tests/d3d12probe/(d3d12probe_([a-z0-9]+?)(?:_dxil|_dxbc)?\.h|d3d12probe\.c|gen-pso-dxil\.ps1)$')
+  # 探针的各 .c、私有头、公共头与 PSO 生成脚本：选全部探针组。
+  if ($p -match '(^|/)tests/d3d12probe/(d3d12probe(?:_[a-z0-9]+)*\.c|d3d12probe(?:_[a-z0-9]+)*_priv\.h|d3d12probe\.h|gen-pso-dxil\.ps1)$') {
+    $r.ProbeAll = $true; $r.Reason = 'probe main'; return $r
+  }
+  # 探针组的头文件：d3d12probe_ 后的第一段是组名。
+  $m = [regex]::Match($p, '(^|/)tests/d3d12probe/d3d12probe_([a-z0-9]+)(?:_[a-z0-9]+)*\.h$')
   if ($m.Success) {
-    if ($m.Groups[2].Value -in @('d3d12probe.c', 'gen-pso-dxil.ps1')) { $r.ProbeAll = $true; $r.Reason = 'probe main'; return $r }
-    $name = $m.Groups[3].Value
+    $name = $m.Groups[2].Value
     if (@($KnownProbes) -notcontains $name) { $r.All = $true; $r.Reason = 'not in the map'; return $r }
     $r.Probe = $name
     $r.Reason = "probe $name"

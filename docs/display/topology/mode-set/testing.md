@@ -161,6 +161,7 @@ pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_dispback
 
   | 情形 | 结果 | 写出的读数 |
   |---|---|---|
+  | 本次开机固件没有点亮第一个口（整板上电时第一个口的显示器关着）：内核日志文件里最后一行驱动加载行之后的 `disp: port 0 takeover scan state:` 一行不是 `vp2 is scanning out`。快照是待机，失败之后的写回把第一个口放回待机，带出 E 行 `port 0 link: cmu_status has clock off bits`；两台显示器都开着时整板重启才恢复 | 本模块各片 `INVALID`（模块前提 `scan.lit`），一步不跑 | `PORT0-SCAN` 一行（读到的那一行与要怎么做） |
   | 注入之前 `gpudiag.ps1 disp` 的 `desk:` 行不是 `port0 desktop CLUSTER2 (mst 0x1410)`（`DeskCluster` bit0 为 0，或接管之后的换窗没成） | `INVALID`，`premise.tries0` | `desk:` 行 |
   | 没有目标 0 的活动路径（第一个口没接显示器） | `INVALID`，`premise.port0`，不注入 | 读到的全部路径（`DESKBACK-PATHS`） |
   | 显示器的模式表里没有上述任何一个、宽高又不同于当前时序的模式 | 整片 `SKIP`，不注入 | `DESKBACK-REQ none: …` |
@@ -263,7 +264,7 @@ pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_dispback
 
 `源码` 行列换模式的入口与第一个口的接管、恢复（`driver/dispout_mode.c`）、提交记账（`driver/dispout_vidpn.c`）与纯函数所在的 `driver/dispout_calc.c`。主机单测 `D21`、`DSP-TOP-MODE`～`DSP-TOP-MODE`、`D123` 各组都在 `test/run-disp.ps1` 里。
 
-切片列 `db-prep`、`persistent-fail`、`prep-transient`、`transient-fail` 与 `desk-back`：都不带 `Attended`，读 `gpudiag.ps1 disp`、`display-topo.ps1 -Query`/`save`/`restore` 与内核日志判定，自动批次收它们。四片按声明顺序成对运行：`db-prep` 留给 `persistent-fail` 前提，`prep-transient` 留给 `transient-fail` 前提；单独运行前一片没跑时，后一片判 INVALID 并写出读到的 `saved mode` 与 `targetMode`。
+切片列 `db-prep`、`persistent-fail`、`prep-transient`、`transient-fail` 与 `desk-back`：都不带 `Attended`，读 `gpudiag.ps1 disp`、`display-topo.ps1 -Query`/`save`/`restore` 与内核日志判定，自动批次收它们。四片按声明顺序成对运行：`db-prep` 留给 `persistent-fail` 前提，`prep-transient` 留给 `transient-fail` 前提；单独运行前一片没跑时，后一片判 INVALID 并写出读到的 `saved mode` 与 `targetMode`。五片共用一条模块前提：本次开机固件点亮了第一个口（见上文 `desk-back` 一节的前提表第一行）；三片注入的提交失败都按快照写回第一个口，快照是待机时写回带出 E 行，不满足时五片都判 INVALID、不跑。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|

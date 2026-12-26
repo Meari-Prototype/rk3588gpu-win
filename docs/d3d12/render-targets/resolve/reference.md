@@ -47,7 +47,7 @@
 
 ## 后端项与前端结构
 
-后端表"绘制"一节的一项，声明在 `d3d12_device.h` 的 `struct d3d12_device_backend`：
+后端表"绘制"一节的一项，声明在 `d3d12_cmd_backend.h` 的 `struct d3d12_cmd_backend`：
 
 ```
 HRESULT (*cmd_resolve_image)(struct d3d12_device *dev, void *cmdbuf,
@@ -76,7 +76,7 @@ HRESULT (*cmd_resolve_image)(struct d3d12_device *dev, void *cmdbuf,
 
 ## PanVK 一侧的入口
 
-`panvk_d3d12_internal_cmd_resolve_image`（声明在 `src/panfrost/vulkan/panvk_d3d12.h` 的"绘制"一节，实现在 `panvk_d3d12_draw.c`）核对下面的调用条件后经设备分发表录 `CmdResolveImage2`；任一条不合写一行原因、返回 `VK_ERROR_INITIALIZATION_FAILED`、不录命令：
+`panvk_d3d12_internal_cmd_resolve_image`（声明在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"绘制"一节，实现在 `panvk_d3d12_draw.c`）核对下面的调用条件后经设备分发表录 `CmdResolveImage2`；任一条不合写一行原因、返回 `VK_ERROR_INITIALIZATION_FAILED`、不录命令：
 
 1. `device`、`cmdbuf` 与 `info` 非空。命令缓冲正在录制且不在渲染通道里由调用方保证（前端经公共解析先结束通道），本入口不核对。
 2. `srcImage` 与 `dstImage` 非空。

@@ -30,7 +30,7 @@
     # 没写或为 1 即按需上电）与适配器类键的 VideoDecodeH264、VideoDecodeHevc（测试板装包时补写 1）。本切片不写开关、不重启 GPU 设备，
     # 前提由切片的 Preflight 读 gpudiag video units 与这五项开关核对（有任一项关闭、节点未报或单元不可用时判 INVALID）。
     # 开发板缺前提的项由脚本判 SKIP 并写读数，不判失败：系统没有 MPEG-2 解码许可时 dec-d3d9 的 mf_mpeg2、d9_mf_mpeg2
-    # 两项原因末尾是 (hr=0xc004f011)（SL_E_LICENSE_FILE_NOT_INSTALLED），每项另有一行 [SKIP] <登记名> — <项名>: hr=… 的读数，
+    # 两项原因末尾是 (hr=0xc004f011)（SL_E_LICENSE_FILE_NOT_INSTALLED），每项另有一行 [SKIP] <登记名> - <项名>: hr=… 的读数，
     # 由 steps 一条记录。同两项换成别的返回值仍判失败（testing.md"回归一步的开发板步骤"）。
     # 时长预算的出处写在 Why：开发板实测整片 300.3 秒，各段取自脚本汇总表的耗时一列与 total 一行。
     @{
@@ -102,7 +102,7 @@
     # d3d12 一步在会话 0 以子进程环境 RK_D3D12=1、RK_D3D12_LEVEL=11_0 运行包根的 d3d12probe.exe -vcaps -vdec -venc
     # -vproc -vaux 与 probe-x64\d3d12probe.exe -vcaps -vdec，五个 -expect-* 由脚本按专利开关与节点推出；每次调用一行
     # 登记，脚本按 RESULT pass>0 fail=0 exit=0 判 PASS。本切片只判这两行登记：
-    #   [PASS] d3d12 arm64 s0 d3d12probe -vcaps -vdec — <说明>，[PASS] d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec — <说明>。
+    #   [PASS] d3d12 arm64 s0 d3d12probe -vcaps -vdec - <说明>，[PASS] d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec - <说明>。
     # 汇总行与退出码只记录：按 VID-ENG-JOB:next-done 的读法，-vaux 的错误帧一段按设计造出失败作业（失败作业的 pid 就是
     # 那一步的 d3d12probe.exe，内核日志里有 vdec: job … failed (fail) 与 (timeout) 两种 E 行，video_jobs fail 增 18 与 16），
     # 脚本的 jobs 一步因此把 video_jobs 段的 fail、timeout 只记读数（reset、fault 与其余各段照旧判 0），klog 一步只放过
@@ -167,7 +167,8 @@
         @{ Name = 'device'; Action = 'pnp-check' }
       )
       Checks   = @(
-        # 两行登记之间的分隔符是脚本写的破折号，正则按一个非空白字符写。
+        # 登记行里名字与说明之间的分隔符是脚本写的 ASCII 的 ' - '（以前的包写破折号，936 一类双字节代码页的系统上经步骤脚本
+        # 转写成 '??' 并吞掉其后的空格，两条判据因此 FAIL）；正则按一个非空白字符写，新包与无损往返的旧包都认。
         @{ Id = 'd3d12.arm64'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] d3d12 arm64 s0 d3d12probe -vcaps -vdec \S ' }
         @{ Id = 'd3d12.x64'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec \S ' }
         @{ Id = 'd3d12.lines'; From = 'regress'; Kind = 'info'; Pattern = '^\s+\[(PASS|FAIL|INFO)\] d3d12 ' }
@@ -334,16 +335,26 @@
         @{ Id = 'stage'; From = 'stage'; Kind = 'match'; Pattern = '^STAGE DONE [0-9]+ file\(s\) in ' }
         @{ Id = 'stage.files'; From = 'stage'; Kind = 'info'; Pattern = '^STAGED ' }
         # 解码一组：期望 pass 的九项（H.264 三项、Chrome 的 HEVC、AV1 一项、VP9 与 AV1 的 MSE 四项）。
+        # Chrome 各项（本切片十项、apps-h264ltr 一项）与 Media Player 一项带 SkipWhen：开发板没有装这个程序时运行器不启动
+        # 任何东西、记 'RESULT skip <程序> is not installed (…)'，这一条判 SKIP（开发板实测：SD 卡上的专业版没有装 Chrome）。
+        # 缺的是开发板上的被测程序，与缺显示器同类，按 SKIP 记；Edge 随系统安装，各项照常判；
+        # 不用 Preflight 判 INVALID：那样整片不判，Edge 与 Media Player 各项的读数也作废。切片里有 PASS 时整片仍判 PASS，
+        # SKIP 的各条在结果行里列出。
         @{ Id = 'dec-edge-play-h264'; From = 'dec-edge-play-h264'; Kind = 'match'; Pattern = '^APP edge-play-h264 RESULT pass ' }
-        @{ Id = 'dec-chrome-play-h264'; From = 'dec-chrome-play-h264'; Kind = 'match'; Pattern = '^APP chrome-play-h264 RESULT pass ' }
+        @{ Id = 'dec-chrome-play-h264'; From = 'dec-chrome-play-h264'; Kind = 'match'; Pattern = '^APP chrome-play-h264 RESULT pass '
+          SkipWhen = @{ From = 'dec-chrome-play-h264'; Present = @('(?m)^APP chrome-play-h264 RESULT skip chrome is not installed '); Quote = '^APP chrome-play-h264 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'dec-edge-play-h264-nosb'; From = 'dec-edge-play-h264-nosb'; Kind = 'match'; Pattern = '^APP edge-play-h264-nosb RESULT pass ' }
-        @{ Id = 'dec-chrome-play-hevc'; From = 'dec-chrome-play-hevc'; Kind = 'match'; Pattern = '^APP chrome-play-hevc RESULT pass ' }
+        @{ Id = 'dec-chrome-play-hevc'; From = 'dec-chrome-play-hevc'; Kind = 'match'; Pattern = '^APP chrome-play-hevc RESULT pass '
+          SkipWhen = @{ From = 'dec-chrome-play-hevc'; Present = @('(?m)^APP chrome-play-hevc RESULT skip chrome is not installed '); Quote = '^APP chrome-play-hevc RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'dec-edge-play-hevc'; From = 'dec-edge-play-hevc'; Kind = 'match'; Pattern = '^APP edge-play-hevc RESULT info ' }
-        @{ Id = 'dec-chrome-play-av1'; From = 'dec-chrome-play-av1'; Kind = 'match'; Pattern = '^APP chrome-play-av1 RESULT pass ' }
+        @{ Id = 'dec-chrome-play-av1'; From = 'dec-chrome-play-av1'; Kind = 'match'; Pattern = '^APP chrome-play-av1 RESULT pass '
+          SkipWhen = @{ From = 'dec-chrome-play-av1'; Present = @('(?m)^APP chrome-play-av1 RESULT skip chrome is not installed '); Quote = '^APP chrome-play-av1 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'dec-edge-mse-vp9'; From = 'dec-edge-mse-vp9'; Kind = 'match'; Pattern = '^APP edge-mse-vp9 RESULT pass ' }
-        @{ Id = 'dec-chrome-mse-vp9'; From = 'dec-chrome-mse-vp9'; Kind = 'match'; Pattern = '^APP chrome-mse-vp9 RESULT pass ' }
+        @{ Id = 'dec-chrome-mse-vp9'; From = 'dec-chrome-mse-vp9'; Kind = 'match'; Pattern = '^APP chrome-mse-vp9 RESULT pass '
+          SkipWhen = @{ From = 'dec-chrome-mse-vp9'; Present = @('(?m)^APP chrome-mse-vp9 RESULT skip chrome is not installed '); Quote = '^APP chrome-mse-vp9 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'dec-edge-mse-av1'; From = 'dec-edge-mse-av1'; Kind = 'match'; Pattern = '^APP edge-mse-av1 RESULT pass ' }
-        @{ Id = 'dec-chrome-mse-av1'; From = 'dec-chrome-mse-av1'; Kind = 'match'; Pattern = '^APP chrome-mse-av1 RESULT pass ' }
+        @{ Id = 'dec-chrome-mse-av1'; From = 'dec-chrome-mse-av1'; Kind = 'match'; Pattern = '^APP chrome-mse-av1 RESULT pass '
+          SkipWhen = @{ From = 'dec-chrome-mse-av1'; Present = @('(?m)^APP chrome-mse-av1 RESULT skip chrome is not installed '); Quote = '^APP chrome-mse-av1 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         # 页面录的内容（只记读数）与 MSE 各项的媒体日志文字：平台解码器初始化失败时 "Cannot select <解码器> … status=" 写出
         # 错误码与配置（decoder_selector.cc 的 MEDIA_LOG），这是选到软件解码器的唯一原文。
         @{ Id = 'dec-edge-mse-vp9-rec'; From = 'dec-edge-mse-vp9-rec'; Kind = 'match'; Pattern = '^APP edge-mse-vp9-rec RESULT info ' }
@@ -352,7 +363,8 @@
         @{ Id = 'dec-chrome-mse-av1.cdpmsg'; From = 'dec-chrome-mse-av1'; Kind = 'info'; Pattern = '^cdpmsg: ' }
         # WMP：只记读数，计数达标且窗口清单判界面就绪时 pass，否则 info。向导的两个值写过就要恢复：恢复失败判 FAIL；
         # 前提不满足时运行器不写，也就没有这两行。
-        @{ Id = 'wmp'; From = 'wmp-play-h264'; Kind = 'match'; Pattern = '^APP wmp-play-h264 RESULT (pass|info) ' }
+        @{ Id = 'wmp'; From = 'wmp-play-h264'; Kind = 'match'; Pattern = '^APP wmp-play-h264 RESULT (pass|info) '
+          SkipWhen = @{ From = 'wmp-play-h264'; Present = @('(?m)^APP wmp-play-h264 RESULT skip wmp is not installed '); Quote = '^APP wmp-play-h264 RESULT skip '; Text = 'Windows Media Player (wmplayer.exe) is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'wmp.ui'; From = 'wmp-play-h264'; Kind = 'info'; Pattern = '^WMP-UI wmp-play-h264 ' }
         @{ Id = 'wmp.firstrun'; From = 'wmp-play-h264'; Kind = 'info'; Pattern = '^WMP-FIRSTRUN wmp-play-h264 ' }
         @{ Id = 'wmp.restore'; From = 'wmp-play-h264'; Kind = 'absent'; Pattern = '^WMP-FIRSTRUN \S+ restore-failed' }
@@ -361,16 +373,21 @@
         # OpenH264（docs/video/encode/hmft/README.md 的"已知限制"，维护者 2026-12-07 定）。运行器的原因末尾写
         # "; known limitation: signature policy …"。
         @{ Id = 'enc-edge-rtc-h264'; From = 'enc-edge-rtc-h264'; Kind = 'match'; Pattern = '^APP edge-rtc-h264 RESULT info ' }
-        @{ Id = 'enc-chrome-rtc-h264'; From = 'enc-chrome-rtc-h264'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264 RESULT info ' }
+        @{ Id = 'enc-chrome-rtc-h264'; From = 'enc-chrome-rtc-h264'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264 RESULT info '
+          SkipWhen = @{ From = 'enc-chrome-rtc-h264'; Present = @('(?m)^APP chrome-rtc-h264 RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-h264 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         # 关 GPU 沙箱的两项必须通过：framesencoded 不低于 300、video_jobs_enc 不少于它的 0.9 倍（向上取整）、故障类增量为 0、
         # encimpl 不是 OpenH264；门槛与其它 hw 项同一规则，不放松。这两项也不过时签名之外还有原因，切片判 FAIL。
         @{ Id = 'enc-edge-rtc-h264-nosb'; From = 'enc-edge-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP edge-rtc-h264-nosb RESULT pass ' }
-        @{ Id = 'enc-chrome-rtc-h264-nosb'; From = 'enc-chrome-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264-nosb RESULT pass ' }
+        @{ Id = 'enc-chrome-rtc-h264-nosb'; From = 'enc-chrome-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264-nosb RESULT pass '
+          SkipWhen = @{ From = 'enc-chrome-rtc-h264-nosb'; Present = @('(?m)^APP chrome-rtc-h264-nosb RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-h264-nosb RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         # 另外三项 WebRTC 编码、-3p 与 edge-rec-screen 只判 info，edge-rec-h264 计数达标时 pass、否则 info。
         @{ Id = 'enc-edge-rtc-h264-3p'; From = 'enc-edge-rtc-h264-3p'; Kind = 'match'; Pattern = '^APP edge-rtc-h264-3p RESULT info ' }
-        @{ Id = 'enc-chrome-rtc-vp9'; From = 'enc-chrome-rtc-vp9'; Kind = 'match'; Pattern = '^APP chrome-rtc-vp9 RESULT info ' }
-        @{ Id = 'enc-chrome-rtc-av1'; From = 'enc-chrome-rtc-av1'; Kind = 'match'; Pattern = '^APP chrome-rtc-av1 RESULT info ' }
-        @{ Id = 'enc-chrome-rtc-hevc'; From = 'enc-chrome-rtc-hevc'; Kind = 'match'; Pattern = '^APP chrome-rtc-hevc RESULT info ' }
+        @{ Id = 'enc-chrome-rtc-vp9'; From = 'enc-chrome-rtc-vp9'; Kind = 'match'; Pattern = '^APP chrome-rtc-vp9 RESULT info '
+          SkipWhen = @{ From = 'enc-chrome-rtc-vp9'; Present = @('(?m)^APP chrome-rtc-vp9 RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-vp9 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
+        @{ Id = 'enc-chrome-rtc-av1'; From = 'enc-chrome-rtc-av1'; Kind = 'match'; Pattern = '^APP chrome-rtc-av1 RESULT info '
+          SkipWhen = @{ From = 'enc-chrome-rtc-av1'; Present = @('(?m)^APP chrome-rtc-av1 RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-av1 RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
+        @{ Id = 'enc-chrome-rtc-hevc'; From = 'enc-chrome-rtc-hevc'; Kind = 'match'; Pattern = '^APP chrome-rtc-hevc RESULT info '
+          SkipWhen = @{ From = 'enc-chrome-rtc-hevc'; Present = @('(?m)^APP chrome-rtc-hevc RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-hevc RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'enc-edge-rec-h264'; From = 'enc-edge-rec-h264'; Kind = 'match'; Pattern = '^APP edge-rec-h264 RESULT (pass|info) ' }
         @{ Id = 'enc-edge-rec-screen'; From = 'enc-edge-rec-screen'; Kind = 'match'; Pattern = '^APP edge-rec-screen RESULT info ' }
         # WebRTC H.264 两项的 chrome_debug.log 里解码相关源文件的行（只记录）：解码从 D3D11VideoDecoder 换成软件时，
@@ -505,19 +522,27 @@
         @{ Id = 'enc-edge-rtc-h264-sw-l1t2.page'; From = 'enc-edge-rtc-h264-sw-l1t2'; Kind = 'info'; Pattern = '^page: ' }
         @{ Id = 'enc-edge-rtc-h264-sw-l1t2.reasons'; From = 'enc-edge-rtc-h264-sw-l1t2'; Kind = 'info'; Pattern = '^declog-reasons: ' }
         @{ Id = 'enc-edge-rtc-h264-nosb'; From = 'enc-edge-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP edge-rtc-h264-nosb RESULT pass ' }
-        @{ Id = 'enc-chrome-rtc-h264-nosb'; From = 'enc-chrome-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264-nosb RESULT pass ' }
+        @{ Id = 'enc-chrome-rtc-h264-nosb'; From = 'enc-chrome-rtc-h264-nosb'; Kind = 'match'; Pattern = '^APP chrome-rtc-h264-nosb RESULT pass '
+          SkipWhen = @{ From = 'enc-chrome-rtc-h264-nosb'; Present = @('(?m)^APP chrome-rtc-h264-nosb RESULT skip chrome is not installed '); Quote = '^APP chrome-rtc-h264-nosb RESULT skip '; Text = 'Chrome is not installed on the board, the case did not run (a board prerequisite, not a driver result)' } }
         @{ Id = 'device'; From = 'device'; Kind = 'match'; Pattern = 'PNPPROB 0 OK' }
       )
     }
     # 回归一步的 mft 一组：同一个回归脚本加 -Hmft（testing.md“回归一步的开发板步骤”的 mft 一步）。mft 一步的
-    # hmftprobe list -activate 核两个上游 MFT 的注册与激活，六项 hmftenc 核 D3D12 编码（H.264、HEVC 各三项）。
-    # 六项 hmftenc 按开关判：VideoEnc 与对应编码的专利开关（VideoEncodeH264、VideoEncodeHevc）读作关时这一项记
+    # hmftprobe list -activate 核两个上游 MFT 的注册与激活，八项 hmftenc 核 D3D12 编码（H.264、HEVC 各四项：
+    # ARM64 与 x64 的 -enum，Sink Writer 交 D3D11 与 D3D12 设备管理器各一项）。
+    # 八项 hmftenc 按开关判：VideoEnc 与对应编码的专利开关（VideoEncodeH264、VideoEncodeHevc）读作关时这一项记
     # SKIP 并写是哪个开关；读作开时 supported=0 与 0xC00D6D76 判 FAIL（不再按“D3D12 编码还没有做”记 INFO）。
+    # Sink Writer 的 d3d12 两项（-sinkwriter -manager d3d12，不带 -expect-ours）由回归脚本一律记 INFO：系统的 Sink Writer
+    # 向 D3D12 设备管理器取 IDXGIDevice 得到 E_NOINTERFACE，就跳过按适配器的 MFTEnum2，激活 MFTEnumEx 排序后的第一项，
+    # 本项目的 HMFT 没有 merit，选中的总是系统或商店的软件编码器（2026-12-24 开发板实测定因；
+    # docs/video/encode/hmft/platform.md）。要求选中我们的是 d3d11 两项（-expect-ours）。d3d12 两项另加 info 判据，
+    # 把说明里的 SINKWRITER 行（选中的变换模块与编码器名）引进判定，平台行为变了一眼能看出。
     # 前提：板上实装包由 -WithHmft 出（build-info.txt 有 hmft addreg 一行，照 VID-ENC-REG:hmft-reg 的 HMFT 注册前提；
     # 没有这一行时整片 INVALID，不判 FAIL），包里带 hmftprobe.exe、hmftenc.exe 与 probe-x64\hmftenc.exe；适配器类键的
     # VideoEncodeH264、VideoEncodeHevc 为 1，Parameters 的 VideoEnc 没写或为 1，VEPU580 单元可用（编码节点在），
     # 两个变换键的友好名是上游的两个 MFT。
-    # 本切片只判 mft 的七项登记（[PASS] mft … — <说明>）：hmftprobe list 一项与六项 hmftenc 各一行；汇总行与退出码
+    # 本切片只判 mft 的七项登记（[PASS] mft … - <说明>；分隔符是 ASCII，见 regress-d3d12 一片的注释）：hmftprobe list 一项与
+    # 六项照常判的 hmftenc 各一行（d3d12 的两项只记录）；汇总行与退出码
     # 只记录（其余各步已由 regress 一片判定）。给 -NoFault、-NoMultiArch：不做故障注入，不重复 regress 一片已判的
     # 多架构解码，缩短用时。会话 1 只剩 dec-d3d9 一次调用，它在控制台用户的桌面上起一个控制台窗口，探针结束时消失；
     # 画面静止，按 static 记。时长预算的出处写在 Why。
@@ -525,7 +550,7 @@
       Name      = 'regress-hmft'
       Minutes   = 6
       Seconds   = 360
-      Why       = 'Not measured on the board with -Hmft yet. The regress slice measured 300.3 s; without the fault step (2.3 s) and the four dec-arch calls (73.1 s) that leaves about 225 s, and the mft step adds one hmftprobe list -activate call and six hmftenc calls of 60 frames (no hmftenc time is recorded in the board logs, estimated at 60 to 120 s), about 285 to 345 s in total, budget 360 s. Runs from the default board state with no switches or GPU device restart; the six hmftenc items are skipped, with the switch named, when VideoEnc or the codec patent switch reads off, and this slice Preflight already requires all three on.'
+      Why       = 'Measured on the board with -Hmft on 2026-12-24: the regress script took 222.6 s, of which the mft step took 32.2 s (hmftprobe list 1.5 s, the four -enum calls 2.8 to 15.1 s, the two sink writer calls about 1 s each because they stopped at the -expect-ours check before encoding). The mft step now has four sink writer calls that encode 60 frames each (VID-ENC-HMFT:d3d11-input measured 46.1 s for four hmftenc runs of up to 60 frames, about 11.5 s each), about 270 s for the script plus the Preflight, budget 360 s. Runs from the default board state with no switches or GPU device restart; the eight hmftenc items are skipped, with the switch named, when VideoEnc or the codec patent switch reads off, and this slice Preflight already requires all three on. The two sink writer items with a D3D12 device manager are recorded as INFO by the regress script and never fail: the system sink writer gets no IDXGIDevice from a D3D12 device manager and picks a software encoder (measured on the board on 2026-12-24).'
       Visible   = 'static'
       Screen    = 'A console window (dark background, light title bar, no text) appears once for the console-session probe call and closes when the probe ends; no other picture.'
       Needs     = @(
@@ -538,7 +563,7 @@
           # 三个程序也要在包里（mft 一步用它，缺了是包的前提不满足，不是被测功能失败）。
           @{ Name = 'package'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 60
             Args = @('-NoProfile', '-Command',
-              '$b = ''{pkg}\build-info.txt''; if (-not (Test-Path -LiteralPath $b)) { ''HMFTPKG missing '' + $b } else { $l = @(Get-Content -LiteralPath $b | Where-Object { $_ -match ''^hmft addreg '' }); if ($l.Count) { ''HMFTPKG addreg=present'' } else { ''HMFTPKG addreg=absent (no line starts with ''hmft addreg '': built without -WithHmft, or the build-info was written by a tools\build.ps1 that joins these lines into one)'' } };',
+              '$b = ''{pkg}\build-info.txt''; if (-not (Test-Path -LiteralPath $b)) { ''HMFTPKG missing '' + $b } else { $l = @(Get-Content -LiteralPath $b | Where-Object { $_ -match ''^hmft addreg '' }); if ($l.Count) { ''HMFTPKG addreg=present'' } else { ''HMFTPKG addreg=absent (no line starts with hmft addreg: built without -WithHmft, or the build-info was written by an older tools\build.ps1 that joined these lines into one)'' } };',
               'foreach ($t in @(''hmftprobe.exe'', ''hmftenc.exe'')) { ''TOOL '' + $t + ''='' + [int](Test-Path -LiteralPath (Join-Path ''{pkg}'' $t) -PathType Leaf) };',
               '''TOOL probe-x64/hmftenc.exe='' + [int](Test-Path -LiteralPath (Join-Path ''{pkg}'' ''probe-x64\hmftenc.exe'') -PathType Leaf)') }
           @{ Name = 'units'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 60
@@ -583,13 +608,17 @@
       )
       Checks   = @(
         # 七项登记：每一项都要 [PASS]（开关读作关时那项记 SKIP，Preflight 已要求三个开关都在，所以这里不放 SKIP）。
+        # Sink Writer 只判 d3d11 两项：登记名带 -manager d3d11，与只记录的 d3d12 两项分开。
         @{ Id = 'mft.list'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftprobe list -activate \S ' }
         @{ Id = 'mft.arm64-h264-enum'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec h264 -enum \S ' }
         @{ Id = 'mft.arm64-hevc-enum'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec hevc -enum \S ' }
         @{ Id = 'mft.x64-h264-enum'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft x64 s0 hmftenc-x64 -codec h264 -enum \S ' }
         @{ Id = 'mft.x64-hevc-enum'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft x64 s0 hmftenc-x64 -codec hevc -enum \S ' }
-        @{ Id = 'mft.arm64-h264-sinkwriter'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec h264 -sinkwriter \S ' }
-        @{ Id = 'mft.arm64-hevc-sinkwriter'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec hevc -sinkwriter \S ' }
+        @{ Id = 'mft.arm64-h264-sinkwriter'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec h264 -sinkwriter -manager d3d11 \S ' }
+        @{ Id = 'mft.arm64-hevc-sinkwriter'; From = 'regress'; Kind = 'match'; Pattern = '^\s+\[PASS\] mft arm64 s0 hmftenc -codec hevc -sinkwriter -manager d3d11 \S ' }
+        # d3d12 两项只记录：回归脚本按平台行为记 INFO，说明里是 SINKWRITER transform 行（板上是 mfh264enc.dll、mfH265Enc.dll）。
+        @{ Id = 'mft.arm64-h264-sinkwriter-d3d12'; From = 'regress'; Kind = 'info'; Pattern = '^\s+\[(INFO|PASS|FAIL|SKIP)\] mft arm64 s0 hmftenc -codec h264 -sinkwriter -manager d3d12 \S ' }
+        @{ Id = 'mft.arm64-hevc-sinkwriter-d3d12'; From = 'regress'; Kind = 'info'; Pattern = '^\s+\[(INFO|PASS|FAIL|SKIP)\] mft arm64 s0 hmftenc -codec hevc -sinkwriter -manager d3d12 \S ' }
         # 登记行只记录：哪几步判 PASS 与 INFO 取决于开发板上视频节点的状态，判定由上面七条给出。
         @{ Id = 'mft.lines'; From = 'regress'; Kind = 'info'; Pattern = '^\s+\[(PASS|FAIL|INFO|SKIP)\] mft ' }
         @{ Id = 'result'; From = 'regress'; Kind = 'info'; Pattern = '^RESULT: ' }

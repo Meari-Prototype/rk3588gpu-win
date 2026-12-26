@@ -75,6 +75,46 @@
       Minutes  = 3
       Seconds  = 180
       Why      = 'subject under test: the snapshot and the first commit after a GPU device restart are what this slice judges; two GPU device restarts (the runner waits 30 s after each and polls the device state; measured 47 s each) and one console step that reads the firmware timing and saves it (measured 25 to 33 s per console step, plus the -Native read-backs at 1.5 s and 6 s), plus the Linkr snap'
+      # 前提：本次开机固件点亮了第一个口。快照是驱动加载时读到的第一个口的状态，停止设备按它写回。整板
+      # 上电时第一个口的显示器关着，固件只点第二个口，第一个口的 VP2 留在待机（dsp_ctrl 带待机位，esmart2 窗口是固件写的
+      # 1920x1080、未使能）；这次开机里每次重启 GPU 设备都把待机写回去：cfg_done 不自清、cmu_status 0x25a，带出 E 行
+      # 'port 0 link: cmu_status has clock off bits'，下一次加载的快照仍是待机，第一次提交做完整换模式而不是沿用固件时序。
+      # 显示器之后开机、唤醒或重启 GPU 设备都改不回来，只有两台显示器都开着时整板重启才行（开发板实测：12-25 04:08 Pixio
+      # 关着时整板重启，20261225-0934 一批读到 'vp2 is NOT scanning out'、本片 FAIL；20261224-2013 一批是 Pixio 开着开的机，
+      # 读到 'vp2 is scanning out'、本片 PASS）。
+      # 读法：内核日志文件（与 .log.1）里最后一行驱动加载行之后的 'disp: port 0 takeover scan state:' 一行（dispout_core.c
+      # 写），'vp2 is scanning out' 才满足；'is NOT scanning out' 或读不到时整片 INVALID，原因写出那一行与要怎么做。只读文件：
+      # 先读末尾 16 MB，其中没有驱动加载行时读整个文件，再没有时连上 .log.1（开批时最后一次加载可能早于末尾 16 MB；两份
+      # 64 MB 都读完的最坏情形在电脑上约 5 秒）。
+      # 只写在用快照的 takeover 与 stop-restore 两片、不写在模块顶层：不重启设备的 resolutions、standby-wake 在同一次开机里
+      # PASS（20261225-1012、0934 两批）；clone-oversize 与两片 attended-pixio 自己整板重启，不看开批时的这次开机，写在顶层会
+      # 把它们一并拦下（在场批次任何一条前提不过即整批停下）。同一段脚本另写在 stop-restore、DSP-TOP-MODE 的模块顶层与
+      # DSP-MPO-POOL:slots，四份逐字相同（tools\test\cases\board-run\03-keys-runner.ps1 核对）。
+      Preflight = @{
+        Steps  = @(
+          @{ Name = 'scan'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 120
+            Args = @('-NoProfile', '-Command', @'
+$L = 'C:\rock5t\gpu\logs\rk3588gpu-kernel.log'
+$read = { param($f, [long]$n) if (-not (Test-Path -LiteralPath $f)) { return '' }; $s = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($n -gt 0) { [void]$s.Seek([Math]::Max([long]0, $s.Length - $n), 'Begin') }; (New-Object IO.StreamReader($s)).ReadToEnd() } finally { $s.Dispose() } }
+$rx = 'rk3588gpu [0-9.]+ loaded \([^\r\n]*'
+$k = & $read $L 16MB
+$ld = [regex]::Matches($k, $rx)
+if (-not $ld.Count) { $k = & $read $L 0; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { $k = (& $read "$L.1" 0) + "`n" + $k; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { 'PORT0-SCAN unknown: no driver load line (rk3588gpu <version> loaded) in ' + $L + ' or ' + $L + '.1'; return }
+$m = $ld[$ld.Count - 1]
+'LOAD ' + $m.Value
+$t = [regex]::new('disp: port 0 takeover scan state: vp2 (is NOT scanning out|is scanning out) [^\r\n]*').Match($k, $m.Index)
+if (-not $t.Success) { 'PORT0-SCAN unknown: no ''disp: port 0 takeover scan state'' line after the last driver load line in ' + $L; return }
+if ($t.Groups[1].Value -ceq 'is scanning out') { 'PORT0-SCAN lit: ' + $t.Value; return }
+'PORT0-SCAN dark: the firmware did not light the first HDMI port at this boot (its display was off at power-on); turn both displays on and reboot the whole board, then run again. Every GPU device restart and failed commit of this boot writes that standby state back to port 0: ' + $t.Value
+'@) }
+        )
+        Checks = @(
+          @{ Id = 'scan.read'; From = 'scan'; Kind = 'match'; Pattern = '^PORT0-SCAN (lit|dark|unknown): ' }
+          @{ Id = 'scan.lit'; From = 'scan'; Kind = 'absent'; Pattern = '^PORT0-SCAN (?!lit: )' }
+        )
+      }
       Steps    = @(
         # 先重启一次 GPU 设备：停止设备把第一个口写回固件状态，新起的这一次读回的 VP2 时序就是固件时序，下一步从内核
         # 日志文件读它。开始时第一个口的目标时序不一定是固件模式（文件头“换模式的约定”）。
@@ -315,6 +355,33 @@ if ($t.Count -eq 3 -and $t[0] -match '^[1-9][0-9]+$' -and $t[1] -match '^[1-9][0
       Minutes  = 4
       Seconds  = 240
       Why      = 'subject under test: the stop write-back and its PHY0 relock are what this slice judges; three GPU device restarts (the runner waits 30 s after each and polls the device state; measured 47 s each) and one console step that reads the firmware timing and makes two -Native switches (each waits for the read-backs at 1.5 s and 6 s)'
+      # 前提同 takeover：本次开机固件点亮了第一个口（读法与出处见 takeover 的前提注释，脚本逐字相同）。快照是待机时写回的
+      # 就是待机，cfg_done 不自清，stop.done、stop.relock 一类判不过，那是开机时的接线，不是写回的错。
+      Preflight = @{
+        Steps  = @(
+          @{ Name = 'scan'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 120
+            Args = @('-NoProfile', '-Command', @'
+$L = 'C:\rock5t\gpu\logs\rk3588gpu-kernel.log'
+$read = { param($f, [long]$n) if (-not (Test-Path -LiteralPath $f)) { return '' }; $s = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($n -gt 0) { [void]$s.Seek([Math]::Max([long]0, $s.Length - $n), 'Begin') }; (New-Object IO.StreamReader($s)).ReadToEnd() } finally { $s.Dispose() } }
+$rx = 'rk3588gpu [0-9.]+ loaded \([^\r\n]*'
+$k = & $read $L 16MB
+$ld = [regex]::Matches($k, $rx)
+if (-not $ld.Count) { $k = & $read $L 0; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { $k = (& $read "$L.1" 0) + "`n" + $k; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { 'PORT0-SCAN unknown: no driver load line (rk3588gpu <version> loaded) in ' + $L + ' or ' + $L + '.1'; return }
+$m = $ld[$ld.Count - 1]
+'LOAD ' + $m.Value
+$t = [regex]::new('disp: port 0 takeover scan state: vp2 (is NOT scanning out|is scanning out) [^\r\n]*').Match($k, $m.Index)
+if (-not $t.Success) { 'PORT0-SCAN unknown: no ''disp: port 0 takeover scan state'' line after the last driver load line in ' + $L; return }
+if ($t.Groups[1].Value -ceq 'is scanning out') { 'PORT0-SCAN lit: ' + $t.Value; return }
+'PORT0-SCAN dark: the firmware did not light the first HDMI port at this boot (its display was off at power-on); turn both displays on and reboot the whole board, then run again. Every GPU device restart and failed commit of this boot writes that standby state back to port 0: ' + $t.Value
+'@) }
+        )
+        Checks = @(
+          @{ Id = 'scan.read'; From = 'scan'; Kind = 'match'; Pattern = '^PORT0-SCAN (lit|dark|unknown): ' }
+          @{ Id = 'scan.lit'; From = 'scan'; Kind = 'absent'; Pattern = '^PORT0-SCAN (?!lit: )' }
+        )
+      }
       Steps    = @(
         # 同 takeover：先重启一次 GPU 设备，读这一次加载的固件时序（开始时的目标时序不一定是固件模式）。
         @{ Name = 'restart0'; Action = 'restart-gpu' }
@@ -526,7 +593,7 @@ if ($t.Count -eq 3 -and $t[0] -match '^[1-9][0-9]+$' -and $t[1] -match '^[1-9][0
         # 换时序（mode720／mode1080）是第 6 步先关当前桌面窗口，写 'port 0 layer: CLUSTER2 closed …; the window
         # description WxH pitch P target rect … waits for the new scan address of commit #N'（标签随 AFBC 桌面是
         # CLUSTER2 或 ESMART2）；时序没变、只换窗口几何（scale 与 back1080：桌面缩放、原生时序不动）走的是
-        # dispout.h 里同一个口的第三种提交结果 layer only，写 'port 0 commit: layer only: the window description WxH
+        # dispout_mode_k.h 里同一个口的第三种提交结果 layer only，写 'port 0 commit: layer only: the window description WxH
         # pitch P … is recorded, waiting for the new scan address of commit #N; no register written'——窗口不关，
         # 待写描述由后到的翻页整表写。两档都满足“描述记下了、等这次提交的扫描地址”，所以两种措辞都收；
         # 描述宽高与整表写的判据不放松，真故障仍判 FAIL。
@@ -801,6 +868,7 @@ if ($g -and $t.Count -eq 3 -and $t[0] -match '^[1-9][0-9]+$' -and $t[1] -match '
       Name     = 'clone-oversize'
       Minutes  = 4
       Seconds  = 240
+      Attended = 'Put a self-powered display with a link limit below 594 MHz on the first HDMI port and the 4K display on the second (no +5V on port 0, so not the Linkr).'
       Why      = 'subject under test: the firmware clone at boot and the recovery of the first port from a dark PHY0 are what this slice judges; one board reboot: reboot-wait.sh waits for Windows to come back, the runner then waits 60 s for the services and reads the kernel log (measured about 180 s), plus the Linkr snap'
       Needs    = @(@{ Fact = 'display.paths'; Min = 2; Text = 'a display on the second HDMI port too (the firmware clones its mode to the first port)' })
       Steps    = @(

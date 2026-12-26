@@ -11,9 +11,10 @@
   Visible = 'static'
   Screen  = 'The desktop as it is; nothing is drawn. If the system re-applies the same mode after the detect, the displays may go dark once for about 1 s and come back.'
   # 两个 DDI 与热插拔线程的核对行在 dispout_hpd.c，判定在 dispout_calc.c；开关与挂接在 dispout_core.c、ddi.c；
+  # 队列与锁在 dispout_state.h（RKG_DISP 的 ConnChg 子结构，只经 dispout.h 包含）；
   # 触发与读回是 display-topo.ps1 的 detect 模式。改这些文件时选中本模块的切片。
   Paths   = @('driver/dispout_hpd.c', 'driver/dispout_calc.c', 'driver/dispout_calc.h', 'driver/dispout.h',
-              'driver/dispout_core.c', 'driver/ddi.c', 'tools/board/display-topo.ps1')
+              'driver/dispout_state.h', 'driver/dispout_core.c', 'driver/ddi.c', 'tools/board/display-topo.ps1')
   Needs   = @(@{ Fact = 'display.paths'; Min = 1; Text = 'at least one display shows the desktop, so the detect has an active topology to keep' })
   Slices  = @(
     # 从缺省状态验证：不写开关、不重启，不需要人在场，也不改接线。

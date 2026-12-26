@@ -52,7 +52,7 @@ TestVsyncTargets (void)
 // 冷开机：先后相同，27.62 s 拔、
 // 28.16 s 插回，重新点亮时补开 VP1（IrqEnable 0x60），29.35 s CRTC_VSYNC enabled、IrqEnable 0x60。
 typedef struct _D27_IRQ {
-  uint32_t En;     // Disp->IrqEnable
+  uint32_t En;     // Disp->Irq.IrqEnable
   uint32_t Vp1;    // 1 = VP1 的 FS_FIELD 已写使能
 } D27_IRQ;
 
@@ -329,7 +329,7 @@ TestPfnMirror (void)
 // 交错一节按旧写法（不持锁，第二个口"置镜像位 → 判全局位 → 写 VP1"被 ControlInterrupt(FALSE) 插在中间）复现
 // 硬件与镜像相反的状态，再核对锁内执行的两种先后次序都不会出现。
 typedef struct _D97_IRQ {
-  uint32_t En;      // Disp->IrqEnable
+  uint32_t En;      // Disp->Irq.IrqEnable
   uint32_t Hw;      // 两个口 FS_FIELD 的使能位图（bit0 = VP2，bit1 = VP1）
   uint32_t Opens;   // 由关变开（先清 pending 再开）的次数
   uint32_t Bad;     // KEEP 时硬件其实没开的次数（模型自检）
@@ -3253,7 +3253,7 @@ TestConnChange (void)
 
 // 一次设置时序调用的输出回填里与编号有关的一段，与 dispout_vidpn.c 的回填循环同一组调用：先按每条路径的更新类型、
 // 色彩空间与提交结果算出回填状态，再逐条取号——接口挂着时按 RkgDispCalcCchgLinkId 取（同一目标状态相同的抄编号，
-// 不同的取新号），没挂时给常量（`driver/dispout.h` 的 RKG_DISP_SET_TIMING_CONN_ID；主机单测不含内核头，按同一个值
+// 不同的取新号），没挂时给常量（`driver/dispout_scan_k.h` 的 RKG_DISP_SET_TIMING_CONN_ID；主机单测不含内核头，按同一个值
 // 写）。单测不模拟 CchgLock，两次调用之间不插别的入队。
 static void
 SetTimingLinkFill (RKG_DISP_CCHG_QUEUE *Q, uint32_t Hooked, const uint32_t *Target, const uint32_t *Update,
@@ -3282,7 +3282,7 @@ TestSetTimingConnId (void)
   uint32_t            Status2[2];
   uint32_t            NewStat;
   uint32_t            Ok;
-  // 接口没挂时 TargetState.ConnectionChangeId 的常量（`driver/dispout.h` 的 ConnId；主机单测
+  // 接口没挂时 TargetState.ConnectionChangeId 的常量（`driver/dispout_scan_k.h` 的 RKG_DISP_SET_TIMING_CONN_ID；主机单测
   // 不含内核头，按同一个值写）。
   const uint64_t      ConnId = 1u;
   // 开发板实测的设置时序输入：目标 1 在前（源 1 接目标 1），目标 0 的更新类型是 2（新增它的路径）。

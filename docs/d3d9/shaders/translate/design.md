@@ -163,7 +163,7 @@ vs_3_0 的输出与 ps_3_0 的输入按（用途、下标）配对。用途与�
 
 | 选择 | 理由 | 被否决的做法 | 日期 | 依据 |
 |---|---|---|---|---|
-| 翻译器取自 Gallium Nine 删除前的 `nine_shader.c`，输出 TGSI | SM1～SM3 的指令语义与 86 行操作码表已在该实现里齐全；自写翻译器要重核全部指令语义 | 依 D3D10/11 前端的方式自写 SM1 翻译 | 2026-09-26 | 移植来源 `ref/virtio-win-mesa` 的同名文件（[参考: virtio-win-mesa/src/gallium/frontends/d3d10umd/D3D9NineShader.c]） |
+| 翻译器取自 Gallium Nine 删除前的 `nine_shader.c`，输出 TGSI | SM1～SM3 的指令语义与 86 行操作码表已在该实现里齐全；自写翻译器要重核全部指令语义 | 依 D3D10/11 前端的方式自写 SM1 翻译 | 2026-09-26 | 移植来源 `ref/virtio-win-mesa` 的同名文件（[参考: virtio-win-mesa/src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c]） |
 | TGSI 经 `tgsi_to_nir` 进 NIR，与 D3D10/11 同一条编译链 | panfrost 只需一条 NIR 输入路；`tgsi_to_nir` 已携带本项目的补丁 | 翻译器直出 NIR | 2026-10-27 | `pan_shader.c` 的 `panfrost_create_shader_state` |
 | 常量槽压缩重编 | 未用间接访问时把用到的浮点槽重排成连续区间，常量缓冲占用最小；两遍翻译复用同一解析器 | 保留原始槽号（浪费常量缓冲） | 2026-09-26 | 移植来源的 `nine_translate_shader` 重编段 |
 | 失败日志写版本与首个不支持的操作码 | 字节码翻译失败时，光有返回码查不出是哪条指令；版本加操作码能直接对回指令表 | 只写返回码 | 2026-10-27 | `D3D9ShaderTranslate.cpp` 的 `D3D9LogShaderTranslateFailure` |

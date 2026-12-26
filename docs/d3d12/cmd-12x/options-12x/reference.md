@@ -50,7 +50,7 @@
 | 28 | `RS_SET_DEPTH_BIAS` | 常数项、钳位、斜率项 |
 | 29 | `IA_SET_INDEX_BUFFER_STRIP_CUT_VALUE` | 条带切断的原值 |
 
-重放时三种命令包各调一次与直接列表相同的入口，因此参数核对只有一份。三个入口都在 Bundle 的允许清单里（`d3d12_cmd_list.c` 的 `cmd_list_entry_on_bundle`）；`pfnOmSetAlphaBlendFactor` 不在清单里。
+重放时三种命令包各调一次与直接列表相同的入口，因此参数核对只有一份。三个入口都在 Bundle 的允许清单里（`d3d12_cmd_list_state.c` 的 `cmd_list_entry_on_bundle`）；`pfnOmSetAlphaBlendFactor` 不在清单里。
 
 ## 日志行
 

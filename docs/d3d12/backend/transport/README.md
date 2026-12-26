@@ -7,6 +7,7 @@ paths:
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3d12_test.c
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # D3D12 回调传输
 
@@ -50,6 +51,7 @@ D3D12 运行时另给一套核心层回调。上下文、硬件队列与分配�
 | 传输的函数表 `struct pan_wddm_xport`、四张实例与区段的两个入口 | mesa 的 `src/panfrost/lib/kmod/pan_wddm_xport.h` |
 | 建立入口 `pan_wddm_kmod_dev_create_from_d3d12` 与核心层回调的版本枚举 | mesa 的 `src/panfrost/lib/kmod/pan_wddm_kmod.h` |
 | 本模块的单测 | mesa 的 `src/panfrost/lib/kmod/pan_wddm_xport_d3d12_test.c` |
+| 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含） | mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` |
 
 - 表中路径相对 mesa 源码树的根目录。
 

@@ -66,7 +66,7 @@ python -I tools\ci\host-ci.py [--base <起点>] [--asan] [--analyze|--no-analyze
 
 ### 怎样运行
 
-- 编译检查（`build`）先依次跑完：后面的自测用到其中编出的程序（`kmtprobe`）。
+- 编译检查（`build`）先依次跑完：后面的自测用到其中编出的程序（`kmtprobe`、`kmtsmoke`）。
 - 其余分路同时进行：
   - 主机自测与内核编译（`host`、`compile`）共用 `test\out` 与 vcvars 缓存，排一条线依次运行；
   - mesa 套件与多架构增量编译（`mesa`、`arch`）共用 mesa 构建目录、本身用满全部核，排另一条线依次运行；
@@ -88,7 +88,7 @@ python -I tools\ci\host-ci.py [--base <起点>] [--asan] [--analyze|--no-analyze
 |---|---|---|
 | `check` | 改动命中文档或注释检查范围时选文档检查（`tools\doc-lint.py`）；改动 `driver\*.c` 或 `tools\fmtcheck.py` 时选 `fmtcheck`；`--base` 下所有非文档改动文件的差异块都只含注释行时选 `comment-diff` | `tools\doc-lint.py`、`tools\fmtcheck.py`、`tools\comment-diff.ps1` |
 | `compile` | `driver\` 下改动的 `.c`（仍存在的）选单文件编译（缺省开 MSVC `/analyze`，`--no-analyze` 关闭；只改 `test\compile-kernel-one.ps1` 时编 `driver\alloc.c` 一份）；`driver\` 下任一非 `.md` 文件改动且存在工程文件时另选 `kernel-ltcg` | `test\compile-kernel-one.ps1`（ARM64 `/kernel /W4 /WX` + `/analyze`）与增量 64 位 MSBuild Release ARM64 LTCG 构建（0 警告） |
-| `build` | 改动的文件匹配 `BUILD_CHECKS` 表的路径前缀。表中两项：kmtprobe 的 x64 构建；`tools\check-abi.ps1`，改 `driver\rk3588gpu_ioctl.h`、`driver\rk3588gpu_wddm.h`、`idd\idd_vmon_policy.h`、`tools\gpudiag.ps1` 或它本身时选中 | 表中的脚本；排在 `host` 之前，后面的自测用 kmtprobe 构建编出的程序。`check-abi` 按 x64、ARM64 编译核对驱动 ioctl 头文件的结构布局，生成驱动包时的自测也运行它 |
+| `build` | 改动的文件匹配 `BUILD_CHECKS` 表的路径前缀。表中三项：kmtprobe 与 kmtsmoke 的 x64 构建，两个工具的源文件与预登记的分文件、各自的构建脚本、契约头 `driver\rk3588gpu_wddm.h`、`driver\rk3588gpu_wddm_disp.h`、`driver\rk3588gpu_wddm_video.h` 与 `driver\rk3588gpu_uapi.h` 改动时选中；`tools\check-abi.ps1`，改 `driver\rk3588gpu_ioctl.h`、`driver\rk3588gpu_wddm.h`、`driver\rk3588gpu_wddm_disp.h`、`driver\rk3588gpu_wddm_video.h`、`idd\idd_vmon_policy.h`、`tools\gpudiag.ps1` 或它本身时选中 | 表中的脚本；排在 `host` 之前，后面的自测用 kmtprobe、kmtsmoke 构建编出的程序。`check-abi` 按 x64、ARM64 编译核对驱动 ioctl 头文件的结构布局，生成驱动包时的自测也运行它 |
 | `host` | 改动的文件属于某个主机自测的依赖，见下一节 | `test\run.ps1 -Only fw`、`test\run.ps1 -Only uapi` 与各个 `test\run-<名>.ps1` |
 | `tool` | 改动的文件命中各驱动工具目录自带的测试入口（如 `tools\sa\test\run-tests.ps1`、`tools\vkd3d\test\run-tests.ps1` 等，存在时运行） | 表中对应的脚本 |
 | `mesa` | `mesa\` 下的文件（`mesa\tests\out\` 除外）、`tools\pkg\abi-headers.txt` 或它列出的 `driver\` 文件；`mesa\cross\` 下的机器文件只在用于 D3D12 档的 x64 构建（`win-x64-clangcl.ini`）时算 | `mesa\build.ps1 -D3d12 -Arch x64 -Test -Suites <套件>`，见本节"mesa 一项" |

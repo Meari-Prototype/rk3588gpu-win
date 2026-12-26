@@ -328,7 +328,7 @@ VidSysNewStatusLine (char *Buf, size_t Cap, const RKG_VID_ENG_SYS *Sys, uint32_t
            Node, Engine, Sys->Kind, Node, RkgVidEngStatusUnitSep(Sys), RkgVidEngStatusUnitText(Sys, Unit), Resp, Stall);
 }
 
-// 引擎号 → 引擎描述的 Sys 字段（vdec.c 的 vidEngDesc 表填的同三份）；越界回 NULL（同 RkgVidEngSys）
+// 引擎号 → 引擎描述的 Sys 字段（各单元文件的描述对象填的同三份，vdec.c 经指针表 vidEngDesc 取）；越界回 NULL（同 RkgVidEngSys）
 static const RKG_VID_ENG_SYS *
 VidSysOfEngine (uint32_t EngIx)
 {
@@ -988,7 +988,8 @@ TestVidNodeEngSlots (void)
 //   第二引擎起没起来的几档布局（节点数与集合、第二引擎不占节点序、主引擎没有运行时第二引擎不属于任何节点）；第二
 //   引擎的节点序与单元号反查（RkgVidJobNodeOfEngine / RkgVidJobUnitOfEngine 先换成主引擎）；上限跟随主引擎数
 //   （主引擎数不变时上报节点数、节点序上限、节点数上限与可抢占上限和起点相同）。
-//   两个第二引擎的引擎描述（vidEngDesc）在 driver/vdec.c 里，主机单测不链接 vdec.c：子单元号与作业描述同主引擎、
+//   两个第二引擎的引擎描述（RkgVidEngDescVdec1、RkgVidEngDescVenc1）在 driver/video_vdec1_hw.c、video_venc_hw.c 里，
+//   主机单测不链接它们：子单元号与作业描述同主引擎、
 //   窗口与组表换第二引擎的由单文件编译与开发板判据核对。
 //   真实输入：引擎的"已上电"取驱动自己的上电结果（0/1），不是系统或硬件传入的结构；引擎号、集合的位与上限取本头
 //   的常量现值（引擎数 5、主引擎数 3）。
@@ -1106,7 +1107,7 @@ TestVidNodeMcore (void)
 
   // 5. 上限跟随主引擎数：VEPU121 四核的引擎描述接进来之后主引擎数为 9，RGA3 核 0 的描述再把它加到 10，IEP2 的描述
   //    再把它加到 11（rkjpegd 之后四个核、RGA3 核 0 与 IEP2 各是主引擎），节点序上限、节点数上限与可抢占的视频节点
-  //    上限随之是 11、12、11；上报节点数的上限（rk3588gpu.h 的 RKG_REPORT_NODES = 1u + 主引擎数）随之是 12，由 ddi.c
+  //    上限随之是 11、12、11；上报节点数的上限（rk3588gpu.h 的 RKG_REPORT_NODES = 1u + 主引擎数）随之是 12，由 report.c
   //    的编译期断言核对（本节不包含内核态的 rk3588gpu.h）。VideoJpege、VideoRga 与 VideoIep 为 0 时实际报出的节点数
   //    不变（上限不是报出数）
   Check(RKG_VID_NODE_MAX == 11u && RKG_VID_NODE_COUNT_MAX == 12u && RKG_PREEMPT_VIDEO_NODE_MAX == 11u &&
@@ -1138,7 +1139,7 @@ TestVidNodeJpgd (void)
   Section("VID-ENG-NODE jpgd");
 
   // 1. 两个上限与主引擎数：节点序上限是主引擎数（10，rkjpegd 之后四个 VEPU121 核与 RGA3 核 0 各是一个主引擎），节点数
-  //    上限含节点 0（11，rk3588gpu.h 的 RKG_REPORT_NODES 与它同一式，ddi.c 的编译期断言保证），可抢占的视频节点上限
+  //    上限含节点 0（11，rk3588gpu.h 的 RKG_REPORT_NODES 与它同一式，report.c 的编译期断言保证），可抢占的视频节点上限
   //    与它相等。VideoJpeg、VideoJpege 与 VideoRga 为 0 时实际报出的节点数不变（只有节点 0 与在运行的单元）
   Check(RKG_VID_ENGINE_MASTER_COUNT == 11u && RKG_VID_NODE_MAX == 11u && RKG_VID_NODE_COUNT_MAX == 12u &&
         RKG_PREEMPT_VIDEO_NODE_MAX == RKG_VID_NODE_MAX &&
@@ -1252,7 +1253,7 @@ TestVidNodeJpgd (void)
 void
 TestVidNodeJpege (void)
 {
-  // 引擎描述四项的镜像（vdec.c 的 vidEngDesc 第 7～10 项，主机单测不链接 vdec.c）：四个引擎子单元号同为 6、电源单元
+  // 引擎描述四项的镜像（video_jpege_hw.c 的 RkgVidEngDescJpege0～3，即指针表 vidEngDesc 第 7～10 项，主机单测不链接它）：四个引擎子单元号同为 6、电源单元
   //   各不相同、自管屏蔽且等硬件超时、启动位之前到达的位不判、作业描述两份四核共用、日志行首按核取。行首串写在
   //   这里按名字比较（一份 VID_ENG_LOG 按核生成）
   static const struct {
@@ -1437,7 +1438,7 @@ TestVidNodeJpege (void)
   Check(RkgVidCtxAccept(sizeof(P), &P, &Tab, 3u, &R) == RKG_VID_CTX_R_UNIT && R.Unit == RKG_VID_SUB_UNIT_VEPU121,
         "a VEPU580 node (node 3) refuses unit 6 (got unit %u, expected %u)", R.Unit, RKG_VID_SUB_UNIT_VEPU580);
 
-  // 11. 上限与组件表的跟随：编译期断言（ddi.c、hwq.c）之外再按数值核一遍——上报节点数 12、组件表容量 16 盖住节点 0
+  // 11. 上限与组件表的跟随：编译期断言（report.c、hwq.c）之外再按数值核一遍——上报节点数 12、组件表容量 16 盖住节点 0
   //     加十一个视频节点
   Check(1u + RKG_VID_ENGINE_MASTER_COUNT == 12u && RKG_PREEMPT_VIDEO_NODE_MAX == 11u &&
         RKG_VID_RTPM_COMP_MAX >= RKG_VID_NODE_COUNT_MAX,
@@ -1448,7 +1449,7 @@ TestVidNodeJpege (void)
   // 12. 结果环的两项（引擎描述的 UserSeqOff 与 ResultPut，镜像）：四项描述的 UserSeqOff 是 RKG_VID_SUB_ENC_PRIV.UserSeq
   //     的偏移（16400，照编码核 0 与编码核 1 的同一字段），ResultPut 是四个包装各传各的核号、非空——
   //     RkgVidEngHasResultRing 对引擎 7～10 为真，建单元 6 的上下文时经 RkgVidEncResAttach 挂 16 项的结果环。
-  //     vidEngDesc 与 RkgVidEngHasResultRing 在 vdec.c 里，主机单测不链接；这里按共享头的偏移核数值
+  //     引擎描述（各单元文件）与 RkgVidEngHasResultRing（vdec.c）主机单测都不链接；这里按共享头的偏移核数值
   Check(offsetof(RKG_VID_SUB_ENC_PRIV, UserSeq) == 16400u && RKG_VID_SUB_ENC_PRIV_SIZE == 16408u,
         "the four descriptions mirror UserSeqOff = FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq) = %u with a non-NULL "
         "per-core ResultPut (RkgVidEngHasResultRing is true for engines JPEGE0..3, so a unit-6 context attaches its "

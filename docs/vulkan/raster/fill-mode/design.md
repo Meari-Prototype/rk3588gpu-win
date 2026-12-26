@@ -146,7 +146,7 @@ depthBiasClamp 大于 0 时 o 不超过它，小于 0 时 o 不低于它，等�
 
 ### 并发与加锁
 
-生成与缓存持设备级锁，两条命令缓冲同时遇到同一个键时只编一次（`panvk_vX_device.c` 的 `get_polygon_mode_gs`）。
+生成与缓存持设备级锁，两条命令缓冲同时遇到同一个键时只编一次（`panvk_vX_internal_gs.c` 的 `get_polygon_mode_gs`）。
 
 ## VK-RAST-FILL-SLOT 朝向槽与固定槽
 
@@ -158,7 +158,7 @@ depthBiasClamp 大于 0 时 o 不超过它，小于 0 时 o 不低于它，等�
 
 ### 选路
 
-选路在 `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_polygon_mode`，每次绘制（直接两条与间接五条，汇入 `panvk_cmd_draw` 与 `panvk_cmd_draw_indirect` 两个内部函数）在 `cmd_gs_bind_passthrough` 之前调用（`csf/panvk_vX_cmd_draw.c`）。两套内部几何着色器共用一个绑定槽（`bind_passthrough_gs`），这一边把绑定完全定下来，`cmd_gs_bind_passthrough` 见到绑着的多边形模式几何着色器就跳过。
+选路在 `csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_polygon_mode`，每次绘制（直接两条与间接五条，汇入 `panvk_cmd_draw` 与 `panvk_cmd_draw_indirect` 两个内部函数）在 `cmd_gs_bind_passthrough` 之前调用（`csf/panvk_vX_cmd_draw.c`）。两套内部几何着色器共用一个绑定槽（`bind_passthrough_gs`），这一边把绑定完全定下来，`cmd_gs_bind_passthrough` 见到绑着的多边形模式几何着色器就跳过。
 
 绑定的条件，全部满足才绑：
 
@@ -170,13 +170,13 @@ depthBiasClamp 大于 0 时 o 不超过它，小于 0 时 o 不低于它，等�
 | 没有应用的几何着色器、渲染通道不是多视图（顶点或域着色器带不带流输出都一样） | 按填充画，限次写一行日志；应用绑了输出三角形带的几何着色器、且它有多边形模式变体时（带不带流输出都一样），改绑变体（见[几何着色器模拟的设计](../../gs-tess-so/geometry/design.md#应用几何着色器的多边形模式变体)），应用几何着色器输出点或线时不选路 |
 | 数量在 CPU 上的直接绘制（没有细分、不是间接），换成多边形模式几何着色器或变体之后光栅化段的索引数或索引值超出 32 位 | 按填充画，限次写一行 `drawn filled: with the internal polygon mode geometry shader …`（或 `application polygon mode variant`），写出超限的那一项与取值、形状、每图元索引槽数、索引值跨度、顶点数与实例数。判法与数量在 GPU 上的绘制为什么不判，见[几何着色器模拟的设计](../../gs-tess-so/geometry/design.md#应用几何着色器的多边形模式变体)的"光栅化段的索引放不放得下 32 位" |
 
-选路的键来自顶点着色器的硬件变体（输出位、裁剪与剔除距离个数；顶点着色器带流输出时另有流输出信息与各缓冲步长），设备级按键缓存 `get_polygon_mode_gs` 第一次遇到才编，查找与编译持设备级锁（`panvk_vX_device.c`）。编译路径与应用几何着色器相同（poly 拆四段），sysval 偏移由驱动经 layout 传入。
+选路的键来自顶点着色器的硬件变体（输出位、裁剪与剔除距离个数；顶点着色器带流输出时另有流输出信息与各缓冲步长），设备级按键缓存 `get_polygon_mode_gs` 第一次遇到才编，查找与编译持设备级锁（`panvk_vX_internal_gs.c`）。编译路径与应用几何着色器相同（poly 拆四段），sysval 偏移由驱动经 layout 传入。
 
 管线编译时的一个配套：软件顶点着色器变体只在顶点着色器的输出可能要写进顶点输出缓冲时编（下一阶段有几何着色器、顶点着色器带流输出等，全部条件见[几何着色器模拟的设计](../../gs-tess-so/geometry/design.md)的"绑定判据与软件变体判据是同一个算式"一节）；多边形模式是动态状态，绘制时才绑内部几何着色器，管线编译时不知道，因此应用打开 `fillModeNonSolid` 时每个顶点着色器也编软件变体（`panvk_vX_shader.c`）。能力不打开时不编，变体与改前相同。
 
 ### 选路的诊断行
 
-环境变量 `PANVK_DEBUG` 含 `polygon_mode` 时，绘制绑上多边形模式几何着色器就写一行（`csf/panvk_vX_cmd_gs.c` 的 `polygon_mode_route_diag`，原文由 `panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_diag_format` 生成）。缺省不写。
+环境变量 `PANVK_DEBUG` 含 `polygon_mode` 时，绘制绑上多边形模式几何着色器就写一行（`csf/panvk_vX_cmd_gs_bind.c` 的 `polygon_mode_route_diag`，原文由 `panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_diag_format` 生成）。缺省不写。
 
 - 内容：输入来自顶点着色器还是域着色器；应用的输入拓扑（有细分时是细分器输出的图元）；`polygonMode`；provoking vertex 约定；图元重启的动态状态；带的奇数号三角形是否按应用的顶点序出线，以及"换过没有"取自输入拓扑与图元号还是展开内核存的对调标志。
 - 写在绑定处，不写在编译处：键里只有模式，拓扑、provoking vertex 约定与图元重启都是运行时读的，同一份着色器服务各种取值。
@@ -196,7 +196,7 @@ panvk: polygon mode route: internal polygon mode GS bound, input from the vertex
 - 着色器：打开后，多边形模式几何着色器的光栅化段在写位置输出之前，把同一个值另写一份到记录缓冲（`panvk_nir_lower_gs.c` 的 `panvk_nir_trace_rast_positions`）。编译入口按着色器的名字认出多边形模式几何着色器，应用的几何着色器与直通几何着色器不加（`panvk_vX_shader.c`）。开关是进程级的，不进键。
 - 记录缓冲：按光栅化段的顶点号分槽，64 槽，每槽 8 个 32 位字：位置的 x、y、z、w 位形，标记，顶点号，实例号，保留。每个输入图元占的顶点号个数按输出图元取（`panvk_polygon_mode_gs_vertex_stride`）：线带与点 4 个，64 槽覆盖前 16 个输入图元；线段列表 8 个，覆盖前 8 个。槽的位置只由顶点号决定：硬件为同一个顶点号运行几次，写的都是同一槽、同一组值。没有运行过的顶点号，槽里没有标记。记录写与其他内存写一样只在位置段执行。
 - 地址：记录缓冲的地址与槽数放在几何参数缓冲的 `xfb_trace`、`xfb_trace_records` 两个字段里。这两个字段原本供流输出的写记录（`RK_GS_XFB_TRACE`）使用；多边形模式几何着色器不带流输出时，它的绘制上这两个字段没有别的读者。它带流输出、写记录开关又打开时，编译时不加记录写、绘制时不记位置，写一行 `polygon mode positions #… skipped: the polygon mode geometry shader captures transform feedback and RK_GS_XFB_TRACE uses the same geometry parameter fields`。顶点号不小于槽数时不写；不记录的绘制槽数是 0。
-- 绘制：只记绑了多边形模式几何着色器的直接绘制，进程内前 16 次，每个命令缓冲最多 4 次（`csf/panvk_vX_cmd_gs.c` 的 `gs_params_set_polygon_mode_trace`）。间接绘制与细分输入的绘制不记，槽数保持 0。
+- 绘制：只记绑了多边形模式几何着色器的直接绘制，进程内前 16 次，每个命令缓冲最多 4 次（`csf/panvk_vX_cmd_gs_trace.c` 的 `gs_params_set_polygon_mode_trace`）。间接绘制与细分输入的绘制不记，槽数保持 0。
 - 读回：命令缓冲重置或销毁时读回并写日志（`cmd_polygon_mode_trace_flush`）。三块内存都在命令缓冲的内存池里，读回排在内存池回收之前。
 - 开关关着时：编出的着色器不读这两个字段，不分配记录缓冲，命令流不变。
 
@@ -265,9 +265,9 @@ panvk: polygon mode route: internal polygon mode GS bound, input from the vertex
 
 环境变量 `PANVK_DEBUG` 含 `polygon_mode_readback` 时，光栅化段那次绘制完成之后，命令流把硬件的位置 FIFO 整块拷进命令缓冲内存，命令缓冲重置或销毁时按顶点查找并写进日志。缺省不打开。用途：位置记录写的是着色器计算的值，这里取的是硬件存下、交给分块器的那份。
 
-- 位置 FIFO 是什么：v10 的 tiler 描述符有一块几何缓冲（`genxml/v10.xml` 的 `Tiler Context` 的 `Geometry buffer` 与 `Geometry buffer size`）。gallium 为它分的缓冲叫 `Temporary Geometry buffer`，大小是 `POSITION_FIFO_SIZE`（64 KB，`gallium/drivers/panfrost/pan_csf.c`）。PanVK 把它放在 tiler heap 描述符之后 4 KB 处，大小 `PANVK_CSF_GEOM_BUF_SIZE`（64 KB，`csf/panvk_cmd_buffer.h`；`csf/panvk_vX_gpu_queue.c` 的 `init_tiler`），由同一队列的所有绘制共用。位置段把位置存进这块缓冲、再交给分块器 [推断]；缓冲的格式没有公开资料。
+- 位置 FIFO 是什么：v10 的 tiler 描述符有一块几何缓冲（`genxml/v10.xml` 的 `Tiler Context` 的 `Geometry buffer` 与 `Geometry buffer size`）。gallium 为它分的缓冲叫 `Temporary Geometry buffer`，大小是 `POSITION_FIFO_SIZE`（64 KB，`gallium/drivers/panfrost/pan_csf.c`）。PanVK 把它放在 tiler heap 描述符之后 4 KB 处，大小 `PANVK_CSF_GEOM_BUF_SIZE`（64 KB，`csf/panvk_cmd_buffer.h`；`csf/panvk_vX_gpu_queue.c` 的 `init_tiler`（WDDM 创建钩子在 `csf/panvk_vX_gpu_queue_wddm.c`）），由同一队列的所有绘制共用。位置段把位置存进这块缓冲、再交给分块器 [推断]；缓冲的格式没有公开资料。
 - 取法：RUN_IDVS 之后等全部迭代器的记分板（这次 IDVS 完成），清理并失效 L2 与 LSC，再由命令流拷三样到读回缓冲（`csf/panvk_vX_cmd_draw.c` 的 `polygon_mode_readback_capture`）：tiler 描述符第 8、9 个字（几何缓冲字段的原值，地址与右移 12 位的大小编在一起）、第 6、7 个字（heap 描述符的地址）、heap 描述符的 8 个字；然后是几何缓冲的全部 64 KB，每次 8 个字循环拷贝。几何缓冲的地址取 tiler 描述符里的字段减去大小的编码；原值写进日志，可核对这一减法。
-- 读回与查找：命令缓冲重置或销毁时，在位置记录各行之后写出（`csf/panvk_vX_cmd_gs.c` 的 `polygon_mode_readback_print`）。对实例 0 的前 16 个顶点，按驱动的视口 sysval 把顶点着色器输出的裁剪坐标换成窗口坐标（x ÷ w × 缩放 + 偏移），在拷贝里找相邻两个字按 float 读、与窗口坐标的 x、y 都相差不到 1 像素的位置；另找与裁剪坐标的 x、y 位形逐位相同的位置（`panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_fifo_find`）。每个顶点列出前 8 处，每处写其后 4 个字与相对窗口坐标的差。最后写非零的原始字，每行 8 个，最多 64 行。
+- 读回与查找：命令缓冲重置或销毁时，在位置记录各行之后写出（`csf/panvk_vX_cmd_gs_trace.c` 的 `polygon_mode_readback_print`）。对实例 0 的前 16 个顶点，按驱动的视口 sysval 把顶点着色器输出的裁剪坐标换成窗口坐标（x ÷ w × 缩放 + 偏移），在拷贝里找相邻两个字按 float 读、与窗口坐标的 x、y 都相差不到 1 像素的位置；另找与裁剪坐标的 x、y 位形逐位相同的位置（`panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_fifo_find`）。每个顶点列出前 8 处，每处写其后 4 个字与相对窗口坐标的差。最后写非零的原始字，每行 8 个，最多 64 行。
 - 记哪些绘制：与位置记录相同。读回在绘制转储之后进行，两者可以同时打开。
 - 开关关着时：不分配缓冲，命令流不变。打开时这次绘制之后多一次等待（IDVS 完成）与约 2048 次循环的拷贝。
 - 开发板实测，这块缓冲里查不到这次绘制的位置（见上文"线框的像素"一节）。读回不再扩展。
@@ -355,7 +355,7 @@ panvk: polygon mode route: internal polygon mode GS bound, input from the vertex
 | 剔除在几何着色器里做，绑定后关闭 DCD 的两个剔除位 | 送 rast 的图元已经是线与点，硬件的朝向与剔除对它们不起作用；不关闭会重复剔一次 | 继续用硬件剔除位 | `panvk_polygon_mode_hw_cull_face`；`csf/panvk_vX_cmd_draw.c` |
 | 深度偏移在几何着色器里按原三角形加到顶点深度上，绑定后关闭硬件的 `depth_bias_enable` | 硬件的深度偏移对点图元不起作用，点填充的点上没有偏移；关闭硬件一侧后偏移只有一处，结果不取决于硬件对线是否加偏移 | 继续只写 `DEPTH_STENCIL` 描述符；在片元着色器里写深度（要关掉提前深度测试） | `panvk_polygon_mode_gs.c` 的 `depth_bias_offset`、`biased_position`；`panvk_polygon_mode_hw_depth_bias` |
 | 偏移以 `(o / 缩放 z) × w` 加在裁剪坐标的 z 上 | 裁剪坐标上的线性变换，不除 w，眼后的顶点与跨近平面的线同样成立 | 除 w 后在 NDC 上加再乘回 w | `biased_position` |
-| 位置记录复用几何参数缓冲的 `xfb_trace`、`xfb_trace_records` 两个字段，记录写放在光栅化段的末尾 | 多边形模式几何着色器不带流输出时这两个字段在它的绘制上没有别的读者（带流输出且写记录开关打开时不记位置）；不改图形 sysval 的布局与参数缓冲的分配，缺省的变体与命令流不变。写在位置输出之前，记录的就是交给硬件的值 | 在图形 sysval 里加地址字段（要改布局）；在生成器里写记录（主几何段与光栅化段都会执行，分不出是哪一段写的） | `panvk_nir_lower_gs.c` 的 `panvk_nir_trace_rast_positions`；`csf/panvk_vX_cmd_gs.c` 的 `gs_params_set_polygon_mode_trace` |
+| 位置记录复用几何参数缓冲的 `xfb_trace`、`xfb_trace_records` 两个字段，记录写放在光栅化段的末尾 | 多边形模式几何着色器不带流输出时这两个字段在它的绘制上没有别的读者（带流输出且写记录开关打开时不记位置）；不改图形 sysval 的布局与参数缓冲的分配，缺省的变体与命令流不变。写在位置输出之前，记录的就是交给硬件的值 | 在图形 sysval 里加地址字段（要改布局）；在生成器里写记录（主几何段与光栅化段都会执行，分不出是哪一段写的） | `panvk_nir_lower_gs.c` 的 `panvk_nir_trace_rast_positions`；`csf/panvk_vX_cmd_gs_trace.c` 的 `gs_params_set_polygon_mode_trace` |
 | 线模式保持线带加图元重启，线段列表只作 `PANVK_DEBUG` 位下的对照 | 开发板实测：线段列表下三角形带的线框与线带下整幅只差 1 个像素，两条失败用例照旧；缺省行为不为没有改善的改法变动。线段列表多用一半的顶点输出与索引槽。保留它，上板可与线带对照 | 缺省画线段列表（开发板上没有改善）；去掉线段列表（少一种对照） | `panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_gs_output_prim`；`panvk_polygon_mode_draw.h` 的 `panvk_gs_rast_draw_mode` |
 | 线模式的多边形模式绘制把位置 FIFO 格式写成 `Extended`，`PANVK_DEBUG` 位 `polygon_mode_fifo_basic` 退回 `Basic` | 开发板实测：`Basic` 下三角形带线框的边 v3—v4 随前面画过的顶点偏一列，拆成多次绘制、图元屏障都不消除；`Extended` 下正确。只改一个状态位，着色器、索引与命令流都不变；只用在线模式，其他绘制的取值与上游相同 | 按图元拆成多次绘制、图元屏障（开发板上不起作用）；对所有绘制都取 `Extended`（应用直接画的线是否受影响未查明，扩展格式的记录更大） | `panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_extended_fifo`；`csf/panvk_vX_cmd_draw.c` 的 `set_tiler_idvs_flags`；`genxml/v10.xml` 的 `FIFO format` |
 | 对照变体由命令流改写光栅化段读的索引，`far_edge` 另改剔除的 sysval；读回位置 FIFO 由命令流在绘制完成后拷贝 | 着色器、几何参数与各段计算都不变，每一项只改一处，结果的差别只能来自这一处；缺省的命令流与分配不变 | 在生成器里按键丢弃或重排图元（要改着色器与键，缓存里多出变体）；读回时由 CPU 直接读几何缓冲（同一队列的后续绘制会覆盖） | `csf/panvk_vX_cmd_draw.c` 的 `polygon_mode_variant_apply`、`polygon_mode_readback_capture` |

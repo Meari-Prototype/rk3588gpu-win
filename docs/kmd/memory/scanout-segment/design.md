@@ -38,7 +38,7 @@
 
 - 一张设备级页表：一张目录页（1024 项，一项管 4 MiB）加按需的页表页（各 1024 项）。两组 `DTE_ADDR` 写同一个目录地址。
 - 建表时一次分配齐：目录页、光圈全部 256 张页表页、恒等窗口覆盖的页表页、一张驱动哑页。光圈全部表项先填成驱动哑页，恒等窗口按 IOVA = 物理地址填表项，其余目录项保持无效；映射路径上不再分配。
-- 页表项为有效、可读、可写（撤下之后经哑页的访问仍要保持可用）；目录项只要有效位。编码复用视频 IOMMU 的第 2 版（`driver/video_calc.h` 的 `RkgVidMmuEnt`），支持 40 位物理地址，目录页与页表页都不要求在 4 GiB 以下。
+- 页表项为有效、可读、可写（撤下之后经哑页的访问仍要保持可用）；目录项只要有效位。编码复用视频 IOMMU 的第 2 版（`driver/rk_iommu_v2.h` 的 `RkgVidMmuEnt`），支持 40 位物理地址，目录页与页表页都不要求在 4 GiB 以下。
 - 表页从表页缓存要（`RkgTablePageAlloc`：4 KiB、写合并、交出前已清零，见[GPU 页表与分页操作](../page-tables/design.md)）。写表只用 4 字节对齐的 32 位 volatile 访问，写完之后做一次 `dsb`（`GpuBarrier`），不做 DC 清理。
 - 任何一张页分配失败：把已分配的页全部还回缓存、对象清空、写一行 'W'（目录项、已分配张数），调用者不打开分页。
 - 拆表先清"已建好"，再等正在读页表页的读者全部离开，然后把页表页、哑页与目录页逐个还回缓存。建与拆都在 `PASSIVE`，持下一节的 `vop_mmu` 互斥体，与 MAP/UNMAP 的写表互斥。
@@ -52,7 +52,7 @@
 - 时机（开发板实测）：MAP 在驻留时发，UNMAP 在销毁时发；没有显存压力时，应用逐出之后再驻留，中间不撤下映射。
 - 容量：可上屏的分配驻留期间一直占着光圈。一个 1080p 输出的三块交换链缓冲约 24 MiB，4K 约 100 MiB；光圈 1 GiB，提交量到上限时由 VidMm 按常规分页逐出。光圈大小不改。
 
-驱动在 `BuildPagingBuffer` 里当场写 VOP 的页表并清整表，不生成分页记录、不搬内容：`driver/paging.c` 的 `RkgPgBuildAperture` 按 DDI 字段填请求并写日志，写表在 `driver/vopmmu.c` 的 `RkgVopMmuApertureMap` / `RkgVopMmuApertureUnmap`，核对与逐页填表的纯函数是 `driver/vopmmu_calc.c` 的 `RkgVopMmuCalcApWrite`。
+驱动在 `BuildPagingBuffer` 里当场写 VOP 的页表并清整表，不生成分页记录、不搬内容：`driver/paging.c` 经 `RKG_PG_HOOKS.Aperture` 调 `driver/dispout_core.c` 的 `RkgDispPagingAperture`，它按 DDI 字段填请求并写日志，写表在 `driver/vopmmu.c` 的 `RkgVopMmuApertureMap` / `RkgVopMmuApertureUnmap`，核对与逐页填表的纯函数是 `driver/vopmmu_calc.c` 的 `RkgVopMmuCalcApWrite`。
 
 | 步 | MAP（驻留） | UNMAP（撤下） |
 |---|---|---|
@@ -81,19 +81,19 @@
    1. 桌面窗口没有开着：只关开着的叠加窗口。
    2. 显示 IOMMU 就绪、口在出帧，且桌面窗口的扫描地址在光圈之内（开发板上是 `[0x40000000, 0x80000000)`）：同一笔提交清除桌面窗口与叠加窗口的使能位并发本口 `CFG_DONE`，在 `PASSIVE_LEVEL` 且视频端口出帧时等待 `CFG_DONE` 自清后再返回、报这次呈现完成。理由同第 1 条：上报完成之后，VidMm 就可以撤下这块缓冲。
    3. 其余情况（扫描地址经恒等窗口，是固件画面或退役前扫描段留下的旧地址；IOMMU 没有就绪；口没有就绪）：桌面层保持开启、继续扫描上一帧，只关叠加窗口。这些地址不会因报完成而被撤下，保持开启可以避免整帧变成背景色。
-3. 整卡复位：`DxgkDdiResetFromTimeout` 返回时 GPU 不得再读写任何内存，原文为 "guarantees that the GPU is not writing or reading any memory by the time that DxgkDdiResetFromTimeout returns" `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resetfromtimeout.md]`；系统在它返回之后、调用 `DxgkDdiRestartFromTimeout` 之前清理资源，光圈段里的分配以 `UNMAP_APERTURE_SEGMENT` 撤下 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:25-29]`。因此 `RkgDxgkResetFromTimeout`（`driver/ddi.c`）的显示一段持 `Disp->Lock`，按以下次序做：清硬件翻转队列（`RkgDispHwfqFlush`）→ 关叠加窗口（`RkgDispMpoPlanesReset`）→ 等出帧的口上未锁存的提交 → 关扫描光圈的窗口（`RkgDispTdrScanStop`，`driver/dispout_core.c`，纯函数 `RkgDispCalcTdrScanClose` 在 `driver/dispout_calc.c`）。持锁与次序的理由见[TDR 复位与重启 › 流程](../../recovery/tdr/design.md#流程)。`RkgDispTdrScanStop` 做的事：
+3. 整卡复位：`DxgkDdiResetFromTimeout` 返回时 GPU 不得再读写任何内存，原文为 "guarantees that the GPU is not writing or reading any memory by the time that DxgkDdiResetFromTimeout returns" `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resetfromtimeout.md]`；系统在它返回之后、调用 `DxgkDdiRestartFromTimeout` 之前清理资源，光圈段里的分配以 `UNMAP_APERTURE_SEGMENT` 撤下 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:25-29]`。因此 `RkgDxgkResetFromTimeout`（`driver/ddi_tdr.c`）调的显示一段（收在 `driver/dispout_core.c` 的 `RkgDispTdrReset`）持 `Disp->Lock`，按以下次序做：清硬件翻转队列（`RkgDispHwfqFlush`）→ 关叠加窗口（`RkgDispMpoPlanesReset`）→ 等出帧的口上未锁存的提交 → 关扫描光圈的窗口（`RkgDispTdrScanStop`，`driver/dispout_core.c`，纯函数 `RkgDispCalcTdrScanClose` 在 `driver/dispout_calc.c`）。持锁与次序的理由见[TDR 复位与重启 › 流程](../../recovery/tdr/design.md#流程)。`RkgDispTdrScanStop` 做的事：
    1. 读窗口之前，在出帧的视频端口上等 `CFG_DONE` 里未锁存的提交自清：本口 `CFG_DONE` 自清之前读回的是生效的旧值，清队列之前已回放、未锁存的一笔或关叠加窗口那一笔要先生效，读回的才是返回时的状态。
    2. 读取 VOP2 的 8 个图层窗口：使能位、按 `OVL_PORT_SEL` 归属的视频端口、该端口是否出帧，以及扫描地址（`YRGB_MST`；Esmart 半平面 YUV 的 `CBR_MST`；Cluster 开着 AFBC 时的 `AFBCD_HDR_PTR`）。
    3. 窗口开着、显示 IOMMU 就绪且任一扫描地址在光圈之内的，清除使能位；各窗口所属视频端口的 `CFG_DONE` 与关窗的使能笔在同一次中断同步里写出。判定与平面全关的桌面窗口相同（`RkgDispCalcMpoAllOffDesk`）：经恒等窗口的固件画面、驱动自管区里的光标与蓝屏缓冲不关，系统不会撤下这些地址。
    4. 在出帧的视频端口上轮询 `CFG_DONE` 自清（预算 100 ms、5 ms 一步，与可见性关闭一路相同）。不出帧的端口不取数，只写进影子寄存器、不等。等不到时写一行 `W`，`DxgkDdiResetFromTimeout` 仍然返回 `STATUS_SUCCESS`（返回失败即蓝屏）。
-   5. 关了桌面窗口的口清掉层 0 的几何记录。越过显示 IOMMU 就绪的核对之后，三个目标（两个 HDMI 口与目标 2）都置整卡复位关窗标记（`RKG_DISP.TdrDeskHold`，按目标号每个目标一份），不只是这一次关了窗口的目标：关着的窗口与留着扫描固件画面的窗口，翻页记下的主表面同样是复位前的地址。复位之后的窗口由第一笔翻页按可见状态重开：这个目标第一笔写本目标窗口的翻页在写新地址的同一笔 `CFG_DONE` 里按源的可见状态写使能位并清标记；在那之前可见性打开不写使能位，按记录写窗口的路径（休眠恢复的重放、口电源开的扫描一步、第二个口绑定、目标 2 提交时点亮 VP0）不在旧地址上开窗。理由：WDK 写明复位时系统逐出全部分配、复位之后重画桌面，没有写复位之后会再调 `SetVidPnSourceVisibility(TRUE)`；窗口地址寄存器里是撤了映射的旧地址，只写使能位就是在旧地址上扫描。规则、各开窗路径与依据见[翻页 › 整卡复位之后桌面窗口的重开](../../../display/scanout/flip/design.md#整卡复位之后桌面窗口的重开)。开发板实测：`ResetFromTimeout` 返回之后系统先调用 `SetVidPnSourceVisibility(FALSE)` 与提交模式，第一笔翻页写整张窗口表之后再调用 `SetVidPnSourceVisibility(TRUE)`（读数为 `visibility: source 0 -> visible 1`，随后 `source 0 port 1 window 1: desktop window opened`）；这是一次实测的次序，不是文档保证。
+   5. 关了桌面窗口的口清掉层 0 的几何记录。越过显示 IOMMU 就绪的核对之后，三个目标（两个 HDMI 口与目标 2）都置整卡复位关窗标记（`RKG_DISP.Reset.TdrDeskHold`，按目标号每个目标一份），不只是这一次关了窗口的目标：关着的窗口与留着扫描固件画面的窗口，翻页记下的主表面同样是复位前的地址。复位之后的窗口由第一笔翻页按可见状态重开：这个目标第一笔写本目标窗口的翻页在写新地址的同一笔 `CFG_DONE` 里按源的可见状态写使能位并清标记；在那之前可见性打开不写使能位，按记录写窗口的路径（休眠恢复的重放、口电源开的扫描一步、第二个口绑定、目标 2 提交时点亮 VP0）不在旧地址上开窗。理由：WDK 写明复位时系统逐出全部分配、复位之后重画桌面，没有写复位之后会再调 `SetVidPnSourceVisibility(TRUE)`；窗口地址寄存器里是撤了映射的旧地址，只写使能位就是在旧地址上扫描。规则、各开窗路径与依据见[翻页 › 整卡复位之后桌面窗口的重开](../../../display/scanout/flip/design.md#整卡复位之后桌面窗口的重开)。开发板实测：`ResetFromTimeout` 返回之后系统先调用 `SetVidPnSourceVisibility(FALSE)` 与提交模式，第一笔翻页写整张窗口表之后再调用 `SetVidPnSourceVisibility(TRUE)`（读数为 `visibility: source 0 -> visible 1`，随后 `source 0 port 1 window 1: desktop window opened`）；这是一次实测的次序，不是文档保证。
    6. 不放在 `DxgkDdiRestartFromTimeout` 里做：撤映射发生在两次调用之间。
    7. 没有显示上下文、VOP2 没有映射或 IOMMU 没有就绪时一笔不写；Cluster 电源域关着时只置复位关窗标记，不读写窗口块。
    8. 调用方持 `Disp->Lock`：驱动自己的线程与工作项（热插拔线程的链路重建、10 秒重写回、推迟的点亮等）持这把锁才写窗口块或开关 Cluster 域，持有方清单见[TDR 复位与重启 › 显示一段持 `Disp->Lock`](../../recovery/tdr/design.md#显示一段持-disp-lock)。本 DDI 与其它驱动函数互斥，例外是运行时电源管理的 `DxgkDdiSetPowerComponentFState` 与 `DxgkDdiPowerRuntimeControlRequest`，此外只有中断与 DPC 仍会进入 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/thread-synchronization-and-tdr.md:21-23]`，写组经中断同步与 ISR 串行。这两个例外不会在复位期间关掉 Cluster 域：
-      1. `DxgkDdiSetPowerComponentFState` 对显示组件只记下目标 F 状态并排一个工作项（`driver/video_rtpm.c` 的 `RkgDxgkSetPowerComponentFState` 交 `driver/dispout_pwr.c` 的 `RkgDispPwrFState`）。工作项持 `Disp->Lock` 执行 `RkgDispPwrSwitch`：F1 一支只读回 `SYS_PD_CTRL` 与 `SYS_STATUS0` 并记录，不写寄存器；F0 一支只给各域上电。
+      1. `DxgkDdiSetPowerComponentFState` 对显示组件只记下目标 F 状态并排一个工作项（`driver/rtpm_hub.c` 的 `RkgDxgkSetPowerComponentFState` 经登记表交 `driver/dispout_pwr.c` 的 `RkgDispPwrFState`）。工作项持 `Disp->Lock` 执行 `RkgDispPwrSwitch`：F1 一支只读回 `SYS_PD_CTRL` 与 `SYS_STATUS0` 并记录，不写寄存器；F0 一支只给各域上电。
       2. `DxgkDdiPowerRuntimeControlRequest` 只记电源管理的控制状态，并取或放显示组件的活跃引用（`RkgDispPwrControl`），不写寄存器。
       3. Cluster 域只在关停最后一个出帧的口时、于关窗之后写待机之前关掉（`RkgDispPwrPdOffBeforeStandby`，由 `driver/dispout_mode.c` 的关停步骤调用），不在 F 状态切换里关。复位开始时 Cluster 域已经关着的，本入口按第 7 条不读写窗口块。
-4. `driver/paging.c` 处理 `UNMAP_APERTURE_SEGMENT` 时调用 `RkgDispUnmapScanCheck`（`driver/dispout_core.c`，纯函数 `RkgVopMmuCalcUnmapScanHit` 在 `driver/vopmmu_calc.c`），读取出帧视频端口下各使能窗口的生效 `WIN_EN`、`YRGB_MST` 与 Esmart 半平面 YUV 的 `CBR_MST`；窗口归属的视频端口按 `OVL_PORT_SEL` 里该窗口的归属字段（窗口表的字段序号 0～7，`RkgDispCalcLayerWinOwner`）取；当 `[Iova, Iova + Pages * 4096)` 与任一使能窗口扫描起点相交时，输出一行 `W` 级日志 `pg unmap_aperture #<n> overlaps active scanout on window …`（含窗口名、使能位、控制寄存器原值、窗口 MST、撤下区间与分配句柄），不改变分页 DDI 的返回值。Cluster 窗口电源域关着或正在关开（`PwrPdOff` 为 1）时与显示引擎复位进行中（`ResetHold` 非 0，AXI 复位关掉全部窗口域、第 8 步才重新打开）时整次跳过、一个窗口块寄存器都不读：读关着的 Cluster 块会使整机停止响应；这两种时候口都已关停或正被复位停下，跳过只少一行诊断。
+4. `UNMAP_APERTURE_SEGMENT` 成功时 `RkgDispPagingAperture` 调用同一文件里的 `RkgDispUnmapScanCheck`（`driver/dispout_core.c`，纯函数 `RkgVopMmuCalcUnmapScanHit` 在 `driver/vopmmu_calc.c`），读取出帧视频端口下各使能窗口的生效 `WIN_EN`、`YRGB_MST` 与 Esmart 半平面 YUV 的 `CBR_MST`；窗口归属的视频端口按 `OVL_PORT_SEL` 里该窗口的归属字段（窗口表的字段序号 0～7，`RkgDispCalcLayerWinOwner`）取；当 `[Iova, Iova + Pages * 4096)` 与任一使能窗口扫描起点相交时，输出一行 `W` 级日志 `pg unmap_aperture #<n> overlaps active scanout on window …`（含窗口名、使能位、控制寄存器原值、窗口 MST、撤下区间与分配句柄），不改变分页 DDI 的返回值。Cluster 窗口电源域关着或正在关开（`PwrPdOff` 为 1）时与显示引擎复位进行中（`ResetHold` 非 0，AXI 复位关掉全部窗口域、第 8 步才重新打开）时整次跳过、一个窗口块寄存器都不读：读关着的 Cluster 块会使整机停止响应；这两种时候口都已关停或正被复位停下，跳过只少一行诊断。
 
 ### 渲染页表的页表项对光圈页的换算
 
@@ -101,7 +101,7 @@
 
 1. `RkgVopMmuCalcApPteIova`（`driver/vopmmu.h`）把 `PageAddress` 换成光圈 IOVA：值落在 `[B, B + 0x4000_0000)` 内按光圈地址用；小于光圈长度的按段内页号加 B。段内页号小于光圈页数（`0x40000`），两种口径在各自合法的范围内不重叠。
 2. `RkgVopMmuAperturePte`（`driver/vopmmu.c`）读这一页的光圈页表项，`RkgVopMmuCalcApPteEnt` 核对它有效、且不指向驱动哑页或 VidMm 的哑页，解出的物理地址交给分页代码。
-3. `driver/paging.c` 的 `RkgPgPtePa`：段 1 的页表项一律走上面两步，只看页表在不在、不看就绪位（显示引擎复位期间就绪为 0 而表还在，表项是这一页当前的映射）。该页没有映射（表项无效或指向哑页）、页地址不在光圈里、表未建时拒绝，这条页表项写成无效项并记一行原因（前 8 次 'E'，之后 'D'）。段 1 的页地址不按物理页号左移：那样得到的是光圈内的偏移，当成物理地址会让 GPU 读写低端的任意物理内存。段 0（分页缓冲段）的换算不变。
+3. `driver/paging.c` 的 `RkgPgPtePa`：段 1 的页表项一律经 `RKG_PG_HOOKS.AperturePa`（`driver/vopmmu.c` 的 `RkgVopMmuAperturePa`，包第 2 步与三条原因串）走上面两步，只看页表在不在、不看就绪位（显示引擎复位期间就绪为 0 而表还在，表项是这一页当前的映射）。该页没有映射（表项无效或指向哑页）、页地址不在光圈里、表未建时拒绝，这条页表项写成无效项并记一行原因（前 8 次 'E'，之后 'D'）。段 1 的页地址不按物理页号左移：那样得到的是光圈内的偏移，当成物理地址会让 GPU 读写低端的任意物理内存。段 0（分页缓冲段）的换算不变。
 
 - 查表只在分页缓冲的生成与执行（都在 PASSIVE）里做；不拿 `vop_mmu` 互斥体、不分配、不写日志。读表项是单笔 32 位对齐读，与翻页的首末页核对同一口径：MAP/UNMAP 正在改这一项时读到的旧值是哑页、按"没有映射"拒绝，新值是映射好的页。
 - VidMm 先发 MAP（驻留）再更新渲染页表，驻留后的页表项总能查到映射；逐出时先更新页表项（无效）再发 UNMAP。
@@ -235,7 +235,7 @@ IRQL 与锁：打开、关闭与换目录在 `PASSIVE`，生命周期路径另�
 
 ### 页表对象是一份文件级静态
 
-页表对象（目录页、页表页、哑页与规划）是 `driver/vopmmu.c` 的文件级一份，这是对设计报告第 4.3 节"对象（显示上下文里一份）"的明示偏差：本驱动只有一个适配器、一个显示上下文，表的建与拆都随同一设备的启动与停止（接管时重建、交回时拆掉），没有并发的第二个实例，功能上与放在显示上下文里等价；寄存器窗口的映射（同一文件的静态）同样按这一前提只守一份。把它移进 `RKG_DISP` 要改 `driver/dispout.h` 的布局，并在退役旧段时再改一遍，本次不做。
+页表对象（目录页、页表页、哑页与规划）是 `driver/vopmmu.c` 的文件级一份，这是对设计报告第 4.3 节"对象（显示上下文里一份）"的明示偏差：本驱动只有一个适配器、一个显示上下文，表的建与拆都随同一设备的启动与停止（接管时重建、交回时拆掉），没有并发的第二个实例，功能上与放在显示上下文里等价；寄存器窗口的映射（同一文件的静态）同样按这一前提只守一份。把它移进 `RKG_DISP` 要改 `driver/dispout.h` 与 `driver/dispout_state.h`（子结构）的布局，并在退役旧段时再改一遍，本次不做。
 
 ### VidMm 的哑页记两个
 

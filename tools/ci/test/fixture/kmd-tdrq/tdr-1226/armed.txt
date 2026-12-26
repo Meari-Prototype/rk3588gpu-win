@@ -1,0 +1,4 @@
+ARMED [37162.973511] I start device: leftover hard reset 1 (StartLeftoverHardReset; leftover GPU state that a soft reset does not clear gets one CRU hard reset, then a power-domain cycle; 0 = BROKEN, reboot required)
+ARMED [37162.973740] W start device: TDR soft reset failure injection 1 (Parameters\TdrSoftResetFail; test only: a TDR soft reset that completed is reported as timed out so the CRU hard reset and the power-domain path run; delete the value and restart the GPU device to recover)
+ARMED [37163.143155] I start device: OK (rk3588gpu 30.26.1226.941: mmio 00000000fb000000/200000, 31 interrupt resources, HwState FW_RUNNING, engine READY)
+exit=0

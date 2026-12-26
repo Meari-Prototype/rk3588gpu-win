@@ -16,6 +16,8 @@
     'src/panfrost/libpan/tessellation.cl'
     'src/panfrost/vulkan/panvk_cmd_tess_params.h'
     'src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c'
+    'src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c'
+    'src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c'
     # 线程栈的每核实例数与整块大小：细分器内核是用线程栈最多的一组，改了取法要重跑细分组。
     'src/panfrost/vulkan/panvk_tls_layout.h'
   )

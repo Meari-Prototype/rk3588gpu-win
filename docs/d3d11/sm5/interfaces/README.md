@@ -2,13 +2,13 @@
 id: D11-SM5-IFACE
 title: 接口与动态链接
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_iface.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_iface.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderIfaceCb.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderIfaceCb.h
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
@@ -114,7 +114,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_iface.c` | 接口状态；四条指令的翻译；槽 14 的声明与取值；`fcall` 的分派；`this[i]` |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_iface.c` | 接口状态；四条指令的翻译；槽 14 的声明与取值；`fcall` 的分派；`this[i]` |
 | 同目录 `ShaderTGSI.c` | 资源与采样器操作数的相对下标；按样本指令的扩展记号补声明采样视图；`this` 操作数的分派；CAL/BGNSUB 登记表开放给本模块 |
 | 同目录 `ShaderTGSI_sm5.c` | 四条指令交给本模块 |
 | 同目录 `ShaderParse.c`、`ShaderParse.h` | 三条声明与 `fcall` 的裸 DWORD 字段 |

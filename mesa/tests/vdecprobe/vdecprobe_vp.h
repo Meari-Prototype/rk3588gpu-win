@@ -13,7 +13,7 @@
  * 上半是不依赖 D3D11 的纯函数：BT.601 与 BT.709、有限与全幅的 YCbCr↔RGB 矩阵（8 位与
  * P010 的 10 位入口）、图样块色、块中心的判定、坐标逆变换、半浮点与 10 位通道换算、线性光输出
  * 参照的 2.2 次幂换算、亮度与
- * 对比度滤镜。vdecprobe_test.c 定义 VDECPROBE_VP_PURE 后只包含这一部分做逐值单测。下半是
+ * 对比度滤镜。vdecprobe_test_vpp.c 定义 VDECPROBE_VP_PURE 后只包含这一部分做逐值单测。下半是
  * 两组的子测试与入口 VpRunD3d11Vp、VpRunD3d11E2e：在 vdecprobe.c 的入口段之后、
  * vdecprobe_d3d11.h 与 vdecprobe_mf.h 之后包含，复用它们的 Test/Skip、VP_D3D11、
  * VpD3d11Open、VpUnbuilt 与解码对象。
@@ -34,7 +34,7 @@
 #include <stdint.h>
 #include <string.h>
 
-/* ---- 纯函数：图样与颜色矩阵（vdecprobe_test.c 共用） -------------------------------- */
+/* ---- 纯函数：图样与颜色矩阵（vdecprobe_test_vpp.c 共用） -------------------------------- */
 
 #define VPP_TOL    2u          /* 逐通道误差上限 */
 #define VPP_BLK    8u          /* 图样块边长 */
@@ -56,7 +56,7 @@ typedef struct {
 } VPR_ROUTE;
 
 /*
- * 期望路径表的唯一来源：GPU 部分按用例名查它，vdecprobe_test.c 逐项核对。按 0xE08 的 RGA3
+ * 期望路径表的唯一来源：GPU 部分按用例名查它，vdecprobe_test_vpp.c 逐项核对。按 0xE08 的 RGA3
  * 提交计数核对路径：期望 RGA3 的用例前后计数至少加 1，期望 GPU 的不变。
  */
 static const VPR_ROUTE k_vprRoute[] = {

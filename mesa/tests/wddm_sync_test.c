@@ -89,14 +89,12 @@ VkResult vk_sync_signal(struct vk_device *d, struct vk_sync *s, uint64_t v) { (v
 VkResult vk_sync_wait_many(struct vk_device *d, uint32_t c, const struct vk_sync_wait *w,
                            enum vk_sync_wait_flags f, uint64_t t) { (void)d; (void)c; (void)w; (void)f; (void)t; abort(); }
 
-/* 链接替身：pan_wddm_fence.c 引用的设备移除记账在 pan_wddm_kmod.c，本测试不带进来；
- * 回调传输表只被比较地址 */
+/* 链接替身：pan_wddm_fence.c 引用的设备移除记账在 pan_wddm_kmod_util.c，本测试不带进来 */
 NTSTATUS pan_wddm_kmod_note_nt(struct pan_wddm_kmod_dev *wdev, NTSTATUS nt, const char *what) {
    (void)wdev; (void)what; return nt;
 }
 bool pan_wddm_kmod_dev_is_removed(const struct pan_kmod_dev *dev) { (void)dev; return false; }
 bool pan_wddm_kmod_dev_probe_removed(struct pan_kmod_dev *dev) { (void)dev; return false; }
-const struct pan_wddm_xport pan_wddm_xport_d3dddi;
 
 /* 链接替身：硬件队列记录表在 pan_wddm_kmod_submit.c，本测试
  * 不带进来。测试设备不打开硬件调度（自建设备的 hw_sch 状态为 0，fence_hwq_rec 在

@@ -16,7 +16,7 @@
 // -Submits N / -Contexts K 压驱动的调度路径（多提交：fence 连续性、退役表；多上下文：多 CSG 槽、乱序完成），
 // 各轮的判据见 docs/testing/board/kmt-tools/README.md。
 // -Fault / -Hang 两条观察链：把 CS 流换成会触发 GPU 页错误 / 永远等不到的同步
-//   等待的版本，对应驱动侧 19a §3-15 写了但一次没跑过的两条路（MMU IRQ → RkgVmHandleFaults 杀组 → 锁外报
+//   等待的版本，对应驱动侧 19a §3-15 写了但一次没跑过的两条路（MMU IRQ → RkgSchedHandleMmuFaults 杀组 → 锁外报
 //   DMA_PAGE_FAULTED；VidSch TDR → ResetFromTimeout / RestartFromTimeout）。观察型：等待 NTSTATUS、耗时、fence 当前值、
 //   数据页读回、拆除各步 NTSTATUS、重开设备的存活探测全部照打，判定主要靠人工看 KMD 日志；工具只对"明显没按预期
 //   出事"判 FAIL（数据页被写坏 = 流没按设计的地址走）。
@@ -1565,7 +1565,7 @@ HwqGateSelftest (void)
   int         Bad = 0;
   int         BadRaw = 0;
 
-  // 原值一组先跑，拆位一组的 HWQ-GATE-SELFTEST 行保持在末行（tools/test/test-tools.ps1 按这一行的用例数断言）
+  // 原值一组先跑，拆位一组的 HWQ-GATE-SELFTEST 行保持在末行（tools/test/cases/tools/02-stage2-plan.ps1 按这一行的用例数断言）
   for (I = 0; I < sizeof(RawCases) / sizeof(RawCases[0]); I++) {
     int Got = HwqGateRaw(RawCases[I].CapsOk, RawCases[I].CapsRaw, RawCases[I].Stage, RawCases[I].Nt, RawCases[I].OutBad);
 
@@ -2669,7 +2669,7 @@ HangJtVerdict (int Ev, DWORD Ms, int HaveCnt, int ResetMoved, int Removed)
 
 // 隐藏自测入口（-selftest-devstate）：上面两条判定按板上读数跑一遍。读数出处：
 //  - 作业超时杀组、按原因上报之前的驱动：fence_now=0x1、wait_ms=5031、四个复位计数与基线相同（关闭硬件调度的整套回归，
-//    tools/test/test-tools.ps1 的 $board2337）；设备仍可用（应用拿到 S_OK），执行状态按 ACTIVE 记。
+//    tools/test/cases/tools/04-stage2-rounds.ps1 的 $board2337）；设备仍可用（应用拿到 S_OK），执行状态按 ACTIVE 记。
 //  - 超时恢复：fence_now=UINT64_MAX、wait_ms=2266（3g）与 2031（3i），TDR 后旧设备的快照取不到
 //    （test/data/board/20261027-pkg0034/3-t4b-s1-0034.txt:2099、:2227）。
 //  - 页错误上报：fence_now=UINT64_MAX、wait_ms=16（同一文件 :1998）；执行状态 7（device-lost/platform.md）。

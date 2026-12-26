@@ -37,7 +37,7 @@
  * 一张帧超差时另做一次底色审计（VlmFillAudit）：整行还是提交前的填充值时记作"这一行没被写过"，按平面与行奇偶
  * 分开数——场图的第二场只写自己那些行，写错时留下的正是底色行，这一行读数把它与"写对了位置但值错"分开。
  *
- * 由 vdecprobe.c（经 vdecprobe_mpegdec.h）与 vdecprobe_test.c 包含；只依赖 C 标准头、<windows.h> 与 <dxva.h>。
+ * 由 vdecprobe.c（经 vdecprobe_mpegdec.h）与 vdecprobe_test_legacy.c 包含；只依赖 C 标准头、<windows.h> 与 <dxva.h>。
  */
 #ifndef VDECPROBE_MPEG2_H
 #define VDECPROBE_MPEG2_H

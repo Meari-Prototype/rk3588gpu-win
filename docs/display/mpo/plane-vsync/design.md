@@ -88,7 +88,7 @@ dxgmms2 在 DPC 里拿通知与队首比对，相等才推进队列（dxgmms2 `V
 判据是纯函数 `RkgDispCalcMpoSetOverwrite`）写一行 W：
 `disp.mpo: source <S> layer <L> was submitted twice before one commit took effect (#<n>): present id <旧> is replaced
 by present id <新> in the pending commit (write group tag <T>); only the later id is reported`。这一行在中断同步里记进
-日志环、由 DPC 写出；第一次与之后每 256 次写，次数在 `Disp->MpoPendOverwrite`。被盖掉的编号没有写进硬件、也没有显示：
+日志环、由 DPC 写出；第一次与之后每 256 次写，次数在 `Disp->Plane.MpoPendOverwrite`。被盖掉的编号没有写进硬件、也没有显示：
 声明之后它在翻页日志里记成已取消（`RkgDispHwfqRetire`），系统因此不会为它等完成；未声明时没有翻页日志，只有这一行。
 
 ### 翻页调用之后不到 1 毫秒就报出

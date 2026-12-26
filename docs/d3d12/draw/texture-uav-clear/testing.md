@@ -18,7 +18,7 @@
 | 建图像参数（`D12-TEX-LAYT (rules)`） | 带 `UNORDERED_ACCESS` 的 `R32_UINT` 与 `R8G8B8A8_UNORM` 加 `COLOR_ATTACHMENT`，`D32_FLOAT` 与 `BC1_UNORM` 不加；不带 UAV 也不带渲染目标标志时用途只有传输两向；布局类别掩码与不带 UAV 时相同（提交与放置两种放置方式各核一遍） |
 | 后端表与 PanVK（`D12-PVK-DEV`） | 建一张 64×64 的 `R32_UINT` 存储图像，经真的后端表交整张清除 `{0xcafebabe,0,0,0}`、子资源 mip 0 一层；没有内部逻辑设备时返回 `E_FAIL`；图像、清除值、范围为空时各返回 `E_INVALIDARG`；命令缓冲仍然结束。像素读回不在这个用例里，由开发板探针判定 |
 
-`D12-PVK-API (C)` 与 `D12-PVK-API (C++)` 两个用例另核对 `panvk_d3d12.h` 里 `panvk_d3d12_internal_cmd_clear_color_image` 的声明与定义都可取到地址。
+`D12-PVK-API (C)` 与 `D12-PVK-API (C++)` 两个用例另核对 `panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）里 `panvk_d3d12_internal_cmd_clear_color_image` 的声明与定义都可取到地址。
 
 输入说明：开发板上还没有纹理 UAV 清除的实收参数，视图参数按描述符堆写入的内容原样输入（类别 9、格式、起始 mip 与级数、层范围），四个值取几个位模式。取回实收值后按原样补入用例并写"开发板实测"。
 

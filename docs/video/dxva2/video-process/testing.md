@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-测名 `d3d10umd_d3d9_video_state`，源码 `src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp` 的第 25～27 组与第 30 组；函数表的处置在 `d3d10umd_d3d9_functable`（`D3D9FuncTable_test.cpp`）。覆盖：
+测名 `d3d10umd_d3d9_video_state`，源码 `src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp` 的第 25～27 组与第 30 组；函数表的处置在 `d3d10umd_d3d9_functable`（`D3D9FuncTable_test.cpp`）。覆盖：
 
 - 第 25 组，DXVA2 视频处理的入参核对与参数换算：扩展格式的字段位置（按 SDK 的位域布局拼一个字再逐项取回）、颜色空间换算（含未定的矩阵与范围、没有对应一档的 SMPTE240M 与 48～208、RGB 子流的 RGB 范围）、换算出的字交给绘制层的同一份对照（`MapColorSpace11` 的矩阵与范围）、样本格式的核对、子流的样本格式与九种格式、子流样本数的 0、1、7、8 与上限加一、子流样本的四类拒绝、场序与按场取行的换算（逐行设备拒绝隔行样本、bob 设备按时刻选场、单场样本、时长不大于 0、表外值、`BobField` 与 `BobRowsAt` 的顶场与底场）、场序提示的 RFF 与 TFF、ProcAmp 的 16.16 到滤镜取值（含半格与越界）、alpha 的定点到浮点、RECT 与矩形核对（320×240 的源、640×480 的输出、越界与反向）、建设备的四类拒绝、设目标的六类拒绝、一次 blt 的七类拒绝（句柄不是视频处理设备排第一）、输出状态与流状态一律取本次的字段（`VpOutputStateOf` 与 `VpSampleStreamStateOf` 不收 Changed 位：目标矩形、背景色、alpha 与子流的两个矩形、平面 alpha 首次 blt 就生效，alpha 越界裁到 [0, 1]）、格式换算与能力表判据。
 - 第 26 组，DXVA-HD 的状态归类与字段核对：状态值取 SDK 头的 `DXVAHDDDI_BLT_STATE` 与 `DXVAHDDDI_STREAM_STATE` 原值，逐值核对归类（五个与十七个枚举值、`Private`、枚举以外的值）、两套类别名的唯一性、每个状态的合法值与越界值（矩形的四个边与 16384 的上限、背景色的 RGB 与 YCbCr 两组范围与 NaN、两个颜色空间字的 xvYCC 与保留值、alpha 填充的模式与流号、收缩的尺寸、帧格式、输出速率的自定帧率、平面 alpha、调色板的 0 与 256 与 257 项、亮度键的上下界、像素宽高比、旋转的四档、七个滤镜的范围与不报的三种）、`Private` 与枚举外值的原因短词，以及入口只许回的三种返回码（`HdHrValue` 的三个值与每个结论的映射）。
@@ -41,7 +41,7 @@ x64 与 x86 两种进程的第 1、2、4 步是切片 `VID-D9V-VP:vp-arch`（同
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/D3D9VideoProcess.cpp`、`mesa:src/gallium/frontends/d3d10umd/D3D9VideoState.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9VideoCaps.h` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoProcess.cpp`、`mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState.h`、`mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.h` | — |
 | `vp-arch` | 切片 | `VID-D9V-VP:vp-arch` | — |
 
 - `code` 取 [README.md](README.md)"代码位置"表里本模块的三个源文件（不含单测）。

@@ -1,8 +1,9 @@
-// paging.c：GpuMmu 分页引擎。本文件实现 CreateProcess / DestroyProcess（进程对象、每进程预留区与内核驱动的叶表）、
-//   GetRootPageTableSize / SetRootPageTable（根表）、BuildPagingBuffer（生成 UPDATE_PAGE_TABLE / FLUSH_TLB /
-//   COPY_PAGE_TABLE_ENTRIES 记录或当场执行，NOTIFY_RESIDENCY 仅做簿记，其余操作记日志后按空操作完成）、
+// paging.c：GpuMmu 分页引擎。本文件实现 CreateProcess 与 DestroyProcess 的前半（进程对象、每进程预留区与内核驱动的叶表；
+//   DestroyProcess 的编排在 ddi.c）、GetRootPageTableSize / SetRootPageTable（根表）、BuildPagingBuffer（生成
+//   UPDATE_PAGE_TABLE / FLUSH_TLB / COPY_PAGE_TABLE_ENTRIES 记录或当场执行，NOTIFY_RESIDENCY 仅做簿记，其余操作记日志后按空操作完成）、
 //   RkgPagingExecute（执行一条分页记录，由 ddi.c 的提交路径逐条调用），以及给提交路径的只读查询（预留区是否已链接、走表）。
-// 光圈段（段 1）的 MAP/UNMAP 经 RkgPgBuildAperture 写 VOP2 的页表或改指哑页；TRANSFER/FILL/DISCARD_CONTENT、
+// 光圈段（段 1）的 MAP/UNMAP 经 RKG_PG_HOOKS.Aperture（dispout_core.c 的 RkgDispPagingAperture）写 VOP2 的页表或改指
+// 哑页；调度、视频、显示与分配簿记一律经 Dev->PgHooks（pg_hooks.h）调，本文件不点名调用它们。TRANSFER/FILL/DISCARD_CONTENT、
 // VIRTUAL_FILL/VIRTUAL_TRANSFER 不在本驱动的路径上实现，收到时记日志并按空操作完成。
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
@@ -10,7 +11,7 @@
 // 文档：KMD-MEM-PT
 //
 // 执行模型：分页记录在 Dev->PagingLock 下执行，有两条路：软件调度时在 SubmitCommandVirtual 的提交线程里同步执行；硬件调度
-// 时系统上下文硬件队列的提交由 submit.c 的 RkgHwqRunPagingTable 执行（调度线程，或 PASSIVE 提交时在提交线程当场执行）。
+// 时系统上下文硬件队列的提交由 hwq_exec.c 的 RkgHwqRunPagingTable 执行（调度线程，或 PASSIVE 提交时在提交线程当场执行）。
 // 立即路径在 BuildPagingBuffer 的调用线程里当场执行。记录执行时 DDI 早已返回，生成时保存的页表 CPU 地址不再可信（第 2 节节首）。
 //
 // 预留区与链接状态：非系统进程在 CreateProcess 内预留一段 GPU VA（256 MiB），由本文件自管的 128 张叶表承载；这些叶表
@@ -62,19 +63,9 @@
 #include "vamap.h"
 #include "etw.h"     // 分页操作事件
 #include "resvlink.h" // Level 2 / 3 更新时预留区链接位的判定（纯函数，由主机单测覆盖）
-#include "hwq.h"      // 写栅栏记录的执行端（RkgHwqFenceRecExecute）
-#include "vopmmu.h"   // 光圈段的 MAP/UNMAP 应答（RkgVopMmuApertureMap / Unmap）
+#include "pg_hooks.h" // 调上层的表 RKG_PG_HOOKS：复位以外的调度、视频、显示与分配簿记只经 Dev->PgHooks 调
 #include "pgcoh.h"    // 诊断开关 CohFlushOnMap 的选页判定（纯函数，由主机单测覆盖）
-
-// vmmu.c（VID-MMU-SHAD，影子页表）：两处钩子的入口与进程销毁时的释放。形参与实现逐字相同，实现在 vmmu.c；
-//   原型写在这里而不是 render.h——render.h 只放字段，vmmu.c 的实现文件自带同一份声明。**两份声明必须同步改**：
-//   形参个数或类型只改一处时链接期没有诊断，调用点会静默错位。
-_IRQL_requires_(PASSIVE_LEVEL)
-VOID RkgVidShadHook(_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_PROCESS P, _In_ UINT32 Op, _In_ ULONG64 FirstVa, _In_ UINT32 Count,
-                    _In_ UINT32 Level, _In_opt_ const volatile ULONG64 *Tab, _In_ UINT32 StartIndex,
-                    _In_opt_ const VOID *Src, _In_opt_ const VOID *Dst);
-_IRQL_requires_(PASSIVE_LEVEL)
-VOID RkgVidShadRelease(_In_opt_ PRKG_PROCESS P);
+#include "pgproc.h"   // DestroyProcess 的前半与摘出活进程表（RkgPgDestroyBegin / RkgPgProcLiveRemove；编排在 ddi.c）
 
 // =====================================================================================================================
 // 0. 常量、类型
@@ -84,7 +75,8 @@ VOID RkgVidShadRelease(_In_opt_ PRKG_PROCESS P);
 // MmGetPhysicalAddress = 0x4972fd000，按字节地址写出的描述符 0x497003 走表读不到。d3dukmdt.h 的"High 52 bits of 64 bit
 // physical address"指 PA 的高 52 位（字段值），不是字段低 12 位为 0。
 // 段 0（系统内存）与未就绪时的段 1（光圈段，qai.c 的 BaseAddress = 0）的字段值按页帧号左移；vop_mmu 就绪后的段 1
-// 是光圈里的页地址，经 RkgVopMmuAperturePte 查光圈页表换成物理页。全驱动仅经 RKG_DXGK_PTE_PA 或 RkgPgPtePa 取值。
+// 是光圈里的页地址，经 RKG_PG_HOOKS.AperturePa（vopmmu.c 的 RkgVopMmuAperturePa → RkgVopMmuAperturePte）查光圈页表换成
+// 物理页。全驱动仅经 RKG_DXGK_PTE_PA 或 RkgPgPtePa 取值。
 #define RKG_DXGK_PTE_PA(p)       ((ULONG64)((p)->PageAddress) << 12)
 
 #define RKG_PG_LEVELS            4u                // PageTableLevelCount = 4，每级 9 位
@@ -138,16 +130,6 @@ RkgPgExecErrLevel (_Out_ LONG *Nth)
 {
   *Nth = InterlockedIncrement(&RkgPgExecErrSeq);
   return (*Nth <= (LONG)RKG_PG_WARN_FIRST) ? 'E' : 'D';
-}
-
-// hProcess / hKmdProcess（本驱动 CreateProcess 返回的 RKG_PROCESS*）→ 进程对象；
-// 不是本驱动的对象或已 DestroyProcess（magic 失效）→ NULL
-static PRKG_PROCESS
-RkgPgProc (_In_opt_ HANDLE hProcess)
-{
-  PRKG_PROCESS P = (PRKG_PROCESS)hProcess;
-
-  return (P != NULL && P->Magic == RKG_PROCESS_MAGIC) ? P : NULL;
 }
 
 // 分页执行用的进程查找：记录里的 hProcess 可能早于执行就被 DestroyProcess 摘下，对象随后可能已释放，不能再解引用它核 magic。
@@ -279,7 +261,7 @@ RkgPgEvictHook (_In_ PRKG_PROCESS P, _In_ BOOLEAN Unlinked)
   ULONG KeptOther = 0;
 
   if (Unlinked && P->Vm != NULL && P->Vm->ActiveCnt > 0) {
-    RkgGroupVmUnlinked(RkgEng(P->Dev), P->Vm, &Suspended, &KeptBusy, &KeptOther);
+    P->Dev->PgHooks->VmUnlinked(RkgEng(P->Dev), P->Vm, &Suspended, &KeptBusy, &KeptOther);
     // 开发板上见到的脱链都发生在作业全部完成之后；有在途作业时写 'W' 留现场，其余是退出或空闲的常规收尾
     GpuLog(KeptBusy != 0 ? 'W' : 'I', "pg resv evict hook: process %p (pid %p) vm %u AS%ld active %ld: reservation about to be "
            "unlinked with group(s) on CSG slots: %lu idle group(s) suspended off their slots before the entry is written (not a "
@@ -301,34 +283,19 @@ RkgPgEvictHook (_In_ PRKG_PROCESS P, _In_ BOOLEAN Unlinked)
 
 // 页表项 → 物理地址。段 0（系统内存）的 PageAddress 按物理页号左移。段 1 是光圈段（qai.c 无论就绪与否都把它报成
 // Aperture 段），PageAddress 是光圈里的页地址而不是系统内存的物理页；渲染引擎按物理地址访问，所以经
-// RkgVopMmuAperturePte 查光圈页表换成这一页的物理地址。只看页表在不在、不看就绪位：显示引擎复位期间就绪为 0 而表还在，
-// MAP/UNMAP 仍然写表。该页没有映射（表项无效或指向哑页）、不在光圈里、表未建时拒绝，一律不按物理页号左移：
+// RKG_PG_HOOKS.AperturePa（vopmmu.c 的 RkgVopMmuAperturePa → RkgVopMmuAperturePte）查光圈页表换成这一页的物理地址。
+// 只看页表在不在、不看就绪位：显示引擎复位期间就绪为 0 而表还在，MAP/UNMAP 仍然写表。该页没有映射（表项无效或指向哑页）、不在光圈里、表未建时拒绝，一律不按物理页号左移：
 // 那样得到的是光圈内的偏移，当成物理地址写进渲染页表会让 GPU 读写低端的任意物理内存。
 // 返回 FALSE = 不能换算，*Why 是原因（日志用）；可以换算时 *Why = NULL。调用者写无效项并限频记日志。
 static BOOLEAN
 RkgPgPtePa (_In_ const PGPU_DEVICE Dev, _In_ const DXGK_PTE *In, _Out_ ULONG64 *Pa, _Out_opt_ PCSTR *Why)
 {
-  (VOID)Dev;
   if (Why != NULL) {
     *Why = NULL;
   }
   *Pa = 0;
   if (In->Segment == RKG_SEG_APERTURE) {
-    RKG_VOPMMU_APTE A;
-
-    (VOID)RkgVopMmuAperturePte(In->PageAddress, &A);
-    if (A.St == RKG_VOPMMU_APTE_OK) {
-      *Pa = A.Pa;
-      return TRUE;
-    }
-    if (Why != NULL) {
-      switch (A.St) {
-      case RKG_VOPMMU_APTE_RANGE:    *Why = "aperture page address outside the aperture"; break;
-      case RKG_VOPMMU_APTE_DUMMY:    *Why = "aperture page not mapped (entry invalid or a dummy page)"; break;
-      default:                       *Why = "aperture page table not built (the page address is not a physical page)"; break;
-      }
-    }
-    return FALSE;
+    return (Dev->PgHooks->AperturePa(In->PageAddress, Pa, Why) != 0u) ? TRUE : FALSE;
   }
   if (In->Segment > RKG_SEG_APERTURE) {
     if (Why != NULL) {
@@ -654,7 +621,7 @@ RkgPgOwnPagePa (_In_ const PGPU_DEVICE Dev, _In_ ULONG Index)
 //   （VidMm 的用户分配）仍只有物理地址，只计数：清理它们要等它们也归驱动所有，或交给能拿到这些页 VA 的一方。
 // 选页：RkgPgCohFlushPick（pgcoh.h）——叶级、有效、非 REPEAT 的项；换算不出物理地址的项另计。
 // 执行点：RkgPgExecUpdate 写表之前，有三条路径，都不持自旋锁：记录路径在提交线程、持 Dev->PagingLock；系统上下文硬件
-//   队列的分页命令表由 submit.c 的 RkgHwqRunPagingTable 执行（调度线程，或 PASSIVE 时在提交调用线程当场执行），持
+//   队列的分页命令表由 hwq_exec.c 的 RkgHwqRunPagingTable 执行（调度线程，或 PASSIVE 时在提交调用线程当场执行），持
 //   SysRunLock 与 PagingLock；立即路径在 BuildPagingBuffer 的调用线程。三处 IRQL 都不高于 DISPATCH。执行时比生成时更靠近
 //   GPU 的首次访问。
 // 日志：首次一行 'I'；累计选中的页数每跨过 RKG_PG_COH_LOG_EVERY 的整数倍写一行计数（含换算不出物理地址的项与不属于
@@ -739,7 +706,7 @@ RkgPgCohFlush (_In_ const PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr, _In_r
 //   [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/tile-resources.md:57-59]。本驱动把它记成记录延后执行，
 //   因此按"只在 DDI 调用期间有效"处理。开发板实测（小转储与蓝屏前日志）：硬件调度下强杀进程后，调度线程执行系统队列上
 //   暂存的记录时进程对象还在，页表的 CPU 映射已经撤掉，按保存的地址写蓝屏 0x50；系统队列的进度栅栏在记录执行完才推进
-//   （submit.c 的 RkgHwqRunSystemQueue），即 VidMm 撤表没有等这笔已交未执行的提交。
+//   （hwq_exec.c 的 RkgHwqRunSystemQueue），即 VidMm 撤表没有等这笔已交未执行的提交。
 // 记录路径的做法：
 //   * 生成时（DDI 内，CPU 地址有效）IoAllocateMdl + MmProbeAndLockPages 锁住目标页表页（COPY 是目的与源两张），
 //     取一个令牌连同物理地址放进记录尾（RKG_PG_RF_PT_PA）。锁住才写记录：VidMm 在记录执行完之前回收不了这一页；
@@ -800,6 +767,7 @@ static volatile LONG RkgPgPtMapFail;      // 锁着的页建不出系统映射�
 static volatile LONG RkgPgPtLockFail;     // 生成时锁不住页表页的次数（这条记录改在 DDI 内当场写）
 static volatile LONG RkgPgPtFallback;     // 锁不住后改走立即路径的次数（日志序号）
 static volatile LONG RkgPgPtBusy;         // 令牌在表里却已被另一条路径打开的次数（不该发生，日志序号）
+static volatile LONG RkgPgAsFlushOk;      // 执行记录后 LOCK/UNLOCK 成功的次数（RkgPgAsFlush 成功行的限频累计数）
 
 // 一份分页缓冲的边界（只在 RkgDxgkBuildPagingBuffer 的入口与返回前调，此时没有记录在执行）。
 // 系统每换一份缓冲（含写不下之后换缓冲续写、以及停止之后重新开始）时，私有数据游标不再接着上一次交回的位置：
@@ -976,7 +944,7 @@ RkgPgPtUnlock (_In_ PGPU_DEVICE Dev, _In_ ULONG64 Token)
 // 成功时 M->Tab 可读写（旁表里的 MDL 建的系统映射），用完 RkgPgPtClose；锁本身另由 RkgPgPtUnlock 结束。
 // 旁表项的字段（含 Map）一律在 Dev->PgPtLock 下读写；映射本身在锁外建、解（会分配系统 PTE，不在自旋锁里做）。
 // 旁表项的生命周期靠"同一条令牌不会同时被执行与丢弃"：执行侧都在 Dev->PagingLock 之下（ddi.c 的分页包遍历、
-// submit.c 的 RkgHwqRunPagingTable）；丢弃侧只有三处（各调用点的取舍见 2.9 节节首）——(a) ddi.c 的 Resubmission 跳过
+// hwq_exec.c 的 RkgHwqRunPagingTable）；丢弃侧只有三处（各调用点的取舍见 2.9 节节首）——(a) ddi.c 的 Resubmission 跳过
 // 就在同一条 PagingLock 之内；(b) submit.c 的
 // RkgJobFree 释放系统上下文的命令表，而系统队列的执行（RkgHwqRunSystemSubmits → RkgHwqRunSystemQueue）与拆除
 // （RkgHwqDrainQueue）都持 Dev->SysRunLock，那份副本只有持锁的这一条路径碰、执行完由同一处释放；(c) 设备停止之后的
@@ -1148,7 +1116,7 @@ RkgPgPtDuplicate (_In_z_ PCSTR What, _In_ ULONG64 Token, _In_opt_ HANDLE hProces
 // 返回 TLB 是否需要失效（VM 占着硬件上活的 AS）；*MustWait = 需要而没做成（mmuwait.h 的 RkgMmuPagingMustWait）：这个分页包
 // 要压到复位之后再报完成。失败的日志：AS 命令这一次超时或清缓存超时记 'E'（vm.c 已写原因、请求复位）；MMU 已标记为
 // 无响应而跳过（RKG_ST_MMU_SKIPPED）与 GPU 可能仍在运行而不能写硬件（RKG_ST_VM_TLB_STALE）的原因 vm.c 只写第一次，
-// 这里记 'D'，只靠 as_flush_fail 计数。
+// 这里记 'D'，只靠 as_flush_fail 计数。这些反常行每次都写；成功的那一行限频（首次与每 1024 次一行，KMD-DIAG-KLOG）。
 static BOOLEAN
 RkgPgAsFlush (_In_ PGPU_DEVICE Dev, _In_ PRKG_PROCESS P, _In_ ULONG64 Va, _In_ ULONG64 Size, _In_z_ PCSTR What,
               _Out_ PBOOLEAN MustWait)
@@ -1164,10 +1132,22 @@ RkgPgAsFlush (_In_ PGPU_DEVICE Dev, _In_ PRKG_PROCESS P, _In_ ULONG64 Va, _In_ U
   if (Flushed) {
     RkgDiagCountPg(Dev, NT_SUCCESS(St) ? RKG_PGC_AS_FLUSH : RKG_PGC_AS_FLUSH_FAIL);
     *MustWait = (BOOLEAN)(RkgMmuPagingMustWait(1u, NT_SUCCESS(St) ? 1u : 0u) != 0);
-    GpuLog((NT_SUCCESS(St) || St == RKG_ST_MMU_SKIPPED || St == RKG_ST_VM_TLB_STALE) ? 'D' : 'E',
-           "pg %s: process %p vm %u AS%ld LOCK/UNLOCK [%llx, +%llx): "
-           "0x%08x%s", What, P, P->Vm->Id, P->Vm->AsId, Va, Size, St,
-           *MustWait ? " (TLB not invalidated: the paging fence waits for the GPU reset)" : "");
+    if (!NT_SUCCESS(St) || *MustWait) {
+      // 反常（AS 命令失败、MMU 跳过、TLB 失效没做成）：原文、原级别照常每次写，不带计数
+      GpuLog((NT_SUCCESS(St) || St == RKG_ST_MMU_SKIPPED || St == RKG_ST_VM_TLB_STALE) ? 'D' : 'E',
+             "pg %s: process %p vm %u AS%ld LOCK/UNLOCK [%llx, +%llx): "
+             "0x%08x%s", What, P, P->Vm->Id, P->Vm->AsId, Va, Size, St,
+             *MustWait ? " (TLB not invalidated: the paging fence waits for the GPU reset)" : "");
+    } else {
+      // 成功：每条记录执行一次，按提交频率出现，首次与每 1024 次一行，行尾 flush #n 是累计成功次数，
+      // 见 rk3588gpu.h 的 GpuLogSampled
+      LONG n = InterlockedIncrement(&RkgPgAsFlushOk);
+
+      if (GpuLogSampled(n, 1)) {
+        GpuLog('D', "pg %s: process %p vm %u AS%ld LOCK/UNLOCK [%llx, +%llx): 0x%08x (flush #%ld)", What, P, P->Vm->Id,
+               P->Vm->AsId, Va, Size, St, n);
+      }
+    }
   }
   return Flushed;
 }
@@ -1526,8 +1506,8 @@ RkgPgExecUpdate (_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr, _In_reads
   //   起始下标，影子按 StartIndex 取刚写进去的原值（含预留区改写），借用的页表地址（Pt.Tab）不出这条记录；最后一个参数
   //   只进日志。
   if (P != NULL) {
-    RkgVidShadHook(Dev, P, RKG_POP_UPDATE_PAGE_TABLE, Hdr->FirstPteVirtualAddress, (UINT32)Hdr->Num, Hdr->Level,
-                   Pt.Tab, (UINT32)Hdr->StartIndex, NULL, (const VOID *)Hdr->CpuVirtual);
+    Dev->PgHooks->VidShadSync(Dev, P, RKG_POP_UPDATE_PAGE_TABLE, Hdr->FirstPteVirtualAddress, (UINT32)Hdr->Num, Hdr->Level,
+                              Pt.Tab, (UINT32)Hdr->StartIndex, NULL, (const VOID *)Hdr->CpuVirtual);
   }
   if (Queued) {
     RkgPgPtClose(Dev, &Pt);                         // 先解映射，再结束这把锁（顺序反了会用到已释放的 MDL）
@@ -1633,8 +1613,8 @@ RkgPgExecCopy (_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr, _In_ BOOLEA
   // 影子页表：这条记录没有进程、没有 VA 也没有级（CpuVirtual 是目标表、FirstPteVirtualAddress 复用为源表、Level 恒 0），
   //   定位不到被改写的映射属于哪个进程、在影子里的哪个槽，只能把本设备全部进程的影子在 4 GiB 以下整张清空，之后由
   //   叶级写入补齐。
-  RkgVidShadHook(Dev, NULL, RKG_POP_COPY_PAGE_TABLE_ENTRIES, 0ull, (UINT32)Hdr->Num, 0u, NULL, 0u,
-                 (const VOID *)(ULONG_PTR)Hdr->FirstPteVirtualAddress, (const VOID *)Hdr->CpuVirtual);
+  Dev->PgHooks->VidShadSync(Dev, NULL, RKG_POP_COPY_PAGE_TABLE_ENTRIES, 0ull, (UINT32)Hdr->Num, 0u, NULL, 0u,
+                            (const VOID *)(ULONG_PTR)Hdr->FirstPteVirtualAddress, (const VOID *)Hdr->CpuVirtual);
   return STATUS_SUCCESS;
 }
 
@@ -1663,7 +1643,7 @@ RkgPgExecFlush (_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Hdr)
   return MustWait ? RKG_PG_ST_WAIT_RESET : STATUS_SUCCESS;
 }
 
-/* wddmif.h 的 RKG_PG_ST_*：记录的执行接口。ddi.c 的 SubmitCommandVirtual(Flags.Paging = 1) 与 submit.c 的 RkgHwqRunPagingTable
+/* wddmif.h 的 RKG_PG_ST_*：记录的执行接口。ddi.c 的 SubmitCommandVirtual(Flags.Paging = 1) 与 hwq_exec.c 的 RkgHwqRunPagingTable
  * （系统上下文硬件队列）逐条调用（记录遍历规则见文件头）。按 Op 分派到与立即路径共用的执行函数。PASSIVE，调用方持 PagingLock。
  * 返回非 SUCCESS 只表示"这条被拒并已记日志"；分页包不能失败（文档把失败当致命），调用方应继续执行后续记录并仍然上报完成。
  * 返回 RKG_PG_ST_WAIT_RESET（成功码）表示页表已写、TLB 失效没做成：继续执行后续记录，但这个分页包压到复位之后再报完成。
@@ -1712,9 +1692,9 @@ NTSTATUS RkgPagingExecute(_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Rec)
     return STATUS_SUCCESS;
   case RKG_POP_SIGNAL_MONITORED_FENCE: {
     // 内核提交的写栅栏（hwq.c 的 SignalMonitoredFence 追加并登记的记录）。载荷是 RKG_HWQ_FENCE_REC，只用来查登记表；
-    // 写的地址与值取登记的那一份，查不到或不一致时不写并记原因（hwq.c 的 RkgHwqFenceRecExecute）。
+    // 写的地址与值取登记的那一份，查不到或不一致时不写并记原因（经 RKG_PG_HOOKS.FenceRecExec，hwq.c 的 RkgHwqFenceRecExecute）。
     // 这一层不知道提交号与上下文：两项传 0，日志里的记录序号能与 SignalMonitoredFence 的 kernel fence #n 一行配对。
-    NTSTATUS St = RkgHwqFenceRecExecute(Dev, "paging command table", NULL, 0ull, Rec->Pte, Rec->DataBytes);
+    NTSTATUS St = Dev->PgHooks->FenceRecExec(Dev, "paging command table", NULL, 0ull, Rec->Pte, Rec->DataBytes);
 
     if (!NT_SUCCESS(St)) {
       RkgDiagCountPg(Dev, RKG_PGC_BAD);
@@ -1746,7 +1726,7 @@ NTSTATUS RkgPagingExecute(_In_ PGPU_DEVICE Dev, _In_ const RKG_PAGING_REC *Rec)
 //     重提交的语义；副本随作业释放，其中没执行的记录再也不会执行。执行过的查不到令牌，无操作。
 //   * ddi.c 的 Resubmission 跳过：调。RkgRetirePagingResubmit 只认领"切点之后已同步执行过"的包，首次提交时已逐条执行、
 //     令牌已结束（无操作）；万一认领的不是同一包，这一包此后也不再执行（它的栅栏随认领登记为已完成），结束是对的。
-//   * ddi.c 与 submit.c 的 RkgHwqRunPagingTable 遍历中断（记录长度越过私有数据）：不调。剩下的记录定位不到——本函数
+//   * ddi.c 与 hwq_exec.c 的 RkgHwqRunPagingTable 遍历中断（记录长度越过私有数据）：不调。剩下的记录定位不到——本函数
 //     也会在同一条检查上停下，一把锁都结束不了；同一份字节被重提交时遍历停在同一处，它们也不会执行。这些令牌由设备
 //     停止 / 卸载的 RkgPagingPtLocksDrain 收回（'E' 行带三个计数）。生成端（RkgPgEmit）不会写出这种布局。
 //   * 设备停止 / 卸载（RkgPagingPtLocksDrain）：先由 RkgPgPtEndBuiltBuffers 按分页缓冲的批次结束"系统建了这份缓冲、
@@ -2079,7 +2059,7 @@ static NTSTATUS
 RkgPgBuildUpdate (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A)
 {
   const DXGK_BUILDPAGINGBUFFER_UPDATEPAGETABLE *U = &A->UpdatePageTable;
-  PRKG_PROCESS   P = RkgPgProc(U->hProcess);
+  PRKG_PROCESS   P = RkgProcessFromHandle(U->hProcess);
   RKG_ALLOC_INFO Ai;
   RKG_PAGING_REC Hdr;
   ULONG64        Tail[2];                            // 记录尾：目标表物理地址、锁令牌
@@ -2095,7 +2075,7 @@ RkgPgBuildUpdate (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A)
   BOOLEAN        Pending;
 
   // 分配查询在生成时做（BuildPagingBuffer 时该分配一定活着；执行时不再访问 hAllocation）
-  Ours = RkgAllocQuery(Dev, U->hAllocation, &Ai);
+  Ours = Dev->PgHooks->AllocQuery(Dev, U->hAllocation, &Ai);
 
   // RkgPgLogUpdate（upd# 详细日志 + 生成时识别与计数）按操作数记，每个 UPDATE_PAGE_TABLE 只记一次：
   //   * 一次调用就做完的三条路径（参数非法按空操作、立即执行、无私有数据区当场执行）不会 multipass 重调：入口记；
@@ -2385,7 +2365,7 @@ typedef struct _RKG_PG_VIRT {
   ULONG64                Pte[RKG_PG_PT_ENTRIES];     // 该叶表整页（512 × 8 B，同一 2 MiB 区复用）
 } RKG_PG_VIRT;
 
-// [Pa, Pa+Bytes) 整段在 Windows 管的物理内存里才读：描述符可能指向 MMIO 或保留区，读安全区会外部中止（同 escape.c 的走表）。
+// [Pa, Pa+Bytes) 整段在 Windows 管的物理内存里才读：描述符可能指向 MMIO 或保留区，读安全区会外部中止（同 vm.c 的走表 RkgVmWalkGpuVa）。
 static BOOLEAN
 RkgPgPaIsRam (_In_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 Pa, _In_ ULONG Bytes)
 {
@@ -2430,7 +2410,7 @@ RkgPgVirtToPa (_Inout_ RKG_PG_VIRT *C, _In_ ULONG64 Va, _Out_ ULONG64 *Pa)
     return FALSE;
   }
   Table = C->Root;
-  for (Lvl = 0; Lvl + 1 < RKG_PG_LEVELS; Lvl++) {     // 根 → 第 2 级 → 第 1 级（下标位见 escape.c 的走表）
+  for (Lvl = 0; Lvl + 1 < RKG_PG_LEVELS; Lvl++) {     // 根 → 第 2 级 → 第 1 级（下标位见 vm.c 的走表）
     Idx = (ULONG)((Va >> (39u - 9u * Lvl)) & (ULONG64)(RKG_PG_PT_ENTRIES - 1));
     if (!RkgPgReadPhys(C, Table + (ULONG64)Idx * 8u, &Desc, (ULONG)sizeof(Desc)) ||
         (Desc & MCUPT_DESC_TYPE_MASK) != MCUPT_DESC_TABLE) {
@@ -2475,7 +2455,7 @@ RkgPgVirtToPa (_Inout_ RKG_PG_VIRT *C, _In_ ULONG64 Va, _Out_ ULONG64 *Pa)
 //   本函数因此只回拒绝原因，写地址由提交提供。
 // =====================================================================================================================
 
-// 拒绝建映射，*Why 给原因，*MdlOut / *PaOut 清零。签名与返回约定与以前一样：调用方（hwq.c 的建队列、submit.c 的
+// 拒绝建映射，*Why 给原因，*MdlOut / *PaOut 清零。签名与返回约定与以前一样：调用方（hwq.c 的建队列、hwq_exec.c 的
 // RkgHwqSysFenceResolve 补建）本来就按"没建成"处理，写地址改由提交提供。
 _IRQL_requires_(PASSIVE_LEVEL) PVOID
 RkgPagingFenceMap (_In_opt_ PRKG_PROCESS P, _In_ ULONG64 GpuVa, _Out_ PMDL *MdlOut, _Out_ ULONG64 *PaOut,
@@ -2497,7 +2477,7 @@ RkgPagingFenceMap (_In_opt_ PRKG_PROCESS P, _In_ ULONG64 GpuVa, _Out_ PMDL *MdlO
   return NULL;
 }
 
-// 释放映射并放掉 MDL。本驱动不再建这份映射（见上一节），保留本函数给 hwq.c 建队列与 submit.c 补建两条调用路径收尾：
+// 释放映射并放掉 MDL。本驱动不再建这份映射（见上一节），保留本函数给 hwq.c 建队列与 hwq_exec.c 补建两条调用路径收尾：
 // 任一参数为 NULL 时不做动作，因此现在恒为空操作。系统 VA 的 MmUnmapLockedPages 不高于 DISPATCH。
 VOID
 RkgPagingFenceUnmap (_In_opt_ PVOID Va, _In_opt_ PMDL Mdl)
@@ -2827,7 +2807,7 @@ RkgPvVmCleanupT0 (_In_ PRKG_PROCESS Worker)
  * 挂到 VmGuestList、取一个引用、写 Process->VmWorker。调用处在 VM 簿记建成之后、句柄交回系统之前：从这里起
  * CreateProcess 没有会失败的路径，不需要回滚，别的路径也还看不到本对象，VmWorker 写一次即不再变。
  * 句柄不认识、不是工作者进程或工作者已销毁时不登记，VmWorker 留 NULL，本进程判不出所属虚拟机。
- * 不认识的句柄经 RkgPgProc 只比对 magic：系统给的是同一适配器上仍存在的工作者进程句柄。PASSIVE。 */
+ * 不认识的句柄经 RkgProcessFromHandle（render.h）只比对 magic：系统给的是同一适配器上仍存在的工作者进程句柄。PASSIVE。 */
 _IRQL_requires_(PASSIVE_LEVEL)
 static VOID
 RkgProcessVmWorkerRegister (_In_ PRKG_PROCESS Process, _In_opt_ HANDLE hKmdVmWorker)
@@ -2838,7 +2818,7 @@ RkgProcessVmWorkerRegister (_In_ PRKG_PROCESS Process, _In_opt_ HANDLE hKmdVmWor
   if (hKmdVmWorker == NULL) {
     return;
   }
-  W = RkgPgProc(hKmdVmWorker);
+  W = RkgProcessFromHandle(hKmdVmWorker);
   if (W == NULL || W->VmWorkerProcess == 0) {
     return;
   }
@@ -2855,7 +2835,8 @@ RkgProcessVmWorkerRegister (_In_ PRKG_PROCESS Process, _In_opt_ HANDLE hKmdVmWor
   RkgLockRelease(&W->ProcessLock);
 }
 
-/* 来宾进程销毁（GUEST_DESTROY；RkgDxgkDestroyProcess 调，先于 VM 收尾，P 的 Magic 已是 DEAD）：
+/* 来宾进程销毁（GUEST_DESTROY；RkgPgDestroyBegin 调（ddi.c 的 RkgDxgkDestroyProcess 的前半），先于 VM 收尾，P 的 Magic
+ * 已是 DEAD）：
  *   1. 登记过的：起点计时（T0 只写第一次）；
  *   2. 终止本进程的全部组（group.c 的 RkgGroupsOfVmTerminate：在槽与否、有无在途作业都收，不等 GPU 自己做完；
  *      终止计数经杀组路径的 RkgProcessVmNoteGroupTerm 落在工作者进程对象上）；
@@ -2872,7 +2853,7 @@ RkgPvVmGuestTeardown (_In_ PRKG_PROCESS P)
     RkgPvVmCleanupT0(W);
   }
   if ((Act & RKG_PV_LIFE_A_TERM_GROUPS) != 0u && P->Vm != NULL) {
-    RkgGroupsOfVmTerminate(P->Vm->Eng, P->Vm);
+    P->Vm->Eng->Dev->PgHooks->GroupsTerm(P->Vm->Eng, P->Vm);
   }
   if ((Act & RKG_PV_LIFE_A_UNLINK) != 0u) {
     RkgLockAcquire(&W->ProcessLock);
@@ -2884,8 +2865,8 @@ RkgPvVmGuestTeardown (_In_ PRKG_PROCESS P)
   }
 }
 
-/* 工作者进程销毁（WORKER_CLEANUP；RkgDxgkDestroyProcess 调，先于 VM 收尾，W 的 Magic 已是 DEAD）：虚拟机这时整体
- * 不存在了，把它名下仍登记、还没进入自己销毁的来宾的组一并终止。终止计数经杀组路径落在本对象上，清理汇总行在
+/* 工作者进程销毁（WORKER_CLEANUP；RkgPgDestroyBegin 调（ddi.c 的 RkgDxgkDestroyProcess 的前半），先于 VM 收尾，W 的 Magic
+ * 已是 DEAD）：虚拟机这时整体不存在了，把它名下仍登记、还没进入自己销毁的来宾的组一并终止。终止计数经杀组路径落在本对象上，清理汇总行在
  * 本对象释放时写。不摘链、不改来宾的 VmWorker、不放来宾的登记引用：这三样都归来宾自己的销毁与释放。
  * 快照在 ProcessLock 内给每个来宾的 VM 取一个临时引用（VM 持来宾对象的引用，锁外终止组期间两者都不消失），
  * 终止之后放掉。在链上的来宾一定还没走到自己的摘链，它的 VM 引用此刻至少还有进程持的那一个，取引用安全。
@@ -2919,7 +2900,7 @@ RkgPvVmWorkerCleanup (_In_ PRKG_PROCESS W)
   }
   RkgLockRelease(&W->ProcessLock);
   for (i = 0; i < N; i++) {
-    RkgGroupsOfVmTerminate(Vms[i]->Eng, Vms[i]);
+    Vms[i]->Eng->Dev->PgHooks->GroupsTerm(Vms[i]->Eng, Vms[i]);
     RkgVmPut(Vms[i]);                                // 临时引用；可能是来宾 VM 的最后一个（来宾已在别的线程销毁完）
   }
   if (More != 0) {
@@ -2946,7 +2927,7 @@ ULONG RkgProcessVmNoteGroupTerm(_In_opt_ PRKG_PROCESS Guest, _In_ ULONG State0, 
 /* 预留区的 128 张叶表是否全部链接（只读查询，render.h 声明了"paging.c 段"）。无锁快照：LinkedMask 是原子量，进程对象在 DestroyProcess 前一直有效。 */
 BOOLEAN RkgProcessResvLinked(_In_opt_ HANDLE hKmdProcess)
 {
-  PRKG_PROCESS P = RkgPgProc(hKmdProcess);
+  PRKG_PROCESS P = RkgProcessFromHandle(hKmdProcess);
   ULONG64      N;
   ULONG        i;
 
@@ -2964,12 +2945,6 @@ BOOLEAN RkgProcessResvLinked(_In_opt_ HANDLE hKmdProcess)
     N = (N >= 32u) ? N - 32u : 0;
   }
   return TRUE;
-}
-
-/* hKmdProcess → RKG_PROCESS（核对 magic；不加引用）。render.h 声明了"paging.c 段"。 */
-PRKG_PROCESS RkgProcessFromHandle(_In_opt_ HANDLE hKmdProcess)
-{
-  return RkgPgProc(hKmdProcess);
 }
 
 /* 虚拟机数据（vm-data）：由来宾进程对象取所属虚拟机的记录（Escape 限制、故障归属与退出清理共用的入口）。
@@ -3080,7 +3055,7 @@ VOID RkgProcessVmName(_In_opt_ PRKG_PROCESS P, _Out_ PUNICODE_STRING Name)
 _IRQL_requires_(PASSIVE_LEVEL)
 NTSTATUS RkgProcessQueryPt(_In_opt_ HANDLE hKmdProcess, _In_ ULONG64 Va, _Out_ RKG_PT_QUERY *Out)
 {
-  PRKG_PROCESS P = RkgPgProc(hKmdProcess);
+  PRKG_PROCESS P = RkgProcessFromHandle(hKmdProcess);
 
   RtlZeroMemory(Out, sizeof(*Out));
   if (P == NULL) {
@@ -3243,25 +3218,22 @@ NTSTATUS APIENTRY RkgDxgkCreateProcess(IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_
   return STATUS_SUCCESS;
 }
 
-/* d3dkmddi.h（PASSIVE）
- * 摘下进程（magic 失效、在 PagingLock 内摘出活进程表——之后执行的排队记录查不到本进程，一项不写地作废，见第 2 节节首；
- * 链接位清零）→ vm.c 的
- * RkgVmProcessDestroy：释放 VM 的 AS（若占）→ heap 池 → 报告残留内核对象 → 释放进程持有的 VM 引用；VM 最后一个引用 →
- * RkgProcessPut 释放 128 张叶表 → RKG_PROCESS（虚拟机工作者进程对象在释放时写清理汇总行）。
- * 残留内核对象（其上下文没先销毁）还持 VM 引用时，叶表与进程对象推迟到它们拆完（不在它们底下放页，见 render.h 的
- * RKG_PROCESS 段）。预留区本身随进程由 VidMm 回收。虚拟机进程在 VM 收尾之前先做退出清理（来宾：整组终止 + 从工作者对象
- * 摘链；工作者：终止仍登记的来宾的组），见下面的函数内注释。 */
-NTSTATUS APIENTRY RkgDxgkDestroyProcess(IN_CONST_HANDLE hAdapter, IN_CONST_HANDLE hKmdProcess)
+/* DxgkDdiDestroyProcess 的前半（编排在 ddi.c 的 RkgDxgkDestroyProcess，原型在 pgproc.h；PASSIVE，不持锁调）：
+ * 摘下进程（magic 失效、链接位清零；PagingLock 内摘出活进程表由 RkgPgProcLiveRemove 做——之后执行的排队记录查不到
+ * 本进程，一项不写地作废，见第 2 节节首）。虚拟机进程在 VM 收尾之前先做退出清理（来宾：整组终止 + 从工作者对象
+ * 摘链；工作者：终止仍登记的来宾的组），见下面的函数内注释。返回进程对象；句柄不认识时写一行 W、返回 NULL。 */
+_Use_decl_annotations_
+PRKG_PROCESS
+RkgPgDestroyBegin (PGPU_DEVICE Dev, HANDLE hKmdProcess)
 {
-  PGPU_DEVICE  Dev = (PGPU_DEVICE)hAdapter;
-  PRKG_PROCESS P = RkgPgProc(hKmdProcess);
+  PRKG_PROCESS P = RkgProcessFromHandle(hKmdProcess);
 
   if (Dev != NULL) {
     RkgDiagCountDdi(Dev, RKG_DDI_DESTROYPROCESS);
   }
   if (P == NULL) {
     GpuLog('W', "pg destroy_process: unknown handle %p", hKmdProcess);
-    return STATUS_SUCCESS;
+    return NULL;
   }
   GpuLog('I', "pg destroy_process %p (dxgk %p, pid %p, vm %u, reservation [%llx, %llx), %u KMD leaf tables, linked %u)", P,
          P->hDxgkProcess, P->Pid, P->Vm->Id, P->ResvStart, P->ResvStart + P->ResvSize, P->LeafCount, RkgPgLinkedCount(P));
@@ -3280,35 +3252,22 @@ NTSTATUS APIENTRY RkgDxgkDestroyProcess(IN_CONST_HANDLE hAdapter, IN_CONST_HANDL
     }
   }
   RkgPgLinkSet(P, 0, RKG_RESV_LEAVES - 1, FALSE);     // 链接位全清
-  // VID-MMU-SHAD：归还影子页表。持 PagingLock 与两条分页执行路径串行化——已经进了钩子的记录先执行完，之后不会再有
-  //   记录往已还给表页缓存的页里写（那张页可能已分给别的进程的自管叶表）。
-  //   锁序 PagingLock → HwGate → AsLock，本处只取最外层；RkgPgEvictHook 在 PagingLock 之下杀组不反过来等这里。
-  // 归还之前先把本进程的作业从视频队列里清掉。作业里存着影子目录的物理地址，目录
-  //   归还表页缓存之后那张页可能已分给别的进程的自管叶表，单元按 DTE_ADDR 访存就写到别人的页表上。清队列在
-  //   PagingLock 之内、RkgVidShadRelease 之前，与两条分页执行路径串行；它自己只取 VidJobLock，不反序取本锁。
-  //   上下文是否都销毁了不作为前提：这里按本进程 VM 的 RKG_VM.Seq 清（全设备单调、不复用），不看上下文，也不按进程号——
-  //   虚拟机的全部进程在宿主上共用 vmmem 的进程号，按进程号清会把同一台虚拟机里别的来宾的作业一并清掉。
-  if (P->Dev != NULL) {
-    KIRQL Irql;
+  return P;
+}
 
-    RkgLockAcquire(&P->Dev->PagingLock);
-    // 摘出活进程表（PagingLock 之内）：正在执行的记录持着 PagingLock，查到的进程活到它执行完；此后执行的记录查不到本进程，
-    //   按"进程已销毁"作废，不再解引用这个可能随后就释放的对象（RkgPgProcLive）。
-    KeAcquireSpinLock(&P->Dev->DevListLock, &Irql);
-    RemoveEntryList(&P->DevProcLink);
-    InitializeListHead(&P->DevProcLink);
-    KeReleaseSpinLock(&P->Dev->DevListLock, Irql);
-    // 先清这个进程的作业。清掉的若是某个引擎正在执行的队首，单元可能还在按那一份影子访存，清队列按引擎登记扣留；
-    //   复位路径清掉本进程队首的那一次也在摘下队首的同一段锁里登记，因此这里清完队列之后链上的扣留是全的。
-    //   RkgVidShadRelease 对两份影子各自判断：被用它访存的引擎扣留的（看 vdec0 与编码核 0，VSI 看 AV1）交给
-    //   全部这样的扣留项（不还页，这些引擎都复位或下电关闭分页之后由最后一个还），没被扣留的仍然还。系统不保证
-    //   DestroyProcess 到达时节点已经空闲（docs\external\dxgkrnl\other.md 的"进程、上下文与销毁"一节）
-    RkgVidJobPurge(P->Dev, P->Vm->Seq, FALSE, "process destroyed");
-    RkgVidShadRelease(P);
-    RkgLockRelease(&P->Dev->PagingLock);
-  }
-  RkgVmProcessDestroy(P->Vm);                        // 之后不再访问 P（可能已释放）
-  return STATUS_SUCCESS;
+/* 摘出活进程表（ddi.c 的 RkgDxgkDestroyProcess 持 P->Dev->PagingLock 调；PASSIVE，函数内取 DevListLock）。 */
+_Use_decl_annotations_
+VOID
+RkgPgProcLiveRemove (PRKG_PROCESS P)
+{
+  KIRQL Irql;
+
+  // 摘出活进程表（PagingLock 之内）：正在执行的记录持着 PagingLock，查到的进程活到它执行完；此后执行的记录查不到本进程，
+  //   按"进程已销毁"作废，不再解引用这个可能随后就释放的对象（RkgPgProcLive）。
+  KeAcquireSpinLock(&P->Dev->DevListLock, &Irql);
+  RemoveEntryList(&P->DevProcLink);
+  InitializeListHead(&P->DevProcLink);
+  KeReleaseSpinLock(&P->Dev->DevListLock, Irql);
 }
 
 /* d3dkmddi.h（VOID 返回，无成败可报）
@@ -3337,7 +3296,7 @@ VOID APIENTRY RkgDxgkSetRootPageTable(IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKAR
   C = RkgPgCtx(pSetPageTable->hContext);
   if (C != NULL && C->Device != NULL && C->Device->Magic == RKG_DEVICE_MAGIC) {
     D = C->Device;
-    P = RkgPgProc(D->hKmdProcess);
+    P = RkgProcessFromHandle(D->hKmdProcess);
   }
   if (P == NULL || P->Vm == NULL) {
     GpuLog('W', "pg set_root: ctx %p -> device %p -> process %p not found (root seg %u off %llx entries %u not recorded)",
@@ -3440,95 +3399,13 @@ RkgPgOpName (ULONG Op)
   return (Op < (ULONG)(sizeof(Names) / sizeof(Names[0]))) ? Names[Op] : "?";
 }
 
-/* 光圈段的 MAP/UNMAP 应答。段 1 是光圈段：上屏时 VidMm 把这一段后面的页交来（MDL 与 MdlOffset），换下时给哑页。
- * 页表建好时驱动把页写成 VOP2 的页表项，换下时改指 VidMm 给的哑页；不看就绪位（显示引擎复位期间就绪为 0 而表还在，
- * 这段时间的 MAP/UNMAP 也要进表）。写表与清 TLB 在 vopmmu.c，本函数只按 DDI 字段填请求并写日志。
- * 分页 DDI 只接受 STATUS_SUCCESS 与 STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER（本路径不写 DMA 缓冲），别的失败码系统按
- * 致命错误处理，所以拒绝也返回 SUCCESS；VidMm 随后认为这一段已经映射（或已经撤下），而表项没有变。这是驱动与 VidMm
- * 记录不一致的错误，第一次写 'E'：对象、字段与取值，之后只计数（n=）。成功前 8 次 'I'，之后 'D'。 */
-static PCSTR
-RkgPgApReasonName (_In_ uint32_t St)
-{
-  switch (St) {
-  case RKG_VOPMMU_AP_SEG:      return "segment id is not 1";
-  case RKG_VOPMMU_AP_RANGE:    return "page count is 0 or offset + pages exceeds the aperture";
-  case RKG_VOPMMU_AP_MDL:      return "MDL missing, or MDL offset + pages exceeds the MDL page count";
-  case RKG_VOPMMU_AP_DUMMY:    return "dummy page is 0 or not page aligned";
-  case RKG_VOPMMU_AP_NOTREADY: return "vop_mmu page table not built";
-  default:                     return "unknown";
-  }
-}
-
-static VOID
-RkgPgBuildAperture (_In_ PGPU_DEVICE Dev, _Inout_ DXGKARG_BUILDPAGINGBUFFER *A, _In_ LONG N, _In_ BOOLEAN IsMap)
-{
-  RKG_VOPMMU_APREQ Req;
-  PMDL             Mdl = NULL;
-  PVOID            Alloc = NULL;
-  uint64_t         Iova = 0;
-  uint32_t         Zapped = 0u;
-  uint32_t         St;
-  uint32_t         Slot;
-  LONG             Nth;
-  static LONG      Seen[RKG_VOPMMU_AP_NOTREADY + 1u];   // 每种原因第一次写全（下标 = 结果码）
-
-  RtlZeroMemory(&Req, sizeof(Req));
-  Req.Map = IsMap ? 1u : 0u;
-  if (IsMap) {
-    Req.SegmentId = A->MapApertureSegment.SegmentId;
-    Req.OffsetInPages = A->MapApertureSegment.OffsetInPages;
-    Req.NumberOfPages = A->MapApertureSegment.NumberOfPages;
-    Mdl = A->MapApertureSegment.pMdl;
-    Alloc = A->MapApertureSegment.hAllocation;
-    Req.HaveMdl = (Mdl != NULL) ? 1u : 0u;
-    Req.MdlOffset = A->MapApertureSegment.MdlOffset;
-    Req.MdlPages = (Mdl != NULL) ? ((uint64_t)MmGetMdlByteCount(Mdl) >> PAGE_SHIFT) : 0ull;
-    Req.CacheCoherent = (uint32_t)A->MapApertureSegment.Flags.CacheCoherent;   // 只进日志：光圈的表项不分缓存属性
-    Req.HaveAllocation = (Alloc != NULL) ? 1u : 0u;
-    St = RkgVopMmuApertureMap(&Req, Mdl, &Iova, &Zapped);
-  } else {
-    Req.SegmentId = A->UnmapApertureSegment.SegmentId;
-    Req.OffsetInPages = A->UnmapApertureSegment.OffsetInPages;
-    Req.NumberOfPages = A->UnmapApertureSegment.NumberOfPages;
-    Alloc = A->UnmapApertureSegment.hAllocation;
-    Req.HaveAllocation = (Alloc != NULL) ? 1u : 0u;
-    Req.DummyPa = (uint64_t)A->UnmapApertureSegment.DummyPage.QuadPart;
-    St = RkgVopMmuApertureUnmap(&Req, &Iova, &Zapped);
-  }
-  if (St != RKG_VOPMMU_AP_OK) {
-    Slot = (St <= RKG_VOPMMU_AP_NOTREADY) ? St : RKG_VOPMMU_AP_NOTREADY;
-    Nth = InterlockedIncrement(&Seen[Slot]);
-    GpuLog((Nth == 1) ? 'E' : 'D',
-           "pg %s_aperture #%ld rejected (%s): seg %u off 0x%llx pages %llu mdl %p mdloff %u mdln %llu alloc %p cc %u "
-           "dummy 0x%llx ready %u table %u; returned STATUS_SUCCESS (the paging DDI has no failure code for this), so "
-           "VidMm counts the range as %s while the vop_mmu entries are unchanged (n=%ld)", IsMap ? "map" : "unmap", N,
-           RkgPgApReasonName(St), Req.SegmentId, (ULONG64)Req.OffsetInPages, (ULONG64)Req.NumberOfPages, Mdl,
-           Req.MdlOffset, (ULONG64)Req.MdlPages, Alloc, Req.CacheCoherent, (ULONG64)Req.DummyPa, RkgVopMmuReady(),
-           (RkgVopMmuTableDirPa() != 0) ? 1u : 0u, IsMap ? "mapped" : "unmapped", Nth);
-    return;
-  }
-  if (IsMap) {
-    GpuLog((N <= 8) ? 'I' : 'D',
-           "pg map_aperture #%ld: seg %u off 0x%llx pages %llu mdl %p mdloff %u alloc %p cc %u -> iova 0x%llx ready %u%s",
-           N, Req.SegmentId, (ULONG64)Req.OffsetInPages, (ULONG64)Req.NumberOfPages, Mdl, Req.MdlOffset, Alloc,
-           Req.CacheCoherent, (ULONG64)Iova, RkgVopMmuReady(),
-           (Zapped != 0u) ? " (both groups TLB cleared)" : " (TLB clear deferred: done when paging opens)");
-  } else {
-    RkgDispUnmapScanCheck(Dev, Iova, Req.NumberOfPages, Alloc, (int32_t)N);
-    GpuLog((N <= 8) ? 'I' : 'D',
-           "pg unmap_aperture #%ld: seg %u off 0x%llx pages %llu alloc %p dummy 0x%llx -> iova 0x%llx ready %u%s", N,
-           Req.SegmentId, (ULONG64)Req.OffsetInPages, (ULONG64)Req.NumberOfPages, Alloc, (ULONG64)Req.DummyPa,
-           (ULONG64)Iova, RkgVopMmuReady(),
-           (Zapped != 0u) ? " (both groups TLB cleared)" : " (TLB clear deferred: done when paging opens)");
-  }
-}
-
 /* d3dkmddi.h（PASSIVE）
  * UPDATE_PAGE_TABLE / COPY_PAGE_TABLE_ENTRIES / FLUSH_TLB 生成记录或当场执行；NOTIFY_RESIDENCY 记驻留簿记（生成时做，
  * 无硬件动作、不进记录）；其余操作（INIT_CONTEXT_RESOURCE、UPDATE_CONTEXT_ALLOCATION、VIRTUAL_FILL、VIRTUAL_TRANSFER……）
  * 记日志 + 计数、按空操作返回 SUCCESS：不返回 NOT_SUPPORTED（其它失败码会被当致命错误），也不静默。
- * MAP/UNMAP_APERTURE_SEGMENT（段 1 光圈段）逐页写 VOP2 的页表并清 TLB、换下改指 VidMm 给的哑页（vopmmu.c 的
- * RkgVopMmuApertureMap / Unmap）。只返回 SUCCESS 或 INSUFFICIENT_DMA_BUFFER。 */
+ * MAP/UNMAP_APERTURE_SEGMENT（段 1 光圈段）经 RKG_PG_HOOKS.Aperture（dispout_core.c 的 RkgDispPagingAperture）逐页写 VOP2
+ * 的页表并清 TLB、换下改指 VidMm 给的哑页（vopmmu.c 的 RkgVopMmuApertureMap / Unmap）。只返回 SUCCESS 或
+ * INSUFFICIENT_DMA_BUFFER。 */
 NTSTATUS APIENTRY RkgDxgkBuildPagingBuffer(IN_CONST_HANDLE hAdapter, IN_PDXGKARG_BUILDPAGINGBUFFER pBuildPagingBuffer)
 {
   PGPU_DEVICE                 Dev = (PGPU_DEVICE)hAdapter;
@@ -3561,16 +3438,18 @@ NTSTATUS APIENTRY RkgDxgkBuildPagingBuffer(IN_CONST_HANDLE hAdapter, IN_PDXGKARG
   case DXGK_OPERATION_NOTIFY_RESIDENCY:
     // 簿记 RKG_ALLOC.Resident = Resident，PhysicalAddress 只进日志（RkgAllocNoteResidency 自己记 'I'/'W' 与
     // Diag.AllocResident*）；无硬件动作（光圈段无 GART）。ExplicitResidencyNotification = 0 时是否还会来，未确认。
-    (VOID)RkgAllocNoteResidency(Dev, A->NotifyResidency.hAllocation, (BOOLEAN)(A->NotifyResidency.Resident != 0),
-                                A->NotifyResidency.PhysicalAddress.SegmentId, A->NotifyResidency.PhysicalAddress.SegmentOffset);
+    (VOID)Dev->PgHooks->AllocResidency(Dev, A->NotifyResidency.hAllocation, (BOOLEAN)(A->NotifyResidency.Resident != 0),
+                                       A->NotifyResidency.PhysicalAddress.SegmentId,
+                                       A->NotifyResidency.PhysicalAddress.SegmentOffset);
     GpuLog('D', "pg notify_residency #%ld: alloc %p resident %u seg %u off %llx%s", N, A->NotifyResidency.hAllocation,
            (ULONG)A->NotifyResidency.Resident, A->NotifyResidency.PhysicalAddress.SegmentId,
            A->NotifyResidency.PhysicalAddress.SegmentOffset, A->pDmaBuffer == NULL ? " (immediate)" : "");
     break;
   case DXGK_OPERATION_MAP_APERTURE_SEGMENT:
   case DXGK_OPERATION_UNMAP_APERTURE_SEGMENT:
-    // 段 1 是光圈段，写 VOP2 的页表或改指哑页；拒绝时也返回 SUCCESS（分页 DDI 只接受两个返回码）
-    RkgPgBuildAperture(Dev, A, N, (A->Operation == DXGK_OPERATION_MAP_APERTURE_SEGMENT) ? TRUE : FALSE);
+    // 段 1 是光圈段，写 VOP2 的页表或改指哑页（经 RKG_PG_HOOKS.Aperture，dispout_core.c 的 RkgDispPagingAperture）；
+    // 拒绝时也返回 SUCCESS（分页 DDI 只接受两个返回码）
+    Dev->PgHooks->Aperture(Dev, A, (int32_t)N, (A->Operation == DXGK_OPERATION_MAP_APERTURE_SEGMENT) ? 1u : 0u);
     break;
   default:
     // 不该来的操作：记日志、按空操作完成（前 4 次 'W' 留证据，之后 'D'）。MAP/UNMAP_APERTURE_SEGMENT2（op[17]）与

@@ -12,9 +12,12 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_tess_chain.h
   - mesa:src/gallium/drivers/panfrost/pan_tess_chain_test.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.h
   - mesa:src/gallium/drivers/panfrost/pan_index_range.h
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
 ---
 # 补丁派发链
 
@@ -27,7 +30,7 @@ paths:
 - 现状：每笔绘制的计划由 `pan_tess_plan.h` 的纯函数给出，驱动入口是 `pan_tess.c` 的 `panfrost_tess_plan_draw`（[设计](design.md)的"每笔绘制的计划"一节）。
 - 现状：顶点与外壳两段已接成入口——`pan_tess.c` 的 `panfrost_tess_chain_vs_hull` 备好五块缓冲与两份参数，`pan_csf.c` 的 `csf_launch_tess_vs_hull` 派发两段（[设计](design.md)的"顶点与外壳两段"一节）。
 - 现状：细分器三段已接成入口——`pan_csf.c` 的 `csf_launch_tess_tessellator` 依次派发细分器计数、前缀和、细分器写域点（[设计](design.md)的"细分器三段"一节）。
-- 现状：绘制已接线——`panfrost_draw_vbo` 把 `MESA_PRIM_PATCHES` 整类分流到 `pan_cmdstream.c` 的 `panfrost_tess_draw_vbo`：带索引或不带索引、直接绘制（含实例化与起始实例）、没有流输出的形态六段走满（rast 段即第 6 段的域着色器绘制，见[设计](design.md)的"rast 段"一节），光栅化被丢弃与域硬件变体为空二进制时整笔不画；有几何着色器时每笔分两遍、第 6 段换成几何链（[细分接几何着色器](../tess-gs-so/README.md)）；绑着流输出目标而几何槽里没有带流输出声明的着色器时整次不画并限次写原因（[设计](design.md)的"绘制接线"一节）。
+- 现状：绘制已接线——`panfrost_draw_vbo` 把 `MESA_PRIM_PATCHES` 整类分流到 `pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo`：带索引或不带索引、直接绘制（含实例化与起始实例）、没有流输出的形态六段走满（rast 段即第 6 段的域着色器绘制，见[设计](design.md)的"rast 段"一节），光栅化被丢弃与域硬件变体为空二进制时整笔不画；有几何着色器时每笔分两遍、第 6 段换成几何链（[细分接几何着色器](../tess-gs-so/README.md)）；绑着流输出目标而几何槽里没有带流输出声明的着色器时整次不画并限次写原因（[设计](design.md)的"绘制接线"一节）。
 - 现状：带索引的补丁绘制由 GPU 取索引——软件顶点参数指应用索引缓冲在起始索引处的 GPU 地址与可用项数，软件顶点着色器按派发线程号取索引、再加基准顶点；CPU 不读索引缓冲，越界的索引读到 0（[设计](design.md)的"带索引的取数"一节）。
 - 依赖：`D11-TESS-TESS`（细分器内核与预编译）。每个补丁切成哪些图元由细分器提供。
 - 依赖：`D11-TESS-PAN`（外壳的计算变体与输出布局）。计划里的输出控制点数与输出步长取自外壳的编译产物。
@@ -48,7 +51,7 @@ paths:
 | 两段的派发（按架构编译） | mesa `pan_csf.c` 的 `csf_launch_tess_vs_hull`，声明在 `pan_csf.h` |
 | 细分器三段的派发（计数 → 前缀和 → 写域点，按架构编译） | mesa `pan_csf.c` 的 `csf_launch_tess_tessellator`，声明在 `pan_csf.h` |
 | 细分器内核的派发包装 | mesa `pan_csf.c` 的 `GENX(panfrost_tess_launch_kernel)` 与 `GENX(panfrost_tess_launch_prefix_sum)`，声明在 `pan_tess.h` |
-| 绘制接线（补丁拓扑分流、形态检查、五段派发的调用） | mesa `pan_cmdstream.c` 的 `panfrost_tess_draw_vbo` 与 `panfrost_tess_single_draw` |
+| 绘制接线（补丁拓扑分流、形态检查、五段派发的调用） | mesa `pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo` 与 `panfrost_tess_single_draw` |
 
 ## 文档
 

@@ -54,7 +54,7 @@
 | TX_ON 进入前的数据与方向位 | 模块静态量，按端口分开 | 单适配器实例 |
 | 一次性准备核对的拒绝计数、已写过日志的原因 | 模块静态量，按端口分开 | 同一原因只写第一次，之后只计数 |
 
-- 本模块在 `RKG_DISP` 里只加 DRM 信息帧的状态 `Drm[Port]`：它要跨调用保留"在发与否、当前帧与序号"，不像 TX_ON 的进入前状态那样一次启动内用完就清。其余状态仍放模块静态量。
+- 本模块在 `RKG_DISP` 里只加 DRM 信息帧的状态 `InfoFrame.Drm[Port]`：它要跨调用保留"在发与否、当前帧与序号"，不像 TX_ON 的进入前状态那样一次启动内用完就清。其余状态仍放模块静态量。
 - 端口 0 的表项照 EDK2 `DwHdmiQpSetIomux` 的端口 0 分支与第一个口的 TX_ON 引脚填，每项的取值见 [platform.md › VO GRF 与 SYS_GRF 的位](platform.md#VO%20GRF%20与%20SYS_GRF%20的位)。
 
 ### 并发与加锁
@@ -128,7 +128,7 @@ VSI 与 HDMI VIC：
 
 - 给 30 字节帧（`RkgDispHdmiQpDrmFrame` 的输出）时依次：清 `DRMI_TX_EN` → 写 `PKT_DRMI_CONTENTS0`～`7`（`0xC60`～`0xC7C`）八个字 → 清 `DRMI_FIELDRATE` → 置 `DRMI_TX_EN` → 读回八个字与使能位，逐字比对。给空指针时只清 `DRMI_TX_EN` 并读回确认这一位是 0。
 - 打包照 dw-hdmi-qp：第一个字是头的版本与长度（类型 `0x87` 由硬件固定，不写），之后从校验和起每 4 字节一个字，最后一字只放 3 个字节、高字节为 0。纯函数 `RkgDispCalcDrmWriteTable` 在 `dispout_calc.c`。
-- 每口记一份状态 `Disp->Drm[Port]`：在发与否、最后写成的 30 字节帧、调用方给的序号与同一帧重写的次数。换帧写一行日志（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果）；同一帧重写只加计数，不再写日志。
+- 每口记一份状态 `Disp->InfoFrame.Drm[Port]`：在发与否、最后写成的 30 字节帧、调用方给的序号与同一帧重写的次数。换帧写一行日志（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果）；同一帧重写只加计数，不再写日志。
 - CMU 守卫照 `RkgDispHdmiQpAviRewrite`：三路时钟没全开时不写，`Skipped` 置 `TRUE` 并返回成功。端口 0 先做与控制器配置相同的一次性准备核对，每笔控制器访问过 hdmi0 白名单；白名单为此放行 `0xC60`～`0xC7C` 八个字。
 - 调用方是时序提交路径与热插拔线程。第一个口的快照项 `PKTSCHED_PKT_EN` 的掩码含 bit17（连同 AVI、VSI、GCP 与音频包的使能位是 `0x0002B10E`），整组写回时按快照值把信息帧一并停发。
 
@@ -137,7 +137,7 @@ VSI 与 HDMI VIC：
 | 项目 | 规则 |
 |---|---|
 | IRQL | PASSIVE。清 avmute 用 `KeStallExecutionProcessor` 等 50 µs |
-| 锁 | 调用方在 PASSIVE 持 `Disp->Lock`。控制器配置从第一笔写到读完 `CMU_STATUS` 持本口的 `Disp->DdcLock[Port]`（`RkgDispDdcLinkHold`），与本口的 DDC 事务串行，并把本口 I2CM 记为要重新初始化；锁序先 `Disp->Lock` 后 DDC 锁 |
+| 锁 | 调用方在 PASSIVE 持 `Disp->Lock`。控制器配置从第一笔写到读完 `CMU_STATUS` 持本口的 `Disp->Ddc.DdcLock[Port]`（`RkgDispDdcLinkHold`），与本口的 DDC 事务串行，并把本口 I2CM 记为要重新初始化；锁序先 `Disp->Lock` 后 DDC 锁 |
 | 分配 | 不分配内存。映射窗用完立即解映射 |
 | 日志 | 每笔写之前 `GpuLog` + `GpuLogPersist` |
 

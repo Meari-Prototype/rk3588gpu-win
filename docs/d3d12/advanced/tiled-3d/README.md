@@ -2,7 +2,7 @@
 id: D12-ADV-TIL3D
 title: 三维平铺资源
 paths:
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_reserved.c
   - mesa:src/panfrost/d3d12/d3d12_tile_rules.h
   - mesa:src/panfrost/d3d12/tests/d3d12_caps_test.c
@@ -27,7 +27,7 @@ state: 不实施
 
 | 文件 | 内容 |
 |---|---|
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | `TiledResourcesTier` 与 2 取小、`SRVOnlyTiledResourceTier3` 写假、三维原因行 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | `TiledResourcesTier` 与 2 取小、`SRVOnlyTiledResourceTier3` 写假、三维原因行 |
 | mesa 的 `src/panfrost/d3d12/d3d12_reserved.c` | 保留资源的维度检查（三维拒绝，原因含三维标准块形状一句） |
 | mesa 的 `src/panfrost/d3d12/d3d12_tile_rules.h` | 三维纹理的块形状拒绝 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_caps_test.c` | 1006 的 `TiledResourcesTier`（含判定替换为 0～3 时回答不超过 2）、三版结构与 `SRVOnlyTiledResourceTier3` 的单测 |

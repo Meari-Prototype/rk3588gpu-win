@@ -635,7 +635,7 @@ Vulkan 轮之后、`T4b-6` 重启设备之前运行一轮 OpenCL。它判的是�
 
 ## 电脑上的单测
 
-回归脚本的离线单测用 `-DryRun` 与开发板原文回放核对下列判定函数，不访问开发板：
+回归脚本的离线单测用 `-DryRun` 与开发板原文回放核对下列判定函数，不访问开发板。用例在 `tools/test/cases/tools/` 下，由 `tools/test/test-tools.ps1` 按次序点源运行，主要是 `02-stage2-plan.ps1` 与 `04-stage2-rounds.ps1`；虚拟显示器采集、`T4b-S2` 的 HDMI 显示设备判据、旧路径代码已删净的静态核对与 V14～V18 在 `05-install-display.ps1`，热更新检查脚本、`T4b-6` 的交回判据与 OpenCL 轮在 `06-gpudiag-disp.ps1`。
 
 | 组 | 覆盖什么 |
 |---|---|
@@ -688,8 +688,8 @@ pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module <文档号>:<切片名
 
 | 对象 | 覆盖什么 | 相关路径 |
 |---|---|---|
-| 判定库（`board-checks.ps1`） | 判定库 `board-checks.ps1` 的函数：来源文件的四种状态、占位符、所需条件、`Extract`、各种判据、汇总与退出码、按改动选模块。仓库里每份 `board-checks.psd1` 都能读入、文档号已登记。用入库的夹具 `tools\ci\test\fixture\` 回放：`kmtprobe scanline` 与 `vkgeom -gs` 的输出取自开发板实测，另有一份取日志工具报错时留下的 81 字节文件。第 2 版：切片的键与缺省值、第 1 版即名为 `all` 的一个切片、写错时的拒绝原因；`Attended` 与 `Screen` 的写法（有画面必写、不出画面不许写、类型与 200 字符的长度上限）；`probe-result`（开发板实测的末行，以及按末行契约构造的各种不符）；开关的 `Value` 超出 32 位时拒绝；按开关分组、对开发板的扰动、切片判定与失败摘录；`-List -Json` 切片目录、第 2 版证据布局的回放、`-Replay -SummaryOut` 写出的 `summary.json`、`Share`、`RebootShare`、`OnlyIfFail`、`Premise` 与 `Carry`、`Seconds`/`Why`、`Latency`/`Each`/`Value` 的 `Source` 门槛出处 | `tools/ci/board-run.ps1`、`tools/ci/lib/board-checks.ps1`、`tools/ci/test/`、任一 `board-checks.psd1` |
-| 执行层（`board-exec.ps1`） | 执行层 `board-exec.ps1` 的纯函数：显示拓扑的整理、步骤脚本的生成。`board-agent.ps1` 里不依赖开发板硬件的动作：`now`、`umdmark` 与 `umdlogs`、`klen`、`kread`、`kread-gz` 与 `kjudge` 的 `-KeepHex` 筛行、`wait-klog` 的增量读、`run-step`（含步骤时限）、`step-kill`、`probe` 的认包与开关值换算。`board-run.ps1 -Run` 经假开发板 `tools\ci\test\fake-board.ps1` 的整条路径：探测、两种会话、上传、内核日志与用户态驱动日志、写开关与还原、组末还原、`AfterMatch`、`Capture`、`WaitFor`、步骤超时结束进程树、整板重启与 `RebootShare`、`Share`、`OnlyIfFail`、`Preflight`、`window` 窗口、收尾事件与设备状态核对、中断（退出码 4）与还原失败 | `tools/ci/board-run.ps1`、`tools/ci/lib/board-exec.ps1`、`tools/board/board-agent.ps1`、`tools/ci/test/` |
+| 判定库（`board-checks.ps1`） | 判定库 `board-checks.ps1` 的函数：来源文件的四种状态、占位符、所需条件、`Extract`、各种判据、汇总与退出码、按改动选模块。仓库里每份 `board-checks.psd1` 都能读入、文档号已登记。用入库的夹具 `tools\ci\test\fixture\` 回放：`kmtprobe scanline` 与 `vkgeom -gs` 的输出取自开发板实测，另有一份取日志工具报错时留下的 81 字节文件。第 2 版：切片的键与缺省值、第 1 版即名为 `all` 的一个切片、写错时的拒绝原因；`Attended` 与 `Screen` 的写法（有画面必写、不出画面不许写、类型与 200 字符的长度上限）；`probe-result`（开发板实测的末行，以及按末行契约构造的各种不符）；开关的 `Value` 超出 32 位时拒绝；按开关分组、对开发板的扰动、切片判定与失败摘录；`-List -Json` 切片目录、第 2 版证据布局的回放、`-Replay -SummaryOut` 写出的 `summary.json`、`Share`、`RebootShare`、`OnlyIfFail`、`Premise` 与 `Carry`、`Seconds`/`Why`、`Latency`/`Each`/`Value` 的 `Source` 门槛出处 | `tools/ci/board-run.ps1`、`tools/ci/lib/board-checks.ps1`、`tools/ci/test/`、`tools/test/test-board-run.ps1`（入口与 `tools/test/cases/board-run/` 下 `01-judge-runner.ps1`～`05-premise-fast.ps1` 五份用例文件）、任一 `board-checks.psd1` |
+| 执行层（`board-exec.ps1`） | 执行层 `board-exec.ps1` 的纯函数：显示拓扑的整理、步骤脚本的生成。`board-agent.ps1` 里不依赖开发板硬件的动作：`now`、`umdmark` 与 `umdlogs`、`klen`、`kread`、`kread-gz` 与 `kjudge` 的 `-KeepHex` 筛行、`wait-klog` 的增量读、`run-step`（含步骤时限）、`step-kill`、`probe` 的认包与开关值换算。`board-run.ps1 -Run` 经假开发板 `tools\ci\test\fake-board.ps1` 的整条路径：探测、两种会话、上传、内核日志与用户态驱动日志、写开关与还原、组末还原、`AfterMatch`、`Capture`、`WaitFor`、步骤超时结束进程树、整板重启与 `RebootShare`、`Share`、`OnlyIfFail`、`Preflight`、`window` 窗口、收尾事件与设备状态核对、中断（退出码 4）与还原失败 | `tools/ci/board-run.ps1`、`tools/ci/lib/board-exec.ps1`、`tools/board/board-agent.ps1`、`tools/ci/test/`、`tools/test/test-board-exec.ps1`（入口与 `tools/test/cases/board-exec/` 下 `p01-06.ps1`、`p07-10.ps1`、`p11-14.ps1`、`p15-16.ps1`、`p17-18.ps1`、`p19-20.ps1` 六份用例文件） |
 
 ## 上板判据
 

@@ -1,6 +1,6 @@
 # 两核调度的设计
 
-本文件写第二个解码核（vdec1）或第二个编码核（编码核 1）作同一节点的第二个引擎时，提交怎样选择引擎、完成怎样按提交次序上报、故障与复位怎样按引擎处理，以及节点计数各项的口径。分派、按序上报与两核复位计划的判定是纯函数，位于 `driver/video_mcore_calc.h` 与 `driver/video_calc.h`；主机单测在 `test/core/test_vid_sched.c` 的 `VID-ENG-MCORE` 一节（`TestVidMcore`）。
+本文件写第二个解码核（vdec1）或第二个编码核（编码核 1）作同一节点的第二个引擎时，提交怎样选择引擎、完成怎样按提交次序上报、故障与复位怎样按引擎处理，以及节点计数各项的口径。分派、按序上报与两核复位计划的判定是纯函数，位于 `driver/video_mcore_calc.h`、`driver/video_node_calc.h` 与 `driver/video_rst_calc.h`；主机单测在 `test/core/test_vid_sched.c` 的 `VID-ENG-MCORE` 一节（`TestVidMcore`）。
 
 ## 概述
 
@@ -13,20 +13,20 @@
 
 ## 引擎集合：主引擎表、节点表与上限
 
-主引擎的归属是静态的硬件事实，不随开关变化：主引擎表 `RkgVidMcoreMaster`（`driver/video_calc.h`，下标是引擎号，取法 `RkgVidMcoreMasterOf`）给出每个引擎的主引擎——vdec1 的主引擎是 vdec0，编码核 1 的主引擎是编码核 0，RGA3 核 1 的主引擎是核 0，其余引擎是它们自己。第二引擎的引擎号取加描述时的 `RKG_VID_ENGINE_COUNT`，预留常量顺延到新的计数之后，保持描述表连续。
+主引擎的归属是静态的硬件事实，不随开关变化：主引擎表 `RkgVidMcoreMaster`（`driver/video_rst_calc.h`，下标是引擎号，取法 `RkgVidMcoreMasterOf`）给出每个引擎的主引擎——vdec1 的主引擎是 vdec0，编码核 1 的主引擎是编码核 0，RGA3 核 1 的主引擎是核 0，其余引擎是它们自己。第二引擎的引擎号取加描述时的 `RKG_VID_ENGINE_COUNT`（`driver/vid_ids.h`），预留常量顺延到新的计数之后，保持描述表连续。
 
 节点的引擎集合在节点表建立时一起算、存在节点表里，随节点表的生命周期清零（启动设备建、停止设备清零，其间只读）：
 
-- `RkgVidNodeLayoutEng`（`driver/video_calc.h`）按引擎号次序扫描"已上电"数组：主引擎依次编节点序；在运行的第二引擎不占节点序，把它的引擎号位置成主引擎那一项的 `RKG_VID_NODE.Set` 位。主引擎没有运行（或它的建表条件不成立，如 AV1 只在 vdec0 之后计）时，第二引擎不属于任何节点、不收作业——vdec1 在 `VideoEnable` 为 0 的公共段独立路径里上电，但不报节点；`VideoRgaCores` 只选核 1 时 RGA3 核 1 仍然上电，但核 0 不在运行就没有 `RGA3` 节点，核 1 同样不收作业。
+- `RkgVidNodeLayoutEng`（`driver/video_node_calc.h`）按引擎号次序扫描"已上电"数组：主引擎依次编节点序；在运行的第二引擎不占节点序，把它的引擎号位置成主引擎那一项的 `RKG_VID_NODE.Set` 位。主引擎没有运行（或它的建表条件不成立，如 AV1 只在 vdec0 之后计）时，第二引擎不属于任何节点、不收作业——vdec1 在 `VideoEnable` 为 0 的公共段独立路径里上电，但不报节点；`VideoRgaCores` 只选核 1 时 RGA3 核 1 仍然上电，但核 0 不在运行就没有 `RGA3` 节点，核 1 同样不收作业。
 - 取法是新函数 `RkgVidNodeEngines`：节点序 → 位掩码（bit = 引擎号）；节点 0、越界的节点序与空项回 0。单引擎节点的集合只有主引擎一位；两引擎节点有两位。调用点把集合排成节点内引擎序（主引擎在前）再交给分派函数。
 - 第二引擎的节点序与单元号反查（`RkgVidJobNodeOfEngine`、`RkgVidJobUnitOfEngine`）先换成主引擎再查节点表：vdec1 回 vdec0 的节点 1 与该节点的单元号 `VDPU381`（两个核是同一 IP，子单元号与写表校验通用），RGA3 核 1 回核 0 的节点序与单元 7。
 - 上限跟随主引擎数（`RKG_VID_ENGINE_MASTER_COUNT`），不再跟随引擎数：节点序上限 `RKG_VID_NODE_MAX`、有中断上报器的节点数 `RKG_REPORT_NODES`（`driver/rk3588gpu.h`）与可抢占的视频节点上限 `RKG_PREEMPT_VIDEO_NODE_MAX`（`driver/wddmif.h`）都是主引擎数的函数，`driver/ddi.c` 的编译期断言把它们绑在一起。加第二引擎的描述不加这些上限，"加一个引擎要改的常量"按主引擎与第二引擎分列（见[节点与上下文的设计](../nodes/design.md)）。
 
-vdec1 的接入现状：引擎号 `RKG_VID_ENGINE_VDEC1`，引擎描述与作业队列（`GPU_VIDEO.Eng[3]`）已就位（`driver/vdec.c` 的 `vidEngDesc`：子单元号与作业描述用 vdec0 的 `VDPU381` 与 `RkgVidJobVdec0`，窗口、组表、电源单元 `RKG_VID_UNIT_VDEC1` 与复位入口是它自己的）。提交经分派可以进 vdec1；它的中断在 `RkgVidJobDpc` 里取走并交给引擎 3 的判定（`RkgVidJobDpc` 是它待处理位唯一的取走者，判定之后按 vdec0 的同一张解码表逐位计数）。`VideoDec1` 为 0 时 vdec1 不在运行、不在任何引擎集合里，分派恒选 vdec0，上报表不经手：节点数、节点序与每个引擎的笔序与单引擎逐笔相同。
+vdec1 的接入现状：引擎号 `RKG_VID_ENGINE_VDEC1`，引擎描述与作业队列（`GPU_VIDEO.Eng[3]`）已就位（`driver/video_vdec1_hw.c` 的 `RkgVidEngDescVdec1`，`driver/vdec.c` 的指针表 `vidEngDesc` 第 3 项：子单元号与作业描述用 vdec0 的 `VDPU381` 与 `RkgVidJobVdec0`，窗口、组表、电源单元 `RKG_VID_UNIT_VDEC1` 与复位入口是它自己的）。提交经分派可以进 vdec1；它的中断在 `RkgVidJobDpc` 里取走并交给引擎 3 的判定（`RkgVidJobDpc` 是它待处理位唯一的取走者，判定之后按 vdec0 的同一张解码表逐位计数）。`VideoDec1` 为 0 时 vdec1 不在运行、不在任何引擎集合里，分派恒选 vdec0，上报表不经手：节点数、节点序与每个引擎的笔序与单引擎逐笔相同。
 
-编码核 1 的接入现状：引擎号 `RKG_VID_ENGINE_VENC1`，引擎描述与作业队列（`GPU_VIDEO.Eng[4]`）已就位（`driver/vdec.c` 的 `vidEngDesc`：子单元号与作业描述用编码核 0 的 `VEPU580` 与 `RkgVidJobVenc`，窗口 `Venc1`、两组 `Venc1Mmu`、电源单元 `RKG_VID_UNIT_VENC1` 与复位入口 `RkgVidVenc1Reset` 是它自己的）。提交经分派可以进编码核 1；它的三路中断在 `video_venc_hw.c` 的 `RkgVidVenc1Dpc` 取走待处理位之后交给引擎 4 的判定（`RkgVidVenc1JobDpc`），判定、页错误、超时与复位路径与编码核 0 共用一份。作业的结果按执行它的核读：`vidEngVencResultPut` 按作业的节点内引擎序（`RkgVidVencCoreOfOrd`）选编码核 0 或编码核 1 的结果读回入口（`RkgVidVencResultSnap` 读 `Venc0`、`RkgVidVenc1ResultSnap` 读 `Venc1`），结果环仍按用户序号取。`0x304` 的双核握手寄存器在用户写表之外（内核自管），启动的固定段每帧写 0，两个核都不配对。`VideoEnc1` 为 0 时编码核 1 不在运行、不在编码节点的引擎集合里，分派恒选编码核 0，上报表不经手：节点数、节点序与每个引擎的笔序与单引擎逐笔相同。
+编码核 1 的接入现状：引擎号 `RKG_VID_ENGINE_VENC1`，引擎描述与作业队列（`GPU_VIDEO.Eng[4]`）已就位（`driver/video_venc_hw.c` 的 `RkgVidEngDescVenc1`，`driver/vdec.c` 的指针表 `vidEngDesc` 第 4 项：子单元号与作业描述用编码核 0 的 `VEPU580` 与 `RkgVidJobVenc`，窗口 `Venc1`、两组 `Venc1Mmu`、电源单元 `RKG_VID_UNIT_VENC1` 与复位入口 `RkgVidVenc1Reset` 是它自己的）。提交经分派可以进编码核 1；它的三路中断在 `video_venc_hw.c` 的 `RkgVidVenc1Dpc` 取走待处理位之后交给引擎 4 的判定（`RkgVidVenc1JobDpc`），判定、页错误、超时与复位路径与编码核 0 共用一份。作业的结果按执行它的核读：`vidEngVencResultPut`（`driver/video_venc_hw.c`）按作业的节点内引擎序（`RkgVidVencCoreOfOrd`）选编码核 0 或编码核 1 的结果读回入口（`RkgVidVencResultSnap` 读 `Venc0`、`RkgVidVenc1ResultSnap` 读 `Venc1`），结果环仍按用户序号取。`0x304` 的双核握手寄存器在用户写表之外（内核自管），启动的固定段每帧写 0，两个核都不配对。`VideoEnc1` 为 0 时编码核 1 不在运行、不在编码节点的引擎集合里，分派恒选编码核 0，上报表不经手：节点数、节点序与每个引擎的笔序与单引擎逐笔相同。
 
-RGA3 两核的接入现状：`RGA3` 是第三个两引擎节点，核 0 的引擎号 `RKG_VID_ENGINE_RGA3_0`（`GPU_VIDEO.Eng[11]`）产生节点，核 1 的引擎号 `RKG_VID_ENGINE_RGA3_1`（`Eng[12]`）是第二引擎。引擎描述与作业队列已就位（`driver/vdec.c` 的 `vidEngDesc`：子单元号 7，作业描述两核共用 `video_rga3_calc.h` 的 `RkgVidJobRga3`（从模式，写表的偏移就是窗口偏移），窗口 `Rga30`/`Rga31`、每核一组 IOMMU、电源单元 `RKG_VID_UNIT_RGA3_0`/`_1` 与复位入口 `RkgVidRga3Reset`（按核号入参）各是本核自己的）。提交经分派可以进核 1；两核的待处理位由 `RkgVidJobDpc` 末尾的 `vidRga3JobDpc` 按核取走、交给本核引擎的判定（它是这两个字段唯一的取走者），页错误按 `PfMasked` 为真、`PfWaitEnd` 为假立即排本核的复位，不等作业结束。写表不带用户序号（`ResultPut` 为空），两个引擎节点共有的结果环读回在 RGA3 上没有。两核共用开关 `VideoRga`，核掩码 `VideoRgaCores` 由链读：`VideoRga` 为 0 或核 0 没有起来时节点不存在，分派不经理两核。
+RGA3 两核的接入现状：`RGA3` 是第三个两引擎节点，核 0 的引擎号 `RKG_VID_ENGINE_RGA3_0`（`GPU_VIDEO.Eng[11]`）产生节点，核 1 的引擎号 `RKG_VID_ENGINE_RGA3_1`（`Eng[12]`）是第二引擎。引擎描述与作业队列已就位（`driver/video_rga3_hw.c` 的 `RkgVidEngDescRga3_0`、`RkgVidEngDescRga3_1`，`driver/vdec.c` 的指针表 `vidEngDesc` 第 11、12 项：子单元号 7，作业描述两核共用 `video_rga3_calc.h` 的 `RkgVidJobRga3`（从模式，写表的偏移就是窗口偏移），窗口 `Rga30`/`Rga31`、每核一组 IOMMU、电源单元 `RKG_VID_UNIT_RGA3_0`/`_1` 与复位入口 `RkgVidRga3Reset`（按核号入参）各是本核自己的）。提交经分派可以进核 1；两核的待处理位由 `RkgVidJobDpc` 末尾的 `vidRga3JobDpc` 按核取走、交给本核引擎的判定（它是这两个字段唯一的取走者），页错误按 `PfMasked` 为真、`PfWaitEnd` 为假立即排本核的复位，不等作业结束。写表不带用户序号（`ResultPut` 为空），两个引擎节点共有的结果环读回在 RGA3 上没有。两核共用开关 `VideoRga`，核掩码 `VideoRgaCores` 由链读：`VideoRga` 为 0 或核 0 没有起来时节点不存在，分派不经理两核。
 
 ## VID-ENG-MCORE-PICK：提交时选择引擎
 
@@ -40,7 +40,7 @@ RGA3 两核的接入现状：`RGA3` 是第三个两引擎节点，核 0 的引�
 
 理由：运行时电源按节点切换，节点在 F1 或上电链进行中时两个引擎都不在运行。只看"在运行"时，这期间到达的每个上下文都落到主引擎，之后按在途数绑定在那里，第二引擎整轮收不到作业（`VideoRtpm` 为 2 时开发板实测：6 轮里 4 轮 `vdec1 +0`，都是节点从 F1 上电的那一轮）。厂商内核同样不按电源状态选核：空闲位在核登记时置起 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_common.c:1141-1144]`，选核只看空闲位与任务数，运行任务之前把同一队列的全部核一起上电 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvdec2_link.c:2101-2136,2201-2220]`。与厂商不同之处：厂商在任务运行时选核（核空闲时才派），本驱动在提交时选引擎（作业进引擎的队列），因此选引擎时把"节点回到 F0 时会上电的引擎"计入可用。
 
-内核的接入点在 `RkgVidSubmit`：写表副本分配之后调用 `vidMcSubmit`（`driver/vdec.c`），它在节点的上报表锁内取输入（两个引擎的队列深度与可用性、上下文的绑定，绑定表满时按上报表链表回退）、调用本函数、登记上下文的在途数并把作业登记进上报表，返回选中的引擎号；选引擎与登记在同一把锁里，两个线程同时提交同一上下文不可能各选一个引擎。之后的校验、入队与启动对单引擎与两引擎节点是同一段代码。
+内核的接入点在 `RkgVidSubmit`：写表副本分配之后调用 `vidMcSubmit`（`driver/vid_mcore.c`），它在节点的上报表锁内取输入（两个引擎的队列深度与可用性、上下文的绑定，绑定表满时按上报表链表回退）、调用本函数、登记上下文的在途数并把作业登记进上报表，返回选中的引擎号；选引擎与登记在同一把锁里，两个线程同时提交同一上下文不可能各选一个引擎。之后的校验、入队与启动对单引擎与两引擎节点是同一段代码。
 
 分派的诊断行（`vidMcSubmit` 的 `vidMcDispatchLog`）：两引擎节点上前 `RKG_VID_MC_LOG_FIRST`（8）次提交每次写一行 `vdec: node <节点序> dispatch <第几次>: master engine <号> depth <n> usable <0|1> (running/off/hold/broken/reset 五项), second engine <号> 同五项, context in flight <n> -> node engine <0|1> (<原因档>)`，之后只由节点结构里的 `DbgShown` 计数（启动设备时与节点计数一起清零）。原因档是纯函数 `RkgVidMcPickWhy`（`driver/video_mcore_calc.h`）：`second engine picked`、`context in flight, bound to the master`、`second engine not usable`、`both idle, depth equal (master by rule)`、`second engine queue deeper (master by rule)`、`no usable engine`。存在的理由：上板切片只能读到四个计数（`Rg0Start`、`Rg1Start`、`Rg1Node`、`RgMcPairStart`），"第二引擎没启动"在只有计数时分不清是驱动没把它放进可用集合（原因档 `second engine not usable`）还是两笔作业之间主引擎已经空闲、没有可分的排队作业（`both idle, depth equal`）；`docs/video/platform/runtime-power/board-checks.psd1` 的 `rga3-idle` 按 `info.dispatch` 收这一行，主机单测 `VID-ENG-MCORE` 的 "pick why" 与 "board rga3 dual" 两组用例按同一档核对。
 
@@ -56,7 +56,7 @@ RGA3 两核的接入现状：`RGA3` 是第三个两引擎节点，核 0 的引�
 - 暂存：完成判定落在不是表头的项上时，它的结果暂存到表头的作业上报为止。计入暂存计数（`order_held`）。
 - 故障作业的上报推迟：按页错误的现行做法，故障作业不立即上报完成或故障，留在表里等复位，成为表头之后按故障上报。原因：它之前提交的作业可能正在另一引擎上执行、还没有结果；先上报故障栅栏号会使系统认为更小的栅栏号也已结束。
 
-内核里的存储与取锁（`driver/vdec.c` 与 `driver/video.h`）：
+内核里的存储与取锁（`driver/vid_mcore.c` 与 `driver/video.h`）：
 
 - 节点一份上报表 `GPU_VIDEO.McNode[节点序]`（`RKG_VID_MC_NODE`）：按提交次序的作业链表、一把自旋锁、上下文的绑定表、按节点记的抢占请求与节点计数。启动设备与停止设备之间的行为由节点表决定：集合一位的节点不经手（链表空着），集合两位的节点从第一个提交起用链表。
 - 作业对象带一个链表链接（`RKG_VID_JOB.OrderLink`）：登记挂在链表尾（链表因此是提交次序），从引擎队列移出之后（引擎可以启动下一个作业）仍挂在链表上，直到被按序上报才释放；被清队列清掉又不补报的作业（进程销毁里不在队首连续段的）在释放前摘出链表。链表没有容量上限。

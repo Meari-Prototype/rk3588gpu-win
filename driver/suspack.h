@@ -29,7 +29,8 @@
 //    主机单测（test/hosttest_sched.c）用同一组函数按"发出 → 下一轮确认 → 离槽"的顺序走各发起方：
 //    RkgSuspRequestPlan（置位、写不写 SUSPEND、中途抢占的等待计数加不加）、RkgSuspPollAct（这一轮对这个槽做什么）、
 //    RkgSuspLimitUs（这一笔的确认上限）、RkgSuspStepActs（engreset.h 的 RkgErSuspendPlan 判定之后做哪几步），
-//    以及 RkgSuspClearWaitDelta（清记录时中途抢占的等待计数减不减）。
+//    以及 RkgSuspClearWaitDelta（清记录时中途抢占的等待计数减不减）。挂起在途期间出现的 CS 故障怎么并进判定见
+//    "挂起在途期间的 CS 故障"一节（RkgSuspFaultNote、RkgSuspResidualPlan、RkgSuspProbePassed）。
 //  - 中途抢占的等待计数（render.h 的 RKG_ENGINE.PreemptSuspWaits）只在两处改：记录上第一次出现 RKG_SUSP_PREEMPT 位时
 //    加一，清记录（解绑）时有这个位就减一。每条离槽的出口都经过解绑，加减因此成对；TERMINATE 也不确认、组留在槽上时
 //    记录与计数都保留，到复位解绑时才减。
@@ -145,7 +146,8 @@ RkgSuspOffSlotBackUs (uint64_t Now, uint64_t UnboundSince)
 // RkgJobTimeoutExpiryPlan）：上限之内确认 = 能抢占，各队列按整份超时重算截止时间、组随后回槽接着跑；到上限仍不确认，走
 // 现有的升级终止与杀组（RkgSuspStepActs 的 ESCALATE）。上限取系统的抢占窗口：软件调度下系统发抢占之后约 1 s、节点
 // TdrDelay（缺省 2 s）没有进展才判超时，驱动对中途抢占的同一窗口取 1.7 s（render.h 的 RKG_PREEMPT_PROGRESS_LIMIT_US）；
-// 开发板上深递归光追的挂起确认最长 802 ms，死循环的计算着色器挂起不确认（KMD-RCV-DET:hang-removed-hws）。
+// 开发板上深递归光追的挂起确认最长 802 ms，死循环的计算着色器挂起不确认（KMD-RCV-DET:hang-removed-hws）；死循环的着色器
+// 也见过固件先对各 CS 报 CS_FAULT 0x69（逐出超时）再确认的，那样的确认不算通过（"挂起在途期间的 CS 故障"一节）。
 #define RKG_SUSP_PROBE_LIMIT_US  1700000u
 
 // 一笔挂起请求的确认上限（µs）：固件确认上限；带中途抢占位时取它与系统抢占窗口内的回报期限 PreemptLimitUs 的小者；
@@ -189,6 +191,48 @@ RkgSuspStepActs (uint32_t Plan, uint32_t State)
   default:
     return 0u;
   }
+}
+
+// ---- 挂起在途期间的 CS 故障 ----
+// 开发板实测（DSP-MPO-FLIP:tdr-close，HwSch 1，d3d12probe -hang）：作业超时到期、组 4107 的 CS 5 在执行，驱动发 SUSPEND 作
+// 抢占探测（RKG_SUSP_PROBE）；固件对这个组全部 6 个 CS 报 CS_FAULT exception 0x69（CSF_RES_EVICTION_TIMEOUT：挂起时逐出
+// 在执行的工作超时，ref/linux/panthor/panthor_device.h:452），80651 µs 后 CSG 停到 SUSPEND。这 6 个 CS_FAULT 在挂起判定之前
+// 已被事件轮应答（group.c 的 RkgCsProcessIrqLocked），判定只看未应答的事件位（group.c 的 RkgCsgScanCsFaultLocked），于是判
+// "确认、没有故障"，探测通过：死循环的着色器被当成没挂，组回槽接着跑，应用拿不到设备移除，系统也不复位。
+// 规则：
+//  - 挂起在途（RkgSuspInFlight）时出现的 CS_FAULT 记进这一笔请求的故障位图（RkgSuspFaultNote；写 SUSPEND 时与请求结束时
+//    清零），判定时并进 RKG_ER_SUSPEND_INPUT.FaultCs，由 RkgErSuspendPlan 的规则 1 判 FATAL：组按 RKG_KILL_SUSPEND_FAULT
+//    收掉，硬件调度下报 GPU_ENGINE_TIMEOUT（系统随后 ResetHwEngine、作废硬件上下文，应用收到设备移除），软件调度下报
+//    DMA_PAGE_FAULTED。所有发起方都并：挂起期间出故障的组本来就该按规则 1 收，不只是探测。
+//  - 判 OK 之后收残留事件（panthor :2339-2342）时才写出的 CS_FAULT（固件在判定与收取之间翻的位）同样记进位图，按
+//    RkgSuspResidualPlan 改判 FATAL。
+//  - 抢占探测只在最终判定为 OK 时算通过（RkgSuspProbePassed）。
+
+// 挂起记录（RecOrigin、RecSentAt）在途时，把 CS Cs 上的 CS_FAULT 记进位图 FaultCs；不在途（没有请求，或只置了位、还没发出）
+// 时不记。返回新的位图。
+static __inline uint32_t
+RkgSuspFaultNote (uint32_t RecOrigin, uint64_t RecSentAt, uint32_t FaultCs, uint32_t Cs)
+{
+  if (RkgSuspInFlight(RecOrigin, RecSentAt) == 0u || Cs >= 32u) {
+    return FaultCs;
+  }
+  return FaultCs | (1u << Cs);
+}
+
+// 判定 Plan 之后收了残留事件，这一笔请求的故障位图是 FaultCs：判 OK 而位图不为 0（只能是收残留事件时刚记下的：判定时
+// 位图已并进输入）就改判 FATAL，其余照旧。
+static __inline uint32_t
+RkgSuspResidualPlan (uint32_t Plan, uint32_t FaultCs)
+{
+  return (Plan == RKG_ER_SUSPEND_OK && FaultCs != 0u) ? RKG_ER_SUSPEND_FATAL : Plan;
+}
+
+// 作业超时的抢占探测算不算通过（各队列重给一份超时、组回槽接着跑）：请求带探测位，且最终判定为 OK（挂起已确认，挂起
+// 在途期间与收残留事件时都没有 CS 故障）。1 = 通过。
+static __inline uint32_t
+RkgSuspProbePassed (uint32_t Plan, uint32_t RecOrigin)
+{
+  return (Plan == RKG_ER_SUSPEND_OK && (RecOrigin & RKG_SUSP_PROBE) != 0u) ? 1u : 0u;
 }
 
 // ---- tiler OOM 回复前后的挂起暂缓 --------------------------------------------------------------------------------------
@@ -443,7 +487,7 @@ RkgOomDropPickSlot (uint32_t Free, int32_t Own, uint32_t Reserved)
 #define RKG_SUSP_STUCK_MMU_PF_MASK   0x0000FFFFu   // MMU_INT_RAWSTAT 的页错误位（mcupt.h 的 MCUPT_MMU_IRQ_FAULT_MASK）
 #define RKG_SUSP_STUCK_GPU_EXC_MASK  0x000000FFu   // GPU_FAULTSTATUS 的异常类型（mcupt.h 的 MCUPT_GPU_FAULT_EXC_MASK）
 #define RKG_SUSP_STUCK_PMU_GPU_BIT   0x00000001u   // PMU 总线空闲应答的 GPU 位（regs.h 的 PMU_GPU_BIT）
-#define RKG_SUSP_STUCK_VOP_FAULT_ST  0x00000002u   // 显示 IOMMU STATUS 的页错误位（video_calc.h 的 RKG_VID_MMU_ST_FAULT）
+#define RKG_SUSP_STUCK_VOP_FAULT_ST  0x00000002u   // 显示 IOMMU STATUS 的页错误位（rk_iommu_v2.h 的 RKG_VID_MMU_ST_FAULT）
 
 typedef struct _RKG_SUSP_STUCK_IN {
   uint32_t MmuRawStat;      // MMU_INT_RAWSTAT

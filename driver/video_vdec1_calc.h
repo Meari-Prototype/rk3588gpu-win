@@ -258,7 +258,7 @@ RkgVidVdec1CanAccess (const RKG_VID_VDEC1_SNAP *Snap, RKG_VID_CHK *Fail)
 
 // ---- 上电与下电的步骤表 ----------------------------------------------------------------------------------------------
 // 表按 docs\video\platform\power-clock\design.md 的 vdec1 两张表逐值生成，是纯代码，执行器 RkgVidSeqRun 原样复用
-//   （video_calc.h）。结构照 video_calc.h 拆出的 vdec0 段表（RkgVidVdec0SegUp、RkgVidVdec0SegDown）：公共段的表
+//   （video_seq_calc.h）。结构照 video_calc.h 拆出的 vdec0 段表（RkgVidVdec0SegUp、RkgVidVdec0SegDown）：公共段的表
 //   （RkgVidVdpuSeqUp、RkgVidVdpuSeqDown）已把 PD_VDPU、两个 VDPU 根时钟与 GATE_CON(44)、(45) 备好，本表换
 //   PD_RKVDEC1 的位、GATE_CON(41) 与 CLKSEL_CON(93)、(94)，不写公共段的寄存器。每笔写都是整字直写，不读改写，
 //   不写表外的位。调用前提："能否为 vdec1 上电"判定已通过，且公共段已上电（PD_VDPU 上电、两个根时钟已打开）。

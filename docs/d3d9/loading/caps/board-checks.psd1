@@ -15,9 +15,9 @@
   # 改动到模块的对应：驱动源码在 mesa 树，同目录 README.md 的“代码位置”写的是 mesa 树里的文件。
   Paths   = @(
     'mesa/tests/d3d9probe/'
-    'src/gallium/frontends/d3d10umd/D3D9Adapter.cpp'
-    'src/gallium/frontends/d3d10umd/D3D9Caps.h'
-    'src/gallium/frontends/d3d10umd/ArchCaps.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h'
+    'src/gallium/frontends/d3d10umd/common/ArchCaps.h'
   )
   Slices  = @(
     @{

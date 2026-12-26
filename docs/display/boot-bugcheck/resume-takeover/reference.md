@@ -59,7 +59,7 @@ Escape `0x814` 的模拟入口（`RkgDispResumeSim`）用同一前缀，入口�
 
 | 计数器 | 含义 |
 |---|---|
-| `Disp->PowerFails[0]`、`Disp->PowerFails[1]` | 端口恢复失败的累计次数。本模块的恢复失败会加一 |
-| `Disp->PowerRequests[0]`、`Disp->PowerRequests[1]` | 子设备电源请求次数。本模块不改 |
-| `Disp->CursorSkipped` | 第一个口关着时跳过的光标写入次数。恢复后由光标补写行报告 |
+| `Disp->Mon.PowerFails[0]`、`Disp->Mon.PowerFails[1]` | 端口恢复失败的累计次数。本模块的恢复失败会加一 |
+| `Disp->Mon.PowerRequests[0]`、`Disp->Mon.PowerRequests[1]` | 子设备电源请求次数。本模块不改 |
+| `Disp->Mon.CursorSkipped` | 第一个口关着时跳过的光标写入次数。恢复后由光标补写行报告 |
 | `RkgDispResumeSimRefusals[]` | 模拟入口按六种拒绝原因分别计数；每种原因只在第一次写日志，之后只加这个数，不进 0xE01 |

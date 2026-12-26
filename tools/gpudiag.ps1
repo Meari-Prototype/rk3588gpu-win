@@ -3022,7 +3022,7 @@ function Invoke-CmdEscCtx {
   $script:Data = $c
 }
 
-# 0xE03 出参末尾追加的桌面窗口状态（驱动侧结构见 dispout.h 末尾的 RKG_DISP_DESK_STATE，96 字节）。
+# 0xE03 出参末尾追加的桌面窗口状态（驱动侧结构见 dispout_diagout.h 的 RKG_DISP_DESK_STATE，96 字节）。
 # 位置在 MPO 那一块（200 + 240）之后；驱动只在调用方的缓冲容得下整块时才写这一块，所以出参短于 504 字节时整段
 # 不打（旧驱动）。每个数字都是结构里的字节偏移，与头文件逐字段相同：
 #   [0] Size、[4] Version、[8] DeskCluster、[12] Port0Win、[16] Port1Win、[20] FwdTries、[24] FwdOk、
@@ -3057,7 +3057,7 @@ function Get-DispDeskText([byte[]]$o) {
   return $lines
 }
 
-# 0xE03 出参末尾追加的两个多平面 DDI 的计数（驱动侧结构见 dispout.h 末尾的 RKG_DISP_MPO_DDI_STATE，
+# 0xE03 出参末尾追加的两个多平面 DDI 的计数（驱动侧结构见 dispout_diagout.h 的 RKG_DISP_MPO_DDI_STATE，
 # 104 字节）。位置在桌面窗口那一块（200 + 240 + 96）之后；驱动只在缓冲容得下整块时才写，出参短于 640 字节时
 # 整段不打（旧驱动）。每个数字都是结构里的字节偏移，与头文件逐字段相同：
 #   [0] Size、[4] Version、[8] 每源核对调用、[16] 每源放行、[24] 每源拒绝、[32] 平面数 0 的调用、[36] 没有合法源的调用、
@@ -3086,7 +3086,7 @@ function Get-DispMpoDdiText([byte[]]$o) {
   return $lines
 }
 
-# 同一块第 2 版末尾的每源最近一次完成上报（驱动侧结构见 dispout.h 末尾的 RKG_DISP_MPO_VSYNC_REC，每源
+# 同一块第 2 版末尾的每源最近一次完成上报（驱动侧结构见 dispout_diagout.h 的 RKG_DISP_MPO_VSYNC_REC，每源
 # 120 字节；整块从 104 字节变成 352 字节）。块首的 Size 小于 352（第 1 版驱动）或出参短于 888 字节时整段不打。
 # 偏移从这一块的首字节算：[104] Now（驱动填这一块的时刻）、[112 + 120 × 源] 每源一份：[0] RepId[3] 最近一张通知里
 # 层 0～2 的编号（0 = 不在通知里）、[24] DoneId[3] 各层报出过的最近一个非 0 编号、[48] AccId[3] 各层第 3 版翻页收下的
@@ -3131,7 +3131,7 @@ function Get-DispMpoVsyncText([byte[]]$o) {
   return $lines
 }
 
-# 0xE03 出参末尾追加的线路状态（驱动侧结构见 dispout.h 末尾的 RKG_DISP_WIRE_STATE，64 字节）。
+# 0xE03 出参末尾追加的线路状态（驱动侧结构见 dispout_state.h 的 RKG_DISP_WIRE_STATE，64 字节）。
 # 位置在 mpo DDI 那一块（200 + 240 + 96 + 352 = 888 字节）之后；驱动只在缓冲容得下整块时才写，出参短于 952 字节
 # 时整段不打（没有这一块的旧驱动）。每个数字都是结构里的字节偏移，与头文件逐字段相同：
 #   [0] Size、[4] Version、[8] SetTimings、[12] FirstPortModeset、[16 + 24*p + 0] Valid、+4 Encoding、+8 Bits、
@@ -3183,7 +3183,7 @@ function Get-DispWireText([byte[]]$o) {
   return $lines
 }
 
-# 0xE03 出参末尾的 Present 计数（驱动侧结构见 dispout.h 末尾的 RKG_DISP_PRESENT_STATE，48 字节，出参偏移 952）：
+# 0xE03 出参末尾的 Present 计数（驱动侧结构见 dispout_diagout.h 的 RKG_DISP_PRESENT_STATE，48 字节，出参偏移 952）：
 #   [0] Size、[4] Version、[8] Calls（u64）、[16] Reject（u64）、[24..39] Kinds[4]（flip/blt/fill/other）。
 # 驱动没写这一块（出参短于 1000 字节）时回 $null。第 1 版驱动的 Present 计数不在这里，见 Get-DispPresentV1Text。
 function Get-DispPresentText([byte[]]$o) {
@@ -3329,7 +3329,7 @@ function Get-DispTailLines([string]$name, [scriptblock]$read) {
   try { return (& $read) } catch { return @(('{0}: decode failed: {1}; the rows after it still print' -f $name, $_.Exception.Message)) }
 }
 
-# 0xE03 出参末尾追加的多平面叠加状态（驱动侧结构见 dispout.h 末尾的 RKG_DISP_MPO_STATE，240 字节）。
+# 0xE03 出参末尾追加的多平面叠加状态（驱动侧结构见 dispout_diagout.h 的 RKG_DISP_MPO_STATE，240 字节）。
 # 位置紧接 rkgpu_disp_state（200 字节）之后；驱动只在调用方的缓冲容得下整块时才写这一块，所以出参短于 440 字节时
 # 这一段整段不打（老的驱动或只给 200 字节的调用方）。每个数字都是结构里的字节偏移，与头文件逐字段相同：
 #   [0] Size、[4] Version、[8] Mpo、[12] MpoCapsOn、[16] FlipCount、[20] RejTotal、[24..48] 最近一次拒绝
@@ -3666,7 +3666,7 @@ function Invoke-CmdDisp {
 # （0 = 本次读到；unread = 这个驱动加载以来一次都没读成）。读不到不报错、不阻塞换模式。查询不改变链路状态，
 # 除那一笔 SCDC 入口自己的 I2CM 初始化与收尾（与守护、读 EDID 同一口径）之外不写寄存器（VP INT_RAW 只读不清）。
 # 出参先要 392 字节：驱动回第 2 版时每个目标多一行诊断（Get-DispLinkDiagText），旧驱动只回 272 字节时按第 1 版打印
-# 并加一行 note。格式化拆进下面三个函数；tools\test\test-tools.ps1 用按新布局造的模拟出参逐字段核对；
+# 并加一行 note。格式化拆进下面三个函数；tools\test\cases\tools\06-gpudiag-disp.ps1 用按新布局造的模拟出参逐字段核对；
 # 出参长度不够或块头不对时回错、不静默出半截（共享头 §16b）。
 function Get-DispLinkBlockText($d) {
   $conn = @(0, 1 | Where-Object { [uint32]$d.PortMask -band (1 -shl $_) } | ForEach-Object { "port$_" })
@@ -3678,7 +3678,7 @@ function Get-DispLinkBlockText($d) {
 function Get-DispLinkPortText($d, [int]$port) {
   $unread = 0xFFFFFFFFL                                                              # RKG_DISP_LINK_UNREAD：没读过 / 没写过
   $stateNames = @('off', 'on', 'unknown')                                            # RKG_DISP_LINK_STATE_OFF/ON/UNKNOWN（dispout_hdmiqp.h）
-  $whyNames = @('none', 'plan', 'guard', 'hpd', 'sink', 'scdc_read', 'scdc_write', 'scramb', 'mmap', 'param')   # RKG_DISP_LINK_WHY_*（dispout.h）
+  $whyNames = @('none', 'plan', 'guard', 'hpd', 'sink', 'scdc_read', 'scdc_write', 'scramb', 'mmap', 'param')   # RKG_DISP_LINK_WHY_*（dispout_state.h）
   $ss = [int]$d.ScrambleState[$port]; $lw = [int]$d.LastWhy[$port]
   $ssTxt = if ($ss -ge 0 -and $ss -lt $stateNames.Count) { $stateNames[$ss] } else { "state $ss" }
   $lwTxt = if ($lw -ge 0 -and $lw -lt $whyNames.Count) { $whyNames[$lw] } else { "why $lw" }
@@ -3799,7 +3799,7 @@ function Invoke-CmdLink {
 
 # 0xE05 DISP_HDCP：按需读一个口的显示器 HDCP 端口。管理级 + Level 2、只读、KMDF 计数风格
 # （入 8 = rkgpu_esc_hdcp_in、出 64 = rkgpu_disp_hdcp）。缺省只读端口 1：端口 0 接远程通道 Linkr，要 -Port 0 才读。
-# 打印拆进 Get-DispHdcpText；tools\test\test-tools.ps1 用一份按新布局造的 64 字节模拟出参逐字段核对，并核对
+# 打印拆进 Get-DispHdcpText；tools\test\cases\tools\06-gpudiag-disp.ps1 用一份按新布局造的 64 字节模拟出参逐字段核对，并核对
 # 出参长度不对时回错不出半截（同 0xE04 的口径）。Bksv 原值不出驱动，工具也拿不到。
 # 一行的字段名固定、英文；结果码八个取值与 driver/dispout_calc.c 的 RkgDispCalcHdcpResultName 一致。
 function Get-DispHdcpText($d) {

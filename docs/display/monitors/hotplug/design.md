@@ -340,11 +340,11 @@ bit0 与第二个口的 bit1 做法不同：bit1 是电平开关，置位期间�
 
 ### 整卡复位期间延后链路重建
 
-`DxgkDdiResetFromTimeout` 的显示一段（清硬件翻转队列、关叠加窗口、关扫描光圈的窗口）整段持 `Disp->Lock`，取锁之后置 `Disp->TdrDisplayHold`；`DxgkDdiRestartFromTimeout` 的显示一段在放锁之前清它（见 [超时恢复的设计](../../../kmd/recovery/tdr/design.md)）。标记为 1 期间，守护判据要重建的那一拍改为延后：
+`DxgkDdiResetFromTimeout` 的显示一段（清硬件翻转队列、关叠加窗口、关扫描光圈的窗口）整段持 `Disp->Lock`，取锁之后置 `Disp->Reset.TdrDisplayHold`；`DxgkDdiRestartFromTimeout` 的显示一段在放锁之前清它（见 [超时恢复的设计](../../../kmd/recovery/tdr/design.md)）。标记为 1 期间，守护判据要重建的那一拍改为延后：
 
 1. 判定是纯函数 `RkgDispCalcScdcRelinkGate`，包在 `RkgDispCalcScdcRelink` 外面，输入是那个判据这一拍的结论与标记的读数，输出“重建、延后、不重建”三者之一。原判据的语义不变。
 2. 延后不算一次重建：守护记录里的重建次数减回 1、重写次数回到这一拍之前的值，`Link[1].RelinkCount` 不加。下一拍照原规则重判；标记清掉之后的第一个该重写的拍就重建。
-3. 延后的那一拍不动硬件，也不重写显示器的 `0x20`。每段复位第一次写一行 `I`（`scdc watch port 1: link rebuild deferred: …`），之后只计 `Disp->TdrRelinkDefers`；`RestartFromTimeout` 清标记时把这一数写进 `disp.tdr: display lock released (tdr restart)` 一行。
+3. 延后的那一拍不动硬件，也不重写显示器的 `0x20`。每段复位第一次写一行 `I`（`scdc watch port 1: link rebuild deferred: …`），之后只计 `Disp->Reset.TdrRelinkDefers`；`RestartFromTimeout` 清标记时把这一数写进 `disp.tdr: display lock released (tdr restart)` 一行。
 4. 标记先在锁外读一次：读到 1 时不写重建行、不取显示组件的引用。重建入口 `RkgDispHpdScdcRelink` 持 `Disp->Lock` 复核时再读一次：锁外读到 0 之后整卡复位可能已经取锁、置标记，这时一笔不写，回 `RKG_DISP_RELINK_DEFERRED`，计数按延后退回。
 5. 只延后链路重建这一个改硬件的动作。热插拔线程的采样、去抖、读 EDID 与上报仍然进行：它们不读写窗口块与电源域。
 6. 系统在复位之后不调 `RestartFromTimeout`、直接停设备时，`RkgDispStop` 在停下热插拔线程之后清标记，下一次启动不会带着它。
@@ -466,7 +466,7 @@ bit0 与第二个口的 bit1 做法不同：bit1 是电平开关，置位期间�
 | 模拟拔掉按上升沿起、定时自己恢复 | 第一个口没了远程画面也没了，恢复不能靠电脑上再发命令 | 照 bit1 那样按电平保持，改回 0 才恢复 | `driver/dispout_calc.c` 的 `RkgDispCalcPort0Sample` |
 | 轮询周期用等待超时 | 线程栈上没有内核定时器，退出时没有要取消的定时器 | 栈上放 `KTIMER` | 维护者决定 |
 | 守护由这条线程执行、每 4 次轮询一拍 | 线程本来每 250 ms 醒一次，节拍按轮询周期计算；另起定时器或线程要多一份生命周期与停止顺序 | 新建定时器或第二条线程 | `driver/dispout_hpd.h` 的 `RKG_DISP_HPD_WATCH_TICKS` |
-| 守护的一拍分两段锁：读只持 `DdcLock`，重写持 `Disp->Lock` | 读一次 DDC 传输最长可达 2 s，持 `Disp->Lock` 会把 Commit 与点亮挡在外面；重写要与换模式串行 | 一把 `Disp->Lock` 管全程 | `driver/dispout.h` 的 `DdcLock` |
+| 守护的一拍分两段锁：读只持 `DdcLock`，重写持 `Disp->Lock` | 读一次 DDC 传输最长可达 2 s，持 `Disp->Lock` 会把 Commit 与点亮挡在外面；重写要与换模式串行 | 一把 `Disp->Lock` 管全程 | `driver/dispout_state.h` 的 `DdcLock`（`RKG_DISP` 的 `Ddc` 子结构） |
 | 整卡复位期间延后链路重建，判定包在原判据外面 | 复位期间重建会关 Cluster 域、在旧地址上重开桌面窗口；包在外面不改原判据的语义与单测 | 复位期间只持锁不延后；在原判据里加一个入参 | `driver/dispout_calc.c` 的 `RkgDispCalcScdcRelinkGate` |
 | 守护的一步做成纯函数、放 `dispout_calc.c` | 主机单测传入得进这几格，接线与诊断核的是同一份判据 | 判据内联在线程里 | `driver/dispout_calc.c` 的 `RkgDispCalcScdcWatchStep` |
 | 连续次数与日志去重位放线程栈上 | 只有线程读写，不进显示上下文、不加锁 | 为它们加锁或加字段 | `driver/dispout_hpd.c` 的 `RkgDispHpdScdcWatch` |

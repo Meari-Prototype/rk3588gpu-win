@@ -502,14 +502,16 @@ if (-not $DryRun -and -not $ReadComponents) {
   New-Item -ItemType Directory -Force (Join-Path $GpuRoot 'logs'), (Join-Path $GpuRoot 'tools') | Out-Null
   $logPath = Join-Path $GpuRoot "logs\resident-$ts.log"
 }
-# 子脚本：pwsh -File，输出逐行带缩进进日志；返回 @{ Code; Lines }
+# 子脚本：pwsh -File，输出边读边转发：子脚本每出一行就带缩进 Say 出去（进日志），同时收进列表；返回 @{ Code; Lines }。
+#   不等子进程退出再一起打印：crit-install.sh 的装包轮次按输出行增长判挂起，攒到退出时才打印，"多久没有新行"就成了
+#   "子脚本整体多长"。SD 卡上 install-gpu.ps1 一次就要 111 秒（2026-12-24 开发板实测），攒着打印时离 120 秒门槛只差 9 秒
 function Invoke-Script([string]$script, [string[]]$a) {
   Say ("> pwsh -NoProfile -File $script " + ($a -join ' '))
-  $o = @(& $Pwsh -NoProfile -File $script @a 2>&1 | ForEach-Object { "$_" })
+  $o = [Collections.Generic.List[string]]::new()
+  & $Pwsh -NoProfile -File $script @a 2>&1 | ForEach-Object { $s = "$_"; $o.Add($s); Say ("  | " + $s.TrimEnd()) }
   $code = $LASTEXITCODE
-  foreach ($l in $o) { Say ("  | " + $l.TrimEnd()) }
   Say "  (exit $code)"
-  return [pscustomobject]@{ Code = $code; Lines = $o }
+  return [pscustomobject]@{ Code = $code; Lines = @($o) }
 }
 function Invoke-Native([string]$exe, [string[]]$a) {
   Say ("> $exe " + ($a -join ' '))

@@ -1,6 +1,7 @@
 // gpu_rtpm.c：整个 GPU（组件 0、节点 0）的运行时电源——开关的读取、系统请求的记录、切换工作项与完成协议、活跃引用、
-//   生命周期。纯判定与取值在 gpu_rtpm_calc.h（主机单测直接包含）；整卡运行时下电与上电的执行体在 device.c 的
-//   GpuRtpmPowerOffLocked / GpuRtpmPowerOnLocked（经现有的温断电与温重启）。写法照视频组件（video_rtpm.c）：
+//   生命周期。纯判定与取值在 gpu_rtpm_calc.h（主机单测直接包含）；整卡运行时下电与上电的执行体经 RKG_CORE_HOOKS
+//   （GpuPowerOff / GpuPowerOn）调 device.c 的 GpuRtpmPowerOffLocked / GpuRtpmPowerOnLocked（经现有的温断电与温重启）。
+//   写法照视频组件（video_rtpm.c）：
 //   * 请求字段只在 GpuRtpmK.Lock（自旋锁）下读写；DDI 与提交侧只记请求、排工作项，不取 CtlLock、不访问硬件。
 //   * 工作项在 PASSIVE 取 CtlLock（2 s 上限）之后依次处理"要打开"、系统请求、"要关闭"，完成回调在放掉全部驱动锁之后调。
 //   * 停止设备、D3 与电源循环测试之前置"停止中"、取消空闲计时器、等工作项退出；组件在 F1 时同步温重启返回 F0，再走原路径。
@@ -12,10 +13,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
+#include "video_rtpm_calc.h"  // 视频运行时电源开关的读出判定（RKG_VID_RTPM_READ_*、RKG_VID_RTPM_SW_*、RkgVidRtpmModePlan）
 #include "render.h"          // RKG_ENGINE：引擎状态、整卡复位进行中（Tdr.Active）、退役表的项数（RetireCount）
 #include "hwq.h"             // RKG_HWQ / RKG_HWCTX：硬件调度的待发作业数与未释放的作业数（"忙"的判据）
 #include "wddmif.h"          // RkgRtpmSysCompletes / RkgRtpmStopPlan / RKG_RTPM_CTL_*：完成协议与控制请求的状态
 #include "pwrsave.h"         // RKG_PS_GATE_*：入口放行的结果码（与 gpu_rtpm_calc.h 的抄本核对）
+#include "core_hooks.h"      // RKG_CORE_HOOKS：下电、上电的执行体（GpuPowerOff / GpuPowerOn，device.c）
 
 // 纯头里的判定取值与驱动的常量同值
 C_ASSERT(RKG_GPU_RTPM_ENG_READY == RKGPU_ENGINE_READY);
@@ -30,8 +33,8 @@ C_ASSERT(RKG_GPU_RTPM_GATE_REF_STATE == RKG_PS_GATE_REF_STATE);
 C_ASSERT(RKG_GPU_RTPM_GATE_REF_RUNDOWN == RKG_PS_GATE_REF_RUNDOWN);
 C_ASSERT(RKG_GPU_RTPM_GATE_OK_RTPM_OFF == RKG_PS_GATE_OK_RTPM_OFF);
 
-// 等"已排队"归 0 的上限：与视频组件同为 1 s（每轮 1 ms）
-#define RKG_GPU_RTPM_WAIT_ROUNDS  1000u
+// 停止与拆除等"已排队"归 0 的上限：与视频组件同为 1 s，按 GpuNowUs 的截止时刻判（每 1 ms 读一次，不按轮数计）
+#define RKG_GPU_RTPM_WAIT_MS      1000u
 
 // 工作项取 CtlLock 的上限：与电源循环测试同为 2 s。取不到时留着请求、收尾时再排
 #define RKG_GPU_RTPM_LOCK_MS      2000
@@ -194,7 +197,7 @@ gpuRtpmBusy (PGPU_DEVICE Dev, ULONG *RetireOut, ULONG *HwqOut, ULONG *ResetOut)
 static VOID
 gpuRtpmEndSwitch (PGPU_DEVICE Dev)
 {
-  InterlockedExchange(&Dev->GpuRtpm.Switching, 0);
+  RkgRtpmSwitchingSet(Dev, RKG_RTPM_DOM_GPU, &Dev->GpuRtpm.Switching, 0);
 }
 
 // 一次请求的判定（持 CtlLock、PASSIVE）：先以互锁操作写"切换中"，再读整卡复位进行中的标志（整卡复位一侧先写
@@ -208,7 +211,7 @@ gpuRtpmDecide (PGPU_DEVICE Dev, uint32_t Want, GPU_RTPM_IN *In)
   KIRQL         Irql;
   uint32_t      Act;
 
-  InterlockedExchange(&R->Switching, 1);
+  RkgRtpmSwitchingSet(Dev, RKG_RTPM_DOM_GPU, &R->Switching, 1);
   In->Tdr = (InterlockedCompareExchange(&RkgEng(Dev)->Tdr.Active, 0, 0) != 0) ? 1u : 0u;
   In->EngState = (uint32_t)RkgEng(Dev)->State;
   In->HwState = (uint32_t)Dev->HwState;
@@ -249,7 +252,10 @@ gpuRtpmLogRefuse (PGPU_DEVICE Dev, uint32_t Act, uint32_t Want, PCSTR Source, co
 
 // 做一次动作（持 CtlLock）：DOWN 温断电、UP 温重启；做完清"切换中"，组件回到 F0 时置"在 F0"事件。
 //   温断电成功（组件到 F1）之后重开引擎入口的 rundown：只读缓存或只改内存的入口在断电期间仍然放行。重开放在整个下电
-//   做完之后、清"切换中"之前：下电的第 2～4 步（停 MCU、关 AS0、断电）期间入口仍被 rundown 挡住
+//   做完之后、清"切换中"之前：下电的第 2～4 步（停 MCU、关 AS0、断电）期间入口仍被 rundown 挡住。
+//   温断电、温重启期间本线程推迟同步落盘（GpuLogDeferSyncEnter，log.c）：沿途的日志写穿只叫醒落盘线程，不在持 CtlLock 时
+//   等文件；失败分支在 device.c 里先出推迟期、照常同步写穿。stop 的同步唤醒（RkgGpuRtpmSuspend）
+//   不经这里，照常同步写穿
 static VOID
 gpuRtpmDo (PGPU_DEVICE Dev, uint32_t Act, PCSTR Source)
 {
@@ -259,12 +265,16 @@ gpuRtpmDo (PGPU_DEVICE Dev, uint32_t Act, PCSTR Source)
     (VOID)RtlStringCchCopyA(Dev->GpuRtpmK.SwitchSrc, ARRAYSIZE(Dev->GpuRtpmK.SwitchSrc), Source);
   }
   if (Act == RKG_GPU_RTPM_ACT_DOWN) {
-    (VOID)GpuRtpmPowerOffLocked(Dev, Source);
+    GpuLogDeferSyncEnter();
+    (VOID)Dev->CoreHooks->GpuPowerOff(Dev, Source);
+    GpuLogDeferSyncLeave();
     if (Dev->GpuRtpm.Cur == RKG_GPU_RTPM_F1) {
       RkgEngineRtpmRundownOpen(Dev);
     }
   } else if (Act == RKG_GPU_RTPM_ACT_UP) {
-    (VOID)GpuRtpmPowerOnLocked(Dev, Source);
+    GpuLogDeferSyncEnter();
+    (VOID)Dev->CoreHooks->GpuPowerOn(Dev, Source);
+    GpuLogDeferSyncLeave();
   }
   gpuRtpmEndSwitch(Dev);
   if (Dev->GpuRtpm.Cur == RKG_GPU_RTPM_F0) {
@@ -730,36 +740,32 @@ RkgGpuRtpmHwLeave (PGPU_DEVICE Dev, PCSTR Why)
 // ---- 与整卡复位的互斥 -----------------------------------------------------------------------------------------------
 
 // 调用者已以互锁操作置 Tdr.Active；这里以互锁操作读"切换中"。切换工作项先写"切换中"、后读 Tdr.Active，两边至少有一边
-//   看到对方：工作项看到复位时拒绝 F1、推迟 F0；复位看到切换时等它做完再取 HwGate 独占
+//   看到对方：工作项看到复位时拒绝 F1、推迟 F0；复位看到切换时等它做完再取 HwGate 独占。
+//   截止时刻 DeadlineUs 由调用者给（rtpm_hub.c 的 RkgRtpmHubTdrQuiesce：本次整卡复位的 Tdr.T0 + RKG_TDR_RTPM_QUIESCE_MS，
+//   随后的视频一段用同一个时刻）。等的是本域的静默事件 RtpmHub.Quiet[RKG_RTPM_DOM_GPU]（GpuWaitZeroEventUntil），按事件醒，
+//   不按轮数、也不按睡眠取整
 _Use_decl_annotations_
 VOID
-RkgGpuRtpmTdrWait (PGPU_DEVICE Dev)
+RkgGpuRtpmTdrWait (PGPU_DEVICE Dev, ULONG64 DeadlineUs)
 {
   RKG_GPU_RTPM *R = &Dev->GpuRtpm;
-  ULONG64       T0;
-  ULONG         Ms;
+  ULONG64       T0 = GpuNowUs();
 
   if (R->Mode == RKG_GPU_RTPM_MODE_OFF || InterlockedCompareExchange(&R->Switching, 0, 0) == 0) {
     return;
   }
-  T0 = GpuNowUs();
-  for (Ms = 0ul; Ms < RKG_GPU_RTPM_TDR_WAIT_MS; Ms++) {
-    if (InterlockedCompareExchange(&R->Switching, 0, 0) == 0) {
-      break;
-    }
-    GpuSleepMs(1);
-  }
   InterlockedIncrement(&R->TdrWaits);
-  if (Ms < RKG_GPU_RTPM_TDR_WAIT_MS) {
+  if (GpuWaitZeroEventUntil(&R->Switching, &Dev->RtpmHub.Quiet[RKG_RTPM_DOM_GPU], DeadlineUs)) {
     GpuLog('W', "gpu rtpm: adapter reset waited %llu us for the component 0 switch to F%ld (%s) to end; now F%u, HwState %s, "
            "engine %ld", GpuNowUs() - T0, Dev->GpuRtpmK.SwitchTo, Dev->GpuRtpmK.SwitchSrc, R->Cur,
            GpuStateName(Dev->HwState), gpuRtpmEngState(Dev));
     return;
   }
   InterlockedIncrement(&R->TdrWaitTimeout);
-  GpuLog('E', "gpu rtpm: adapter reset waited %llu us (limit %u ms) and the component 0 switch to F%ld (%s) is still "
-         "running (HwState %s, engine %ld, mode %u): the reset continues", GpuNowUs() - T0, RKG_GPU_RTPM_TDR_WAIT_MS,
-         Dev->GpuRtpmK.SwitchTo, Dev->GpuRtpmK.SwitchSrc, GpuStateName(Dev->HwState), gpuRtpmEngState(Dev), R->Mode);
+  GpuLog('E', "gpu rtpm: adapter reset waited %llu us (shared adapter reset budget %u ms) and the component 0 switch to "
+         "F%ld (%s) is still running (HwState %s, engine %ld, mode %u): the reset continues", GpuNowUs() - T0,
+         RKG_TDR_RTPM_QUIESCE_MS, Dev->GpuRtpmK.SwitchTo, Dev->GpuRtpmK.SwitchSrc, GpuStateName(Dev->HwState),
+         gpuRtpmEngState(Dev), R->Mode);
 }
 
 // 各组待发链与未完成链上的作业数（持 SchedLock）
@@ -872,7 +878,7 @@ RkgGpuRtpmInit (PGPU_DEVICE Dev)
   R->Cur = RKG_GPU_RTPM_F0;
   KeSetEvent(&Dev->GpuRtpmK.OnF0, IO_NO_INCREMENT, FALSE);
   KeReleaseSpinLock(&Dev->GpuRtpmK.Lock, Irql);
-  InterlockedExchange(&R->Switching, 0);
+  RkgRtpmSwitchingSet(Dev, RKG_RTPM_DOM_GPU, &R->Switching, 0);
   if (Dev->Eng != NULL) {
     InterlockedExchange(&RkgEng(Dev)->RtpmOff, 0);
   }
@@ -920,7 +926,6 @@ RkgGpuRtpmSuspend (PGPU_DEVICE Dev, PCSTR Entry)
 {
   RKG_GPU_RTPM *R = &Dev->GpuRtpm;
   KIRQL         Irql;
-  ULONG         Round;
   ULONG64       T0;
   NTSTATUS      St;
   LONG          OffBefore;
@@ -934,27 +939,22 @@ RkgGpuRtpmSuspend (PGPU_DEVICE Dev, PCSTR Entry)
   InterlockedExchange(&R->Stopping, 1);
   KeReleaseSpinLock(&Dev->GpuRtpmK.Lock, Irql);
   gpuRtpmIdleStop(Dev);                              // 计时器取消、DPC 排空之后再等"已排队"
-  for (Round = 0ul; Round < RKG_GPU_RTPM_WAIT_ROUNDS; Round++) {
-    if (InterlockedCompareExchange(&R->Queued, 0, 0) == 0) {
-      break;
-    }
-    GpuSleepMs(1);
-  }
-  if (Round == RKG_GPU_RTPM_WAIT_ROUNDS) {
-    GpuLog('W', "gpu rtpm: the switch work item is still queued after %lu ms; the work item is kept for the next start "
-           "device", (ULONG)RKG_GPU_RTPM_WAIT_ROUNDS);
+  T0 = GpuNowUs();
+  if (!GpuWaitZeroUntil(&R->Queued, T0 + (ULONG64)RKG_GPU_RTPM_WAIT_MS * 1000u)) {
+    GpuLog('W', "gpu rtpm: the switch work item is still queued after %llu ms (limit %u ms); the work item is kept for "
+           "the next start device", (GpuNowUs() - T0) / 1000u, RKG_GPU_RTPM_WAIT_MS);
   }
   RkgLockAcquire(&Dev->CtlLock);
   OffBefore = InterlockedCompareExchange(&RkgEng(Dev)->RtpmOff, 0, 0);
   EngBefore = gpuRtpmEngState(Dev);
   HwBefore = Dev->HwState;
   if (R->Cur == RKG_GPU_RTPM_F1 || (HwBefore == RK3588GPU_HW_OFF_KEPT && OffBefore != 0)) {
-    InterlockedExchange(&R->Switching, 1);
+    RkgRtpmSwitchingSet(Dev, RKG_RTPM_DOM_GPU, &R->Switching, 1);
     InterlockedExchange(&Dev->GpuRtpmK.SwitchTo, (LONG)RKG_GPU_RTPM_F0);
     (VOID)RtlStringCchCopyA(Dev->GpuRtpmK.SwitchSrc, ARRAYSIZE(Dev->GpuRtpmK.SwitchSrc), "stop");
     T0 = GpuNowUs();
-    St = GpuRtpmPowerOnLocked(Dev, "stop");
-    InterlockedExchange(&R->Switching, 0);
+    St = Dev->CoreHooks->GpuPowerOn(Dev, "stop");
+    RkgRtpmSwitchingSet(Dev, RKG_RTPM_DOM_GPU, &R->Switching, 0);
     GpuLog('I', "gpu rtpm: %s: component 0 was in F1 at entry (HwState %s, RtpmOff %ld, engine %ld): woken synchronously "
            "before it, now F%u (HwState %s, engine %ld), status 0x%08x in %llu us", Entry, GpuStateName(HwBefore),
            OffBefore, EngBefore, R->Cur, GpuStateName(Dev->HwState), gpuRtpmEngState(Dev), St, GpuNowUs() - T0);
@@ -1003,7 +1003,7 @@ RkgGpuRtpmStopComplete (PGPU_DEVICE Dev)
   }
   KeAcquireSpinLock(&Dev->GpuRtpmK.Lock, &Irql);
   Pending = InterlockedExchange(&R->SysPending, 0);
-  Pm = Dev->Vid.RtpmPmState;
+  Pm = Dev->RtpmHub.PmState;
   KeReleaseSpinLock(&Dev->GpuRtpmK.Lock, Irql);
   switch (RkgRtpmStopPlan((Pending != 0) ? 1u : 0u, (uint32_t)Pm)) {
   case RKG_RTPM_STOP_CALL:
@@ -1031,7 +1031,7 @@ RkgGpuRtpmFree (PGPU_DEVICE Dev)
   RKG_GPU_RTPM *R = &Dev->GpuRtpm;
   PIO_WORKITEM  Work;
   KIRQL         Irql;
-  ULONG         Round;
+  ULONG64       T0;
 
   if (Dev->GpuRtpmK.LockInit == 0) {
     return;
@@ -1040,15 +1040,10 @@ RkgGpuRtpmFree (PGPU_DEVICE Dev)
   InterlockedExchange(&R->Stopping, 1);
   KeReleaseSpinLock(&Dev->GpuRtpmK.Lock, Irql);
   gpuRtpmIdleStop(Dev);                              // 计时器取消、DPC 排空之后再等"已排队"
-  for (Round = 0ul; Round < RKG_GPU_RTPM_WAIT_ROUNDS; Round++) {
-    if (InterlockedCompareExchange(&R->Queued, 0, 0) == 0) {
-      break;
-    }
-    GpuSleepMs(1);
-  }
-  if (Round == RKG_GPU_RTPM_WAIT_ROUNDS) {
-    GpuLog('W', "gpu rtpm: the switch work item is still queued after %lu ms; it is kept for the next start device",
-           (ULONG)RKG_GPU_RTPM_WAIT_ROUNDS);
+  T0 = GpuNowUs();
+  if (!GpuWaitZeroUntil(&R->Queued, T0 + (ULONG64)RKG_GPU_RTPM_WAIT_MS * 1000u)) {
+    GpuLog('W', "gpu rtpm: the switch work item is still queued after %llu ms (limit %u ms); it is kept for the next "
+           "start device", (GpuNowUs() - T0) / 1000u, RKG_GPU_RTPM_WAIT_MS);
     return;
   }
   KeAcquireSpinLock(&Dev->GpuRtpmK.Lock, &Irql);
@@ -1104,7 +1099,7 @@ RkgGpuRtpmHwRef (PGPU_DEVICE Dev, PCSTR Why)
   if (R->Mode == RKG_GPU_RTPM_MODE_WDDM) {
     // STARTED 之后、STOPPED 之前才调回调；Active 返回时组件已在 F0（说明页：引用数为 0 时框架才把组件放到更低的 F 状态）
     InterlockedIncrement(&R->Refs);
-    if (InterlockedCompareExchange(&Dev->Vid.RtpmPmState, 0, 0) == (LONG)RKG_RTPM_CTL_STARTED &&
+    if (InterlockedCompareExchange(&Dev->RtpmHub.PmState, 0, 0) == (LONG)RKG_RTPM_CTL_STARTED &&
         Dev->Iface.DxgkCbSetPowerComponentActive != NULL && Dev->DxgkDeviceHandle != NULL) {
       InterlockedIncrement(&R->WddmActive);
       Dev->Iface.DxgkCbSetPowerComponentActive(Dev->DxgkDeviceHandle, 0u);
@@ -1173,7 +1168,7 @@ RkgGpuRtpmHwUnref (PGPU_DEVICE Dev, PCSTR Why)
     InterlockedIncrement(&R->WddmActive);
     return;
   }
-  if (InterlockedCompareExchange(&Dev->Vid.RtpmPmState, 0, 0) != (LONG)RKG_RTPM_CTL_STOPPED &&
+  if (InterlockedCompareExchange(&Dev->RtpmHub.PmState, 0, 0) != (LONG)RKG_RTPM_CTL_STOPPED &&
       Dev->Iface.DxgkCbSetPowerComponentIdle != NULL && Dev->DxgkDeviceHandle != NULL) {
     Dev->Iface.DxgkCbSetPowerComponentIdle(Dev->DxgkDeviceHandle, 0u);
   }

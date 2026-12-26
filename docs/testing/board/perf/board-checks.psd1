@@ -82,10 +82,11 @@
         }
       )
       Checks  = @(
-        @{ Id = 'put'; From = 'bench'; Kind = 'match'; Count = 4; Pattern = '^  \[PASS\] (d3d11|d3d12|vk|gl)\.fill — .*check=pass, freq=' }
+        # 结果行组名之后的分隔符按 \S{1,3} 加一个空格写，新旧两种套件都认（理由见 spread 一片判据前的注释）。
+        @{ Id = 'put'; From = 'bench'; Kind = 'match'; Count = 4; Pattern = '^  \[PASS\] (d3d11|d3d12|vk|gl)\.fill \S{1,3} .*check=pass, freq=' }
         @{ Id = 'fail'; From = 'bench'; Kind = 'absent'; Pattern = '^  \[FAIL\] ' }
         @{ Id = 'done'; From = 'bench'; Kind = 'match'; Pattern = '^PERF-BENCH: done groups=4 pass=4 fail=0 workdir=' }
-        @{ Id = 'readings'; From = 'bench'; Kind = 'info'; Pattern = '^  \[(PASS|FAIL)\] (d3d11|d3d12|vk|gl)\.fill — ' }
+        @{ Id = 'readings'; From = 'bench'; Kind = 'info'; Pattern = '^  \[(PASS|FAIL)\] (d3d11|d3d12|vk|gl)\.fill \S{1,3} ' }
         @{ Id = 'notes'; From = 'bench'; Kind = 'info'; Pattern = '^  note: ' }
         @{ Id = 'klog'; From = 'bench:klog'; Kind = 'klog-clean' }
       )
@@ -171,7 +172,8 @@
         @{ Id = 'atmax'; From = 'bench'; Kind = 'absent'; Pattern = 'freq not at max' }
         @{ Id = 'ddi-on'; From = 'bench:klog'; Kind = 'match'; Pattern = '\bddi: SetStablePowerState: enabled \(fixed at \d+ MHz, GpuDvfs \d+\)' }
         @{ Id = 'ddi-off'; From = 'bench:klog'; Kind = 'match'; Pattern = '\bddi: SetStablePowerState: disabled \(fixed at \d+ MHz, GpuDvfs \d+\)' }
-        @{ Id = 'pass'; From = 'bench'; Kind = 'match'; Pattern = '^  \[PASS\] vk\.fill — .*check=pass, freq=' }
+        # 结果行组名之后的分隔符按 \S{1,3} 加一个空格写，新旧两种套件都认（理由见 spread 一片判据前的注释）。
+        @{ Id = 'pass'; From = 'bench'; Kind = 'match'; Pattern = '^  \[PASS\] vk\.fill \S{1,3} .*check=pass, freq=' }
         @{ Id = 'klog'; From = 'bench:klog'; Kind = 'klog-clean' }
       )
     }
@@ -213,7 +215,10 @@
         }
       )
       Checks  = @(
-        # 结果行里的破折号在这三步的输出里按 OEM 代码页读成三个字符（ΓÇö），所以按一到三个非空白字符匹配。
+        # 结果行里组名与读数之间的分隔符：perf-bench.ps1 写 ASCII 的 ' - '（apis、clock 两片的判据同样按这条写）。以前的套件写
+        # 破折号，在这三步的输出里按 OEM 代码页读成三个字符（ΓÇö），936 一类双字节代码页上变成 '??' 并吞掉其后的空格。
+        # 套件 zip 由电脑上事先打出，可能是改动之前打的，所以按一到三个非空白字符再接一个空格匹配：新套件的 '-'、旧套件
+        # 无损的 '—' 与 OEM 代码页下的 'ΓÇö' 都认；936 下旧套件的 '??' 不认，重打套件即可。
         @{ Id = 'run1'; From = 'run1'; Kind = 'match'; Pattern = '^  \[PASS\] d3d12\.fill \S{1,3} .*spread=\d\.\d{4} check=pass, freq=' }
         @{ Id = 'run2'; From = 'run2'; Kind = 'match'; Pattern = '^  \[PASS\] d3d12\.fill \S{1,3} .*spread=\d\.\d{4} check=pass, freq=' }
         @{ Id = 'run3'; From = 'run3'; Kind = 'match'; Pattern = '^  \[PASS\] d3d12\.fill \S{1,3} .*spread=\d\.\d{4} check=pass, freq=' }

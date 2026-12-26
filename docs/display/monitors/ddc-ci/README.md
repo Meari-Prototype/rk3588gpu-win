@@ -2,7 +2,7 @@
 id: DSP-MON-DDCCI
 title: DDC/CI 与 I2C 接口
 paths:
-  - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/qiname.h
   - driver/dispout_ddcci.c
   - driver/dispout_ddcci.h
@@ -14,21 +14,21 @@ paths:
 ---
 # DDC/CI 与 I2C 接口
 
-系统经 I2C 接口的两个 DDI 在显示器的 DDC/CI 地址上收发 Monitor Control Command Set 命令。HDMI 控制器内部的 I2C 主控不支持 DDC/CI 所需的多字节读写，因此本模块把本口的 DDC 两根线临时切成 GPIO，以位操作收发，再切回 HDMI 功能并复位 I2CM。外部规则、引脚与寄存器见 [platform.md](platform.md)，切换序列、错误码与设计选择见 [design.md](design.md)，接口合同、代码位置与返回码见 [reference.md](reference.md)，主机单测与上板步骤见 [testing.md](testing.md)。传输的实现、日志与主机单测见 design.md 的"实现"一节。
+系统经 I2C 接口的两个 DDI 在显示器的 DDC/CI 地址上收发 Monitor Control Command Set 命令。HDMI 控制器内部的 I2C 主控不支持 DDC/CI 所需的多字节读写，因此本模块把本口的 DDC 两根线临时切成 GPIO，以位操作收发，再切回 HDMI 功能，并把本口 I2CM 记为要重新初始化。外部规则、引脚与寄存器见 [platform.md](platform.md)，切换序列、错误码与设计选择见 [design.md](design.md)，接口合同、代码位置与返回码见 [reference.md](reference.md)，主机单测与上板步骤见 [testing.md](testing.md)。传输的实现、日志与主机单测见 design.md 的"实现"一节。
 
 ## 职责
 
-- 负责：核对 I2C 接口的 `Size` 与 `Version` 并填写两个 DDI（仅提供第 1 版；第 2 版返回不支持，系统改为查询第 1 版）；核对目标号、地址参数与长度；持本口的 DDC 锁完成引脚切换、位操作收发、切回与 I2CM 软复位；地址参数只受理 MCCS 的 `0x6E`、`0x6F` 与 `0x37`，总线上一律发七位地址 `0x37`，拒绝 HDCP 地址与其余地址并写原因；记录事务结果与耗时。
+- 负责：核对 I2C 接口的 `Size` 与 `Version` 并填写两个 DDI（仅提供第 1 版；第 2 版返回不支持，系统改为查询第 1 版）；核对目标号、地址参数与长度；持本口的 DDC 锁完成引脚切换、位操作收发、切回与清本口 I2CM 的"已初始化"标记；地址参数只受理 MCCS 的 `0x6E`、`0x6F` 与 `0x37`，总线上一律发七位地址 `0x37`，拒绝 HDCP 地址与其余地址并写原因；记录事务结果与耗时。
 - 不负责：显示器配置接口的用户态调用与能力串解析，归 [板级脚本](../../../testing/helpers/board-scripts/README.md) 的 `ddcci.ps1`；EDID 读取、显示器 SCDC 读写与 HDCP 探测，归 [EDID 读取与解析](../edid/README.md)；DDC 锁、端口 0 的时钟守卫与 I2CM 软复位的硬件细节，归 `driver/dispout_ddc.c`；VidPn 目标与连接状态的判定，归[子设备与连接状态](../../topology/child-devices/README.md)。
 
 ## 组成
 
 | 部分 | 职责 | 代码 |
 |---|---|---|
-| I2C 接口接入 | 按 GUID、大小与版本填写 `DXGK_I2C_INTERFACE`（第 1 版），把两个 DDI 转到本口的事务入口 | `driver/ddi.c` 的 `RkgDxgkQueryInterface`、`driver/qiname.h` |
+| I2C 接口接入 | 按 GUID、大小与版本填写 `DXGK_I2C_INTERFACE`（第 1 版），把两个 DDI 转到本口的事务入口 | `driver/ddi_misc.c` 的 `RkgDxgkQueryInterface`、`driver/qiname.h` |
 | 地址与长度核对 | 地址过滤、长度核对、位序列生成与应答判读，纯函数 | `driver/dispout_ddcci.h` |
-| 引脚切换与位操作收发 | 复用号切换、开漏模拟、START/地址/数据/应答/STOP、时钟拉伸、切回与软复位 | `driver/dispout_ddcci.c` |
-| I2CM 复位入口 | 切回 HDMI 功能后清 I2CM 状态 | `driver/dispout_ddc.c` |
+| 引脚切换与位操作收发 | 复用号切换、开漏模拟、START/地址/数据/应答/STOP、时钟拉伸、切回与清"已初始化"标记 | `driver/dispout_ddcci.c` |
+| I2CM 复位入口 | 切回 HDMI 功能后清 I2CM 状态 | `driver/dispout_mode_k.h` 的 `RkgDispDdcI2cmInvalidate`（内联） |
 | 主机单测 | 地址、长度、位序列与应答判读的用例 | `test/hosttest_ddcci.c`、`test/run-disp.ps1` |
 | 显示器配置接口查询 | 对每台显示器只读查询一次能力串与 VCP 0x10，不设 VCP | `tools/board/ddcci.ps1` |
 
@@ -36,11 +36,11 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 对 `GUID_DEVINTERFACE_I2C` 的分支 |
+| `driver/ddi_misc.c` | `RkgDxgkQueryInterface` 对 `GUID_DEVINTERFACE_I2C` 的分支 |
 | `driver/qiname.h` | 接口名表里 I2C 一项的状态，第 2 版 GUID 的名字与不提供的原因 |
 | `driver/dispout_ddcci.c` | 引脚切换、位操作收发、超时、错误码与日志 |
 | `driver/dispout_ddcci.h` | 纯函数与常量：地址过滤、长度上限、位序列与应答判读 |
-| `driver/dispout_ddc.c` | 供 DDC/CI 调用的 I2CM 软复位入口 |
+| `driver/dispout_mode_k.h` | `RkgDispDdcI2cmInvalidate`（内联，只经 `driver/dispout.h` 包含）：切回 HDMI 功能后把本口 I2CM 记为要重新初始化，不访问寄存器 |
 | `driver/rk3588gpu.vcxproj` | 登记新文件 |
 | `test/hosttest_ddcci.c`、`test/run-disp.ps1` | 主机单测与运行入口 |
 | `tools/board/ddcci.ps1` | 板级只读查询脚本 |

@@ -16,14 +16,26 @@
 | `completed`、`last_pushed`、`last_progress_ns` | 已完成的最大标识、入列过的最大标识、最近一次进展的时刻 |
 | `stats_count`、`stats_count_valid` | `FRAME_STATS` 来源最近读到的 `PresentCount` |
 | `latency_event` | 帧延迟等待对象的句柄，建链时取、销毁时关 |
+| `latency_throttle` | 这条链是否限流：带帧延迟等待对象的合成链为真，建链时由 `wsi_win32_comp_pacing_for` 定下，之后只读、不加锁 |
 
 三种来源：
 
 | 来源 | 用在 | 一帧完成的依据 |
 |---|---|---|
-| `LATENCY` | 启用呈现等待的合成链 | 第 n 次置位到来，第 n 次成功的 `Present1` 完成 |
-| `FRAME_STATS` | 启用呈现等待的独占链、退回不带标志的合成链，以及 dozen 的 DXGI 路线（只在启用等待时取统计） | `PresentCount` 到达这一帧的 `GetLastPresentCount` |
+| `LATENCY` | 启用呈现等待、带帧延迟等待对象的合成链 | 第 n 次置位到来，第 n 次成功的 `Present1` 完成 |
+| `FRAME_STATS` | 启用呈现等待的独占链、没开呈现等待的合成链、退回不带标志的合成链，以及 dozen 的 DXGI 路线（只在启用等待时取统计） | `PresentCount` 到达这一帧的 `GetLastPresentCount`（没开呈现等待的链不登记完成） |
 | `IMMEDIATE` | 软件路线 | 呈现返回 |
+
+合成链的限流与来源分开，建链时由 `wsi_win32_comp_pacing_for(present_wait, waitable_ok)` 一次定下（`waitable_ok` 指带标志建链、取 `IDXGISwapChain2`、设最大延迟、取句柄四步都成功）：
+
+| 启用呈现等待 | 等待对象建成 | 限流（`latency_throttle`） | 来源 |
+|---|---|---|---|
+| 是 | 是 | 是 | `LATENCY` |
+| 否 | 是 | 是 | `FRAME_STATS` |
+| 是 | 否 | 否 | `FRAME_STATS` |
+| 否 | 否 | 否 | `FRAME_STATS` |
+
+没开呈现等待的限流链只做延迟记账，不往呈现环里压标识，`completed` 与 `last_pushed` 恒为 0；等待入口在这种链上判定第 4 条（目标尚未入列）先命中，停滞那一条轮不到，结局见 `wsi_win32_pwait_off_outcome`。限流的目的是让 `Present1` 不在共用即时上下文的锁里阻塞：不带标志的链在 DXGI 呈现队列满时 `Present1` 要在锁里等一个刷新周期，同一设备上其它链的拷贝与查询跟着等。
 
 依赖 [硬件呈现](../hw-present/README.md)（`VK-WSI-HWP`）：链上的字段由该模块的建链与每帧呈现路径填写，本模块只提供判定与状态。依赖 mesa 公共层：`present_wait_enabled`、时间线信号量与 `VkPresentIdKHR` 的解析都在那里。原因：公共层在呈现前的提交里把时间线的值推到 `present_id`，等待入口先等这个信号量，再按本模块的判定循环。
 
@@ -52,8 +64,8 @@
 
 ### 触发条件
 
-- 记账：呈现线程在每次 `Present1` 之前登记一次（`LATENCY` 链），取置位的线程在每次置位时登记一次。
-- 限速：`queue_present_d3d11` 里，等完这张图像上一次的拷贝之后、取后备缓冲之前。
+- 记账：呈现线程在每次 `Present1` 之前登记一次（限流的链，即 `latency_throttle` 为真），取置位的线程在每次置位时登记一次。
+- 限速：`queue_present_d3d11` 里，等完这张图像上一次的拷贝之后、取后备缓冲之前（两次取即时上下文的锁之前），所有限流的链都做，与是否启用呈现等待无关。
 
 限速与单取者在上游 mesa 无参考：上游 Win32 后端没有等待对象与记账的代码，x11 后端按事件描述符转发，也没有按信号量限速的做法。限速与单取者按开发板读数 L1～L5 与 DXVK 的信号量语义设计：一条链一个信号量，建链时计数为最大延迟（`[参考: ext-src/dxvk/src/d3d11/d3d11_swapchain.cpp:599]`），每次成功的 `Present1` 释放一次（`[参考: ext-src/dxvk/src/d3d11/d3d11_swapchain.cpp:721]`）。
 
@@ -89,7 +101,7 @@
 2. 否则取一轮置位（单取者规则见下），每轮最多 100 ms，循环到放行或链状态变成错误。
 3. 距最近一次进展满 2 s 仍未放行时，把 `retired` 推到 `presented` 并写一行带放弃帧数的日志，然后放行。呈现线程因此不会永久停住。
 
-限速放在取后备缓冲之前，因此 `Present1` 不在即时上下文的锁里阻塞。限速不持 `ctx->mutex`，也不持 `acquire_mutex`。
+限速放在取后备缓冲之前，因此 `Present1` 不在即时上下文的锁里阻塞。所有合成链都带等待对象并在这里限速，同进程里多个窗口的拷贝、查询与呈现不再陪一条链的 `Present1` 等一个刷新周期；只有建链退回不带标志的链仍由 DXGI 隐式限速。限速不持 `ctx->mutex`，也不持 `acquire_mutex`。没开呈现等待的链上，取置位的只有呈现线程（等待入口在这种链上不取置位），单取者规则照样成立。
 
 ### 单取者
 
@@ -202,7 +214,7 @@
 |---|---|---|---|
 | 合成链用帧延迟等待对象计数作完成依据 | 状态是等待对象在全部取过的情形下每次置位恰好对应一次成功的 `Present1`，读数 L2、L4、L5 在可见、最小化、被遮挡、扩展屏上都成立。因此置位次数就是离开 DXGI 队列的帧数 | 全部用 `PresentCount` | `[参考: ext-src/dxvk/src/d3d11/d3d11_swapchain.cpp:237]` |
 | 独占链用 `PresentCount` 加 `DwmFlush` | 状态是 DXGI 的帧延迟等待对象标志在全屏下不受支持，而 `PresentCount` 加 `DwmFlush` 在独占下 20 帧全等到。因此独占链按帧统计判完成 | 独占链也带等待对象标志 | `[网页: https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ne-dxgi-dxgi_swap_chain_flag]` |
-| 带等待对象标志的链由驱动限速 | 状态是带这个标志时 `Present1` 不再隐式等待（读数 L3），排队深度会随应用的呈现速度增长。因此在取后备缓冲之前等到未完成的帧少于最大延迟 | 不限速；把 `Present1` 移出即时上下文的锁 | `[参考: ext-src/dxvk/src/d3d11/d3d11_swapchain.cpp:727]` |
+| 所有合成链都带等待对象标志并由驱动限速 | 状态是带这个标志时 `Present1` 不再隐式等待（读数 L3），排队深度会随应用的呈现速度增长；不带标志的链 `Present1` 在呈现队列满时于共用即时上下文的锁里阻塞约一个刷新周期。因此所有合成链都带标志，在取后备缓冲之前（取锁之前）等到未完成的帧少于最大延迟，呈现等待只决定完成来源 | 不限速；只给启用呈现等待的链带标志；把 `Present1` 移出即时上下文的锁；每条窗口链建私有 D3D11 设备 | `[参考: ext-src/dxvk/src/d3d11/d3d11_swapchain.cpp:727]` |
 | 同一时刻只有一个线程取等待对象的置位 | 状态是信号量只能被一个线程取走，两个线程各自等同一个信号量时另一个会一直等下去。因此用 `pulling` 标志与条件变量让出取者的位置，取者离开前清标志并广播 | 每个等待线程各建一个事件；用事件转发线程 | `[参考: src/vulkan/wsi/wsi_common_x11.c:2493]` |
 | 2 s 没有进展按完成处理 | 状态是规范把呈现与上屏的时间关系留给实现，读数里没有出现过需要等 2 s 的情形；DXVK 的呈现线程以无限超时等待。因此这一条只防挂住，放行时写一行带计数的日志 | 严格等到应用的截止时刻 | `[参考: ext-src/dxvk/src/dxvk/dxvk_presenter.cpp:2165]` |
 | 被丢弃的帧在其后的帧上屏时按完成处理 | 状态是 `FIFO_LATEST_READY` 用间隔 0 时 DXGI 丢弃的帧不计入 `PresentCount`，按键等会挂住；规范规定这些请求被丢弃、最后一个出队的上屏。因此统计一推进就退回当时已入列的全部项 | 按 `PresentCount` 等；等到停滞放行 | `[参考: ext-src/vulkan-docs/chapters/VK_KHR_surface/wsi.adoc:4497]`、`[参考: ext-src/ms-dxgi-swapchain/nf-dxgi-idxgiswapchain-present.md:70]` |

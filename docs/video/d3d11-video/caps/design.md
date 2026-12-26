@@ -54,11 +54,11 @@
 
 能力入口（`VideoCaps.cpp`）的读数都发生在本设备第一次查询 profile 时，一次读齐、记在 `VideoDevice` 的纯标量字段上，之后每次调用按这些读数现算计划（`BuildProfilePlan` 只过一遍定长 profile 表，成本远低于一次注册表查询或一次转义）：
 
-- 专利开关：经运行时适配器回调 `pfnQueryAdapterInfoCb2` 发 `D3DDDI_QUERYREGISTRY_ADAPTERKEY` 的 `REG_DWORD` 查询，解析用 `UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`（与打开适配器时读 `RK_UMD_FL100` 的现成段同一条路）。读取发生在 `CreateDevice` 之后，按"打开返回之后"的口径记因：仍回 `D3DDDIERR_INVALIDHANDLE` 按键里没这个值。类型不对、回调缺失、其它失败都按关处理并把原因短词记进汇总行（`VideoCaps.h` 的 `SwitchKind*`）。`Adapter.cpp` 不改。
+- 专利开关：经运行时适配器回调 `pfnQueryAdapterInfoCb2` 发 `D3DDDI_QUERYREGISTRY_ADAPTERKEY` 的 `REG_DWORD` 查询，解析用 `UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`（与打开适配器时读 `RK_UMD_FL100` 的现成段同一条路）。读取发生在 `CreateDevice` 之后，按"打开返回之后"的口径记因：仍回 `D3DDDIERR_INVALIDHANDLE` 按键里没这个值。类型不对、回调缺失、其它失败都按关处理并把原因短词记进汇总行（`VideoCaps.h` 的 `SwitchKind*`；读数到种类的换算在 `VideoCapsWire.h` 的 `SwitchKindFromRead`）。`Adapter.cpp` 不改。
 - 视频节点：经 `pfnEscapeCb` 发一次 `0xE08 VIDEO_STATE`（公开级、只读、入参 0 字节，出参现行为第 6 版、392 字节，容量不够时内核回第 5 版的 264 字节前缀，见 [reference.md](reference.md) 第 6 节的"视频节点的读数"），信封按契约头（魔数、ABI 版本、码、`args_size` 的语义在 `rk3588gpu_wddm.h` 一处定义）；缓冲按契约头的当前大小给（`sizeof(rkgpu_video_state)`），通道失败、信封拒、回填少于 64 字节都算读不到，读数按全 0 进 `VideoCaps.h` 的门槛判定。门槛按格式的主上下文单元分两支判（`CodecNodeAvailable`：四种已上板格式的主上下文在 VDPU381——H.264、HEVC、VP9 的作业也在它上面，AV1 的作业在 VDPU981；VDPU121 的六行以本单元作主上下文，可用性只看本单元有节点，不看 `VideoEnable` 与 `Running`，主上下文单元由 `CodecHomeUnit` 给出），单元在哪个节点上取适配器的节点映射（下一条），条件见 [reference.md](reference.md) 第 6 节的"视频节点的读数"与"节点映射"。`0xE08` 只在前端读：本驱动的 kmod 不读它，读法与门槛在前端公共层（`src/rockchip/vcore/vcore_state.h` 的 `VideoCoreParseVideoState`，`VideoCore.h` 包含它；单测 `VideoCore_test.cpp`），D3D11 与 D3D9 共用。理由是前端在建设备与第一次能力查询时只握有 DDI 回调集（PresentKit 用的同一条 `pfnEscapeCb`），这时还没有 kmod 设备句柄。提交路径（建视频上下文、作业）经 kmod 传输表入口。
 - 节点映射：内核把起来了的视频单元按 VDPU381、VDPU981、VEPU580、VDPU121、RKJPEGD 的次序从节点序 1 起连续编号，没起来的单元没有节点、后面的单元随之前移（例如 AV1 关、编码开时节点 2 是编码节点）；`0xE08` 的 `Nodes` 因此说明不了某个单元在哪个节点上。打开适配器时（`Adapter.cpp` 的半虚拟化识别一节），在认出本 GPU 渲染适配器的那一次枚举里、关它的句柄之前，按节点序 1、2、3…… 发 `KMTQAITYPE_NODEMETADATA`，按答复的 `FriendlyName` 与 `EngineType` 记下各单元的节点序，存在 `struct Adapter` 上（`AdapterPvQuery.h` 的 `AdapterPvQueryNodes`，D3D9 同一份）。查询入口从 gdi32 按名字取：运行时回调传输的 `query_adapter_info` 不搬查询类型，查不了节点元数据；本库自带的 `D3DKMT.cpp` 是同名导出的桩，静态引用会落到桩上。查询失败不回退到按 `Nodes` 判：判定只在一处，回退会让"AV1 关、编码开"的误报在查询失败时重新出现。内核的节点表在启动 GPU 设备时定下，GPU 设备重启时运行时会重新打开适配器，因此每次打开适配器查一次。
 - 汇总行：每个设备第一次查询写一行 `video: caps summary`，带两个开关的读数与原因短词、`0xE08` 的读数（或 `read-failed` 与 NT / status）、节点映射（`node-map VDPU381=<n> … queried=<k> stop-nt=0x<…>`，没有查时 `node-map not-read (<原因>)`）、报出的 profile、没报出的行与逐行原因（库未就绪 / 10 位输出未就绪 / 视频节点不可用 / 开关关 / 只在 D3D11 一侧报出）。profile 表 18 行，没报出的一侧每行都写最长的原因短词时 629 字符，报出列表按 256 字节、未报出列表按 1,024 字节、整行按 1,600 字节给（D3D9 一侧同一口径）。汇总之外不为每行另写常态日志；入口被拒的取值按对象、字段与取值各写一行，同一原因在同一对象上只写第一次（`VideoCaps.cpp` 的 `Reject` 定长表按 (入口, 字段, profile 行) 去重，表满退化为采样）。
-- 判定都在 `VideoCaps.h`：本文件只做读数、映射与填写，不重复算。能力计划不跨调用缓存，`ProfilePlan` 每次从 `VideoDevice` 上的读数现算：设备地址被新设备复用（`calloc` 复用同一块）也不会跳过重读、漏写新设备的汇总行；`DestroyVideoDevice` 只 `free`，不需要驱逐外部状态。
+- 判定都在 `VideoCaps.h`（开关读数到种类的一步在 `VideoCapsWire.h`）：本文件只做读数、映射与填写，不重复算。能力计划不跨调用缓存，`ProfilePlan` 每次从 `VideoDevice` 上的读数现算：设备地址被新设备复用（`calloc` 复用同一块）也不会跳过重读、漏写新设备的汇总行；`DestroyVideoDevice` 只 `free`，不需要驱逐外部状态。
 
 ## 按格式的数据
 
@@ -84,7 +84,7 @@ rkjpegd 的六行同样排在表尾、按表序报出，`libReady` 在 D3D11 一
 | D3D11 一侧的 profile 计划 | `VideoCaps.h` 的 `BuildProfilePlan` |
 | D3D9 一侧的 profile 计划（按 `d3d9` 列滤掉只在 D3D11 报出的行） | `VideoCaps.h` 的 `ProfilePlanForD3d9`；调用点 `D3D9VideoCaps.cpp` 的 `D3D9VideoProfilePlanOf`（能力组、配置项、压缩缓冲、建解码设备与汇总行都取它） |
 | D3D12 的 C 外壳用的枚举与计划副本 | `vcore_c.h` 的 `VcoreCCodec`（18 项）、`vcore_c.cpp` 的 `static_assert` |
-| 能力与开关的纯判定（profile 计划、配置、缓冲信息、尺寸、查询答复、接线映射） | `VideoCaps.h`（单测 `VideoCaps_test.cpp`） |
+| 能力与开关的纯判定（profile 计划、配置、缓冲信息、尺寸、查询答复、接线映射） | `VideoCaps.h`（单测 `VideoCaps_test.cpp`）；开关读数到种类的换算在 d3d10umd 的 `VideoCapsWire.h`（单测 `D3D9VideoCaps_test.cpp` 第 22、26 组） |
 | 建设备时建 `VideoDevice` 并写 `*ppfnRetrieveSubObject`；拆设备时释放 | `Device.cpp` 的 `CreateDevice`、`DestroyDevice` |
 | `Device::video` 指针 | `State.h` 的 `Device` |
 

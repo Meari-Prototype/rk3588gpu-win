@@ -4,7 +4,7 @@ title: 开关与放行
 paths:
   - mesa:src/panfrost/d3d12/d3d12_policy.h
   - mesa:src/panfrost/d3d12/d3d12_policy.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/panfrost/d3d12/d3d12_adapter.c
   - mesa:src/panfrost/d3d12/tests/d3d12_policy_test.c
 ---
@@ -65,7 +65,7 @@ D3D12 缺省打开。下列三处任一处命中即关闭，次序环境变量 �
 | 拒绝名单加一张驱动内名单表 | 需要拒绝的进程不必等打包改文件；表随驱动发布，排在关闭开关之后、共享名单之前 | 只靠共享四路名单；改系统注册表 | 本包的拒绝名单设计、[拒绝名单的设计选择](../../../d3d-umd/loading/allowlist/design.md) |
 | 总开关排在 D3D12 关闭开关之前 | 恢复用的总开关必须对所有用户态驱动生效，不依赖 D3D12 关闭开关的状态 | D3D12 只看自己的开关 | 拒绝名单模块的判定次序 |
 | 复用 D3D 用户态驱动的拒绝名单 | 名单文件与驱动 DLL 同目录，写 `*` 即可同时停用 D3D 与 D3D12 两条路径；名单文件头写明适用于 `rk3588gpu_umd*.dll` | D3D12 另设名单文件 | `tools/build.ps1` 生成的 `rk_umd_deny.txt` 注释头 |
-| C 前端经一个 C++ 文件调用 `UmdPolicy.h` | `UmdPolicy.h` 是 C++ 头（命名空间 `d3d10umd_policy`）；判定逻辑只写一份 | 用 C 重写判定 | mesa 的 `src/gallium/frontends/d3d10umd/UmdPolicy.h` |
+| C 前端经一个 C++ 文件调用 `UmdPolicy.h` | `UmdPolicy.h` 是 C++ 头（命名空间 `d3d10umd_policy`）；判定逻辑只写一份 | 用 C 重写判定 | mesa 的 `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` |
 
 ## 代码位置
 

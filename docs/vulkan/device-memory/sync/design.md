@@ -187,7 +187,7 @@ Windows 的 `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` 与 `vkGetCalibrate
 | D3DKMT 细节下沉到 kmod 的监视栅栏原语 | Gallium 的 `pipe_fence` 与 PanVK 共用同一底座，错误分类、超时换算与日志措辞只有一份 | PanVK 自己持有 D3DKMT 调用 | `pan_wddm_fence.c` |
 | 类型对按值存放，放在单独编译单元 | `vk_wddm_sync.h` 会引入 `windows.h` 与 Windows 宏；共享头 `panvk_physical_device.h` 不能被污染 | 把类型放共享头里 | `panvk_wddm_sync_glue.c` 的文件头注释 |
 | 绑定队列在 CPU 发信号前等分页点 | 设备是原生时间线加立即提交，不先等分页点就可能让 GPU 在分页包执行前访问稀疏映射 | 只在 GPU 队列里等分页点 | `panvk_vX_bind_queue.c` 的 `panvk_bind_queue_wait_paging` |
-| 建 BO 不再让 CPU 等分页，改为提交前在 GPU 侧等 | CPU 等会把提交拖到批结束或 TDR；分页点单调，取最大值等一次即可 | 映射时 CPU 等分页完成 | `panvk_vX_gpu_queue.c` 的 `panvk_gpu_queue_wait_paging` |
+| 建 BO 不再让 CPU 等分页，改为提交前在 GPU 侧等 | CPU 等会把提交拖到批结束或 TDR；分页点单调，取最大值等一次即可 | 映射时 CPU 等分页完成 | `csf/panvk_vX_gpu_queue_wddm.c` 的 `panvk_gpu_queue_wait_paging` |
 | 本队列自己先发后等的等待照旧挂上下文级 GPU 等 | 信号量等待是两次提交之间唯一的屏障，摘掉会让前后两次提交的命令流在不同 CS 上同时执行，丢掉内存依赖；摘掉之后那块用例也照样停止响应 | 用队列台账摘掉这类等待（实测无效，已撤回） | `panvk_vX_gpu_queue.c` 的 `panvk_queue_submit_init_waits` |
 | 时间线类型带三个 Win32 回调，二值包装不带 | 时间线信号量的点由应用给出，跨进程能对上；二值对象的"等待即复位"在监视栅栏上要另记下一个点，跨进程时等待方读不到对方已排队的信号，会提前放行 | 二值信号量也按同一套编码给 Win32 句柄 | [参考: src/vulkan/runtime/vk_sync_binary.h:40-46]；[参考: src/microsoft/vulkan/dzn_device.c:1122-1128] |
 | 时间线的导出参数在创建时导出，导出入口只复制副本 | 安全属性与名字的生命周期仅到 `vkCreateSemaphore` 结束，留到首次导出再解引用会读到失效的指针 | 首次导出时再读创建参数 | `vk_wddm_sync_set_win32_export_params` |

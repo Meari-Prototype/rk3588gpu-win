@@ -3,11 +3,12 @@ id: VID-D11V-B10
 title: 10 位输出
 paths:
   - mesa:src/rockchip/vcore/VideoB10State.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoB10Nir.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoB10Nir.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.h
   - mesa:src/rockchip/vcore/VideoFormat.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoSubmit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoSubmit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoB10.cpp
 ---
 # 10 位输出
 
@@ -23,7 +24,7 @@ VDPU381 的 10 位解码结果只有 RK 紧凑 10 位，D3D11 的 HEVC Main10 �
 
 ## 边界
 
-- 布局公式归视频格式资源（`VID-D11V-FMT`，`VideoFormat.h`）。
+- 布局公式归视频格式资源（`VID-D11V-FMT`，`VideoFormatLayout.h`）。
 - 能力表与按 profile 报 P010 归能力（`VID-D11V-CAPS`）；HEVC 与 VP9 的结束帧归提交（`VID-D11V-SUB`），它们调用本模块的入口。
 - AV1 的 10 位输出由后处理器直出 P010，不经本模块。
 

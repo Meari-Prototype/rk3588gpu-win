@@ -3,17 +3,20 @@ id: D3D-RES-SHR
 title: 跨进程共享资源
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyResource_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/SharedSync.h
-  - mesa:src/gallium/frontends/d3d10umd/SharedSync.cpp
-  - mesa:src/gallium/frontends/d3d10umd/SharedSync_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/SharedDesc.h
-  - mesa:src/gallium/frontends/d3d10umd/SharedDesc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedSync.h
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedSync.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedSync_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedDesc.h
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedDesc_test.cpp
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
-  - mesa:src/panfrost/lib/kmod/pan_kmod.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.c
+  - mesa:src/panfrost/lib/kmod/pan_wddm_bo.c
   - mesa:src/gallium/include/frontend/winsys_handle.h
   - driver/rk3588gpu_wddm.h
 ---
@@ -42,7 +45,7 @@ paths:
 |---|---|---|---|
 | 建共享资源 | `D3D-RES-SHR-CREAT` | 自建 KMT 分配，写两级私有数据，再导入成 gallium 资源；带共享标志、驱动做不到的组合按 DDI 交 `E_OUTOFMEMORY` 并写原因；可显示的二维资源缺省按 AFBC 建（有关闭开关） | `Resource.cpp` 的 `CreateSharedResource`、`AfbcPrimaryPlanFor`、`CreateResource` 的分流判据；`UmdPolicy.h` 的 `SharedAllocPlanFor`、`SharedRejectFor`、`FormatScanoutOkFor`；`AfbcPrimary.h`；`driver/rk3588gpu_wddm.h` 的 `RKG_SURF_PRIV`、`RKG_ALLOC_PRIV2` |
 | 打开与校验 | `D3D-RES-SHR-OPEN` | 还原资源描述，借来分配导入，逐字段核私有数据；AFBC 的修饰符、行距与总长由前端核 | `Resource.cpp` 的 `OpenResource`；`AfbcPrimary.h` 的 `OpenCheckFor`；`pan_wddm_kmod.c` 的 `wddm_shared_alloc_priv`、`wddm_shared_priv_check`、`pan_wddm_kmod_bo_import_shared_nt_handle` |
-| 跨进程同步 | `D3D-RES-SHR-SYNC` | 按资源实际的共享属性判要不要同步；CPU 访问跨进程共享资源前排上下文时间线屏障；`DONOTWAIT` 轮询复用未到点的信号包；交帧前记诊断 | `SharedSync.h` 的 `SharedSyncCrossProcess`、`SharedSyncNeeded`、`SharedSyncNowaitBusy`、`SharedSyncAccessAllowed`、`PointsBehind`、`NowaitBarrier`、`NowaitPoll`；`SharedSync.cpp` 的 `SharedSyncBeforeCpuAccess`、`NowaitStateFor`、`PresentSyncBeforePresentCb` |
+| 跨进程同步 | `D3D-RES-SHR-SYNC` | 按资源实际的共享属性判要不要同步；CPU 访问跨进程共享资源前排上下文时间线屏障；`DONOTWAIT` 轮询复用未到点的信号包；交帧前记诊断 | `SharedSync.h` 的 `SharedSyncCrossProcess`、`SharedSyncNeeded`、`SharedSyncNowaitBusy`、`SharedSyncAccessAllowed`、`PointsBehind`、`NowaitBarrier`、`NowaitPoll`；`SharedSync.cpp` 的 `SharedSyncBeforeCpuAccess`、`PresentSyncBeforePresentCb`；`State.h` 的 `Device::nowait` |
 | 释放与归属 | `D3D-RES-SHR-OWN` | 按 `wddm_owned` 决定最后一次放；同一进程打开自己建的分配时按分配句柄记引用、打开时认自有，创建方先销毁时由 kmod 交还归属（最后一次放只 `Unlock2`）；销毁前先 flush | `Resource.cpp` 的 `DestroyResource`、`CreateSharedResource`、`OpenResource`；`SharedDesc.h` 的 `OwnHandles`、`OwnOfOpen`、`OwnReleaseOf`；`pan_kmod.c` 的 `pan_kmod_bo_import_wddm`、`bo_import_wddm_locked`；`pan_wddm_kmod.c` 的 `pan_wddm_kmod_bo_note_import`、`pan_wddm_kmod_dev_forget_rt_resource`、`wddm_bo_free`、`wddm_close_opened_resource`、`wddm_close_shared_sync` |
 
 ## 边界
@@ -62,7 +65,7 @@ paths:
 |---|---|
 | 建共享资源 | `src/gallium/frontends/d3d10umd/Resource.cpp` 的 `CreateSharedResource` |
 | 分流判据 | 同文件的 `CreateResource` |
-| 不可共享组合的回错判定 | 同目录 `UmdPolicy.h` 的 `SharedRejectFor`、`SharedRejectText`（单测 `UmdPolicy_test.cpp` 第 28 节） |
+| 不可共享组合的回错判定 | 同目录 `UmdPolicy.h` 的 `SharedRejectFor`、`SharedRejectText`（单测 `UmdPolicyResource_test.cpp` 第 28 节） |
 | 打开 | 同文件的 `OpenResource` |
 | 销毁 | 同文件的 `DestroyResource` |
 | 资源对象字段 | 同目录 `State.h` 的 `Resource`：`shared`、`hRTResource`、`hAllocation`、`cpu_invisible` |
@@ -70,7 +73,7 @@ paths:
 | 屏障与生产端诊断 | 同目录 `SharedSync.cpp` |
 | 屏障单测 | 同目录 `SharedSync_test.cpp` |
 | 共享句柄的引用与归属（纯逻辑与单测） | 同目录 `SharedDesc.h`、`SharedDesc_test.cpp` |
-| 导入 WDDM 分配 | `src/gallium/drivers/panfrost/pan_resource.c` 的 `panfrost_resource_from_handle`；`pan_bo.c` 的 `panfrost_bo_import_wddm`；`src/panfrost/lib/kmod/pan_kmod.c` 的 `pan_kmod_bo_import_wddm` |
+| 导入 WDDM 分配 | `src/gallium/drivers/panfrost/pan_resource.c` 的 `panfrost_resource_from_handle`；`pan_bo_wddm.c` 的 `panfrost_bo_import_wddm`；`src/panfrost/lib/kmod/pan_wddm_bo.c` 的 `pan_kmod_bo_import_wddm` |
 | 句柄类型与字段 | `src/gallium/include/frontend/winsys_handle.h` |
 | 两级私有数据 | 主仓库 `driver/rk3588gpu_wddm.h` 的 `RKG_SURF_PRIV`、`RKG_ALLOC_PRIV2` |
 

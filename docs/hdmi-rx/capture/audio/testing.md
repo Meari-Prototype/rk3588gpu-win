@@ -94,7 +94,7 @@
 | 掩码只有 48000 而缺省记为 44100 时收到有效的 48000 | 要改（缺省也是目标的一部分） |
 | 引脚格式：只有 48000 的列表上 48000/16/2、44100/16/2、48000/24/2、48000/16/1；三种的列表上 32000/16/2、96000/16/2；空列表上 48000/16/2；未指定的 0/0/0 | 接受；拒绝；拒绝；拒绝；接受；拒绝；拒绝；拒绝 |
 
-其余各组的输入取值（开发板实测与构造）见 `test/hosttest_hrx.c` 文件头的分组说明；`audio level` 与 `audio format list` 两节的输入写在各自函数的头注释里。
+其余各组的输入取值（开发板实测与构造）见 `test/hrx/test_audio.c` 文件头的分组说明；`audio level` 与 `audio format list` 两节的输入写在各自函数的头注释里。
 
 ## 构建与 INF 核对（电脑上，每次改动后）
 
@@ -174,7 +174,7 @@ DirectShow 与 WASAPI 的实际录音结果待开发板核对。DirectShow 仍�
 
 - `acpi/gpu0-ssdt.asl` 里的 `Device (HRXA)` 归 [ACPI 表](../../../install/acpi/README.md)（`INS-ACPI`），这个文件还含其它设备的节点，不写进源码行。
 - 社区仓库 `drivers/dma/pl330dma/threads.c` 的补丁不在本仓库，不写进源码行；`DMAC2` 由社区驱动提供。
-- 主机单测 `test/hosttest_hrx.c`、`test/run-hrx.ps1` 与另外三个采集模块共用，不写进源码行；`L2` 一项运行它。
+- 主机单测的骨架 `test/hosttest_hrx.c`、共用头 `test/hrx/hosttest_hrx.h` 与 `test/run-hrx.ps1` 与另外三个采集模块共用，本模块的组在 `test/hrx/test_audio.c`，都不写进源码行；`L2` 一项运行它。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|

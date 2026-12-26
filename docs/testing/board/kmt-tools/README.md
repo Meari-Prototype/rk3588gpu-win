@@ -6,6 +6,7 @@ paths:
   - tools/kmtsmoke.c
   - tools/kmtprobe_abi.h
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_disp.h
   - mesa/tests/common/probe_result.h
   - tools/build-kmtprobe.ps1
   - tools/build-kmtsmoke.ps1

@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         提交安全漏洞请勿使用公开 issue，请改走私密漏洞报告（见 `SECURITY.md`）。
-        Please do not report security vulnerabilities publicly; use private vulnerability reporting (see `SECURITY.md`).
+        Please do not report security vulnerabilities publicly; use private vulnerability reporting (see `SECURITY.en.md`).
   - type: input
     id: package_version
     attributes:

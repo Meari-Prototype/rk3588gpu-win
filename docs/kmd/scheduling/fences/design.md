@@ -29,7 +29,7 @@ WDDM 运行时的完成链只有一条：dxgkrnl 给每次提交一个 `Submissi
 
 最后上报值 `Dev->LastCompletedFenceId` 由两种上报共同推进：`DMA_COMPLETED`，以及页错误上报 `DMA_PAGE_FAULTED`。系统处理页错误时先按 `FaultedFenceId` 把这个节点的完成值抬上去（`VidSchiProcessIsrCompletedPacket`），之后驱动报更小的编号就判 `0x119` 子类型 1。页错误报哪个号见下一节。
 
-上报路径：`RkgReportDmaCompleted`（`RkgReportCompleted` 节点 0 的包装）经 `RkgNotifyInterrupt` 调 `RkgDxgkSynchronize`；同步例程里调 `DxgkCbNotifyInterrupt` 和 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`（`driver/ddi.c`、`driver/hw.c`）。
+上报路径：`RkgReportDmaCompleted`（`RkgReportCompleted` 节点 0 的包装）经 `RkgNotifyInterrupt` 调 `RkgDxgkSynchronize`；同步例程里调 `DxgkCbNotifyInterrupt` 和 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`（`driver/report.c`、`driver/hw.c`）。
 
 TDR 时清退役表与保留的分页包；补报规则与完整流程见 [TDR 复位与重启的设计](../../recovery/tdr/design.md)。抢占先报完已完成的 `DMA_COMPLETED`，表空了才报 `DMA_PREEMPTED`。
 

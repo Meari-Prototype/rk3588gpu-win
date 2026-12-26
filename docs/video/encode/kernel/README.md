@@ -22,7 +22,7 @@ VEPU580 两核的电源、时钟、复位、中断、IOMMU 与可写寄存器表
 
 ## 边界
 
-- 窗口的映射与解除映射归[视频资源并入 GPU 节点](../../../install/acpi/merge-video/README.md)的 `GpuParseResources`；步骤表的执行器与共用结构在 `driver/video_calc.h`。
+- 窗口的映射与解除映射归[视频资源并入 GPU 节点](../../../install/acpi/merge-video/README.md)的 `driver/video_hw.c`（`RkgVidWinMapFromRes` 与 `RkgVidUnmapAll`，由 `GpuParseResources` 与拆除路径调）；步骤表的执行器与共用结构在 `driver/video_calc.h`。
 - 编码核上电链的调用点与开关归[电源域与时钟](../../platform/power-clock/README.md)；中断分支归[中断分派](../../platform/interrupts/README.md)；按需探测与 `gpudiag` 项归[诊断](../../platform/diagnostics/README.md)；编码节点、提交与完成读回归[节点与上下文](../../engine/nodes/README.md)与[作业执行与完成](../../engine/jobs/README.md)。
 - 两组 IOMMU 的寄存器操作归[瑞芯微 IOMMU 第 2 版](../../iommu/rk-iommu/README.md)；可写区段与写表归[编码寄存器库](../h264-regs/README.md)。
 - AV1 与 VP9 编码硬件没有，不报。
@@ -32,7 +32,7 @@ VEPU580 两核的电源、时钟、复位、中断、IOMMU 与可写寄存器表
 | 内容 | 位置 |
 |---|---|
 | 四块窗口的识别、快照与解码、三项判定、目标分频、六张步骤表 | `driver/video_venc_calc.h`（纯函数，驱动与主机单测共用） |
-| 识别结果的映射、四块窗口的在位标志与六路中断的登记 | `driver/device.c` 的 `GpuParseResources`、`driver/video.h` |
+| 识别结果的映射、四块窗口的在位标志与六路中断的登记 | `driver/video_hw.c` 的 `RkgVidWinMapFromRes` 与 `RkgVidIrqResource`（由 `driver/device.c` 的 `GpuParseResources` 调）、`driver/video.h` |
 | 已知视频窗口表 | `driver/video_calc.h` |
 
 ## 本目录的文件

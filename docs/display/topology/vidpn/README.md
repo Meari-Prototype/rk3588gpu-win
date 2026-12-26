@@ -5,6 +5,7 @@ paths:
   - driver/dispout_vidpn.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_regs.h
 ---
 # VidPn 与模式枚举
@@ -45,7 +46,8 @@ paths:
 |---|---|
 | `driver/dispout_vidpn.c` | 全部 VidPn DDI、两个口的模式表、模式集的时序字段、提交记账 |
 | `driver/dispout_calc.c` | 拓扑判定、模式表与去重、挑选、提交源处理、提供像素的源重建、目标模式的线路格式位（`RkgDispCalcWireFormat`）等纯函数 |
-| `driver/dispout.h` | 各入口的原型与 `RKG_DISP` 中与本模块有关的字段 |
+| `driver/dispout.h` | 各入口的原型与 `RKG_DISP` 中与本模块有关的直属字段（`Src[]`、`Tgt[]`） |
+| `driver/dispout_state.h` | 源与目标记录的类型（`RKG_DISP_SOURCE`、`RKG_DISP_TARGET`）与 `RKG_DISP` 各子结构里与本模块有关的字段；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_regs.h` | 模式表与提交记录用的常量与结构 |
 
 ## 依赖

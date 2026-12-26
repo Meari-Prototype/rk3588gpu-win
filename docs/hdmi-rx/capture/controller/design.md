@@ -154,7 +154,7 @@ CRU、IOC 与 GRF 的每一步整字写入，高 16 位为写使能，只改动�
 | 第 19 步"能否访问"不通过 | 同上，对全部步骤恢复 | `STATUS_IO_DEVICE_ERROR` |
 | 恢复时某一步回读不符 | 继续恢复其余步骤；状态记为 `FAILED`；之后的上电请求不执行 | `STATUS_INVALID_DEVICE_STATE` |
 
-- 回退与下电只在接收控制器窗口已映射且"能否访问"通过时才把第 20 步的 `PHY_CONFIG` 放进恢复表（两条路径共用 `hrx_calc.h` 的 `HrxPhyRestoreAllowed`）：上电第 20 步失败时第 19 步已通过、窗口已映射；下电与 `FAILED` 状态下电前重读快照核对"能否访问"并核对窗口映射。其余情况恢复表只含第 1～18 步与第 21 步（CRU、IOC、GRF），跳过 `PHY_CONFIG` 并写一行原因（对象、窗口或寄存器名、判定的项与读数）。上电第 21 步失败时第 19 步已通过、第 20 步已写，恢复表含 `PHY_CONFIG`。
+- 回退与下电只在接收控制器窗口已映射且"能否访问"通过时才把第 20 步的 `PHY_CONFIG` 放进恢复表（两条路径共用 `hrx_calc_pwr.h` 的 `HrxPhyRestoreAllowed`）：上电第 20 步失败时第 19 步已通过、窗口已映射；下电与 `FAILED` 状态下电前重读快照核对"能否访问"并核对窗口映射。其余情况恢复表只含第 1～18 步与第 21 步（CRU、IOC、GRF），跳过 `PHY_CONFIG` 并写一行原因（对象、窗口或寄存器名、判定的项与读数）。上电第 21 步失败时第 19 步已通过、第 20 步已写，恢复表含 `PHY_CONFIG`。
 - 执行器由纯函数实现：输入步骤表与四个回调（读、写、延时、每一步之前的通知——驱动侧用它把日志落盘），输出完成的步数、失败的步号、偏移、期望值与读数。上电的第 19 步（重读快照核对"能否访问"）由执行器重读判定涉及的 9 个寄存器（PMU1、CRU、PMU1CRU，常开的块）完成；第 20 步的读改写由执行器读出旧值、清两位、写回并核对。完整快照的重读与落日志在判定通过之后由 `HrxPowerOn` 做。主机单测用模拟寄存器运行同一个执行器，覆盖每一步回读不符（含第 20、21 步）与恢复失败的分支，并在计划层核对不可访问时不生成 `PHY_CONFIG` 恢复步。
 
 ### 调用者
@@ -171,7 +171,7 @@ CRU、IOC 与 GRF 的每一步整字写入，高 16 位为写使能，只改动�
 - 已上电（`IDLE`）时再上电是幂等请求：直接成功，不再次运行上电步骤表，也不用当前这份已上电态的快照覆盖上电前快照——上电前快照是下电与回退的恢复基准，覆盖后下电会把寄存器恢复为已上电值而不是上电前值。诊断请求之间互斥（上电、下电与探测不同时进行），由采集驱动的单飞闸保证。
 - 开关为 1 时，诊断请求 `power on`、`power off`、`probe`、写 EDID、改 HPD、PHY 与 `ddc reset` 一律拒绝，出参的结果为 `STATUS_DEVICE_BUSY`：接收控制器由驱动管理，这些请求与它冲突。`REPLUG` 是例外：它本来就由信号线程执行（诊断 handler 只登记参数并等完成/退出事件，不取单飞闸）。只读的属性仍然放行。其中 `probe` 的理由是：它在控制器为 `OFF` 时会替它上电、读完再下电，而开关为 1 时电源状态只由驱动管理，这条路径与该不变式冲突，故一并拒绝。
 - 开关为 0 时，进入 D3、停止设备与移除也在收尾序列里：控制器当前不是 `OFF` 时（例如此前用诊断请求 `power on` 上过电）驱动会把它下电。开关为 0 只表示启动设备时不上电，不表示设备不受驱动管理。
-- 收尾序列的次序：先停信号线程，线程结束、不再有硬件访问之后才撤销 HPD 与下电。停止设备、意外移除、移除、进入 D3 与关机通知五条路径经过同一条序列（`hdmirx/hrx_driver.c` 的 `HrxSignalPathFinish`），撤销 HPD、下电、单飞闸、映射与设备上下文的处置由 `hdmirx/hrx_calc.h` 的 `HrxTeardownPlan` 给出。
+- 收尾序列的次序：先停信号线程，线程结束、不再有硬件访问之后才撤销 HPD 与下电。停止设备、意外移除、移除、进入 D3 与关机通知五条路径经过同一条序列（`hdmirx/hrx_driver.c` 的 `HrxSignalPathFinish`），撤销 HPD、下电、单飞闸、映射与设备上下文的处置由 `hdmirx/hrx_calc_sigfsm.h` 的 `HrxTeardownPlan` 给出。
 - 收尾序列里的等待都有时限，不依赖信号、5V 中断或诊断请求等外部事件：
   - 等信号线程结束最多 2 秒（`HRX_TEARDOWN_THREAD_WAIT_MS`），自第一次退出请求起算；同一次禁用里再次等待（移除紧跟在停止设备之后）只查一次线程是否已结束，不再等 2 秒。
   - 等单飞闸空闲最多 2 秒（`HRX_TEARDOWN_GATE_WAIT_MS`）。
@@ -235,7 +235,7 @@ EDID 由纯函数按档位生成，共 2 块、256 字节，不复制 Linux 驱�
 3. 按下面的十项设好 DDC 从机一侧、把 256 字节写进存储，并把 `EDID_WRITE_EN` 与 `EDID_READ_EN` 清 0。
 4. 每遍读之前等待 10 ms：读第一遍（仅记录），再读第二遍，以第二遍与生成的字节逐个比较。相同则保存"已写入"标记与档位；不同则写出第二遍第一个不同的偏移与两个值，HPD 保持撤销，返回 `STATUS_DEVICE_DATA_ERROR`。判定之后两个使能位都是 0，无论成败。
 
-寄存器序列是 `hdmirx/hrx_calc.h` 的纯函数 `HrxBuildEdidWritePlan` 生成的十项，驱动按它逐项执行；主机单测按这十项核对寄存器、掩码、写值与次序：
+寄存器序列是 `hdmirx/hrx_calc_phy.h` 的纯函数 `HrxBuildEdidWritePlan` 生成的十项，驱动按它逐项执行；主机单测按这十项核对寄存器、掩码、写值与次序：
 
 | 项 | 寄存器 | 改动的位（掩码） | 写入值 | 作用 |
 |---|---|---|---|---|
@@ -257,12 +257,12 @@ EDID 由纯函数按档位生成，共 2 块、256 字节，不复制 Linux 驱�
 - 第 8 项的读回：开发板实测写入 `0x600100D0` 后读回 `0x60010050`，bit7 `EDID_WRITE_EN` 读回为 0，而随后写的 256 个字节都进了存储、两遍回读一致。因此写使能读回恒为 0，读回与写入不符是正常现象，不能据读回判断写使能是否置起 [推断]；第 10 项照样把它写 0。`[31:9]` 的 `0x60010000` 含义未查到，两份 Linux 驱动与本模块都用读改写保留它。
 - 第 1 项与上电第 20 步相同：上电已清过这两位时这项是幂等的读改写（回读仍是 `0x100`），保证从任何入口写 EDID 之前 PHY 都已出复位、不在掉电态。它是防御性的冗余：上电第 7、8 步的复位把 `PHY_CONFIG` 复位为缺省 `0x103`，清位必须排在第 19 步之后。两份驱动的次序不同：主线在 `hdmirx_init` 先清这两位，探测时再写缺省 EDID [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:2396][参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:3053]；厂商在 `hdmirx_power_on` 里先 `pm_runtime_get_sync`（其中的 `hdmirx_runtime_resume` 写缺省 EDID），返回后才清位 [参考: ext-src/rockchip-kernel-6.1-hdmirx/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c:4254][参考: ext-src/rockchip-kernel-6.1-hdmirx/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c:4158-4164]。
 
-- 写完之后的校验是 `hdmirx/hrx_calc.h` 的纯函数 `HrxVerifyEdidWrite`，带"等待若干毫秒"与"读出 256 个字节"两个回调：等待 `HRX_EDID_SETTLE_MS`（10 ms）、读第一遍、等待 `HRX_EDID_SETTLE_MS`、读第二遍，以第二遍判定。驱动侧"读出 256 个字节"用 `HrxHwEdidReadback`，与 `hrxdiag edid read` 同一条读路径（从两个使能位都是 0 开始、读完再清 0）；"等待"用上电步骤表已在用的延时。主机单测在模拟存储上核对四种读起点组合。
+- 写完之后的校验是 `hdmirx/hrx_calc_phy.h` 的纯函数 `HrxVerifyEdidWrite`，带"等待若干毫秒"与"读出 256 个字节"两个回调：等待 `HRX_EDID_SETTLE_MS`（10 ms）、读第一遍、等待 `HRX_EDID_SETTLE_MS`、读第二遍，以第二遍判定。驱动侧"读出 256 个字节"用 `HrxHwEdidReadback`，与 `hrxdiag edid read` 同一条读路径（从两个使能位都是 0 开始、读完再清 0）；"等待"用上电步骤表已在用的延时。主机单测在模拟存储上核对四种读起点组合。
 - 开发板实测：写完之后紧接着的那一遍读从第 1 字节起，与写入的字节错开一位；再读一遍时从第 0 字节起。第一遍错开一个字节是开发板现象，原因未查明 [推断]。候选只有两种：与上一次写的间隔过短（写序列里约 8 µs，`hrxdiag edid read` 至少 1 秒）；此前没有经过一次读使能周期（`EDID_READ_EN` 0→1→0）。以第二遍判定对两种原因都成立，两遍的相等数与前 8 字节也写进日志，供上板区分。
 - 掩码是位在寄存器里的取值，不是位号：两个使能位是 bit7、bit8，掩码 `0x180`，与从地址字段合起来是 `0x1FF`。写或清使能位时只改 `0x180` 这一段，从地址 `0x50` 一直留着，与两份 Linux 驱动的读改写相同。两笔 `DMA_CONFIG11` 从 0 起算时，掩码以内的值依次是 `0x0D0`、`0x050`。掩码以外的位保持原值。
 - 每一项写一行日志。读改写的六项（第 1～4、8、10 项）执行后回读该寄存器，写 I 级 `edid: step N <寄存器> wrote 0x… (mask 0x…, bits 0x…) read 0x… (was 0x…)`，`was` 是写之前的原值（上电后第一次写 EDID 时即复位后的取值）；第 5 项写 `edid: step 5 MAINUNIT_0_INT_CLEAR wrote 0x04000000 (status +0x5010 before 0x…, after 0x…)`；第 6 项写 `edid: step 6 GLOBAL_TIMER_REF_BASE wrote 0x198B7B25 (428571429), not read back …`；第 7 项等到时写 I 级 `edid: step 7 MAINUNIT_0_INT_STATUS bits 0x04000000 set after N ms (read 0x…)`，等不到时写 W 级 `… not set within 20 ms (read 0x…, MAINUNIT_0_INT_MASK_N 0x…: …) -> continuing`；写 256 字节的一项写 `edid: step 9 DMA_CONFIG10 wrote 256 bytes`。两遍读各写一行 I 级日志：`edid: readback pass 1: N of 256 bytes equal, first 8 bytes …`、`edid: readback pass 2: …`。判定一致时写一行 `edid: profile N written, 256 bytes verified`；判定不一致时写一行 E 级 `edid: readback mismatch at byte … wrote 0x… read 0x… (pass 2: N of 256 bytes equal, K distinct values)`，偏移、两个值、相等数与第二遍读出的不同取值个数都取第二遍。
 - 每一次回读（写入后的两遍、`hrxdiag edid read`、下一节的存储核对）另写一行 I 级 `edid: read 256 bytes back (hpd N; DMA_CONFIG11 before 0x… after 0x…; DMA_STATUS14 first words 0x… 0x… 0x… 0x…)`：读使能之前与清使能之后的 `DMA_CONFIG11`、头 4 次读 `DMA_STATUS14` 的整字（高 24 位的含义未查到，整字记下供判断读位置是否前进）与当时的 HPD 电平。读使能为 1 期间不读别的寄存器：两份 Linux 驱动的注释写明使能位不清 0 会影响其他寄存器的读写 [参考: ext-src/linux-mainline-hdmirx/drivers/media/platform/synopsys/hdmirx/snps_hdmirx.c:590-597]，读使能期间读 `DMA_CONFIG11` 可能占掉一个字节 [推断]。
-- 比较是 `hdmirx/hrx_calc.h` 的纯函数 `HrxEdidCompare`：相等的字节数、第一个不同的偏移与两个值、读出的字节里不同取值的个数。不同取值只有 1 个，说明每次读都取得同一个字节（读位置没有前进或读数据没有更新）；读起点错开或个别字节不对时，读出的仍是 EDID 的字节，取值有几十个。
+- 比较是 `hdmirx/hrx_calc_phy.h` 的纯函数 `HrxEdidCompare`：相等的字节数、第一个不同的偏移与两个值、读出的字节里不同取值的个数。不同取值只有 1 个，说明每次读都取得同一个字节（读位置没有前进或读数据没有更新）；读起点错开或个别字节不对时，读出的仍是 EDID 的字节，取值有几十个。
 - 撤销 HPD 之后依次执行十项序列，序列之外不插其它寄存器访问；写入之前落盘（`HrxLogPersist`），由守卫完成。
 
 ### 存储核对与线电平
@@ -280,7 +280,7 @@ EDID 由纯函数按档位生成，共 2 块、256 字节，不复制 Linux 驱�
 - 回读走 `HrxHwEdidReadback`（与写入后的校验同一条路径，守卫与落盘相同）；每次核对之前重读快照交给守卫。比较用 `HrxEdidCompare`，档位取最近一次写入的档位（`EdidActiveProfile`）。没有写过 EDID 时，`edid read` 写一行 `edid: check edid read: not compared, no EDID written since the driver started`，HPD 的三次核对不做（置位本来就要求已写入）。
 - 日志：一致时 I 级 `edid: check <标签> (hpd N): 256 of 256 bytes equal profile P; <线电平>`；不一致时 W 级 `edid: check <标签> (hpd N): profile P mismatch, M of 256 bytes equal, first at byte X: want 0x… read 0x…; all 256 bytes read 0x…`（只有一个取值时）或 `…; K distinct values`，末尾同样是线电平。回读被守卫拒绝时写 `edid: check <标签>: not read back (status 0x…), not compared`。
 
-线电平采样（`hrx_calc.h` 的 `HrxGpio3Readable`、`HrxDdcBusCount`，`hrx_hw.c` 的 `HrxHwDdcBusText`）：
+线电平采样（`hrx_calc_pwr.h` 的 `HrxGpio3Readable`、`HrxDdcBusCount`，`hrx_hw.c` 的 `HrxHwDdcBusText`）：
 
 - 读 GPIO3（`0xFEC40000`）的 `EXT_PORT`（`+0x70`）：`GPIO3_D2`（SCL）是 bit26，`GPIO3_D3`（SDA）是 bit27，`GPIO3_D4`（HPD 输出）是 bit28。只读，不写 GPIO3 的任何寄存器。
 - 读之前查 `CLKGATE_CON(17)` bit2（`PCLK_GPIO3`）为 0；时钟关闭时读 GPIO3 会让整机停止响应。GPIO3 不在自映射块表里：采样时临时映射一页，读完解除，块表与 STATE 出参的布局不变。
@@ -399,7 +399,7 @@ DDC 从机与 EDID 读口的解锁复位（针对 SDA 一直为低、撤销 HPD 
 - 定时器基准：接收控制器内部的计时以 `GLOBAL_TIMER_REF_BASE` 为基准；DDC 从机是否用它未查到 [推断]。上电后 bit26 已为 1，说明复位后的基准值已经锁定过一次，该值是否等于参考时钟频率未查到。
 - 信号源一侧的放大：本板 GPU 的 I2CM 每字节一次尝试 20 ms、最多 3 次、整次 2 s（[EDID 读取的硬件与系统事实](../../../display/monitors/edid/platform.md#时间约束)）。一次超时之后它软复位 I2CM，软复位之后的第一笔传输提前报完成、读到的是上一个字节，这一笔还在总线上时下一笔的触发把它截断（`driver/dispout_ddc.c` 的文件头）。按这一机制，块 0 第一遍"读完"却头或校验和不对，是超时后重试交出的旧字节所致；第二遍每个字节都先超时一次、再以旧字节"成功" [推断]。超时连成一串发生在 SDA 被从机拉住之后：信号源在 SDA 为低时发不出 START，每个字节的第一次尝试都等满 20 ms。同一个信号源接显示器时 0 次超时。信号源超时后只软复位 I2CM，不做总线清除，SDA 因此一直不放开，见下文"SDA 被拉住之后的恢复"。
 - 本节末尾依次写：保持值的计数时钟、信号源读 EDID 的过程、SDA 被拉住之后的恢复、Linux 下同一接法的对照、两端的板上电路、成因、板内自环作为判据的限制。
-- 上电成功后另写一行只读的核对日志：`power on: ddc slave I2C_SLAVE_CONFIG1 0x… (sda out hold 0x…, in hold 0x…; edid write sets 0x80/0x15); pins schmitt scl N sda N (VCCIO3_5_IOC 0x23C step 21 wrote 0x000C000C read 0x…), drive scl 0x… sda 0x… (VCCIO3_5_IOC 0x078 0x…, not written)`。施密特输入在 `VCCIO3_5_IOC` 0x23C（`GPIO3_D0`～`D7` 每脚 1 位，SCL 是 bit2、SDA 是 bit3，写入时高 16 位为写使能），驱动强度在 0x078（`GPIO3_D0`～`D3` 每脚 4 位，SCL 是 `[11:8]`、SDA 是 `[15:12]`）[参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3276][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3333][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3366-3412][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3920-3950]；解码是 `hrx_calc.h` 的纯函数 `HrxDecodeDdcPins`。`I2C_SLAVE_CONFIG1` 是两份 Linux 驱动在上电之后同一阶段读改写的偏移；IOC 在常开的域里。
+- 上电成功后另写一行只读的核对日志：`power on: ddc slave I2C_SLAVE_CONFIG1 0x… (sda out hold 0x…, in hold 0x…; edid write sets 0x80/0x15); pins schmitt scl N sda N (VCCIO3_5_IOC 0x23C step 21 wrote 0x000C000C read 0x…), drive scl 0x… sda 0x… (VCCIO3_5_IOC 0x078 0x…, not written)`。施密特输入在 `VCCIO3_5_IOC` 0x23C（`GPIO3_D0`～`D7` 每脚 1 位，SCL 是 bit2、SDA 是 bit3，写入时高 16 位为写使能），驱动强度在 0x078（`GPIO3_D0`～`D3` 每脚 4 位，SCL 是 `[11:8]`、SDA 是 `[15:12]`）[参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3276][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3333][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3366-3412][参考: ext-src/linux-mainline-hdmirx/drivers/pinctrl/pinctrl-rockchip.c:3920-3950]；解码是 `hrx_calc_pwr.h` 的纯函数 `HrxDecodeDdcPins`。`I2C_SLAVE_CONFIG1` 是两份 Linux 驱动在上电之后同一阶段读改写的偏移；IOC 在常开的域里。
 - 任何时候可以用 `hrxdiag ddc` 一次读出上表的引脚与接收控制器寄存器（[avstream/design.md](../avstream/design.md#私有诊断属性集) 的 `DDC` 属性）：两脚的复用、上下拉、驱动强度、施密特输入随时可读；`GLOBAL_SWENABLE`、`PHY_CONFIG`、`I2C_SLAVE_CONFIG1`、`HDCP2_CONFIG`、`SCDC_CONFIG`、`SCDC_REGBANK_CONFIG0`、`DMA_CONFIG11`、`MAINUNIT_0` 的状态与屏蔽、`SCDC_INT_STATUS` 要求已上电。读出表只含两份 Linux 驱动在没有信号时读过的偏移，不含只写不读的 `GLOBAL_TIMER_REF_BASE` 与 `CORE_CONFIG`，也不含读一次推进一个字节的 `DMA_STATUS14`。
 
 保持值的计数时钟：
@@ -674,9 +674,9 @@ Linux 下同一接法的对照：
 
 - 信号线程是一个系统线程（`hdmirx/hrx_signal.c`，由 `IoCreateSystemThread` 建立），`HdmiRxEnable` 为 1 时启动设备后创建，停止设备时退出。它等待三个事件之一：退出、5V 变化（GPIO 中断的 DPC）、诊断请求。退出事件能打断每一次等待，因此停止设备与进入 D3 时线程在一个轮询周期之内退出。
 - 三个事件的复位方式：退出是手动复位的事件，置位后一直有效；5V 变化与诊断请求是自动复位的事件（`SynchronizationEvent`），一次等待满足即复位。5V 变化事件若是手动复位的，5V 中断来过一次之后它就一直置位，每次等待都立即返回它。开发板上见过这一后果：退出请求之后线程在主循环里空转，停止设备一直等不到线程结束（转储里退出请求为 1，退出事件与 5V 变化事件都置位，5V 中断计数为 1，线程的内核态时间与禁用开始以来的时长相同）。
-- 退出事件排在等待数组的第一个：`KeWaitForMultipleObjects` 的 `WaitAny` 在多个对象同时置位时报告的是下标最小的那一个（开发板实测：5V 变化排第一、退出排第三时，两者都置位，等待总是报告 5V 变化）[推断]。线程每次醒来先看退出请求（`hdmirx/hrx_calc.h` 的 `HrxSignalWake`），已置位就退出，不论等待报告的是哪一个对象。
+- 退出事件排在等待数组的第一个：`KeWaitForMultipleObjects` 的 `WaitAny` 在多个对象同时置位时报告的是下标最小的那一个（开发板实测：5V 变化排第一、退出排第三时，两者都置位，等待总是报告 5V 变化）[推断]。线程每次醒来先看退出请求（`hdmirx/hrx_calc_sigfsm.h` 的 `HrxSignalWake`），已置位就退出，不论等待报告的是哪一个对象。
 - 线程的每一次等待都能被退出事件打断，但 5V 采样（`hdmirx/hrx_hw.c` 的 `HrxHwFiveVSample`）内部用 `KeDelayExecutionThread` 每 1 ms 采一次、共 10 次，这段等待不能被退出事件打断。停止设备或进入 D3 时，线程最坏再多等约 9 ms（10 次采样之间的 9 个 1 ms 间隔），仍在"一个轮询周期之内退出"的判据之内。
-- 每一轮的处理：读 5V 与原始读数 → 判定状态机（`hdmirx/hrx_calc.h` 的 `HrxSignalTransition`）→ 按动作列表逐条执行 → 持 `SigLock` 更新信号描述、代号加 1 → 放单飞闸 → 代号加了 1 时通知运行中的采集引脚 → 按返回的毫秒数等待。
+- 每一轮的处理：读 5V 与原始读数 → 判定状态机（`hdmirx/hrx_calc_sigfsm.h` 的 `HrxSignalTransition`）→ 按动作列表逐条执行 → 持 `SigLock` 更新信号描述、代号加 1 → 放单飞闸 → 代号加了 1 时通知运行中的采集引脚 → 按返回的毫秒数等待。
 - 代号变化的通知：一轮处理发布了新的信号描述（进入锁定或置为"无信号"）时，放闸之后调用 `hdmirx/hrx_pin.c` 的 `HrxPinSignalNotify`。它只排队设备上下文的 `PinNotifyDpc` 就返回，不持 `RingLock` 与 `DmaBufferMutex`；DPC 持 `RingLock` 读运行引脚指针、放锁之后调用 `KsPinAttemptProcessing(pin, TRUE)` [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/ks/nf-ks-kspinattemptprocessing.md:62-64]，引脚处理函数随后按新信号停、建、开帧 DMA（[Windows 采集接口](../avstream/design.md#拔插与改分辨率)的"拔插与改分辨率"）。通知排在放闸之后，处理函数调用"停止""开始"取闸时不必等本线程。没有运行引脚时 DPC 无事可做；设备上下文释放之前 `HrxDeviceRelease` 调用 `KeFlushQueuedDpcs` 等这个 DPC 执行完。
 - 每个动作组之前重读快照：读写接收控制器的任何寄存器之前重读快照（"能否访问"一节），动作的守卫按这一份快照判定"能否访问"。
 - 5V 去抖的间隔按 5V 的 GPIO 中断是否连接分档：中断已连接时每 100 ms 一次，中断资源不存在或连接失败时每 200 ms 一次（见"5V 检测"）；收到 5V 变化的通知后 10 ms 再去抖。
@@ -697,7 +697,7 @@ Linux 下同一接法的对照：
 | `LOCKED` | `SCDC_INT_STATUS` bit2 置位 | 按 `SCDC_REGBANK_STATUS1` 重设 `TMDS_CLOCK_RATIO` | `LOCKED` |
 | `IDLE`、`LOCKED` | 子模块初始化与 PHY 配置失败 | 动作同等待锁定失败：按拔出处理、撤销 HPD，只在第一次写原因（原因 14 `phy configuration failed`）；失败次数加 1，200 ms 后重试（第 5 次起每 1 秒）。已执行的动作不撤回 | `IDLE` |
 
-- 信号变化的状态位：`MAINUNIT_0_INT_STATUS` 的 bit4、bit5，`MAINUNIT_2_INT_STATUS` 的 bit1，`AVPUNIT_0_INT_STATUS` 的 bit20～22。读后写对应的清除寄存器。这些状态位在屏蔽时是否仍然记录事件未验证；因此每 20 ms 另比较一次三个锁定条件与本次解码的信号描述，与锁定时发布的信号描述不同即按信号变化处理（`hdmirx/hrx_calc.h` 的 `HrxSignalTimingDiff`）。
+- 信号变化的状态位：`MAINUNIT_0_INT_STATUS` 的 bit4、bit5，`MAINUNIT_2_INT_STATUS` 的 bit1，`AVPUNIT_0_INT_STATUS` 的 bit20～22。读后写对应的清除寄存器。这些状态位在屏蔽时是否仍然记录事件未验证；因此每 20 ms 另比较一次三个锁定条件与本次解码的信号描述，与锁定时发布的信号描述不同即按信号变化处理（`hdmirx/hrx_calc_sigfsm.h` 的 `HrxSignalTimingDiff`）。
 - 锁定后比较的字段与容差：
   - 比较的次序：有效宽、有效高、隔行、行总长、场总长、色彩格式、位深、DVI 或 HDMI，最后是像素时钟。
   - 有效宽、有效高、隔行、色彩格式、位深、DVI 或 HDMI 按相等比较。
@@ -709,7 +709,7 @@ Linux 下同一接法的对照：
   - 行总长与场总长的容差，依据（开发板实测，1280x720p60 信号源）：`DMA_STATUS3` 的行总长在 1648 与 1652 之间交替（CEA-861 的标准值是 1650），行前沿随之为 104 与 108，场总长都是 750，像素时钟约 74.25 MHz 不变，由此计算的帧率在 60.07 与 59.93 Hz 之间交替。按相等比较时，锁定后每 1.5～3 秒丢锁、重锁一次。
   - 行总长与场总长取 1% 的理由：读数的抖动约 0.25%（±2 / 1650）；有效宽高相同的标准时序之间行总长最小的差是 1080p24 与 1080p25 的 2750 与 2640（约 4%），720p50 与 720p60 是 1980 与 1650（约 20%），1% 都能判出。有效宽高变化（例如 1080p 与 720p 互换）按相等比较，不受容差影响。场总长取同一容差：开发板上尚未见到场总长抖动，取同一容差是为了两个总长按同一规则比较；场总长变化而有效高与扫描方式不变的标准时序未查到 [推断]。
   - 判为不同时，日志写第一个不同的字段与两个值，例如 `signal: changed: the timing read differs from the locked one: width locked 1920, now 1280`（像素时钟以 Hz 计）。
-- 状态与信号描述的更新规则：动作执行时只记下结果（识别出的时序、"置为无信号"），一轮的动作全部执行完之后，状态、两个计数与信号描述在同一次持 `SigLock` 里写入（`hdmirx/hrx_calc.h` 的 `HrxSignalCommit`）。诊断读 `SIGNAL` 时在同一把锁里复制状态与信号描述，因此两者总是同一轮的结果：
+- 状态与信号描述的更新规则：动作执行时只记下结果（识别出的时序、"置为无信号"），一轮的动作全部执行完之后，状态、两个计数与信号描述在同一次持 `SigLock` 里写入（`hdmirx/hrx_calc_sigfsm.h` 的 `HrxSignalCommit`）。诊断读 `SIGNAL` 时在同一把锁里复制状态与信号描述，因此两者总是同一轮的结果：
   - 状态为 `LOCKED` 时，信号描述是已锁定的读数；发布进入 `LOCKED` 的同一把 `SigLock` 内同时记录 64 位精确中断时刻 `SignalLockedSince`（`KeQueryInterruptTimePrecise`，100 ns 单位），清空为无信号时同步清零，供采集引脚判定信号连续锁定是否已满 1 秒而不必在开流时重置起点。
   - 进入 `LOCKED` 的条件是复位数据通路、等 AVI 信息帧与 50 ms 之后重读的那一份读数三个锁定条件都满足、合理性检查通过。转换函数按复位之前的读数判定；复位之后的那一份不通过时留在 `WAIT`，两个计数与进入 `WAIT` 的时刻不变，下一轮重新判定，等待锁定的上限仍然计时；这一情况第一次出现时写一行 `signal: the reading after the datapath reset is not usable (...)`。开发板上见过不这样做的后果：状态 `LOCKED` 而信号描述为空。
   - 合理性重读那一行里识别时序那一步通过时同样进入 `LOCKED` 并发布，其后的重读与同步极性翻转两个动作不再执行。
@@ -725,12 +725,12 @@ Linux 下同一接法的对照：
   - 厂商另有两项固定开销：每 300 次重做一次 PHY 配置，锁定需连续 21 次读到三个条件同时满足[参考: ext-src/rockchip-kernel-6.1-hdmirx/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c:83][参考: ext-src/rockchip-kernel-6.1-hdmirx/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c:84][参考: ext-src/rockchip-kernel-6.1-hdmirx/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c:1789]。两项都不改变每次循环 7.0～7.7 ms 的量级，厂商真正放弃的时刻晚于 4620 ms；本模块的等待锁定不重做 PHY 配置，三个锁定条件一次判定满足即可。
 - 失败后的重试间隔：前 4 次失败 200 ms，第 5 次起每 1 秒。连续失败里只写第一次的原因，之后只计数。锁定成功或 5V 消失时失败次数清零。子模块初始化与 PHY 配置失败同样计入失败次数、按同一间隔重试，因此它与等待锁定失败共用一条计数线。
 - 合理性检查不通过时每 10 ms 重读，最多 20 次，第 10 次重读时翻转同步极性的覆盖；20 次仍不通过按未锁定处理（按拔出处理、撤销 HPD 并计入失败次数）。重读次数属于一次锁定尝试：进入等待（`IDLE` 去抖后有 5V、`LOCKED` 信号变化后重新初始化）、锁定成功、5V 消失与一次尝试失败时清零，下一次尝试重新从 0 计，第 10 次翻转极性的机会每次尝试都有。
-- 转换函数（`hdmirx/hrx_calc.h` 的 `HrxSignalTransition`）的输出带一个未锁定原因字段，取值是合理性检查的各条规则（宽、高、行同步、场同步、行后沿、场后沿、行前沿、场前沿）与锁定条件未同时满足、等待超时、5V 消失、信号变化。`HrxSignalTimingValid` 只返回 0 或 1，看不出是哪一条规则不通过；线程靠这个字段写出是哪一条不合格与对应的读数。第 14 项（`HRX_SIG_REASON_PHY`）不由转换函数给出：子模块初始化与 PHY 配置失败时由 `HrxSignalPhyFailed` 写进同一个字段，表示状态机没有走到等待锁定。
+- 转换函数（`hdmirx/hrx_calc_sigfsm.h` 的 `HrxSignalTransition`）的输出带一个未锁定原因字段，取值是合理性检查的各条规则（宽、高、行同步、场同步、行后沿、场后沿、行前沿、场前沿）与锁定条件未同时满足、等待超时、5V 消失、信号变化。`HrxSignalTimingValid` 只返回 0 或 1，看不出是哪一条规则不通过；线程靠这个字段写出是哪一条不合格与对应的读数。第 14 项（`HRX_SIG_REASON_PHY`）不由转换函数给出：子模块初始化与 PHY 配置失败时由 `HrxSignalPhyFailed` 写进同一个字段，表示状态机没有走到等待锁定。
 - 子模块初始化与 PHY 配置失败时整份换掉动作列表：`IDLE` 有 5V 那一行（置 HPD、子模块初始化、`POWERPROVIDED` 置 1、PHY 配置）与 `LOCKED` 信号变化那一行（停止 DMA、复位 `axi`、清信号描述、等 50 ms、子模块初始化、`POWERPROVIDED` 置 1、PHY 配置）执行到子模块初始化时失败，`hdmirx/hrx_signal.c` 把输出整份换成 `HrxSignalPhyFailed` 给出的"等待锁定失败"方案，再从新方案的第 0 个动作执行：已经执行过的动作不撤回，提交按失败方案（转 `IDLE`、失败次数加 1、200 ms 或 1 秒后重试；信号变化那一行此前已清信号描述，因此同时发布"无信号"）。
 
 ### 时序与色彩格式
 
-由纯函数按 [registers.md](../../../external/rk3588-hdmirx/registers.md#等待锁定与时序识别) 计算信号描述（`hdmirx/hrx_calc.h` 的 `HrxSignalLockCondition`、`HrxSignalDecode`、`HrxAviUsable`、`HrxSignalChroma`、`HrxSignalTimingValid`、`HrxSignalTimingReason`、`HrxSignalUnsupported`）：
+由纯函数按 [registers.md](../../../external/rk3588-hdmirx/registers.md#等待锁定与时序识别) 计算信号描述（`hdmirx/hrx_calc_sig.h` 的 `HrxSignalLockCondition`、`HrxSignalDecode`、`HrxAviUsable`、`HrxSignalChroma`、`HrxSignalTimingValid`、`HrxSignalTimingReason`、`HrxSignalUnsupported`）：
 
 - 宽、高、隔行；行与场的总长、同步宽、前沿、后沿；像素时钟；帧率以分子分母表示（像素时钟 ÷ 总像素数，约分）。有效宽高、行与场的总长、同步宽与后沿取自 `DMA_STATUS2`～`DMA_STATUS5`，前沿 = 总长 − 有效 − 同步 − 后沿；总长小于后三项之和时前沿按 0 计，不做无符号减法（否则下溢成约 42.9 亿的读数）；此时合理性检查的"前沿为 0"一条判它不合格，判定结果与无符号减法相同，只有读数不同。4:2:0 时行总长、行同步与行后沿乘 2（原始寄存器在 4:2:0 下记的是字符单位，乘 2 换回亮度样本单位；有效宽不乘 2）。像素时钟 = TMDS 时钟（`CMU_TMDSQPCLK_FREQ` × 4000 Hz）× 24 ÷ 位深，4:2:0 时再乘 2。帧率 = 像素时钟 ÷（行总长 × 场总长）；隔行时场总长是一个场的行数，此时的帧率是场率，与两份 Linux 驱动相同。
 - 色彩格式（RGB、4:4:4、4:2:2、4:2:0）、位深。色彩格式取自 `DMA_STATUS11[2:0]`（0 RGB、1 4:2:2、2 4:4:4、3 4:2:0）；位深取自 `DMA_STATUS11[6:3]`，编码 4、5、6、7 分别是 24、30、36、48 位，其余按 24 位。
@@ -763,7 +763,7 @@ Linux 下同一接法的对照：
 
 ### 信号源属性与交叉核对
 
-驱动读出信号源在信息帧里写的属性（色彩格式、色度、VIC、HDR、音频编码）与 HDCP 状态，再与自己测得的读数逐项核对。信号源写错了哪一项，日志与诊断出参直接写出对象、字段、应有值与读到的值，不必上板复现。解码与核对是纯函数（`hdmirx/hrx_calc.h` 的 `HrxSignalSourceDecode`、`HrxSignalCrossCheck`），输入是信号线程每轮读的那一份原始读数。
+驱动读出信号源在信息帧里写的属性（色彩格式、色度、VIC、HDR、音频编码）与 HDCP 状态，再与自己测得的读数逐项核对。信号源写错了哪一项，日志与诊断出参直接写出对象、字段、应有值与读到的值，不必上板复现。解码与核对是纯函数（`hdmirx/hrx_calc_sig.h` 的 `HrxSignalSourceDecode`、`HrxSignalCrossCheck`），输入是信号线程每轮读的那一份原始读数。
 
 - 读的寄存器：下表 16 个，只读，与锁定条件、时序在同一轮读（`hdmirx/hrx_hw.c` 的 `HrxHwSignalRawRead`）。每种信息帧先读 `PH2_1` 再按偏移递增读包体。位的定义与出处见 [registers.md](../../../external/rk3588-hdmirx/registers.md#信号源属性)。
 
@@ -856,7 +856,7 @@ Linux 下同一接法的对照：
 | 7 | 有 5V，等锁定失败过 | `not ready: 5V present but lock failed … (同上，另写失败次数与最近的原因); <TMDS 一段>` |
 
 - 代码 6、7 末尾的 TMDS 一段区分"信号源没发信号"与"接收端锁不上"：
-  - TMDS 时钟读数为 0：`TMDS clock 0 for N ms: the source sends no signal (asleep or its output is off)`。信号源有电（有 5V）而没有输出，例如睡着或输出关着；N 是读数连续为 0 的毫秒数，由信号线程在读数由非 0 变 0 时记下起点（`hdmirx/hrx_calc.h` 的 `HrxTmdsZeroSince`），读数不为 0 时清零。
+  - TMDS 时钟读数为 0：`TMDS clock 0 for N ms: the source sends no signal (asleep or its output is off)`。信号源有电（有 5V）而没有输出，例如睡着或输出关着；N 是读数连续为 0 的毫秒数，由信号线程在读数由非 0 变 0 时记下起点（`hdmirx/hrx_calc_sig.h` 的 `HrxTmdsZeroSince`），读数不为 0 时清零。
   - TMDS 时钟不为 0：`TMDS clock present: the source sends a signal, the receiver has not locked to it`。
   - 判据脚本按 TMDS 时钟分类：为 0 判 `INVALID`（前提不满足），不为 0 而锁不上判 `FAIL`（[testing.md](testing.md) 的"末行与错误行"）。
 - 就绪时的 path 一段在 TMDS 时钟、三个锁定条件与锁定耗时之后另写两项，都只在有内容时写：HDCP 在认证中、已认证或 HDCP 2 已解密时写 `HDCP <状态>: the picture is encrypted`；交叉核对有不一致时写 `cross-check N mismatch(es), first <obj>.<field> want N got N`（"信号源属性与交叉核对"）。
@@ -869,7 +869,7 @@ Linux 下同一接法的对照：
 
 定位锁不上、反复失锁一类问题要的读数由驱动自己记下，诊断属性随时拷出，不必上板复现。
 
-- 驱动计数（`hdmirx/hrx_calc.h` 的 `HRX_SIG_COUNTERS`）：去抖后 5V 的上升与下降、HPD 的置位与撤销、发布锁定（进入 `LOCKED`）、由 `LOCKED` 转出（失锁，另按原因码分 16 格，越界的原因码归入最后一格）、一次锁定尝试失败（连续失败次数加 1）与其中子模块初始化与 PHY 配置失败的次数。5V 与 HPD 只计电平变化：与最近一次计入的电平比，重复置位、重复撤销不计。
+- 驱动计数（`hdmirx/hrx_calc_sigfsm.h` 的 `HRX_SIG_COUNTERS`）：去抖后 5V 的上升与下降、HPD 的置位与撤销、发布锁定（进入 `LOCKED`）、由 `LOCKED` 转出（失锁，另按原因码分 16 格，越界的原因码归入最后一格）、一次锁定尝试失败（连续失败次数加 1）与其中子模块初始化与 PHY 配置失败的次数。5V 与 HPD 只计电平变化：与最近一次计入的电平比，重复置位、重复撤销不计。
 - 计数自添加设备起单调递增（设备上下文在添加设备时清零；停用再启用、重启设备会移除并重新添加设备，从 0 重新计），信号线程重新启动（回到 D0）不清零；读数按两次之间的增量判，不按绝对值判。
 - 写者：5V 计数在信号线程去抖之后、写 5V 采样的同一次持 `SigLock` 里计入；锁定、失锁、锁定失败与 PHY 失败在每轮提交的同一次持 `SigLock` 里计入（`HrxSignalCountRound`），读到的计数、事件环与状态是同一轮的结果。HPD 计数在 `hdmirx/hrx_hw.c` 的 `HrxHwHpdSet` 释放 `CtlLock` 之后另取 `SigLock` 计入，两把锁不嵌套；诊断路径的 `hpd on`、`hpd off` 也走这里，同样计入。
 - 状态转换环（`HRX_SIG_EVENT_RING`，32 项）：一轮提交时状态改变或连续失败次数增加就写一项（`HrxSignalEventDue`；失败后转 `IDLE` 的那一轮旧新状态都可能是 `IDLE`，靠失败次数认出）。每项 64 字节：提交时的中断时刻（100 ns，与发布锁定的时刻是同一次 `KeQueryInterruptTimePrecise`，与日志行首同一时基）、序号、旧新状态、原因码、该次读数的三个锁定条件、时序摘要（有效宽高、隔行、DVI、帧率 × 100、TMDS 时钟 kHz）、提交后的信号代号、去抖后的 5V 与连续失败次数。时序摘要在发布锁定的那一轮取发布的信号描述，其余取该次读数的解码。满 32 项后覆盖最旧的一项；序号是 32 位的写入总数，2^32 是 32 的整数倍，回绕之后写入位置 `Total % 32` 仍与写入次序一致。

@@ -189,7 +189,7 @@ hdcp port=1 result=ok hdcp14=yes ksv-ones=20 repeater=no bcaps=0x80 hdcp22=yes h
   mpo port1: source 1, 2 plane(s), overlay ESMART1 (enabled 1), win_en 1, desktop ESMART0, window pa 0x00000000d6c20000, scanned pa 0x00000000d6c20000 (present id 0x0000000000000003)
 ```
 
-样例（电脑上的模拟数据：按 `driver\dispout.h` 末尾的 `RKG_DISP_MPO_STATE` 逐字段偏移造一份 440 字节出参，输入 `gpudiag.ps1` 里 `Get-DispMpoText` 得到的输出；不是开发板读数）。每口的数字取开发板实测的两个口的池与编号流：`Mpo` = 1、`HwCursor` 缺省开时第一个口一个平面、第二个口两个平面，地址与编号取第三笔。
+样例（电脑上的模拟数据：按 `driver\dispout_diagout.h` 的 `RKG_DISP_MPO_STATE` 逐字段偏移造一份 440 字节出参，输入 `gpudiag.ps1` 里 `Get-DispMpoText` 得到的输出；不是开发板读数）。每口的数字取开发板实测的两个口的池与编号流：`Mpo` = 1、`HwCursor` 缺省开时第一个口一个平面、第二个口两个平面，地址与编号取第三笔。
 
 - `overlay ... (enabled ...)` 里的 `enabled` 是本驱动启用过这个窗口（撤回后返回 0）；`win_en` 是这次现读的 `WIN_EN`，两者不同就是“启用了但未有平面开它”。
 - `window pa` 是现读窗口的 `REGION0_YRGB_MST`，窗口关着时留着关之前的地址；`scanned pa` 是驱动记下的已确认扫出的那一份。两个不一样说明翻页写了、中断未确认。
@@ -197,7 +197,7 @@ hdcp port=1 result=ok hdcp14=yes ksv-ones=20 repeater=no bcaps=0x80 hdcp22=yes h
 
 ## disp 的 desk 行
 
-`mpo` 三行之后还有一行 `desk`，取 0xE03 出参里紧接 `RKG_DISP_MPO_STATE` 的那一块（`driver\dispout.h` 末尾的 `RKG_DISP_DESK_STATE`，96 字节）：开关 `DeskCluster` 的原值、每口“当前桌面窗口”的记录与换算的 MST 偏移、第一个口换窗的尝试与成功次数（分“→cluster2”与“→esmart2”两个方向）、最近一次的方向与结果。
+`mpo` 三行之后还有一行 `desk`，取 0xE03 出参里紧接 `RKG_DISP_MPO_STATE` 的那一块（`driver\dispout_diagout.h` 的 `RKG_DISP_DESK_STATE`，96 字节）：开关 `DeskCluster` 的原值、每口“当前桌面窗口”的记录与换算的 MST 偏移、第一个口换窗的尝试与成功次数（分“→cluster2”与“→esmart2”两个方向）、最近一次的方向与结果。
 
 ```
   desk: size 96 version 1, DeskCluster 3; port0 desktop CLUSTER2 (mst 0x1410), port1 desktop ESMART0 (mst 0x1814); ->cluster2 tries 1 ok 1, ->esmart2 tries 1 ok 0; last ->esmart2: cfg_done did not self clear
@@ -207,7 +207,7 @@ hdcp port=1 result=ok hdcp14=yes ksv-ones=20 repeater=no bcaps=0x80 hdcp22=yes h
 
 ## disp 的 mpo check 与 mpo caps 行
 
-`desk` 之后还有两行，取 0xE03 出参里紧接 `RKG_DISP_DESK_STATE` 的那一块（`driver\dispout.h` 末尾的 `RKG_DISP_MPO_DDI_STATE`，104 字节，出参共 640 字节）：多平面核对与能力查询两个 DDI 的计数。
+`desk` 之后还有两行，取 0xE03 出参里紧接 `RKG_DISP_DESK_STATE` 的那一块（`driver\dispout_diagout.h` 的 `RKG_DISP_MPO_DDI_STATE`，104 字节，出参共 640 字节）：多平面核对与能力查询两个 DDI 的计数。
 
 - `mpo check`：每源核对的调用、放行、拒绝次数，以及平面数为 0（`plane off`）与没有合法源（`no source`）的调用次数。一次调用跨源时两个源各记一次，结论按整次调用记，因此每源 calls 等于 pass 加 reject。
 - `mpo caps`：每源能力查询的调用次数与最近一次报的六个字段，两个倍率先按 float 保留三位小数，括号里是原位型；最后是源号越界的查询次数（`bad source`）。
@@ -223,7 +223,7 @@ hdcp port=1 result=ok hdcp14=yes ksv-ones=20 repeater=no bcaps=0x80 hdcp22=yes h
 
 ## disp 的 wire 行
 
-`mpo check` 与 `mpo caps` 之后还有三行，取 0xE03 出参末尾追加的 `RKG_DISP_WIRE_STATE`（`driver\dispout.h` 末尾，64 字节，出参共 952 字节）：开关 `SetTimings` 与 `FirstPortModeset` 的生效取值（0 或 1；`SetTimings` 是驱动加载时定下的值，注册表没写时为 1），加每口一份“本驱动最后写成的线路编码、位深、输出色彩空间与内容类型”。
+`mpo check` 与 `mpo caps` 之后还有三行，取 0xE03 出参末尾追加的 `RKG_DISP_WIRE_STATE`（`driver\dispout_state.h`，64 字节，出参共 952 字节）：开关 `SetTimings` 与 `FirstPortModeset` 的生效取值（0 或 1；`SetTimings` 是驱动加载时定下的值，注册表没写时为 1），加每口一份“本驱动最后写成的线路编码、位深、输出色彩空间与内容类型”。
 
 ```
   wire: size 64 version 1, SetTimings 1, FirstPortModeset 1
@@ -239,7 +239,7 @@ hdcp port=1 result=ok hdcp14=yes ksv-ones=20 repeater=no bcaps=0x80 hdcp22=yes h
 
 ## disp 的 present、mpo 计数、color、vop2 irq 与 dp 行
 
-`gpudiag disp` 的出参要 1276 字节。`wire` 之后的五块依次是 Present 计数（出参偏移 952）、两版多平面翻页的计数（1000）、Gamma 查找表状态（1032）、VOP2 系统中断（1096）与目标 2（DP）的状态（1120），结构是 `driver\dispout.h` 末尾的 `RKG_DISP_PRESENT_STATE`、`RKG_DISP_MPO_COUNT_STATE`、`RKG_DISP_GAMMA_DIAG`、`RKG_DISP_IRQ_STATE` 与 `RKG_DISP_DP_STATE`。`present` 一行打在 `scan` 行之后，`mpo` 计数一行、`color` 一行、`vop2 irq` 一行与 `dp` 三行打在 `wire` 之后：
+`gpudiag disp` 的出参要 1276 字节。`wire` 之后的五块依次是 Present 计数（出参偏移 952）、两版多平面翻页的计数（1000）、Gamma 查找表状态（1032）、VOP2 系统中断（1096）与目标 2（DP）的状态（1120），结构是 `driver\dispout_diagout.h` 的 `RKG_DISP_PRESENT_STATE`、`RKG_DISP_MPO_COUNT_STATE`、`RKG_DISP_GAMMA_DIAG`、`RKG_DISP_IRQ_STATE` 与 `RKG_DISP_DP_STATE`。`present` 一行打在 `scan` 行之后，`mpo` 计数一行、`color` 一行、`vop2 irq` 一行与 `dp` 三行打在 `wire` 之后：
 
 ```
   present           calls 225 (flip 225, blt 0, fill 0, other 0), reject 0

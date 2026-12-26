@@ -2,11 +2,12 @@
 id: D11-F111-TIR
 title: 与目标无关的光栅化
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Rasterizer.cpp
   - mesa:src/gallium/frontends/d3d10umd/OutputMerger.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
   - mesa:src/gallium/drivers/panfrost/pan_context.h
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_fs_coverage.h
@@ -29,17 +30,17 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UmdPolicy.h` | `ForcedSampleCountVerdictFor`：取值与是否软件屏到收/拒的判定；`ForceSampleCountDepthConflictFor`：不为 0 且绑 DSV 或开深度测试的未定义组合；`RasterizerUsesMultisampleVariant`：绑哪一份光栅变体；`NoAttachmentSamplesFor`、`NoAttachmentFramebufferExtentFor`：无附件帧缓冲的采样数与宽高；`Is11PipelineLevel`：11_0 与 11_1 的等级判定；`SoftwareRasterRejectFor`：软件屏上做不到的两种光栅化，只用于写日志 |
-| 同目录 `Rasterizer.cpp` | `CreateRasterizerState11_1`：判定、拒绝日志与 `E_OUTOFMEMORY`、把取值记到光栅状态、panfrost 屏上大于 0 时记到两个变体；`BindRasterizerState`：按 `RasterizerUsesMultisampleVariant` 选变体，换光栅状态后查一次未定义组合；`SetRasterizerState`：先同步无附件帧缓冲的采样数 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | `ForcedSampleCountVerdictFor`：取值与是否软件屏到收/拒的判定；`ForceSampleCountDepthConflictFor`：不为 0 且绑 DSV 或开深度测试的未定义组合；`RasterizerUsesMultisampleVariant`：绑哪一份光栅变体；`NoAttachmentSamplesFor`、`NoAttachmentFramebufferExtentFor`：无附件帧缓冲的采样数与宽高；`Is11PipelineLevel`：11_0 与 11_1 的等级判定；`SoftwareRasterRejectFor`：软件屏上做不到的两种光栅化，只用于写日志 |
+| `.../d3d10umd/Rasterizer.cpp` | `CreateRasterizerState11_1`：判定、拒绝日志与 `E_OUTOFMEMORY`、把取值记到光栅状态、panfrost 屏上大于 0 时记到两个变体；`BindRasterizerState`：按 `RasterizerUsesMultisampleVariant` 选变体，换光栅状态后查一次未定义组合；`SetRasterizerState`：先同步无附件帧缓冲的采样数 |
 | 同目录 `OutputMerger.cpp` | `FramebufferApplyNoAttachmentShape`：没有附件时的宽高、层数与采样数；`OutputMergerSyncNoAttachmentSamples`：换光栅状态后采样数变了才重交帧缓冲；`SetRenderTargets`：软件屏上多重采样目标只写日志；`OutputMergerNoteForceSamplesDepth`：未定义组合的日志（每进程一行），由 `BindDepthStencilState` 与 `BindRasterizerState` 调用 |
 | 同目录 `State.h` | `RasterizerState::forced_sample_count`、`DepthStencilState::test_enabled`（深度或模板测试是否开着） |
-| 同目录 `UmdPolicy_test.cpp` | 第 21 组 `ForcedSampleCount` 逐值、软件屏、真实输入、与深度模板的组合、绑哪一份变体、无附件帧缓冲的采样数与宽高；第 32 组 `Is11PipelineLevel` 逐值 |
+| `.../d3d10umd/common/UmdPolicyCaps_test.cpp` | 第 21 组 `ForcedSampleCount` 逐值、软件屏、真实输入、与深度模板的组合、绑哪一份变体、无附件帧缓冲的采样数与宽高；第 32 组 `Is11PipelineLevel` 逐值 |
 | `mesa/src/mesa-26.0.8/src/gallium/drivers/panfrost/pan_context.h` | `struct panfrost_rasterizer_head`（光栅 CSO 开头两个成员，`force_samples` 紧跟 `base`）、`panfrost_context::rasterizer_force_samples`、私有入口 `panfrost_rasterizer_set_force_samples` |
 | 同目录 `pan_context.c` | 入口：只收 0、1、4、8、16，其余按 0 记并写一行；写进光栅 CSO；绑定光栅状态时取到上下文 |
 | 同目录 `pan_fs_coverage.h`、`pan_csf.c` | `pan_fs_dcd_sample_mask`：强制采样数下 SampleMask 进绘制描述符的取法；`csf_emit_draw_state` 调用它 |
 | `.../panfrost/pan_job.h`、`pan_job.c` | `panfrost_batch::force_samples` / `force_samples_set`；提交时填 `pan_fb_info::force_samples`（1 配单采样目标归 0），线平滑与强制采样数同时出现时以强制采样数为准并记一行 |
 | `.../panfrost/pan_cmdstream.c` | `panfrost_compatible_batch_state`：本批取值，同批不同取值换批，空批次可复位；`emit_fbd`：按描述符的图样选采样位置表，每种取值记一行 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Rasterizer.cpp` | `CreateRasterizerState11_1` 建完 CSO 后调私有入口（`D3D10UMD_HAVE_PANFROST_OFFER` 下、panfrost 屏上，大于 0 的取值两个变体都记） |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Rasterizer.cpp` | `CreateRasterizerState11_1` 建完 CSO 后调私有入口（`D3D10UMD_HAVE_PANFROST` 下、panfrost 屏上，大于 0 的取值两个变体都记） |
 
 ## 测试
 

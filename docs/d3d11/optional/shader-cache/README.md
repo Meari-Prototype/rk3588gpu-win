@@ -2,10 +2,10 @@
 id: D11-OPT-CACHE
 title: 运行时着色器缓存
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderCache.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderCache.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/drivers/panfrost/pan_disk_cache.c
   - mesa:src/gallium/drivers/panfrost/pan_shader_cache.h
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
@@ -41,10 +41,10 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/ShaderCache.cpp` | 四个会话入口、增减引用、panfrost 钩子的取值与存值实现 |
+| `src/gallium/frontends/d3d10umd/d3d11/ShaderCache.cpp` | 四个会话入口、增减引用、panfrost 钩子的取值与存值实现 |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | 2.2 / 2.6 核心层回调里四个着色器缓存回调的取用 |
 | `src/gallium/frontends/d3d10umd/State.h` | 设备上的当前会话与四个回调 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 类型 155 的应答、询问判据、会话切换的纯函数 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 类型 155 的应答、询问判据、会话切换的纯函数 |
 | `src/gallium/drivers/panfrost/pan_disk_cache.c` | 版本串、键的组装、编译结果的序列化、钩子存储与分发 |
 | `src/gallium/drivers/panfrost/pan_shader_cache.h` | 键、值的序列化与钩子分发的纯逻辑 |
 | `src/gallium/drivers/panfrost/pan_screen.c` | 屏销毁时清空钩子 |

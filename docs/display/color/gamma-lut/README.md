@@ -5,12 +5,16 @@ paths:
   - acpi/gpu0-ssdt.asl
   - driver/dispout_regs.h
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
+  - driver/dispout_diagout.h
   - driver/dispout_calc.c
   - driver/dispout_color.c
   - driver/dispout_mode.c
   - driver/dispout_core.c
   - driver/device.c
   - driver/escape.c
+  - driver/dispout_diag.c
   - tools/gpudiag.ps1
   - test/hosttest_disp.c
   - tools/build-ssdt.ps1
@@ -34,7 +38,7 @@ paths:
 | 窗口与资源 | `DSP-CLR-LUT-WIN` | 解析 `_CRS`，决定 Gamma 窗口取自资源还是固定地址，映射进显示上下文 | `driver/dispout_regs.h` 的 `RkgDispCalcWinFromRes`；`driver/device.c` 的 `GpuParseResources`；`driver/dispout_core.c` 的 `RkgDispSetWinResources`、`RkgDispCreate` |
 | 装表与关表 | `DSP-CLR-LUT-INST` | 排装表计划，按主线序列写 1024 项，等提交、读回核对；关表只清开表位 | `driver/dispout_color.c` 的 `RkgDispColorInstall`、`RkgDispColorDisable`；`driver/dispout_calc.c` 的 `RkgDispCalcGammaPack`、`RkgDispCalcGammaPlan`、`RkgDispCalcGammaSel`；`driver/dispout_regs.h` 的 `RkgDispCalcGammaDspCheck` |
 | 重装与关表时机 | `DSP-CLR-LUT-EVT` | 按事件与端口状态决定重装、关表、不动或延后，执行并记住延后的请求 | `driver/dispout_calc.c` 的 `RkgDispCalcGammaEvent`；`driver/dispout_color.c` 的 `RkgDispColorEvent`、`RkgDispColorStop` |
-| 诊断 | `DSP-CLR-LUT-DIAG` | 报告结果码、装表次数与现场读回的寄存器位 | `driver/dispout_calc.c` 的 `RkgDispCalcGammaResultName`；`driver/escape.c` 的 0xE03 `DISP_STATE` 末尾的 Gamma 块；`tools/gpudiag.ps1` 的 `color` 行 |
+| 诊断 | `DSP-CLR-LUT-DIAG` | 报告结果码、装表次数与现场读回的寄存器位 | `driver/dispout_calc.c` 的 `RkgDispCalcGammaResultName`；`driver/dispout_diag.c` 的 `RkgDispGammaStateFill`（0xE03 `DISP_STATE` 末尾的 Gamma 块，`driver/escape.c` 的块表转调）；`tools/gpudiag.ps1` 的 `color` 行 |
 
 ## 边界
 
@@ -51,13 +55,17 @@ paths:
 |---|---|
 | `acpi/gpu0-ssdt.asl` | GPU0 的资源顺序与第 7 块 Gamma 窗口 |
 | `driver/dispout_regs.h` | Gamma 窗口、项布局、`LUT_PORT_SEL`、`DSP_CTRL` 两位的常量；提交后核对 `RkgDispCalcGammaDspCheck` 与失败日志格式；装表计划的 `RKG_DISP_GAMMA_PLAN` 与结果码；时机的事件、处置、原因与状态结构；停止设备的关表步号；资源判定 `RkgDispCalcWinFromRes` |
-| `driver/dispout.h` | 显示上下文的 `Gamma` 指针、`GammaLen` 与装表状态（含失败原因位图与计数）、重装缓存 `GammaCur` 与延后请求、时机判定的原因位图；`GammaLut` 开关名与缺省；`disp.color:` 前缀；纯函数与执行层原型 |
+| `driver/dispout.h` | 显示上下文的 `Gamma` 指针、`GammaLen`；`GammaLut` 开关名与缺省；`disp.color:` 前缀 |
+| `driver/dispout_state.h` | `RKG_DISP` 的 `Color` 子结构：装表状态（含失败原因位图与计数）、重装缓存 `GammaCur` 与延后请求；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_mode_k.h` | 执行层原型（`RkgDispColorInstall`、`RkgDispColorEvent`、`RkgDispColorStop` 等，`dispout_color.c` 一节）；只经 `driver/dispout.h` 包含；纯函数原型在 `driver/dispout_calc_decls.h`（由 `driver/dispout_calc.h` 包含），时机判定的原因位图在 `driver/dispout_regs.h` |
+| `driver/dispout_diagout.h` | 0xE03 的 Gamma 块 `RKG_DISP_GAMMA_DIAG` 与填充 `RkgDispGammaStateFill` 的原型；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_calc.c` | 打包 `RkgDispCalcGammaPack`、计划 `RkgDispCalcGammaPlan`、选端口 `RkgDispCalcGammaSel`、结果名 `RkgDispCalcGammaResultName`；时机判定 `RkgDispCalcGammaEvent` 与三个名字函数；停止设备的步骤表 `RkgDispCalcStopNext`（含关表那一步） |
 | `driver/dispout_color.c` | 装表 `RkgDispColorInstall`（成功后把表记进缓存）、关表 `RkgDispColorDisable`、第一次装表的三项读回、失败原因位图与计数；时机执行层 `RkgDispColorEvent` 与停止设备的 `RkgDispColorStop` |
 | `driver/dispout_mode.c` | 接到各入口：第二个口点亮、换模式成功（两个口）、复制模式进出、第二个口关输出、整组写回的换模式失败、10 秒重写回与显示器电源恢复 |
 | `driver/dispout_core.c` | `RkgDispSetWinResources` 收下 Gamma 块；`RkgDispCreate` 映射窗口、读 `GammaLut`、预置两个口的装表状态并记来源；`RkgDispStop` 的关表步（交回固件之前）；`RkgDispDestroy` 解映射 |
 | `driver/device.c` | `GpuParseResources` 把资源表交给纯判定，按 `GammaFromRes` 记来源日志 |
-| `driver/escape.c` | 0xE03 `DISP_STATE` 末尾的 Gamma 块：填装表状态，适配器在 D0 时现场读 VOP2 |
+| `driver/escape.c` | 0xE03 块表里 Gamma 块的薄包装：判定这次查询能不能读 VOP2，转调 `RkgDispGammaStateFill` |
+| `driver/dispout_diag.c` | Gamma 块的填充 `RkgDispGammaStateFill`：填装表状态，适配器在 D0 时现场读 VOP2 |
 | `tools/gpudiag.ps1` | `disp` 命令的 `color` 行与结果码名 |
 | `test/hosttest_disp.c` | `D49` 资源窗口、`D50` Gamma 窗口、`D51` 打包与计划、`DSP-CLR-LUT` 装表时机、`DSP-CLR-LUT` 提交后核对 |
 | `tools/build-ssdt.ps1` | 七块 `Memory32Fixed` 的个数与取值断言 |

@@ -32,7 +32,7 @@
 
 | 名称 | 取值 | 用在 |
 |---|---|---|
-| `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT` | 64 | 启用呈现等待的合成链的建链参数 |
+| `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT` | 64 | 硬件路线所有合成链的建链参数（与是否启用呈现等待无关；等待对象建不出时退回 0） |
 | `DXGI_ERROR_FRAME_STATISTICS_DISJOINT` | `0x887A000B` | `GetFrameStatistics` 的返回值；不算失败，只让这一次没有新计数 |
 | `DXGI_STATUS_OCCLUDED` | `0x087A0001` | `Present1` 视为已交出，按成功记账 |
 
@@ -87,7 +87,7 @@ wsi: present: swapchain <链地址> present wait: <原因文字>, <步骤>; pres
 | `no present progress for 2 s, treating the outstanding frames as complete` | 等待线程按停滞放行返回成功 | 当时未完成的帧数 |
 | `the throttle released frames after 2 s without progress` | 限速环节停滞放行 | 放弃的帧数 |
 | `a signal arrived with no outstanding frame` | 没有未完成帧时取到置位（迟到或停滞之后到达） | 多余置位的次数 |
-| `rebuilding the composition swapchain without the frame latency waitable object` | 建链时取 `IDXGISwapChain2`、设最大延迟或取句柄失败，改为不带标志重建 | 最大延迟 `N` |
+| `rebuilding the composition swapchain without the frame latency waitable object` | 建链时取 `IDXGISwapChain2`、设最大延迟或取句柄失败，改为不带标志重建；或带标志建链本身失败（步骤写那一次失败的一步与返回码）、不带标志建成。不带标志也建不成时不写这一行 | 最大延迟 `N` |
 | `draining the initial frame latency waitable object signals` | 建链时取尽的次数与 `N` 不同 | 取到的次数 |
 | `WaitForSingleObject on the frame latency waitable object failed, treating the round as no progress` | 等句柄返回 `WAIT_FAILED` | 0 |
 | `GetFrameStatistics did not give a present count, treating the round as no new count` | `GetFrameStatistics` 返回其它失败（`DISJOINT` 不写这一行） | 0 |

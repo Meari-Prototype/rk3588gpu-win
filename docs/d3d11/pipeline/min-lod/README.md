@@ -10,7 +10,7 @@ paths:
   - mesa:src/panfrost/genxml/pan_pack_helpers.h
   - mesa:src/panfrost/lib/pan_util.c
   - mesa:src/panfrost/vulkan/panvk_vX_image_view.c
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
   - mesa:src/panfrost/lib/tests/test-min-lod.c
 ---
 # 资源最小细节级别

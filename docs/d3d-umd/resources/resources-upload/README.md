@@ -3,9 +3,9 @@ id: D3D-RES-UPLD
 title: 资源与上传
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdResPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdFormatNames.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdResPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdFormatNames.h
   - mesa:src/gallium/frontends/d3d10umd/State.h
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
   - mesa:src/gallium/auxiliary/util/u_surface.c

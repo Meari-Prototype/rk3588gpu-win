@@ -2,29 +2,29 @@
 id: D11-OPT-THRD
 title: 驱动命令列表与并发创建
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ThreadPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/DeviceLock.h
-  - mesa:src/gallium/frontends/d3d10umd/DeviceLock.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DdiTable26.h
-  - mesa:src/gallium/frontends/d3d10umd/gen_ddi_table.py
-  - mesa:src/gallium/frontends/d3d10umd/DeferredContext.h
-  - mesa:src/gallium/frontends/d3d10umd/DeferredContext.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DcRecord.h
-  - mesa:src/gallium/frontends/d3d10umd/DcRecord.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DcMap.cpp
-  - mesa:src/gallium/frontends/d3d10umd/CommandList.h
-  - mesa:src/gallium/frontends/d3d10umd/CommandList.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/ThreadPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/DeviceLock.h
+  - mesa:src/gallium/frontends/d3d10umd/common/DeviceLock.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/DdiTable26.h
+  - mesa:src/gallium/frontends/d3d10umd/common/gen_ddi_table.py
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeferredContext.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeferredContext.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DcRecord.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DcRecord.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DcMap.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/CommandList.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/CommandList.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoFuncs.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoFuncs.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/ThreadPolicy_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeviceLock_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeferredContext_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DcRecord_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/CommandList_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/ThreadPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/DeviceLock_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeferredContext_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DcRecord_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/CommandList_test.cpp
 ---
 # 驱动命令列表与并发创建
 
@@ -66,29 +66,29 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/ThreadPolicy.h` | 纯逻辑：能力字、开关的判定、句柄大小表、录制流的块分配、延迟上下文上 `Map` 的规则、延迟上下文的状态机 |
-| `src/gallium/frontends/d3d10umd/DeviceLock.h` | 设备锁、锁守卫、加锁的转发、提交类入口的转发、重定位、安装条件 |
-| `src/gallium/frontends/d3d10umd/DeviceLock.cpp` | 按接口档选表并安装转发、重定位、分摊处理回调的保存与调用、开关的读取 |
-| `src/gallium/frontends/d3d10umd/DdiTable26.h` | 生成的成员表：178 个成员的名字、PFN 类型与分类 |
-| `src/gallium/frontends/d3d10umd/gen_ddi_table.py` | 生成 `DdiTable26.h` 的脚本 |
-| `src/gallium/frontends/d3d10umd/DeferredContext.h` | 延迟上下文对象、本地句柄、按分类填表、五个立即上下文入口的声明、销毁本上下文与回收重建的表项 |
-| `src/gallium/frontends/d3d10umd/DeferredContext.cpp` | 延迟上下文的大小、建、回收重建（立即上下文一侧）与两次句柄大小轮询 |
-| `src/gallium/frontends/d3d10umd/DcRecord.h` | 录制流的块与记录格式、句柄换算、引用、记录布局与重放、`Map` 入口 |
-| `src/gallium/frontends/d3d10umd/DcRecord.cpp` | 引用的登记与释放、系统内存上传的源数据跨度、视频视图的引用 |
-| `src/gallium/frontends/d3d10umd/DcMap.cpp` | 延迟上下文上一次映射的子资源几何与拒绝原因 |
-| `src/gallium/frontends/d3d10umd/CommandList.h` | 命令列表对象与共享体、进程内的登记表、状态清空、执行、嵌套、回收、放弃 |
-| `src/gallium/frontends/d3d10umd/CommandList.cpp` | 立即上下文的两个入口：报私有区大小、执行命令列表 |
+| `src/gallium/frontends/d3d10umd/common/ThreadPolicy.h` | 纯逻辑：能力字、开关的判定、句柄大小表、录制流的块分配、延迟上下文上 `Map` 的规则、延迟上下文的状态机 |
+| `src/gallium/frontends/d3d10umd/common/DeviceLock.h` | 设备锁、锁守卫、加锁的转发、提交类入口的转发、重定位、安装条件 |
+| `src/gallium/frontends/d3d10umd/common/DeviceLock.cpp` | 按接口档选表并安装转发、重定位、分摊处理回调的保存与调用、开关的读取 |
+| `src/gallium/frontends/d3d10umd/common/DdiTable26.h` | 生成的成员表：178 个成员的名字、PFN 类型与分类 |
+| `src/gallium/frontends/d3d10umd/common/gen_ddi_table.py` | 生成 `DdiTable26.h` 的脚本 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeferredContext.h` | 延迟上下文对象、本地句柄、按分类填表、五个立即上下文入口的声明、销毁本上下文与回收重建的表项 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeferredContext.cpp` | 延迟上下文的大小、建、回收重建（立即上下文一侧）与两次句柄大小轮询 |
+| `src/gallium/frontends/d3d10umd/d3d11/DcRecord.h` | 录制流的块与记录格式、句柄换算、引用、记录布局与重放、`Map` 入口 |
+| `src/gallium/frontends/d3d10umd/d3d11/DcRecord.cpp` | 引用的登记与释放、系统内存上传的源数据跨度、视频视图的引用 |
+| `src/gallium/frontends/d3d10umd/d3d11/DcMap.cpp` | 延迟上下文上一次映射的子资源几何与拒绝原因 |
+| `src/gallium/frontends/d3d10umd/d3d11/CommandList.h` | 命令列表对象与共享体、进程内的登记表、状态清空、执行、嵌套、回收、放弃 |
+| `src/gallium/frontends/d3d10umd/d3d11/CommandList.cpp` | 立即上下文的两个入口：报私有区大小、执行命令列表 |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | 开关的读取（`d3d10umd_threading_enabled`）、13 个槽位的填法、锁的初始化与删除 |
-| `src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp` | 2.x 各档表的重定位入口 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp` | 2.x 各档表的重定位入口 |
 | `src/gallium/frontends/d3d10umd/DxgiFns.cpp` | DXGI 基础函数表装转发 |
-| `src/gallium/frontends/d3d10umd/VideoFuncs.cpp` | 视频函数表装转发 |
+| `src/gallium/frontends/d3d10umd/video/VideoFuncs.cpp` | 视频函数表装转发 |
 | `src/gallium/frontends/d3d10umd/State.h` | 设备里的锁、原实现副本与是否安装的标记 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 能力类型 128 的分支与 `CapsAnswerFitsDataSize` |
-| `src/gallium/frontends/d3d10umd/ThreadPolicy_test.cpp` | 纯逻辑单测 |
-| `src/gallium/frontends/d3d10umd/DeviceLock_test.cpp` | 成员表、装转发、锁、重定位、DXGI 与视频表、分摊回调的单测 |
-| `src/gallium/frontends/d3d10umd/DeferredContext_test.cpp` | 延迟上下文的表、本地句柄、句柄大小与桩的单测 |
-| `src/gallium/frontends/d3d10umd/DcRecord_test.cpp` | 录制、重放、引用、上传、平铺、`Map` 的单测 |
-| `src/gallium/frontends/d3d10umd/CommandList_test.cpp` | 执行序列、嵌套、回收、放弃、报码的单测 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 能力类型 128 的分支与 `CapsAnswerFitsDataSize` |
+| `src/gallium/frontends/d3d10umd/common/ThreadPolicy_test.cpp` | 纯逻辑单测 |
+| `src/gallium/frontends/d3d10umd/common/DeviceLock_test.cpp` | 成员表、装转发、锁、重定位、DXGI 与视频表、分摊回调的单测 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeferredContext_test.cpp` | 延迟上下文的表、本地句柄、句柄大小与桩的单测 |
+| `src/gallium/frontends/d3d10umd/d3d11/DcRecord_test.cpp` | 录制、重放、引用、上传、平铺、`Map` 的单测 |
+| `src/gallium/frontends/d3d10umd/d3d11/CommandList_test.cpp` | 执行序列、嵌套、回收、放弃、报码的单测 |
 
 ## 排障
 

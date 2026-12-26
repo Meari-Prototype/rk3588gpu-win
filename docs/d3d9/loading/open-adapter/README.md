@@ -2,9 +2,9 @@
 id: D9-LOAD-OPEN
 title: 入口与接口版本
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Open.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Open.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
   - mesa:src/gallium/targets/d3d10umd/d3d10.def.in
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
@@ -86,9 +86,9 @@ x64 `d3d9.dll`（10.0.26100.9549）反汇编查明的装载序列；开发板上
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Adapter.cpp` | `OpenAdapter`（门判定、适配器分配、函数表填写）、`D3D9DriverVersion`（开关读取与 DriverVersion 取值）、`D3D9Win7SwitchRead` |
-| `src/gallium/frontends/d3d10umd/D3D9Open.h` | 两道门的纯判定：`DecideOpen`、`AcceptsVersion`、档位区间与拒绝原因名；编译档常量、开关判定 `Win7SwitchOn`、`DriverVersionFor` |
-| `src/gallium/frontends/d3d10umd/D3D9Private.h` | D3D9 文件的编译档（`D3D_UMD_INTERFACE_VERSION` 定为 WDDM1_3） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp` | `OpenAdapter`（门判定、适配器分配、函数表填写）、`D3D9DriverVersion`（开关读取与 DriverVersion 取值）、`D3D9Win7SwitchRead` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Open.h` | 两道门的纯判定：`DecideOpen`、`AcceptsVersion`、档位区间与拒绝原因名；编译档常量、开关判定 `Win7SwitchOn`、`DriverVersionFor` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h` | D3D9 文件的编译档（`D3D_UMD_INTERFACE_VERSION` 定为 WDDM1_3） |
 | `src/gallium/targets/d3d10umd/d3d10.def.in` | 导出表模板，`OpenAdapter@4`；三份架构 DLL 共用，转发 DLL 按名转发 |
 | `src/panfrost/lib/kmod/meson.build` | 单测注册（x64 主机档） |
 

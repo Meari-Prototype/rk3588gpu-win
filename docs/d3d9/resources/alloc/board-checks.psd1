@@ -16,8 +16,8 @@
   Visible = 'none'
   Paths   = @(
     'mesa/tests/d3d9probe/'
-    'src/gallium/frontends/d3d10umd/D3D9Resource.cpp'
-    'src/gallium/frontends/d3d10umd/D3D9Alloc.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h'
     'driver/rk3588gpu_wddm.h'
   )
   Slices  = @(

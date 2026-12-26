@@ -87,10 +87,10 @@
 
 ### 流程
 
-1. 翻页环形 `RKG_DISP.FlipTrace` 有 1024 条、每条 40 字节、共 40 KiB。每条记层号、窗口、分配句柄、私有标志、分类（含拒绝占位）、标准分配类型、段集合与最近驻留段、归属进程 PID、状态位（每帧或模式切换、`IndependentFlipExclusive`、降级、记录读不到、拒绝）与物理地址。
+1. 翻页环形 `RKG_DISP.Flip.FlipTrace` 有 1024 条、每条 40 字节、共 40 KiB。每条记层号、窗口、分配句柄、私有标志、分类（含拒绝占位）、标准分配类型、段集合与最近驻留段、归属进程 PID、状态位（每帧或模式切换、`IndependentFlipExclusive`、降级、记录读不到、拒绝）与物理地址。
    - 层 0（桌面层）：来自普通的设扫描地址与多平面翻页的层 0，由 `RkgDispFlipApply` 记；源 2（DP）的每帧翻页由 `RkgDispFlipDp` 记，窗口是 CLUSTER0。窗口取本帧要写的第一个口的桌面窗口，地址是换算后的物理地址。拒绝路径也记一条，层号 0、窗口 none。
    - 叠加层（层 1、层 2）：只来自第 3 版多平面翻页，由 `RkgDispFlipTraceOverlays` 记。调用点有两处：只写叠加窗口的 `RkgDispMpoOverlayFlip`，以及翻页本体每帧路径中写叠加窗口的那一支。记录时机是写清单进了影子寄存器之后；口关着或源不可见、直接记成已扫时同样记。这次关掉或没提的层不记。分类与层 0 用同一套规则：按平面上下文数据的 `hAllocation` 读分配记录快照（`RkgAllocQueryFlip`），分成 dwm 主表面、可显示分配或其它。窗口是写表选的窗口，地址是写表计算得到的 MST（线性布局是缓冲首地址，AFBC 布局是头的首地址）。
-2. 类别转变表 `RKG_DISP.FlipTrans` 有 64 条，按（源、层）分别判转变，每个（源、层）的第一笔也算一条。层 0 出现 `dwm primary surface -> displayable allocation`，或叠加层第一次出现 `none -> displayable allocation`，表示应用缓冲到了扫描。层 0 第一笔的上一个分类写 `other`，叠加层写 `none`。
+2. 类别转变表 `RKG_DISP.Flip.FlipTrans` 有 64 条，按（源、层）分别判转变，每个（源、层）的第一笔也算一条。层 0 出现 `dwm primary surface -> displayable allocation`，或叠加层第一次出现 `none -> displayable allocation`，表示应用缓冲到了扫描。层 0 第一笔的上一个分类写 `other`，叠加层写 `none`。
 3. 类别转变发生时现场写一行 `I` 级日志；DIRQL 的那条由停设备转储补。
 4. 停设备时，`RkgDiagLogCounters` 依次写出：`disp present counts` 行（只在有过 Present 调用时写）；`disp flip counts` 行；转变表全量（`I`）；环形尾部 128 条（`D`）。`disp flip counts` 行只在开关开着时写，与 Present 调用次数无关，共九格：`layer0_*` 三格取层 0 的分类计数，与 `disp present counts` 的 `flip_dwm_primary`、`flip_displayable`、`flip_other` 同值；`layer1_*`、`layer2_*` 取叠加层的分类计数。dwm 的帧走第 3 版多平面翻页时没有 Present 调用，`disp present counts` 行不出现，分类计数只能从这一行读到。一次转储最多约 200 行，不会刷满日志环。
 5. 开关缺省关。关时不分配记录、不读叠加层的分配记录、不计叠加层的数，也不写 `disp flip counts` 行；打开时开机多一行 `disp: flip trace on`。

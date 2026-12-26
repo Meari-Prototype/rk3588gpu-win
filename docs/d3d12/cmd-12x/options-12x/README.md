@@ -8,9 +8,10 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_area.c
   - mesa:src/panfrost/d3d12/d3d12_rasterizer_vk.c
   - mesa:src/panfrost/d3d12/d3d12_draw_rules.h
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
 ---
 # 其它 12_x 选项
 
@@ -36,12 +37,12 @@ mesa 的路径相对 `src/panfrost/d3d12/`。
 |---|---|
 | `d3d12_cmd_draw.c`、`.h` | 三个入口、`depth_bias_set`、`strip_cut_set` 与两个脏位、换管线状态时清"设过"、深度偏移与条带切断的有效值 |
 | `d3d12_cmd_bundle.c`、`.h` | 三种命令包（27、28、29）与重放时调用的入口 |
-| `d3d12_cmd_list.c` | Bundle 的允许清单（三个入口） |
+| `d3d12_cmd_list_state.c` | Bundle 的允许清单（三个入口） |
 | `d3d12_cmd_area.c` | 命令列表表的填表（下标 70、71、72） |
 | `d3d12_rasterizer_vk.c` | 深度偏移开关的规则（常数项或斜率项非 0） |
 | `d3d12_draw_rules.h` | 条带切断与索引格式的相符判定 |
-| `d3d12_caps.c` | 1006 的其余字段，供对照；三个动态状态的能力不由驱动回答 |
-| `panvk_d3d12_draw.c`、`panvk_d3d12.h` | PanVK 一侧的三个入口与十二项动态状态清单 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 1006 的其余字段，供对照；三个动态状态的能力不由驱动回答 |
+| `panvk_d3d12_draw.c`、`panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_draw.h`） | PanVK 一侧的三个入口与十二项动态状态清单 |
 | `tests/d3d12_cmd_draw_test.c` | 三个入口与刷新的用例 |
 
 ## 本目录的文件

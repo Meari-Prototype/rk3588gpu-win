@@ -2,13 +2,13 @@
 id: D9-PRES-WIN
 title: 窗口呈现
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Present.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
-  - mesa:src/gallium/frontends/d3d10umd/PresentKit.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Present_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Present.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/common/PresentKit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Present_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 窗口呈现
@@ -83,7 +83,7 @@ panfrost 屏不设 `flush_frontbuffer`，批次与交帧分三步：
 
 ## 交帧用的上下文与拷贝程序登记
 
-GPU 内核驱动只在登记过拷贝模板的普通上下文上受理 Blt 与 ColorFill 呈现。没登记时返回 `STATUS_NOT_SUPPORTED`（`0xc00000bb`），原因串是 `blt/fill on a non-null context without a present blt registration`。判定在 `RkgLogBltOnAppContext`（`driver/ddi.c`）。只携带 Flip 一类标志的帧不看登记。内核怎样按登记写拷贝指令，见 [blit 与颜色填充类 Present 的参考](../../../display/present/blt-present/reference.md)。
+GPU 内核驱动只在登记过拷贝模板的普通上下文上受理 Blt 与 ColorFill 呈现。没登记时返回 `STATUS_NOT_SUPPORTED`（`0xc00000bb`），原因串是 `blt/fill on a non-null context without a present blt registration`。判定在 `RkgLogBltOnAppContext`（`driver/ddi_disp.c`）。只携带 Flip 一类标志的帧不看登记。内核怎样按登记写拷贝指令，见 [blit 与颜色填充类 Present 的参考](../../../display/present/blt-present/reference.md)。
 
 ### 交帧用的是哪个上下文
 
@@ -249,13 +249,13 @@ GPU 内核驱动只在登记过拷贝模板的普通上下文上受理 Blt 与 C
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Present.h` | 纯判定：`DecidePath`、`DecideKitGate`、`KitStateAfter`、`KitFailureStopsProcess`、`FormatKitSkipFields`、`FlipIntervalDefined`、`Flush1TrimRequested`、`Flush1UnknownBits` |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 与 D3D10/11 前端共用的纯判定：`CheckPresent1Args`（`Present1` 的入参核对）、`Present1ArgVerdictName`、`SubmitPresent1Surfaces`（多源时只交第 0 个源）、`Present1LogDue` 与 `Present1LogFailureDue`（每源日志的节奏） |
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | `D3D9Present`、`D3D9Present1`、`D3D9Flush1`（DDI 入口）、`D3D9PresentFrame`（两入口共用的交帧主体，一次交一个源）、`D3D9PresentToRuntime`、`D3D9PresentKitPrepare`、`D3D9PresentKitRelease`、`D3D9FlushLabeled` |
-| `src/gallium/frontends/d3d10umd/D3D9State.cpp` | 设备拆除时调 `D3D9PresentKitRelease` |
-| `src/gallium/frontends/d3d10umd/D3D9Private.h` | 设备里的登记状态（`present_kit*` 字段） |
-| `src/gallium/frontends/d3d10umd/PresentKit.cpp` | 与 D3D10/11 前端共用的拷贝程序与登记本体，归[blit 交换链](../../../d3d-umd/present/blt-swapchain/README.md)（`D3D-PRES-BLT`） |
-| `src/gallium/frontends/d3d10umd/D3D9Present_test.cpp` | PC 单测，注册在 `src/panfrost/lib/kmod/meson.build`（x64 档） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Present.h` | 纯判定：`DecidePath`、`DecideKitGate`、`KitStateAfter`、`KitFailureStopsProcess`、`FormatKitSkipFields`、`FlipIntervalDefined`、`Flush1TrimRequested`、`Flush1UnknownBits` |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 与 D3D10/11 前端共用的纯判定：`CheckPresent1Args`（`Present1` 的入参核对）、`Present1ArgVerdictName`、`SubmitPresent1Surfaces`（多源时只交第 0 个源）、`Present1LogDue` 与 `Present1LogFailureDue`（每源日志的节奏） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | `D3D9Present`、`D3D9Present1`、`D3D9Flush1`（DDI 入口）、`D3D9PresentFrame`（两入口共用的交帧主体，一次交一个源）、`D3D9PresentToRuntime`、`D3D9PresentKitPrepare`、`D3D9PresentKitRelease`、`D3D9FlushLabeled` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp` | 设备拆除时调 `D3D9PresentKitRelease` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h` | 设备里的登记状态（`present_kit*` 字段） |
+| `src/gallium/frontends/d3d10umd/common/PresentKit.cpp` | 与 D3D10/11 前端共用的拷贝程序与登记本体，归[blit 交换链](../../../d3d-umd/present/blt-swapchain/README.md)（`D3D-PRES-BLT`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Present_test.cpp` | PC 单测，注册在 `src/panfrost/lib/kmod/meson.build`（x64 档） |
 
 ## 依赖
 

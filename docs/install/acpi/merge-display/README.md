@@ -6,6 +6,8 @@ paths:
   - driver/device.c
   - driver/dispout_core.c
   - driver/dispout_regs.h
+  - driver/rk_res_desc.h
+  - driver/rk_hw_map.h
   - tools/build-ssdt.ps1
 ---
 # 显示资源并入 GPU 节点
@@ -58,6 +60,8 @@ GPU 设备节点声明显示控制器的中断和显示寄存器窗口，独立�
 | `driver/device.c` | `GpuParseResources` 的内存窗口与中断受理，Gamma 来源日志 |
 | `driver/dispout_core.c` | 显示窗口来源、Gamma 映射与 VOP2 映射 |
 | `driver/dispout_regs.h` | 资源窗口的纯判定与 Gamma 窗口的判定（`RkgDispCalcWinFromRes`） |
+| `driver/rk_res_desc.h` | 资源描述符 `RKG_DISP_RES` 与显示窗口的块序号 `RKG_DISP_RES_WIN_*`（显示、视频与 `vop_mmu` 的识别共用） |
+| `driver/rk_hw_map.h` | 按基址认的已知物理块：DP0 窗口 `RKG_DISP_DP_WIN_PHYS` / `_LEN` 与 `vop_mmu` 窗口 `RKG_VOPMMU_WIN_PHYS` / `_LEN` |
 | `tools/build-ssdt.ps1` | 二十三块内存窗口与三十一路中断的资源断言 |
 
 ## 依赖

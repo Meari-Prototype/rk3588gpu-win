@@ -117,9 +117,9 @@
 
 | 日志行（原文） | 含义 | 出现条件 |
 |---|---|---|
-| `pfnCreateBlendState: blend state <地址> created: AlphaToCoverageEnable=<值>, IndependentBlendEnable=<值>, render targets=<项数>, LibraryReference.hLibrary=<指针>, PipelineIndex=<序号>` | 混合对象建成 | 每次成功建立一行 |
-| `pfnCreateBlendState: blend state <地址>: RT[<序号>]: ... WriteMask=0x<值>` | 一个渲染目标的全部字段 | 八个渲染目标各一行；不被使用的七项照样写出 |
-| `pfnCreateBlendState: blend state <地址>: RT[1..7] are not used, IndependentBlendEnable=0 reuses the first render target entry` | 其余七项被第一项复用 | 独立混合为 0 时一行 |
+| `pfnCreateBlendState: blend state <地址> created: AlphaToCoverageEnable=<值>, IndependentBlendEnable=<值>, render targets=<项数>, LibraryReference.hLibrary=<指针>, PipelineIndex=<序号>` | 混合对象建成 | 本进程前 8 个混合对象的这一组（本行、八个渲染目标行与下面的复用行）写关键行，之后详细开关下整组写详细行（级别 `V`，文字不变），关闭时整组只计数；组内不拆开判定。计数行 `pfnCreateBlendState:blend state x<次数> so far, …` 与汇总给次数（`d3d12_log_first_n_wanted`，见[日志的参考](../../loading/logging/reference.md)） |
+| `pfnCreateBlendState: blend state <地址>: RT[<序号>]: ... WriteMask=0x<值>` | 一个渲染目标的全部字段 | 与建成行同组：八个渲染目标各一行；不被使用的七项照样写出 |
+| `pfnCreateBlendState: blend state <地址>: RT[1..7] are not used, IndependentBlendEnable=0 reuses the first render target entry` | 其余七项被第一项复用 | 与建成行同组：独立混合为 0 时一行 |
 | `pfnCreateDepthStencilState: depth stencil state <地址> created: ... DepthBoundsTestEnable=<值>, LibraryReference.hLibrary=<指针>, PipelineIndex=<序号>` | 深度模板对象建成 | 每次成功建立一行 |
 | `pfnCreateRasterizerState: rasterizer state <地址> created: ... ConservativeRasterizationMode=<值>, LibraryReference.hLibrary=<指针>, PipelineIndex=<序号>` | 光栅化对象建成 | 每次成功建立一行 |
 | `pfnCreate<...>: state object <地址> rejected: the description is NULL, E_INVALIDARG (0x80070057) reported to the runtime` | 描述为空 | 第一次 |

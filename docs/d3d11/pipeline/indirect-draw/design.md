@@ -53,7 +53,7 @@ void 入口返回不了错误，所有拒绝只写日志，不给运行时回码
 
 前端不按几何着色器、流输出、补丁拓扑、顶点阶段的 UAV 等绑定状态分流，也不映射参数缓冲。哪些形态在 GPU 上读参数、哪些退到 CPU 上读，由驱动按自身能力决定，判定只有驱动这一处：
 
-- panfrost v10+：普通绘制在 GPU 上读参数（`pan_csf.c` 的 `csf_launch_draw_indirect_args`）；几何着色器、细分与顶点阶段写外部内存的形态由几何链与细分链按 GPU 上的参数接着做；管线统计的输入装配与顶点计数由统计内核在 GPU 上读同一份参数（`panfrost_ia_stats`），不影响选路；仍不能在 GPU 上读参数的形态在 `panfrost_draw_vbo` 开头（`pan_cmdstream.c` 的 `panfrost_draw_indirect_fallback`）调 `util_draw_indirect`，读出参数后按直接绘制再进 `draw_vbo`，并限次写一行原因（`indirect draw ... read on the CPU: <原因>`）。这些形态是：v10 以下没有 GPU 间接绘制；笔数在 GPU 缓冲里；DrawAuto 的目标末尾越过 2^31 字节；几何着色器模拟关着（`RK_GS=0`）而顶点着色器带流输出声明并绑着目标（流输出由按 CPU 顶点数派发的硬件 XFB 程序写）。
+- panfrost v10+：普通绘制在 GPU 上读参数（`pan_csf.c` 的 `csf_launch_draw_indirect_args`）；几何着色器、细分与顶点阶段写外部内存的形态由几何链与细分链按 GPU 上的参数接着做；管线统计的输入装配与顶点计数由统计内核在 GPU 上读同一份参数（`pan_cmdstream_gs.c` 的 `panfrost_ia_stats`），不影响选路；仍不能在 GPU 上读参数的形态在 `panfrost_draw_vbo` 开头（`pan_cmdstream_gs.c` 的 `panfrost_draw_indirect_fallback`）调 `util_draw_indirect`，读出参数后按直接绘制再进 `draw_vbo`，并限次写一行原因（`indirect draw ... read on the CPU: <原因>`）。这些形态是：v10 以下没有 GPU 间接绘制；笔数在 GPU 缓冲里；DrawAuto 的目标末尾越过 2^31 字节；几何着色器模拟关着（`RK_GS=0`）而顶点着色器带流输出声明并绑着目标（流输出由按 CPU 顶点数派发的硬件 XFB 程序写）。
 - softpipe / llvmpipe（PC 软件档）：`draw_vbo` 里直接调 `util_draw_indirect`。
 
 panfrost v10 的 GPU 一路在命令流里从参数缓冲逐字装 IDVS 寄存器，参数字与寄存器逐字对应，最后一字是起始实例：

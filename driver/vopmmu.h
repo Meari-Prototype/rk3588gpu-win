@@ -16,13 +16,14 @@
 // Copyright (c) 2026 Meari
 #pragma once
 
-#include "dispout_regs.h"   // RKG_DISP_RES / RKG_DISP_RES_MEMORY：与显示窗口判定共用同一份描述符数组
+#include "rk_res_desc.h"   // RKG_DISP_RES / RKG_DISP_RES_MEMORY：与显示窗口判定共用同一份描述符数组
+#include "rk_hw_map.h"     // RKG_VOPMMU_WIN_PHYS / _LEN：vop_mmu 窗口的基址与长度（全板已知物理块登记表）
+#include "rk_seg.h"        // 段号 RKG_SEG_*、RKG_PAGE_SIZE 与 RkgSegSetHasSeg（各使用者照旧经本头拿到）
 
 // vop_mmu 的寄存器窗口：组 0 基址 0xFDD97E00，两组各 0x100（组 1 在 +0x100），一块 0x200 盖住两组。资源表里
 // 按基址与长度认这一块，不按块序号（同 DP0 窗口，dispout_regs.h 的 RkgDispCalcDpWinFromRes）；长度不足 0x200
 // 的块盖不住组 1（0xFDD97F00 的寄存器到 +0x1FF），不认。
-#define RKG_VOPMMU_WIN_PHYS       0xFDD97E00ull
-#define RKG_VOPMMU_WIN_LEN        0x00000200u
+// 基址与长度（RKG_VOPMMU_WIN_PHYS / _LEN）登记在 rk_hw_map.h。
 #define RKG_VOPMMU_WIN_NONE       0xFFFFFFFFu     // Index/ShortIndex 的"没有这一块"
 
 // 组内寄存器偏移与组间跨度。只读探测列出两组各 5 个；实现按同一组偏移写表（打开分页、清 TLB）。
@@ -36,25 +37,6 @@
 // VOP2 主窗的 SYS_CTRL_AXI_LUT_CTRL_IMD（+0x24）：mmu_bypass_en/id、mmu_resetn_en、两组 regdone_sel。
 // 只读探测把它一并写进日志（本工作流不改它的取值），偏移放在本头便于主机单测核对常量。
 #define RKG_VOPMMU_VOP2_AXI_LUT_CTRL  0x024u
-
-// 光圈段号：退役连续块（第 2 段）之后，驱动只向系统报这一段。
-#define RKG_SEG_APERTURE  1u
-// 段内地址口径（0xE03 AddrForm）：0 = 无口径/换算拒绝，1 = 段内绝对地址（含段基址），2 = 段内偏移。
-#define RKG_SEG_FORM_NONE    0u
-#define RKG_SEG_FORM_BASE    1u
-#define RKG_SEG_FORM_OFFSET  2u
-// 4 KiB 页大小（页表项换算与栅栏映射用）。
-#define RKG_PAGE_SIZE  0x1000ull
-
-// 段集合位图里是否含指定段号（位号 = 段号 − 1）。段号为 0 或 ≥ 32 返回 0。
-static __inline uint32_t
-RkgSegSetHasSeg (uint32_t SegSet, uint32_t SegmentId)
-{
-  if (SegmentId == 0u || SegmentId >= 32u) {
-    return 0u;
-  }
-  return (((SegSet >> (SegmentId - 1u)) & 1u) != 0u) ? 1u : 0u;
-}
 
 // 识别的输出。Index/ShortIndex 是资源描述符数组里的下标（0 起）；日志按资源序号（1 起）打印，即下标 + 1。
 typedef struct _RKG_VOPMMU_WIN {
@@ -188,7 +170,7 @@ typedef struct _RKG_VOPMMU_PLAN {
 uint32_t RkgVopMmuCalcPlan (uint64_t FwScanPa, uint64_t FwLen, RKG_VOPMMU_PLAN *Plan);
 
 // 本驱动写的表项：物理地址加上标志位。页表项要有效、可读与可写（撤下之后经哑页的访问仍要保持可用，WDK 的要求）；
-// 目录项只要有效位。编码复用视频 IOMMU 的第 2 版（video_calc.h 的 RkgVidMmuEnt），两个入口把标志位补齐，调用者
+// 目录项只要有效位。编码复用视频 IOMMU 的第 2 版（rk_iommu_v2.h 的 RkgVidMmuEnt），两个入口把标志位补齐，调用者
 // 不再自己拼标志。
 uint32_t RkgVopMmuCalcEnt (uint64_t Pa);
 uint32_t RkgVopMmuCalcDirEnt (uint64_t Pa);
@@ -250,11 +232,11 @@ RkgVopMmuCalcApPteIova (const RKG_VOPMMU_PLAN *Plan, uint64_t PageAddress, uint6
 #define RKG_VOPMMU_APTE_RANGE    2u   // 页地址不在光圈里
 #define RKG_VOPMMU_APTE_DUMMY    3u   // 表项无效，或指向驱动哑页、VidMm 撤下时给的哑页
 
-// 光圈页表项的有效位：与 video_calc.h 的 RKG_VID_MMU_ENT_VALID 同值（vopmmu.c 以 C_ASSERT 核对；本头不引用 video_calc.h）
+// 光圈页表项的有效位：与 rk_iommu_v2.h 的 RKG_VID_MMU_ENT_VALID 同值（vopmmu.c 以 C_ASSERT 核对；本头不引用 rk_iommu_v2.h）
 #define RKG_VOPMMU_ENT_VALID     0x00000001u
 
 // 光圈页表项能不能给渲染页表用：表项带有效位，且解出的地址（RkgVidMmuEntPa 的结果由调用方算好交进来，本头不引用
-// video_calc.h）不是驱动哑页、也不是 VidMm 的哑页（两个记录值，0 = 没有记录）。通过时返回 OK 并写 *Pa，否则返回 DUMMY、*Pa = 0。
+// rk_iommu_v2.h）不是驱动哑页、也不是 VidMm 的哑页（两个记录值，0 = 没有记录）。通过时返回 OK 并写 *Pa，否则返回 DUMMY、*Pa = 0。
 static __inline uint32_t
 RkgVopMmuCalcApPteEnt (uint32_t Ent, uint64_t EntPa, uint64_t DummyPa, uint64_t VidDummy0, uint64_t VidDummy1, uint64_t *Pa)
 {
@@ -274,13 +256,17 @@ typedef struct _RKG_VOPMMU_APTE {
   uint64_t Pa;        // 物理页（St 为 OK 时有效，其余 0）
 } RKG_VOPMMU_APTE, *PRKG_VOPMMU_APTE;
 
-// 渲染页表的页表项换算（paging.c 的 RkgPgPtePa 调；分页缓冲的生成与执行都在 PASSIVE）：DXGK_PTE 的段 1 页地址 →
+// 渲染页表的页表项换算（RkgVopMmuAperturePa 调；分页缓冲的生成与执行都在 PASSIVE）：DXGK_PTE 的段 1 页地址 →
 // 光圈 IOVA（RkgVopMmuCalcApPteIova）→ 读这一页的光圈页表项 → 物理页（RkgVopMmuCalcApPteEnt）。渲染引擎按物理地址
 // 经自己的页表访问系统内存，所以要的是这一页的物理地址，不是光圈地址。只读、不拿锁、不分配、不写日志：读表项是单笔
 // 32 位对齐读（同翻页核对），MAP/UNMAP 正在改这一项时读到的旧值是哑页、按"没有映射"拒绝，新值是映射好的页；进入与
 // 离开读者计数（`RkgVopMmuReadEnter` / `RkgVopMmuReadLeave`），表不在时不读页表页、Out 是 NOTREADY。
 // 返回 RKG_VOPMMU_APTE_*；Out 的各项见结构体。
 uint32_t RkgVopMmuAperturePte (uint64_t PageAddress, RKG_VOPMMU_APTE *Out);
+
+// 段 1 渲染页表项的换算（paging.c 的 RkgPgPtePa 经 RKG_PG_HOOKS.AperturePa 调）：*Pa 先清 0、*Why（可空）先置空，再调
+//   RkgVopMmuAperturePte。返回 1 = *Pa 是这一页的物理地址；返回 0 时 *Why 是原因（光圈之外、没有映射或指向哑页、表未建）。
+uint32_t RkgVopMmuAperturePa (uint64_t PageAddress, uint64_t *Pa, const char **Why);
 
 // 休眠恢复与接管时每一组的动作（"休眠恢复"第 1 步）：分页没开就打开；分页已开且目录是本驱动的那张
 // 就保持；分页已开而目录不同就换目录。不先关再开：分页已开时窗口可能正扫光圈里的 IOVA，关掉的那一刻 VOP2 按物理
@@ -596,7 +582,7 @@ RkgVopMmuCalcInterval (const RKG_VOPMMU_PLAN *Plan, uint64_t Iova)
 #define RKG_VID_SP_VOP_MMU        16u
 static const uint16_t RkgVopMmuGroupBase[RKG_VOPMMU_GROUP_COUNT] = { 0x000u, 0x100u };
 
-// VOP 的 Bank：GateNoCheck = 1（AUTO_GATING 只写不核，见 video_calc.h 的 RKG_VID_MMU_BANK），ForceReset 由调用者
+// VOP 的 Bank：GateNoCheck = 1（AUTO_GATING 只写不核，见 rk_iommu_v2.h 的 RKG_VID_MMU_BANK），ForceReset 由调用者
 //   按接管读回决定（RkgVopMmuCalcForceReset），所以打开入口每次复制一份 Bank 再填这一项。2 组且强制复位的组合在本
 //   项目里第一次出现（视频用到强制复位的两个单元都只有 1 组），复位按组插在该组自己的打开步骤之前。
 struct _RKG_VID_SEQ_CB;
@@ -605,7 +591,7 @@ struct _RKG_VID_MMU_SW_RUN;
 struct _RKG_ENGINE;
 struct _MDL;              // MAP 的 pMdl：本头不引用 WDK 的 MDL 类型（单独成行声明，否则参数表里首次见到标签会报 C4115）
 
-// 打开两组分页（vopmmu_calc.c 的纯入口，PASSIVE）：Dte 是目录页物理地址的编码。返回 video_calc.h 的
+// 打开两组分页（vopmmu_calc.c 的纯入口，PASSIVE）：Dte 是目录页物理地址的编码。返回 rk_iommu_v2.h 的
 //   RKG_VID_MMU_OK / FAILED / ROLLED / BROKEN。第 8 步（打开分页）的轮询等不到时把两组的
 //   AUTO_GATING bit1（mmu_cfg_mode）置 1 后重试一次（不再强制复位）：bit1 为 0 时命令要等某个 VP 的帧起点才生效。
 //   *CfgModeSet（可空）返回 1 = 这一趟置过 bit1；两组的 bit1 本来就是 1 时不重试，原样返回失败。
@@ -702,7 +688,7 @@ void RkgVopMmuIrqLog (void);
 // 寄存器步骤的驱动侧入口（vopmmu.c）：提供 vop_mmu 窗口的 MMIO 回调，与上面的纯入口同一份表。窗口没映射时不访问
 // 寄存器、写一行 'W'（同一原因只写第一次），结果按失败返回。
 // 打开两组分页（PASSIVE）：ForceReset 由调用者按 RkgVopMmuCalcForceReset 的读回决定；*CfgModeSet（可空）返回 1 =
-// 第 8 步超时后置过 AUTO_GATING bit1 并重试。返回 video_calc.h 的 RKG_VID_MMU_OK / FAILED / ROLLED / BROKEN。
+// 第 8 步超时后置过 AUTO_GATING bit1 并重试。返回 rk_iommu_v2.h 的 RKG_VID_MMU_OK / FAILED / ROLLED / BROKEN。
 uint32_t RkgVopMmuPagingOn (uint32_t ForceReset, uint32_t Dte, struct _RKG_VID_MMU_RUN *Run, uint32_t *CfgModeSet);
 uint32_t RkgVopMmuStop (uint32_t CheckOk, struct _RKG_VID_MMU_RUN *Run, RKG_VOPMMU_STOP_RUN *StopOut);
 void     RkgVopMmuZapTlb (void);
@@ -758,7 +744,7 @@ uint32_t RkgVopMmuSnapNow (RKG_VOPMMU_SNAP *Out);
 void RkgVopMmuNoteGpuPower (uint32_t On);
 // 这份映像里最近一次 GPU 断电那一刻的读数（Have 为 0 = 本映像里还没断过）。
 void RkgVopMmuGpuOffGet (RKG_VOPMMU_SNAP *Out);
-// 一组 STATUS 的读法写成文字（日志用）：位义同 video_calc.h 的 RKG_VID_MMU_ST_*、本头的 RKG_VOPMMU_ST_REPLAY_EMPTY 与
+// 一组 STATUS 的读法写成文字（日志用）：位义同 rk_iommu_v2.h 的 RKG_VID_MMU_ST_*、本头的 RKG_VOPMMU_ST_REPLAY_EMPTY 与
 //   RKG_VOPMMU_ST_BUS_ID_*，IDLE 是 bit3（主线 RK_MMU_STATUS_IDLE）。页错误位为 1 时接上方向、出错 IOVA 与 bus id。
 void RkgVopMmuStatusText (uint32_t Status, uint32_t FaultIova, char *Buf, uint32_t Size);
 
@@ -919,7 +905,7 @@ uint32_t RkgVopMmuSelfAlloc (uint64_t Iova, uint32_t Bytes, void **Va);
 // 或已经放过）时是空操作。PASSIVE。
 void RkgVopMmuSelfFree (uint64_t Iova);
 
-// ---- MAP/UNMAP 的应答（vopmmu.c，paging.c 的 BuildPagingBuffer 调） ----------------------------------------------------
+// ---- MAP/UNMAP 的应答（vopmmu.c，paging.c 的 BuildPagingBuffer 经 RKG_PG_HOOKS 调） ----------------------------------
 // 就绪：对象状态位。接管的路径打开分页之后置起，停机交回与显示引擎复位关分页之后清 0，复位之后重新
 // 打开分页时再置起。就绪管扫描一侧（翻页、段描述、直接翻转）；MAP/UNMAP 与渲染页表项的换算只看页表在不在，不看就绪。
 void     RkgVopMmuSetReady (uint32_t On);
@@ -958,6 +944,8 @@ typedef struct _RKG_VOPMMU_FAULT_SNAP {
 } RKG_VOPMMU_FAULT_SNAP;
 void RkgVopMmuFaultSnap (uint32_t Group, RKG_VOPMMU_FAULT_SNAP *Out);
 
-// 光圈段 UNMAP 时的在扫窗口诊断核对（实现在 dispout_core.c，paging.c 的 UNMAP_APERTURE_SEGMENT 成功分支调一次）：
-//   PASSIVE，只读 VOP2 各窗口的当前生效使能位与 MST，与 [Iova, Iova + Pages * 4096) 相交时打一行 'W'，不改变回码。
-void RkgDispUnmapScanCheck (void *Dev, uint64_t Iova, uint64_t Pages, void *Alloc, int32_t OpSeq);
+// 光圈段 MAP/UNMAP 的应答（实现在 dispout_core.c；paging.c 的 BuildPagingBuffer 经 RKG_PG_HOOKS.Aperture 调）：按 DDI 字段填
+//   请求，调 RkgVopMmuApertureMap / Unmap，写成功与拒绝的日志；UNMAP 成功时在同一文件里做在扫窗口的诊断核对。PASSIVE。
+//   Dev 是 PGPU_DEVICE、Args 是 DXGKARG_BUILDPAGINGBUFFER *，本头不含内核头所以用 void *（同原来的 RkgDispUnmapScanCheck）；
+//   OpSeq 是该操作的计数序号（日志的 #n），IsMap 1 = MAP、0 = UNMAP。拒绝也只写日志，分页 DDI 照样回 SUCCESS。
+void RkgDispPagingAperture (void *Dev, void *Args, int32_t OpSeq, uint32_t IsMap);

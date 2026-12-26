@@ -37,7 +37,7 @@
 
 gallium 的 `pipe_rasterizer_state` 没有强制采样数字段，取值经 panfrost 的私有入口写进 panfrost 自己的光栅 CSO：
 
-1. 建完光栅 CSO 后，`CreateRasterizerState11_1`（`Rasterizer.cpp`）在 `D3D10UMD_HAVE_PANFROST_OFFER` 下、panfrost 屏上对单采样与多重采样两个变体各调一次 `panfrost_rasterizer_set_force_samples`，取值原样（1、4、8、16）。声明照 `Shader.cpp` 对 `panfrost_gs_set_rasterized_stream` 的做法写在调用方（panfrost 的 C 头没有 `extern "C"`）。0 不传。软件屏的 CSO 不是 panfrost 的结构，不调。
+1. 建完光栅 CSO 后，`CreateRasterizerState11_1`（`Rasterizer.cpp`）在 `D3D10UMD_HAVE_PANFROST` 下、panfrost 屏上对单采样与多重采样两个变体各调一次 `panfrost_rasterizer_set_force_samples`，取值原样（1、4、8、16）。声明在 `pan_wddm_frontend.h`（前端与 `pan_context.c` 共用一份）。0 不传。软件屏的 CSO 不是 panfrost 的结构，不调。
 2. 入口（`pan_context.c`）把取值写进光栅 CSO 的 `force_samples`（`pan_cmdstream.h` 的 `struct panfrost_rasterizer` 紧跟 `base` 的成员；只编一次的 `pan_context.c` 经 `pan_context.h` 的 `struct panfrost_rasterizer_head` 读写，静态断言保证两者布局一致）。建 CSO 时为 0，随 CSO 一起释放。CSO 已经绑定时同时更新上下文上的那一份。
 3. `panfrost_bind_rasterizer_state` 把绑定状态的取值放进 `panfrost_context::rasterizer_force_samples`。
 4. 每次绘制前 `panfrost_compatible_batch_state`（`pan_cmdstream.c`）把取值记到批次上（`panfrost_batch::force_samples`）。帧缓冲描述符每批一份，光栅化采样数只能有一个值，同批遇到不同的取值就换批（与 `line_smoothing` 相同）。批次里还没有绘制或计算任务时，上一次被跳过的绘制留下的取值没有被任何任务消费，可以复位：换批可能仍返回同一个空批次。

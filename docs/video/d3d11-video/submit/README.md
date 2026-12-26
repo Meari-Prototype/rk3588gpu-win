@@ -4,14 +4,17 @@ title: 帧提交与同步
 paths:
   - mesa:src/rockchip/vcore/vcore_decode.h
   - mesa:src/rockchip/vcore/vcore_decode.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_endframe.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.cpp
   - mesa:src/rockchip/vcore/vcore_state.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreVp.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreVp.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreVp.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreVp.cpp
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video_core.c
-  - mesa:src/gallium/frontends/d3d10umd/VideoKmod.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoDecoder.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoKmod.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoDecoder.cpp
+  - mesa:src/gallium/drivers/panfrost/pan_wddm_video.c
+  - mesa:src/gallium/drivers/panfrost/pan_wddm_video.h
 ---
 # 帧提交与同步
 

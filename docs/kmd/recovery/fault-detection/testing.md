@@ -144,7 +144,7 @@
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/reset.c`、`gpu-win:driver/iface.c`、`gpu-win:driver/group.c`、`gpu-win:driver/vm.c`、`gpu-win:driver/submit.c`、`gpu-win:driver/jobtimeout.h`、`gpu-win:driver/killplan.h`、`gpu-win:driver/ddi.c`、`gpu-win:driver/hw.c` | — |
+| `code` | 源码 | `gpu-win:driver/reset.c`、`gpu-win:driver/iface.c`、`gpu-win:driver/group.c`、`gpu-win:driver/vm.c`、`gpu-win:driver/submit.c`、`gpu-win:driver/jobtimeout.h`、`gpu-win:driver/killplan.h`、`gpu-win:driver/ddi_tdr.c`、`gpu-win:driver/hw.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `unit-kill` | L2 | `pwsh -NoProfile -File test\run-sched.ps1` | `^RESULT: PASS$` |
 | `unit-kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched` | `^SELFTEST-KSHIM: PASS ` |

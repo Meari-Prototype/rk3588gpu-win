@@ -15,7 +15,9 @@
 //     RkgDispPortPowerOn 走内部纯尝试函数，不再在锁内重入收线程，也绝不写回固件快照或排 10 秒重写回。
 //   * 第一个口经 RkgDispPortPowerOn 的端口 0 恢复表点亮（失败回落 1080p60 或关输出），不在这里另写寄存器序列。
 //   * 垂直同步中断与热插拔检测在放锁之后重设：RkgDispIrqRearm 自己持锁，RkgDispHpdStart 会建线程。
-#include "wddmif.h"      // RkgDxgkSynchronize（停 IOMMU 之前与显示 ISR 互斥）与 render.h 的 RkgEng（Tdr.Active）
+#include "wddmif.h"      // RkgDxgkSynchronize（停 IOMMU 之前与显示 ISR 互斥）
+#include "host_tdr.h"    // RkgHostTdrActive：整卡复位进行中（复位的判定输入与拒绝详情）
+#include "rk_iommu_v2.h"      // RKG_VID_MMU_RUN / RKG_VID_MMU_BROKEN（两个 IOMMU 共用的执行器结果）
 #include "dispout.h"
 #include "dispout_hdptx.h"
 #include "vopmmu.h"      // vop_mmu 分页的恢复：逐组分类、补恒等窗口或先关桌面窗口（RkgVopMmuRestorePlan / RestoreRun）
@@ -31,7 +33,7 @@ RkgDispResumeVpRead (PRKG_DISP Disp, ULONG Off)
 }
 
 // 读回的 VP2 时序是否等于软件状态。换过模式（Port0AppliedValid = 1）时按 Port0Applied 算四个时序寄存器的期望值；
-// 没换过时软件状态就是开机接管的固件时序（Disp->Timing）。算不出来（模式不可编程）时不据此判"不同"，只靠扫描地址。
+// 没换过时软件状态就是开机接管的固件时序（Disp->Post.Timing）。算不出来（模式不可编程）时不据此判"不同"，只靠扫描地址。
 static uint32_t
 RkgDispResumeTimingSame (PRKG_DISP Disp)
 {
@@ -40,20 +42,20 @@ RkgDispResumeTimingSame (PRKG_DISP Disp)
   uint32_t            N;
   uint32_t            I;
 
-  if (Disp->Port0AppliedValid == 0) {
-    if (Disp->Timing.Valid == 0) {
+  if (Disp->Port0.Port0AppliedValid == 0) {
+    if (Disp->Post.Timing.Valid == 0) {
       return 1u;
     }
     return (RkgDispResumeVpRead(Disp, RKG_DISP_VOP2_VP_HTOTAL_HS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp)) ==
-              Disp->Timing.HTotalHsEnd &&
+              Disp->Post.Timing.HTotalHsEnd &&
             RkgDispResumeVpRead(Disp, RKG_DISP_VOP2_VP_HACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp)) ==
-              Disp->Timing.HactStEnd &&
+              Disp->Post.Timing.HactStEnd &&
             RkgDispResumeVpRead(Disp, RKG_DISP_VOP2_VP_VTOTAL_VS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp)) ==
-              Disp->Timing.VTotalVsEnd &&
+              Disp->Post.Timing.VTotalVsEnd &&
             RkgDispResumeVpRead(Disp, RKG_DISP_VOP2_VP_VACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp)) ==
-              Disp->Timing.VactStEnd) ? 1u : 0u;
+              Disp->Post.Timing.VactStEnd) ? 1u : 0u;
   }
-  Mode = Disp->Port0Applied;
+  Mode = Disp->Port0.Port0Applied;
   N = RkgDispCalcVpTiming(RKG_DISP_PORT0, &Mode, 0u, W, 8u, NULL, NULL);
   if (N < 4u) {
     return 1u;
@@ -66,7 +68,7 @@ RkgDispResumeTimingSame (PRKG_DISP Disp)
   return 1u;
 }
 
-// 驱动当前的主表面地址：为本口提供画面的那个源最近一次翻页记下的主表面（RKG_DISP.MainBuf，与 RkgDispDeskRewrite 写的是
+// 驱动当前的主表面地址：为本口提供画面的那个源最近一次翻页记下的主表面（RKG_DISP.Flip.MainBuf，与 RkgDispDeskRewrite 写的是
 // 同一块）。取不到（还没有翻页记过）时返回 0。
 static ULONG64
 RkgDispResumeMainPa (PRKG_DISP Disp, ULONG Port, ULONG *Feed)
@@ -135,11 +137,11 @@ RkgDispResumePort1Enabled (PRKG_DISP Disp)
 static VOID
 RkgDispResumeWanted (PRKG_DISP Disp, ULONG Feed, ULONG *Port0Wanted, ULONG *Port1Wanted)
 {
-  *Port0Wanted = ((Disp->FirstPortModeset != 0) && (Disp->PortPowerOff[RKG_DISP_PORT0] == 0) &&
+  *Port0Wanted = ((Disp->FirstPortModeset != 0) && (Disp->Mon.PortPowerOff[RKG_DISP_PORT0] == 0) &&
                   (Feed < RKG_DISP_SRC_COUNT)) ? 1u : 0u;
   *Port1Wanted = (((Disp->PortMask & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0) &&
                   (Disp->Tgt[RKG_DISP_PORT1].Connected != 0) &&
-                  (Disp->Port1AppliedValid != 0)) ? 1u : 0u;
+                  (Disp->Port1.Port1AppliedValid != 0)) ? 1u : 0u;
 }
 
 // ---- 按软件状态重放 ---------------------------------------------------------------------------------------------
@@ -164,8 +166,8 @@ RkgDispResumeDeskTable (PRKG_DISP Disp, ULONG Port, ULONG64 *Pa, PCSTR *Why)
 static VOID
 RkgDispResumeLayers (PRKG_DISP Disp, ULONG Port, PCSTR Tag)
 {
-  BOOLEAN Pool = (Disp->MpoOverlayOn[Port][0] != 0 || Disp->MpoOverlayOn[Port][1] != 0) ? TRUE : FALSE;
-  BOOLEAN Cursor = (Disp->CursorLayer[Port].Bound != 0u) ? TRUE : FALSE;
+  BOOLEAN Pool = (Disp->Plane.MpoOverlayOn[Port][0] != 0 || Disp->Plane.MpoOverlayOn[Port][1] != 0) ? TRUE : FALSE;
+  BOOLEAN Cursor = (Disp->Pointer.CursorLayer[Port].Bound != 0u) ? TRUE : FALSE;
   BOOLEAN Rebound = FALSE;
 
   RkgDispMpoPortReset(Disp, Port, Tag);
@@ -180,15 +182,15 @@ RkgDispResumeLayers (PRKG_DISP Disp, ULONG Port, PCSTR Tag)
     }
   } else if (Port == RKG_DISP_PORT0) {
     RkgDispCursorPort0BindIfNeeded(Disp);
-    if (Disp->CursorLayer[Port].Bound != 0u) {
+    if (Disp->Pointer.CursorLayer[Port].Bound != 0u) {
       RkgDispCursorPortRefresh(Disp, Port);
     }
   }
   GpuLog((!Cursor || Rebound) ? 'I' : 'W', RKG_DISP_LOG_RESUME " %s: port %lu layers replayed: overlay pool %s, cursor "
-         "layer %s", Tag, Port, Pool ? ((Disp->MpoOverlayOn[Port][0] != 0) ? "enabled again" : "NOT enabled again")
+         "layer %s", Tag, Port, Pool ? ((Disp->Plane.MpoOverlayOn[Port][0] != 0) ? "enabled again" : "NOT enabled again")
                                       : "not in use",
          Cursor ? (Rebound ? "unbound and bound again" : "unbound, the bind was REJECTED (reason in the disp.vop2 line)")
-                : ((Disp->CursorLayer[Port].Bound != 0u) ? "bound on wake-up" : "not bound"));
+                : ((Disp->Pointer.CursorLayer[Port].Bound != 0u) ? "bound on wake-up" : "not bound"));
 }
 
 // 垂直同步中断按 IrqEnable 镜像重设：固件在电源循环中可能改过 INT_EN。写不写由 RkgDispIrqRearm 按与设备启动时
@@ -201,7 +203,7 @@ RkgDispResumeIrq (PGPU_DEVICE Dev, PRKG_DISP Disp, PCSTR Tag)
   NTSTATUS St = RkgDispIrqRearm(Dev);
 
   GpuLog(NT_SUCCESS(St) ? 'I' : 'W', RKG_DISP_LOG_RESUME " %s: vsync interrupt re-set from the current state: %s "
-         "(status 0x%08x, IrqEnable 0x%02x)", Tag, NT_SUCCESS(St) ? "done" : "FAILED", (ULONG)St, Disp->IrqEnable);
+         "(status 0x%08x, IrqEnable 0x%02x)", Tag, NT_SUCCESS(St) ? "done" : "FAILED", (ULONG)St, Disp->Irq.IrqEnable);
 }
 
 // ---- vop_mmu 分页的恢复 -----------------------------------------------------------------------------------------
@@ -225,11 +227,11 @@ RkgDispResumeIommu (PRKG_DISP Disp, ULONG64 Scan, PCSTR Tag)
   if (RkgVopMmuReady() == 0u) {
     return FALSE;                            // 分页没由本驱动打开（没接管或已交回）：恢复不访问 vop_mmu
   }
-  if (RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0Win, 0, 0), &W, &H, &P) != 0u) {
+  if (RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0.Port0Win, 0, 0), &W, &H, &P) != 0u) {
     Len = (uint64_t)P * H;                   // 第一个口此刻扫的那块画面的长度
-  } else if ((uint32_t)Disp->AcquireInfo.Width != 0u && (uint32_t)Disp->AcquireInfo.Height != 0u &&
-             (uint64_t)(uint32_t)Disp->AcquireInfo.Pitch >= (uint64_t)(uint32_t)Disp->AcquireInfo.Width * 4u) {
-    Len = (uint64_t)(uint32_t)Disp->AcquireInfo.Pitch * (uint32_t)Disp->AcquireInfo.Height;
+  } else if ((uint32_t)Disp->Post.AcquireInfo.Width != 0u && (uint32_t)Disp->Post.AcquireInfo.Height != 0u &&
+             (uint64_t)(uint32_t)Disp->Post.AcquireInfo.Pitch >= (uint64_t)(uint32_t)Disp->Post.AcquireInfo.Width * 4u) {
+    Len = (uint64_t)(uint32_t)Disp->Post.AcquireInfo.Pitch * (uint32_t)Disp->Post.AcquireInfo.Height;
   }
   if (RkgVopMmuRestorePlan(Scan, Len, &Res) == 0u) {
     GpuLog('W', RKG_DISP_LOG_RESUME " %s: vop_mmu paging restore skipped: the page table is not built or the register "
@@ -249,7 +251,7 @@ RkgDispResumeIommu (PRKG_DISP Disp, ULONG64 Scan, PCSTR Tag)
     if (!RkgDispDeskClose(Disp, RKG_DISP_PORT0, TRUE, NULL, NULL, &Why)) {
       GpuLog('W', RKG_DISP_LOG_RESUME " %s: vop_mmu port 0 desktop window %lu could not be closed (%s) and its scan "
              "address 0x%016llx + 0x%llx overlaps the aperture or the driver range: no group is opened, the paging of "
-             "this restore is left for the next D0", Tag, Disp->DeskWin[RKG_DISP_PORT0],
+             "this restore is left for the next D0", Tag, Disp->Desk.DeskWin[RKG_DISP_PORT0],
              (Why != NULL) ? Why : "unknown step", (ULONGLONG)Scan, (ULONGLONG)Len);
       return FALSE;
     }
@@ -365,7 +367,7 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
     (VOID)RkgDispPwrUpQueue(Dev);
     return Decide;
   }
-  (VOID)InterlockedIncrement(&Disp->PowerDdiInFlight);
+  (VOID)InterlockedIncrement(&Disp->Port0Disc.PowerDdiInFlight);
 
   // 拿 Disp->Lock 之前先在锁外收掉可能仍在跑的 10 秒重写回线程（遵守锁序，不持锁等线程退出）。
   RetryStopped = RkgDispPort0RetryStop(Disp, "resume");
@@ -386,15 +388,15 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
   Main = RkgDispResumeMainPa(Disp, RKG_DISP_PORT0, &Feed);
   Same = RkgDispResumeTimingSame(Disp);
   Standby = RkgDispResumePort0Standby(Disp);
-  (VOID)InterlockedExchange(&Disp->Port0VpStandby, (Standby != 0u) ? 1 : 0);
+  RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, (Standby != 0u) ? 1 : 0);
   // 两个口应当出图的条件在 RkgDispResumeWanted 里，模拟入口用同一个函数。
   RkgDispResumeWanted(Disp, Feed, &Port0Wanted, &Port1Wanted);
   Port1Enabled = RkgDispResumePort1Enabled(Disp);
   Class = RkgDispCalcResumeClass(Port0Wanted, Standby, Same, (uint64_t)Scan, (uint64_t)Main,
-                                 (uint64_t)Disp->FwScanPa, Port1Wanted, Port1Enabled);
+                                 (uint64_t)Disp->Post.FwScanPa, Port1Wanted, Port1Enabled);
   GpuLog('I', RKG_DISP_LOG_RESUME " %s: scan 0x%016llx main 0x%016llx firmware 0x%016llx, timing %s, port 0 wanted %lu "
          "standby %lu, port 1 wanted %lu enabled %lu -> %s", Tag, (ULONGLONG)Scan, (ULONGLONG)Main,
-         (ULONGLONG)Disp->FwScanPa, (Same != 0) ? "matches the applied mode" : "DIFFERS from the applied mode", Port0Wanted,
+         (ULONGLONG)Disp->Post.FwScanPa, (Same != 0) ? "matches the applied mode" : "DIFFERS from the applied mode", Port0Wanted,
          Standby, Port1Wanted, Port1Enabled, RkgDispCalcResumeName(Class));
 
   // vop_mmu 的分页先恢复：打开或换目录、补恒等窗口（必要时先关第一个口桌面窗口），再按下面的现有分类重写桌面。
@@ -420,14 +422,14 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
     if ((Class & RKG_DISP_RESUME_PORT0) != 0) {
       // 时序被固件换了、或 VP2 进了待机，都要走换模式六步：六步里的 program 那一步清 DSP_CTRL 的 standby 位，
       // 只换扫描地址那条路不访问它，待机后 VP2 不取影子寄存器（driver/dispout_vop2.c）。
-      if ((Same == 0u || Standby != 0u) && Disp->Port0AppliedValid != 0 && Disp->FirstPortModeset != 0) {
+      if ((Same == 0u || Standby != 0u) && Disp->Port0.Port0AppliedValid != 0 && Disp->FirstPortModeset != 0) {
         // 按端口 0 的恢复表重做点亮（失败回落 1080p60，再失败关输出；不写回固件快照）。先把软件状态记成关着，否则
         // 步骤表会按"已开再开"回空表、一笔不写。若锁外未等到重写回线程退出，则跳过硬件重配并留待重试。
         // 失败处置由 RkgDispCalcResumePort0FailAction 区分：
         //   * 已由 RkgDispModeOffLocked 关输出并清连接态（Port0PwrDisc=1, Port0LeftOff=1, Connected=0）：
         //     不再置矛盾的 PortPowerOff[0]=1 与 PortResumeRetry[0]=1，留待放锁后经延迟断开路径向系统上报子设备 0 断开；
         //   * 仅重写回线程未退出或核对未改状态即失败：置 PortPowerOff[0]=1 与 PortResumeRetry[0]=1 留待下次上电重试。
-        Disp->PortPowerOff[RKG_DISP_PORT0] = 1;
+        Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 1;
         if (!RetryStopped) {
           Ok = FALSE;
           Why = "the retry thread of an earlier failure did not exit";
@@ -437,24 +439,24 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
         if (!Ok) {
           uint32_t FailAct = RkgDispCalcResumePort0FailAction(
               RetryStopped ? 1u : 0u,
-              (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0),
-              (ULONG)InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
+              (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0),
+              (ULONG)InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
               (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0));
 
           if (FailAct == RKG_DISP_RESUME_P0FAIL_DISCONNECT) {
             Port0DiscNeeded = TRUE;
             Port0DiscWhy = Why;
           } else {
-            Disp->PortPowerOff[RKG_DISP_PORT0] = 1;
-            Disp->PortResumeRetry[RKG_DISP_PORT0] = 1;
+            Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 1;
+            Disp->Mon.PortResumeRetry[RKG_DISP_PORT0] = 1;
           }
         }
         GpuLog(Ok ? 'I' : 'W', RKG_DISP_LOG_RESUME " %s: port 0 re-takeover by the mode switch six steps (%s) %s: %s "
                "(PortPowerOff[0] %lu, PortResumeRetry[0] %lu, failures %lu)%s", Tag,
                (Same == 0u) ? "timing differs from the applied mode" : "vp2 in standby",
                Ok ? "done" : "FAILED", (Why != NULL) ? Why : (Ok ? "all steps done" : "unknown step"),
-               Disp->PortPowerOff[RKG_DISP_PORT0], Disp->PortResumeRetry[RKG_DISP_PORT0],
-               Disp->PowerFails[RKG_DISP_PORT0],
+               Disp->Mon.PortPowerOff[RKG_DISP_PORT0], Disp->Mon.PortResumeRetry[RKG_DISP_PORT0],
+               Disp->Mon.PowerFails[RKG_DISP_PORT0],
                Ok ? ""
                   : (Port0DiscNeeded
                          ? "; port 0 output is off (Port0PwrDisc 1, Port0LeftOff 1, Tgt[0].Connected 0), child 0 "
@@ -486,22 +488,22 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
       // 扰码状态按初值重置：固件动过这一口，源端扰码寄存器读不回来，显示器的 SCDC 也可能留着上一次的配置；
       // 回退开关放得出高码率时记"未知"，关停那一步时钟已关就不动笔，重新点亮时按它写源端与显示器。
       Disp->Link[RKG_DISP_PORT1].State = RkgDispCalcPort1LinkStateInit(Disp->HdmiMaxPixelKhz);
-      Disp->PortPowerOff[RKG_DISP_PORT1] = 1;
+      Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 1;
       Ok = RkgDispPortPowerOn(Disp, RKG_DISP_PORT1, &Why);
       if (!Ok) {
         // 记回关着并标成待重试：第二个口自己的子设备 D0，或第一个口唤醒成功之后的补唤醒，再做一次。
-        Disp->PortPowerOff[RKG_DISP_PORT1] = 1;
-        Disp->PortResumeRetry[RKG_DISP_PORT1] = 1;
+        Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 1;
+        Disp->Mon.PortResumeRetry[RKG_DISP_PORT1] = 1;
       }
       GpuLog(Ok ? 'I' : 'W', RKG_DISP_LOG_RESUME " %s: port 1 re-lit from the applied mode %ux%u clk %u khz %s: %s "
              "(PortPowerOff[1] %lu, failures %lu)", Tag,
-             (ULONG)Disp->Port1Applied.HDisplay, (ULONG)Disp->Port1Applied.VDisplay, (ULONG)Disp->Port1Applied.ClockKhz,
+             (ULONG)Disp->Port1.Port1Applied.HDisplay, (ULONG)Disp->Port1.Port1Applied.VDisplay, (ULONG)Disp->Port1.Port1Applied.ClockKhz,
              Ok ? "done" : "FAILED", (Why != NULL) ? Why : (Ok ? "all steps done" : "unknown step"),
-             Disp->PortPowerOff[RKG_DISP_PORT1], Disp->PowerFails[RKG_DISP_PORT1]);
+             Disp->Mon.PortPowerOff[RKG_DISP_PORT1], Disp->Mon.PowerFails[RKG_DISP_PORT1]);
     }
 
     // 第二个口仍在出帧（固件没停它）时它的窗口也按软件状态重写：缓存已丢，窗口寄存器可能已被固件改过。
-    if ((Class & RKG_DISP_RESUME_PORT1) == 0 && Port1Wanted != 0 && Port1Enabled != 0 && Disp->Port1LayerBound != 0) {
+    if ((Class & RKG_DISP_RESUME_PORT1) == 0 && Port1Wanted != 0 && Port1Enabled != 0 && Disp->Port1.Port1LayerBound != 0) {
       ULONG64 Pa1 = 0;
 
       Why = NULL;
@@ -544,14 +546,14 @@ RkgDispResumeRun (PGPU_DEVICE Dev, PCSTR Tag, BOOLEAN Hide, ULONG Ctx)
   Conn = Disp->Tgt[RKG_DISP_PORT1].Connected;
   RkgDispHpdStart(Dev);
   GpuLog('I', RKG_DISP_LOG_RESUME " %s: hotplug detection re-set (PortMask 0x%lx): poll thread %s, Tgt[1].Connected %lu, "
-         "hpd window %s", Tag, Disp->PortMask, (Disp->HpdThread != NULL) ? "running" : "not started", Conn,
-         (Disp->HpdVa != NULL) ? "mapped" : "not mapped");
+         "hpd window %s", Tag, Disp->PortMask, (Disp->Hpd.HpdThread != NULL) ? "running" : "not started", Conn,
+         (Disp->Hpd.HpdVa != NULL) ? "mapped" : "not mapped");
   // 若第一个口在本次休眠恢复中两次上电失败并已关输出收口，在不持锁且热插拔机制就绪后登记待报断开，
   // 随后递减 PowerDdiInFlight 并触发延迟派发，避免系统以为目标 0 仍连接而陷入黑屏僵死。
   if (Port0DiscNeeded) {
     RkgDispHpdQueuePort0PowerDisc(Dev, Disp, Port0DiscWhy);
   }
-  (VOID)InterlockedDecrement(&Disp->PowerDdiInFlight);
+  (VOID)InterlockedDecrement(&Disp->Port0Disc.PowerDdiInFlight);
   RkgDispHpdKickPort0PowerDisc(Dev, Disp);
   return Decide;
 }
@@ -658,7 +660,7 @@ RkgDispResumeSimClass (PRKG_DISP Disp, ULONG64 *ScanOut, ULONG64 *MainOut, ULONG
   if (Port1EnabledOut != NULL) {
     *Port1EnabledOut = Port1Enabled;
   }
-  return RkgDispCalcResumeClass(Port0Wanted, Standby, Same, (uint64_t)Scan, (uint64_t)Main, (uint64_t)Disp->FwScanPa,
+  return RkgDispCalcResumeClass(Port0Wanted, Standby, Same, (uint64_t)Scan, (uint64_t)Main, (uint64_t)Disp->Post.FwScanPa,
                                 Port1Wanted, Port1Enabled);
 }
 
@@ -723,17 +725,17 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
     Out->Result.ElapsedUs = GpuNowUs() - Total0;
     return;
   }
-  if (RkgDispCalcScanAddrUsable((uint64_t)Disp->FwScanPa) == 0u) {
+  if (RkgDispCalcScanAddrUsable((uint64_t)Disp->Post.FwScanPa) == 0u) {
     if (InterlockedIncrement(&RkgDispResumeSimRefusals[RKG_DISP_SIM_REF_FWFB]) == 1) {
       GpuLog('W', "escape DISP_RESUME refused: the firmware framebuffer recorded at takeover is 0x%016llx (need 0 < pa "
              "< 4 GiB, page aligned): nothing to write back; this reason is logged once, later refusals are counted",
-             (ULONGLONG)Disp->FwScanPa);
+             (ULONGLONG)Disp->Post.FwScanPa);
     }
     Out->Result.Status = STATUS_UNSUCCESSFUL;
     Out->Result.ElapsedUs = GpuNowUs() - Total0;
     return;
   }
-  if (Disp->Timing.Valid == 0u) {
+  if (Disp->Post.Timing.Valid == 0u) {
     if (InterlockedIncrement(&RkgDispResumeSimRefusals[RKG_DISP_SIM_REF_TIMING]) == 1) {
       GpuLog('W', "escape DISP_RESUME refused: the firmware timing recorded at takeover is not valid (Timing.Valid 0): "
              "the simulation does not invent a timing; this reason is logged once, later refusals are counted");
@@ -752,12 +754,12 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
     Out->Result.ElapsedUs = GpuNowUs() - Total0;
     return;
   }
-  if (Disp->PortPowerOff[RKG_DISP_PORT0] != 0u) {
+  if (Disp->Mon.PortPowerOff[RKG_DISP_PORT0] != 0u) {
     if (InterlockedIncrement(&RkgDispResumeSimRefusals[RKG_DISP_SIM_REF_PORTOFF]) == 1) {
       GpuLog('W', "escape DISP_RESUME refused: PortPowerOff[0] %lu, PortResumeRetry[0] %lu (%s): the simulation "
              "only runs while the port is on; this reason is logged once, later refusals are counted",
-             Disp->PortPowerOff[RKG_DISP_PORT0], Disp->PortResumeRetry[RKG_DISP_PORT0],
-             (Disp->PortResumeRetry[RKG_DISP_PORT0] != 0u)
+             Disp->Mon.PortPowerOff[RKG_DISP_PORT0], Disp->Mon.PortResumeRetry[RKG_DISP_PORT0],
+             (Disp->Mon.PortResumeRetry[RKG_DISP_PORT0] != 0u)
                ? "an earlier resume takeover failed on the first port, it waits for the child D0 of uid 0 to retry"
                : "the child turned the first port off");
     }
@@ -766,11 +768,11 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
     return;
   }
 
-  Out->FwScanPa = (ULONG64)Disp->FwScanPa;
-  Out->TimingHTotalHsEnd = Disp->Timing.HTotalHsEnd;
-  Out->TimingHactStEnd = Disp->Timing.HactStEnd;
-  Out->TimingVTotalVsEnd = Disp->Timing.VTotalVsEnd;
-  Out->TimingVactStEnd = Disp->Timing.VactStEnd;
+  Out->FwScanPa = (ULONG64)Disp->Post.FwScanPa;
+  Out->TimingHTotalHsEnd = Disp->Post.Timing.HTotalHsEnd;
+  Out->TimingHactStEnd = Disp->Post.Timing.HactStEnd;
+  Out->TimingVTotalVsEnd = Disp->Post.Timing.VTotalVsEnd;
+  Out->TimingVactStEnd = Disp->Post.Timing.VactStEnd;
 
   // ---- 1. 模拟：写回固件时序与固件帧缓冲；第二个口进待机 ----
   RkgLockAcquire(&Disp->Lock);
@@ -780,37 +782,37 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
   Out->Port1Wanted = Want1;
   GpuLog('I', "disp.resume: test: before: class 0x%lx (%s), scan 0x%016llx main 0x%016llx firmware 0x%016llx standby %lu, "
          "port 0 wanted %lu, port 1 wanted %lu enabled %lu", Class, RkgDispCalcResumeName(Class), (ULONGLONG)Scan,
-         (ULONGLONG)Main, (ULONGLONG)Disp->FwScanPa, Standby, Want0, Want1, Port1Enabled);
+         (ULONGLONG)Main, (ULONGLONG)Disp->Post.FwScanPa, Standby, Want0, Want1, Port1Enabled);
 
   T0 = GpuNowUs();
   // 可变刷新率的帧长引擎：下面四个时序寄存器先写进影子寄存器，由 RkgDispSwitchScanBase 的那一笔 CFG_DONE 提交；
   // 从这一笔到放锁之后记下固件时序之间引擎不写 VTOTAL_VS_END（写组正在换本口的时序）。
   RkgDispVrrStale(Disp, RKG_DISP_PORT0);
-  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_HTOTAL_HS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Timing.HTotalHsEnd);
-  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_HACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Timing.HactStEnd);
-  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_VTOTAL_VS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Timing.VTotalVsEnd);
-  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_VACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Timing.VactStEnd);
+  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_HTOTAL_HS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Post.Timing.HTotalHsEnd);
+  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_HACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Post.Timing.HactStEnd);
+  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_VTOTAL_VS_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Post.Timing.VTotalVsEnd);
+  RkgDispResumeVpWrite(Disp, RKG_DISP_VOP2_VP_VACT_ST_END(RkgDispPortHw[RKG_DISP_PORT0].Vp), Disp->Post.Timing.VactStEnd);
   // 固件复位窗口的情形：桌面窗口与光标窗口的使能位清 0，与时序、扫描地址同一笔 CFG_DONE 提交；接管要按软件状态把
   // 两个窗口重新打开。画面在停顿的 1 s 里是背景色（黑），之后回到桌面，只切换一次。
   {
     RKG_DISP_WIN_WRITE Off[4];
-    uint32_t           N = RkgDispCalcPort0LayerEnWrite(Disp->DeskWin[RKG_DISP_PORT0], 0u, Off, 2u);
+    uint32_t           N = RkgDispCalcPort0LayerEnWrite(Disp->Desk.DeskWin[RKG_DISP_PORT0], 0u, Off, 2u);
 
-    if (Disp->CursorLayer[RKG_DISP_PORT0].Bound != 0u) {
+    if (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound != 0u) {
       N += RkgDispCalcPort0LayerEnWrite(RkgDispCalcCursorWindowOf(RKG_DISP_PORT0), 0u, &Off[N], 2u);
     }
     RkgDispVop2WriteTable(Disp, Off, (ULONG)N);
     GpuLog('I', "escape DISP_RESUME: desktop window %lu%s enable bits cleared (%lu write(s)) with the firmware timing",
-           Disp->DeskWin[RKG_DISP_PORT0], (Disp->CursorLayer[RKG_DISP_PORT0].Bound != 0u) ? " and cursor window" : "",
+           Disp->Desk.DeskWin[RKG_DISP_PORT0], (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound != 0u) ? " and cursor window" : "",
            (ULONG)N);
   }
   // 这里写的是固件帧缓冲，按线性写（RkgDispSwitchScanBase 是"不带分配记录"的入口）。
-  St = RkgDispSwitchScanBase(Disp, RKG_DISP_PORT0, Disp->FwScanPa, &Rollback);
+  St = RkgDispSwitchScanBase(Disp, RKG_DISP_PORT0, Disp->Post.FwScanPa, &Rollback);
   Out->PrepareStatus = St;
   TimingGroupOk = NT_SUCCESS(St) ? TRUE : FALSE;
   if (!NT_SUCCESS(St)) {
     GpuLog('W', "escape DISP_RESUME: writing the first port back to the firmware framebuffer 0x%016llx failed (status "
-           "0x%08x, rollback %s): no hold, the takeover below still runs", (ULONGLONG)Disp->FwScanPa, (ULONG)St,
+           "0x%08x, rollback %s): no hold, the takeover below still runs", (ULONGLONG)Disp->Post.FwScanPa, (ULONG)St,
            Rollback ? "confirmed" : "NOT confirmed");
   } else if (Want1 != 0u) {
     (VOID)RkgDispVpStandby(Disp, RKG_DISP_PORT1, TRUE);
@@ -823,7 +825,7 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
     }
   } else {
     GpuLog('I', "escape DISP_RESUME: port 1 is not wanted (PortMask 0x%lx, Tgt[1].Connected %lu, Port1AppliedValid %lu): "
-           "no standby step", Disp->PortMask, Disp->Tgt[RKG_DISP_PORT1].Connected, Disp->Port1AppliedValid);
+           "no standby step", Disp->PortMask, Disp->Tgt[RKG_DISP_PORT1].Connected, Disp->Port1.Port1AppliedValid);
   }
   Out->PrepareUs = GpuNowUs() - T0;
 
@@ -851,24 +853,24 @@ RkgDispResumeSim (_Inout_ PGPU_DEVICE Dev, _Out_ RK3588GPU_DISP_RESUME_OUT *Out)
   if (Held) {
     ClassAfter = RkgDispResumeSimClass(Disp, &Scan, &Main, &Standby, NULL, NULL, NULL);
     Out->ClassAfter = ClassAfter;
-    if (Scan != (ULONG64)Disp->FwScanPa) {
+    if (Scan != (ULONG64)Disp->Post.FwScanPa) {
       Stolen = TRUE;
       GpuLog('W', "disp.resume: test: SIMULATE: the scan address is 0x%016llx after the hold, expected the firmware framebuffer "
              "0x%016llx: a per-frame flip (SetVidPnSourceAddress) does not take Disp->Lock and wrote it back, so the firmware "
-             "picture was not held for the whole hold", (ULONGLONG)Scan, (ULONGLONG)Disp->FwScanPa);
+             "picture was not held for the whole hold", (ULONGLONG)Scan, (ULONGLONG)Disp->Post.FwScanPa);
     }
   }
   RkgLockRelease(&Disp->Lock);
 
   // 时序写组已提交（CFG_DONE 在 RkgDispSwitchScanBase 里）：记下刚写进去的固件时序并清"过期"位。放锁之后调，
   // 记时序要读目标的能力。写组没确认时留着"过期"位，由下面的接管（或下一次提交模式）重新记。
-  if (TimingGroupOk != FALSE && Disp->Timing.Valid != 0u) {
-    RkgDispVrrNoteTiming(Disp, RKG_DISP_PORT0, (ULONG)Disp->Port0SnapClockKhz,
-                         Disp->Timing.HTotalHsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VTotalVsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VTotalVsEnd & RKG_DISP_VOP2_VP_VS_END_MASK,
-                         Disp->Timing.VactStEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
-                         Disp->Timing.VactStEnd & RKG_DISP_VOP2_VP_VS_END_MASK);
+  if (TimingGroupOk != FALSE && Disp->Post.Timing.Valid != 0u) {
+    RkgDispVrrNoteTiming(Disp, RKG_DISP_PORT0, (ULONG)Disp->Port0.Port0SnapClockKhz,
+                         Disp->Post.Timing.HTotalHsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VTotalVsEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VTotalVsEnd & RKG_DISP_VOP2_VP_VS_END_MASK,
+                         Disp->Post.Timing.VactStEnd >> RKG_DISP_VOP2_VP_VTOTAL_SHIFT,
+                         Disp->Post.Timing.VactStEnd & RKG_DISP_VOP2_VP_VS_END_MASK);
   }
 
   // ---- 3. 接管回来 ----
@@ -959,7 +961,7 @@ RkgDispResetLit (PRKG_DISP Disp)
   if (RkgDispResetVpOn(Disp, RkgDispPortHw[RKG_DISP_PORT1].Vp) != 0u) {
     Lit |= RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
   }
-  if (Disp->DpAppliedValid != 0u && RkgDispResetVpOn(Disp, RKG_DISP_VP0) != 0u) {
+  if (Disp->DpTgt.DpAppliedValid != 0u && RkgDispResetVpOn(Disp, RKG_DISP_VP0) != 0u) {
     Lit |= RKG_DISP_TGT_BIT_DP;
   }
   return Lit;
@@ -973,10 +975,10 @@ RkgDispResetPeriod100ns (PRKG_DISP Disp, ULONG Port)
   const RKG_DISP_EDID_MODE *Mode = NULL;
   uint64_t                  MilliHz;
 
-  if (Port == RKG_DISP_PORT0 && Disp->Port0AppliedValid != 0u) {
-    Mode = &Disp->Port0Applied;
-  } else if (Port == RKG_DISP_PORT1 && Disp->Port1AppliedValid != 0u) {
-    Mode = &Disp->Port1Applied;
+  if (Port == RKG_DISP_PORT0 && Disp->Port0.Port0AppliedValid != 0u) {
+    Mode = &Disp->Port0.Port0Applied;
+  } else if (Port == RKG_DISP_PORT1 && Disp->Port1.Port1AppliedValid != 0u) {
+    Mode = &Disp->Port1.Port1Applied;
   }
   if (Mode == NULL) {
     return 0u;
@@ -998,16 +1000,14 @@ RkgDispResetPeriod100ns (PRKG_DISP Disp, ULONG Port)
 static VOID
 RkgDispResetReadIn (PGPU_DEVICE Dev, PRKG_DISP Disp, RKG_DISP_RST_IN *In)
 {
-  struct _RKG_ENGINE *Eng = RkgEng(Dev);
-
   RtlZeroMemory(In, sizeof(*In));
   In->HaveDisp = 1u;
   In->GpuDisplay = Disp->GpuDisplay;
   In->VopMapped = (Disp->Vop2 != NULL) ? 1u : 0u;
-  In->Bugcheck = (InterlockedCompareExchange(&Disp->BsActive, 0, 0) != 0) ? 1u : 0u;
-  In->TdrActive = (Eng != NULL && Eng->Tdr.Active != 0) ? 1u : 0u;
+  In->Bugcheck = (InterlockedCompareExchange(&Disp->Bs.BsActive, 0, 0) != 0) ? 1u : 0u;
+  In->TdrActive = RkgHostTdrActive(Dev) ? 1u : 0u;
   In->ResetActive = 0u;
-  In->PoweredDown = (InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) != 0) ? 1u : 0u;   // Cluster 域关着时不动硬件
+  In->PoweredDown = (InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) != 0) ? 1u : 0u;   // Cluster 域关着时不动硬件
   In->LitMask = RkgDispResetLit(Disp);
   In->IommuOn = (RkgVopMmuReady() != 0u) ? 1u : 0u;
   In->Period100ns[RKG_DISP_PORT0] = RkgDispResetPeriod100ns(Disp, RKG_DISP_PORT0);
@@ -1121,7 +1121,7 @@ RkgDispResetPortStop (PRKG_DISP Disp, ULONG Port, uint32_t WaitMs, PCSTR *Why)
   }
   GpuLog((Closed && Standby) ? 'I' : 'W', RKG_DISP_LOG_RESET " port %lu stopped: desktop window %lu %s, cfg_done %lu "
          "poll(s) %lu ms (limit %lu ms), vp%lu standby %s (%lu poll(s) %lu ms, limit %lu ms)",
-         Port, Disp->DeskWin[Port], Closed ? "closed" : "NOT closed", Polls, ElapsedMs, (ULONG)WaitMs, Vp,
+         Port, Disp->Desk.DeskWin[Port], Closed ? "closed" : "NOT closed", Polls, ElapsedMs, (ULONG)WaitMs, Vp,
          Standby ? "confirmed" : "NOT confirmed", HoldPolls, HoldElapsed, (ULONG)WaitMs);
   return (BOOLEAN)(Closed && Standby);
 }
@@ -1134,10 +1134,10 @@ RkgDispResetVp0WaitMs (PRKG_DISP Disp)
   uint64_t MilliHz;
   uint32_t Period100ns;
 
-  if (Disp->DpAppliedValid == 0u) {
+  if (Disp->DpTgt.DpAppliedValid == 0u) {
     return RKG_DISP_RST_WAIT_UNKNOWN_MS;
   }
-  MilliHz = RkgDispCalcModeMilliHz(&Disp->DpApplied);
+  MilliHz = RkgDispCalcModeMilliHz(&Disp->DpTgt.DpApplied);
   if (MilliHz == 0u) {
     return RKG_DISP_RST_WAIT_UNKNOWN_MS;
   }
@@ -1228,7 +1228,7 @@ RkgDispResetTarget2Stop (PRKG_DISP Disp, uint32_t WaitMs, PCSTR *Why)
       *Why = "the vp0 standby was not confirmed by dsp_hold_valid";
     }
   }
-  Disp->DpAppliedValid = 0;                 // 待机过的 VP0 由第 8 步的重放按"没有已应用模式"重新换模式点亮
+  Disp->DpTgt.DpAppliedValid = 0;                 // 待机过的 VP0 由第 8 步的重放按"没有已应用模式"重新换模式点亮
   CfgDone = RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_CFG_DONE);
   GpuLog((Closed && Held) ? 'I' : 'W', RKG_DISP_LOG_RESET " target 2 stopped: cluster0 window %s (%lu poll(s) %lu ms, "
          "limit %lu ms), vp0 standby %s (%lu poll(s) %lu ms, limit %lu ms), cfg_done 0x%08lx, applied mode cleared: the "
@@ -1319,7 +1319,7 @@ RkgDispResetSave (PRKG_DISP Disp)
   uint32_t I;
 
   for (I = 0u; I < RKG_DISP_RST_SAVE_COUNT; I++) {
-    Disp->ResetSave[I] = RkgDispVop2ReadReg(Disp, RkgDispCalcEngineResetSaveOff(I));
+    Disp->Reset.ResetSave[I] = RkgDispVop2ReadReg(Disp, RkgDispCalcEngineResetSaveOff(I));
   }
 }
 
@@ -1331,7 +1331,7 @@ RkgDispResetSaved (PRKG_DISP Disp, uint32_t Off)
 
   for (I = 0u; I < RKG_DISP_RST_SAVE_COUNT; I++) {
     if (RkgDispCalcEngineResetSaveOff(I) == Off) {
-      return Disp->ResetSave[I];
+      return Disp->Reset.ResetSave[I];
     }
   }
   return 0u;
@@ -1392,7 +1392,7 @@ RkgDispResetRestore (PRKG_DISP Disp, const RKG_DISP_RST_RESULT *Out, uint32_t Li
         RKG_DISP_MPO_SPLIT_IN Si;
         RKG_DISP_MPO_SLOT_SPLIT Sp;
 
-        N = RkgDispCalcEngineResetRestoreWrites(Disp->ResetSave, W, RKG_DISP_RST_RESTORE_WRITES);
+        N = RkgDispCalcEngineResetRestoreWrites(Disp->Reset.ResetSave, W, RKG_DISP_RST_RESTORE_WRITES);
         for (J = 0u; J < N; J++) {
           RkgDispVop2WriteReg(Disp, W[J].Off, W[J].Val);
         }
@@ -1410,8 +1410,8 @@ RkgDispResetRestore (PRKG_DISP Disp, const RKG_DISP_RST_RESULT *Out, uint32_t Li
         Si.PortSel = (uint32_t)ExpPort;
         Si.NoTopology = (T2Verdict == RKG_DISP_TGT2_IN) ? 0u : 1u;
         Si.DpPort = (uint32_t)Disp->DpPort;
-        Si.DeskWin = (uint32_t)Disp->DeskWin[RKG_DISP_PORT1];
-        Si.DeskCluster = (uint32_t)Disp->DeskCluster;
+        Si.DeskWin = (uint32_t)Disp->Desk.DeskWin[RKG_DISP_PORT1];
+        Si.DeskCluster = (uint32_t)Disp->Desk.DeskCluster;
         if (RkgDispCalcMpoSlotSplit(&Si, &Sp) == 0u) {
           GpuLog('W', RKG_DISP_LOG_RESET " #%lu the two shared registers keep the values read before the reset: cluster0 is "
                  "not in the window table, so no target pair can be computed for this topology (DpPort %lu, PortMask "
@@ -1450,7 +1450,7 @@ RkgDispResetRestore (PRKG_DISP Disp, const RKG_DISP_RST_RESULT *Out, uint32_t Li
         LayerSel = RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_OVL_LAYER_SEL);
         // CLUSTER0 现归谁按读回值记一份（启动的划分、搬口与这里都写它）：写回的两笔是当前拓扑的那一组，
         // 后面的池、搬口与"目标 2 还占不占着桌面窗口"的判定都按这个记录。
-        Disp->Cl0Vp = RkgDispCalcLayerWinOwner((uint32_t)PortSel, RKG_DISP_WIN_CLUSTER0);
+        Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner((uint32_t)PortSel, RKG_DISP_WIN_CLUSTER0);
         if (N == 0u) {
           Ok = FALSE;
           if (*Why == NULL) {
@@ -1525,7 +1525,7 @@ RkgDispEngineResetRefuse (PRKG_DISP Disp, RKG_DISP_RST_RESULT *Out, ULONG Source
 
   Out->Status = RKG_DISP_RST_STATUS_FAIL;
   if (Disp != NULL && Out->Code < RKG_DISP_RST_REF_COUNT) {
-    Nth = InterlockedIncrement(&Disp->ResetRefused[Out->Code]);
+    Nth = InterlockedIncrement(&Disp->Reset.ResetRefused[Out->Code]);
   }
   if (Nth == 1) {
     GpuLog('W', "disp.reset: #%lu refused: %s (%s; %s, input flags 0x%llx) -> 0x%08lx; this reason is logged once, later "
@@ -1541,7 +1541,6 @@ BOOLEAN
 RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 InputFlags, _Out_ RKG_DISP_RST_RESULT *Res)
 {
   PRKG_DISP             Disp;
-  struct _RKG_ENGINE   *Eng;
   RKG_DISP_RST_IN       In;
   RKG_DISP_RST_PLAN     Plan;
   RKG_DISP_RST_IN       Relock;             // 第 1 步持锁之后重读的判定输入
@@ -1584,19 +1583,18 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
     }
     return FALSE;
   }
-  Out->Seq = (uint32_t)InterlockedIncrement(&Disp->ResetSeq);
+  Out->Seq = (uint32_t)InterlockedIncrement(&Disp->Reset.ResetSeq);
 
   // 互锁先占：另一次复位进行中时不读判定输入、不访问硬件。
-  if (InterlockedCompareExchange(&Disp->ResetActive, 1, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Reset.ResetActive, 1, 0) != 0) {
     Out->Code = RKG_DISP_RST_BUSY;
     (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail), "ResetActive 1 (the compare exchange failed), ResetHold %ld, reset #%lu",
-                             InterlockedCompareExchange(&Disp->ResetHold, 0, 0), (ULONG)Out->Seq);
+                             InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0), (ULONG)Out->Seq);
     (VOID)RkgDispEngineResetRefuse(Disp, Out, Source, InputFlags, Detail);
     return FALSE;
   }
 
   // 锁外这一遍只决定拒绝与否、要不要取活跃引用；执行的步骤表在第 1 步持锁之后重定（见 RkgDispResetReadIn）。
-  Eng = RkgEng(Dev);
   RkgDispResetReadIn(Dev, Disp, &In);
   Out->LitBefore = In.LitMask;          // 与选步用的掩码一致；第 1 步重定时取持锁那一遍的值
 
@@ -1610,7 +1608,7 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
              RkgDispCalcEngineResetName(Plan.Code));
       RkgDispMpoPlanesReset(Dev, "display reset powered down");
       Out->Status = RKG_DISP_RST_STATUS_OK;
-      InterlockedExchange(&Disp->ResetActive, 0);
+      InterlockedExchange(&Disp->Reset.ResetActive, 0);
       return TRUE;
     }
     switch (Plan.Code) {
@@ -1620,18 +1618,18 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
         break;
       case RKG_DISP_RST_BUGCHECK:
         (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail), "BsActive %lu (the display is on the bugcheck path)",
-                                 (ULONG)InterlockedCompareExchange(&Disp->BsActive, 0, 0));
+                                 (ULONG)InterlockedCompareExchange(&Disp->Bs.BsActive, 0, 0));
         break;
       case RKG_DISP_RST_TDR_ACTIVE:
         (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail), "Tdr.Active %lu (a timeout recovery rebuilds the display state)",
-                                 (Eng != NULL) ? (ULONG)InterlockedCompareExchange(&Eng->Tdr.Active, 0, 0) : 0ul);
+                                 (ULONG)RkgHostTdrActive(Dev));
         break;
       default:
         Detail[0] = 0;
         break;
     }
     (VOID)RkgDispEngineResetRefuse(Disp, Out, Source, InputFlags, Detail);
-    InterlockedExchange(&Disp->ResetActive, 0);
+    InterlockedExchange(&Disp->Reset.ResetActive, 0);
     return FALSE;
   }
 
@@ -1658,11 +1656,11 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
         // 先取目标 2 操作锁再取 Disp->Lock，次序与所有 DP 慢操作相同（DpOpLock → Disp->Lock）：已经未完成的连接、
         // 训练、换模式或 D0 恢复在这里完成，复位开始之后没有新的慢操作写 VP0/CRU/IOMMU。翻页入口（DIRQL）不拿
         // 这两把锁，它按 ResetHold 把这一笔当成"口关着"只记地址；已经在门内的短写段由关门排干等到离开。
-        RkgLockAcquire(&Disp->Dp.OpLock);
+        RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
         DpOpHeld = TRUE;
         RkgLockAcquire(&Disp->Lock);
         Held = TRUE;
-        InterlockedExchange(&Disp->ResetHold, 1);
+        InterlockedExchange(&Disp->Reset.ResetHold, 1);
         // 持锁之后重读判定输入并重定步骤表：锁外那一遍到这里之间，提交或热插拔可能已经点亮了新的口，或者关停了最后
         // 一个出帧的口并关掉了 Cluster 域。结论仍是执行时换成新表接着做：执行的表第一步恒为本步（主机单测逐格核对），
         // 循环从新表的下一项继续。结论不再是执行时（Cluster 域已关、超时恢复已开始）一步都不做，跳出循环按新结论收尾。
@@ -1756,21 +1754,21 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
           Ok = RkgDispResetRestore(Disp, Out, In.LitMask, &Why);
         }
         if (Held) {
-          InterlockedExchange(&Disp->ResetHold, 0);
+          InterlockedExchange(&Disp->Reset.ResetHold, 0);
           RkgLockRelease(&Disp->Lock);
           Held = FALSE;
         }
         RkgDispMpoPlanesReset(Dev, "display reset");
-        InterlockedExchange(&Disp->ResetRelight, 1);
+        InterlockedExchange(&Disp->Reset.ResetRelight, 1);
         RkgDispAdapterPowerUpBody(Dev, "display reset", FALSE);
         if ((In.LitMask & RKG_DISP_TGT_BIT_DP) != 0u) {
           // 复位前目标 2 在出图：不能等一个并不保证到来的下一次提交。按显示器 D0 唤醒同一条路径重放仍生效的
           // 模式、扫描地址与链路；子设备已在等待 D3 或 SetTimings 已关时，锁内恢复入口按电源语义不写硬件。
           RkgDispDpPowerRequestLocked(Dev, 1u, "display reset");
         }
-        InterlockedExchange(&Disp->ResetRelight, 0);
+        InterlockedExchange(&Disp->Reset.ResetRelight, 0);
         if (DpOpHeld) {
-          RkgLockRelease(&Disp->Dp.OpLock);
+          RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
           DpOpHeld = FALSE;
         }
         break;
@@ -1798,7 +1796,7 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
         if (Want1 != 0u && Port1Enabled != 0u) {
           LitAfter |= RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
         }
-        if (Disp->DpAppliedValid != 0u && RkgDispResetVpOn(Disp, RKG_DISP_VP0) != 0u) {
+        if (Disp->DpTgt.DpAppliedValid != 0u && RkgDispResetVpOn(Disp, RKG_DISP_VP0) != 0u) {
           LitAfter |= RKG_DISP_TGT_BIT_DP;
         }
         RkgLockRelease(&Disp->Lock);
@@ -1854,12 +1852,12 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
     }
   }
   if (Held) {
-    InterlockedExchange(&Disp->ResetHold, 0);
+    InterlockedExchange(&Disp->Reset.ResetHold, 0);
     RkgLockRelease(&Disp->Lock);
     Held = FALSE;
   }
   if (DpOpHeld) {
-    RkgLockRelease(&Disp->Dp.OpLock);
+    RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
     DpOpHeld = FALSE;
   }
 
@@ -1880,7 +1878,7 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
                                (ULONG)Relock.Bugcheck, (ULONG)Relock.TdrActive);
       (VOID)RkgDispEngineResetRefuse(Disp, Out, Source, InputFlags, Detail);
     }
-    InterlockedExchange(&Disp->ResetActive, 0);
+    InterlockedExchange(&Disp->Reset.ResetActive, 0);
     RkgDispPwrRelease(Dev, "display reset");
     return (BOOLEAN)(Out->Status == RKG_DISP_RST_STATUS_OK);
   }
@@ -1902,7 +1900,7 @@ RkgDispEngineReset (_Inout_ PGPU_DEVICE Dev, _In_ ULONG Source, _In_ ULONG64 Inp
          Lit2,
          (Out->RegChangedMask == 0u) ? "kept" : "changed", (ULONG)Out->RegChangedMask, (ULONG)Out->StepsRun,
          (ULONG)Plan.StepCount, (ULONG)Out->FailedStep);
-  InterlockedExchange(&Disp->ResetActive, 0);
+  InterlockedExchange(&Disp->Reset.ResetActive, 0);
   // 复位收尾：重新点亮之后两个口与目标 2 都不需要硬件时才放引用（都点亮时引用留着，直到关停完成）
   RkgDispPwrRelease(Dev, "display reset");
   return (BOOLEAN)(Out->Status == RKG_DISP_RST_STATUS_OK);

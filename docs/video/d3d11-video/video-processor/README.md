@@ -4,12 +4,12 @@ title: 视频处理器
 paths:
   - mesa:src/rockchip/vcore/VideoProcessorState.h
   - mesa:src/rockchip/vcore/VideoProcessorState_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoProcessor.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoProcessorBlt.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreVp.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreVp.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoProcessor.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoProcessorBlt.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreVp.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreVp.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.cpp
 ---
 # 视频处理器
 

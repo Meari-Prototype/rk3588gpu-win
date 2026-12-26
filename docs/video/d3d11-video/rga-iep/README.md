@@ -35,8 +35,8 @@ paths:
 | `mesa/src/rockchip/rga3/` | RGA3 写表库（不含单测、向量数据头与生成脚本） |
 | `mesa/src/rockchip/iep2/` | IEP2 写表库与会话 |
 | `mesa/src/rockchip/vcore/vcore_rga3_route.c`、`vcore_rga3_route.h`、`VideoRga3Route.h` | 分流判定 |
-| `mesa/src/gallium/frontends/d3d10umd/VideoCoreVpHw.*` | RGA3 执行层 |
-| `mesa/src/gallium/frontends/d3d10umd/VideoCoreDeint.*` | IEP2 执行层与去隔行 |
+| `mesa/src/gallium/frontends/d3d10umd/video/VideoCoreVpHw.*` | RGA3 执行层 |
+| `mesa/src/gallium/frontends/d3d10umd/video/VideoCoreDeint.*` | IEP2 执行层与去隔行 |
 | `driver/video_rga3_calc.h`、`video_rga3_hw.c`、`video_iep2_calc.h`、`video_iep2_hw.c` | 两核与 IEP2 的纯逻辑头与执行体 |
 | `mesa/src/rockchip/rga3/*_test.c`、`mesa/src/rockchip/iep2/*_test.c` | 主机单测 |
 

@@ -11,8 +11,8 @@
  * VpRunViaD3d11，选适配器、写 INFO 行、调 VcrRunFile、写 CONF 行。
  *
  * 前半是纯逻辑（profile 与 GUID、输出格式与 DXGI_FORMAT 的映射，ConfigBitstreamRaw 的选取），不引用 D3D 头：
- * vdecprobe_test.c 定义 VDECPROBE_D3D11_CONF_PURE 后单独包含它做单测。后半要 vdecprobe_d3d11.h 的
- * VP_D3D11 与辅助函数、vdecprobe.c 的 Info 与 Test，vdecprobe.c 在 vdecprobe_d3d11*.h 之后包含本头。
+ * vdecprobe_test_conf_priv.h 定义 VDECPROBE_D3D11_CONF_PURE 后单独包含它做单测。后半要 vdecprobe_d3d11.h 的
+ * VP_D3D11 与辅助函数、vdecprobe_kmt.h 的 Info 与 Test，vdecprobe.c 在 vdecprobe_d3d11*.h 之后包含本头。
  *
  * 设计见 docs/video/testing/conformance/design.md 的"后端与共用的帧循环"：
  *   - 解码器按子段建一次：profile 没报出、输出格式不收、配置数为 0、没有所要 ConfigBitstreamRaw 的配置、

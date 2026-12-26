@@ -5,12 +5,20 @@ paths:
   - driver/dispout_flip.c
   - driver/dispout_hwfq.c
   - driver/ddi.c
+  - driver/ddi_disp.c
   - driver/qai.c
   - driver/dispout_calc.c
   - test/hosttest_disp.c
   - driver/dispout_mpo_calc.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_flip.c
+  - test/disp/mpo_win.c
+  - test/disp/mpo_cluster.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_diagout.h
+  - driver/dispout_diag.c
   - driver/escape.c
   - tools/gpudiag.ps1
   - driver/dispout_mpo.c
@@ -45,7 +53,7 @@ paths:
 - 主表面的扫描地址与每帧翻页归[翻页](../../scanout/flip/README.md)。
 - 每口的图层绑定、VP 时序与寄存器写入归[视频端口与图层](../../hdmi/vp-layers/README.md)。
 - 呈现请求的类型判断（flip 与 blt）归[内核侧呈现](../../present/README.md)。
-- 带叠加平面的 Present 用 `FlipWithMultiPlaneOverlay` 标志，按 flip 类处理（`driver/ddi.c` 的 Present 类型判断）。
+- 带叠加平面的 Present 用 `FlipWithMultiPlaneOverlay` 标志，按 flip 类处理（`driver/ddi_disp.c` 的 Present 类型判断）。
 - 颜色空间与 Gamma 归[颜色与 Gamma](../../color/README.md)；光标层归[硬件光标](../../scanout/cursor/README.md)。
 - dwm 何时把窗口交给独立平面归[程序与 dwm](../../../external/apps-dwm/README.md)。
 - 平面完成的判定与上报归[多平面完成上报](../plane-vsync/README.md)；本模块只负责写下地址与编号。
@@ -82,11 +90,12 @@ paths:
   AFBC 的平面落在 Esmart 叠加窗口上时整次拒绝（原因 `an AFBC plane cannot be scanned on an Esmart window`），
   源矩形不从缓冲左上角起或宽高不等于缓冲宽高时也拒。
   `RkgDispCalcMpoMixerWrites` 给混合器的四笔（不透明四个 0、预乘 Alpha 用光标那四个值）。Esmart 写表还在负坐标与越界时先裁源，裁剪照光标的
-  做法；Cluster 写表的目标矩形整个要在屏内，打开前先过电源位核对。单测在 `test/hosttest_mpo.c` 的 `DSP-MPO-FLIP win`、
-  `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC flip afbc overlay`。做法见 [design.md](design.md#DSP-MPO-FLIP-WIN%20叠加窗口的写表)。
-- 状态字段：`RKG_DISP` 的 `MpoCount`、`MpoOff`、`MpoReject`（第 1 版）与 `Mpo3Count`、`Mpo3Off`、`Mpo3Reject`
+  做法；Cluster 写表的目标矩形整个要在屏内，打开前先过电源位核对。单测在 `test/disp/mpo_win.c` 的 `DSP-MPO-FLIP win`、
+  `test/disp/mpo_cluster.c` 的 `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC flip afbc overlay`。做法见 [design.md](design.md#DSP-MPO-FLIP-WIN%20叠加窗口的写表)。
+- 状态字段：`RKG_DISP` 的 `PlaneDiag.MpoCount`、`PlaneDiag.MpoOff`、`PlaneDiag.MpoReject`（第 1 版）与 `PlaneDiag.Mpo3Count`、`PlaneDiag.Mpo3Off`、`PlaneDiag.Mpo3Reject`
   （第 3 版）。计数在中断同步里改，仅能原子读；`gpudiag disp` 的 `mpo` 行从 0xE03 出参末尾的多平面计数块（`RKG_DISP_MPO_COUNT_STATE`）读出这一组
-  （`driver/dispout.h`；`driver/escape.c`；`tools/gpudiag.ps1`）。
+  （字段在 `driver/dispout_state.h`，块结构在 `driver/dispout_diagout.h`；填充是 `driver/dispout_diag.c` 的 `RkgDispMpoCountStateFill`，
+  `driver/escape.c` 的块表只转调；`tools/gpudiag.ps1`）。
 - 设扫描地址的拒绝与通过行按版本写成 `disp.mpo: flip1 …` 或 `disp.mpo: flip3 …`；关窗口的行是 `disp.flip: mpo …`
   （`driver/dispout_flip.c`）。第 3 版的原始参数行是 `disp.mpo: flip3 source <N> raw #<n> …`；复位关窗的行是
   `disp.mpo: planes reset (<调用点>): …`（`driver/dispout_mpo.c`）。

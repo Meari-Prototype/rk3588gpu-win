@@ -1,7 +1,7 @@
 // vopmmu.c：vop_mmu（VOP2 的 IOMMU）寄存器窗口的映射、只读探测、页表对象与寄存器步骤——可上屏缓冲改走 vop_mmu
 //   分页的工作流：把寄存器窗口认下来、映射好，在接管与停机交回时各读一次两组寄存器写日志；页表对象（目录页、
 //   页表页、驱动哑页与固件帧缓冲的恒等窗口）在这里分配、填表与释放；打开与关闭分页、换目录、清 TLB 复用视频 IOMMU
-//   的第 2 版步骤表（video_calc.h），本文件提供窗口的 MMIO 回调与驱动侧入口；故障中断的 ISR、垂直同步与 DPC 入口
+//   的第 2 版步骤表（rk_iommu_v2.h），本文件提供窗口的 MMIO 回调与驱动侧入口；故障中断的 ISR、垂直同步与 DPC 入口
 //   也在这里（核心在 vopmmu_calc.c）。窗口识别与规划的纯函数在 vopmmu.h 与 vopmmu_calc.c。
 //   生命周期：device.c 的 GpuParseResources 在 StartDevice 里识别 _CRS 后经 RkgVopMmuSetWindow 交来识别结果；
 //   dispout_core.c 的 RkgDispCreate 建映射（跟随显示上下文，同一设备重启时先放旧映射）、RkgDispStart（接管）与
@@ -14,7 +14,7 @@
 // 文档：KMD-MEM-SCAN
 #include "rk3588gpu.h"   // ntddk/dispmprt 与 GpuLog（dispout.h 的包含顺序注释：各显示文件先含本头）
 #include "vopmmu.h"
-#include "video_calc.h"  // RKG_VID_SEQ_STEP / RKG_VID_SEQ_CB / RKG_VID_MMU_BANK 与执行器：打开、关闭、换目录与清 TLB 复用视频的表
+#include "rk_iommu_v2.h" // RKG_VID_MMU_BANK 与第 2 版的步骤表，执行器 RKG_VID_SEQ_STEP / RKG_VID_SEQ_CB 经它带入：打开、关闭、换目录与清 TLB 复用视频的表
 #include "wddmif.h"      // 表页缓存 RkgTablePageAlloc / RkgTablePageFree 与 PRKG_ENGINE（render.h 经它进来）
 
 // 窗口的映射与来源。只在 StartDevice（RkgVopMmuSetWindow）与显示上下文建放（RkgDispCreate / RkgDispDestroy）
@@ -195,7 +195,7 @@ RkgVopMmuReady (void)
 // =====================================================================================================================
 // 一张目录页按目录项下标索引，每张页表页记下 CPU 地址与物理地址，拆表时逐个还回表页缓存。写过的页都是写合并页，
 //   只用 4 字节对齐的 32 位 volatile 访问；建完一处之后只做一次 dsb（同视频的空页目录）。
-// 表项编码与视频 IOMMU 同一份（video_calc.h 的 RkgVidMmuEnt，经 vopmmu_calc.c 的 RkgVopMmuCalcEnt / CalcDirEnt 拼
+// 表项编码与视频 IOMMU 同一份（rk_iommu_v2.h 的 RkgVidMmuEnt，经 vopmmu_calc.c 的 RkgVopMmuCalcEnt / CalcDirEnt 拼
 //   标志位），目录项只要有效位，页表项要有效、可读与可写。
 // 只在接管与停机交回的 PASSIVE 路径上建与拆，两个入口由显示上下文的生命周期串行调用；与 MAP/UNMAP 的写表并发按
 //   与 MAP/UNMAP 的写表共用一把互斥体，只读的一侧（翻页核对与渲染页表项的换算）用读者计数与拆表同步。
@@ -650,6 +650,32 @@ RkgVopMmuAperturePte (uint64_t PageAddress, RKG_VOPMMU_APTE *Out)
   return Out->St;
 }
 
+// 段 1 渲染页表项的换算（paging.c 的 RkgPgPtePa 经 RKG_PG_HOOKS.AperturePa 调）：RkgVopMmuAperturePte 的结果码换成
+//   "能换算 / 不能换算 + 原因"。原因串与原来 paging.c 的 RkgPgPtePa 里的三条逐字相同。
+uint32_t
+RkgVopMmuAperturePa (uint64_t PageAddress, uint64_t *Pa, const char **Why)
+{
+  RKG_VOPMMU_APTE A;
+
+  if (Why != NULL) {
+    *Why = NULL;
+  }
+  *Pa = 0;
+  (VOID)RkgVopMmuAperturePte(PageAddress, &A);
+  if (A.St == RKG_VOPMMU_APTE_OK) {
+    *Pa = A.Pa;
+    return 1u;
+  }
+  if (Why != NULL) {
+    switch (A.St) {
+    case RKG_VOPMMU_APTE_RANGE:    *Why = "aperture page address outside the aperture"; break;
+    case RKG_VOPMMU_APTE_DUMMY:    *Why = "aperture page not mapped (entry invalid or a dummy page)"; break;
+    default:                       *Why = "aperture page table not built (the page address is not a physical page)"; break;
+    }
+  }
+  return 0u;
+}
+
 C_ASSERT(RKG_VOPMMU_ENT_VALID == RKG_VID_MMU_ENT_VALID);
 
 // =====================================================================================================================
@@ -1080,7 +1106,7 @@ RkgVopMmuApertureUnmap (const RKG_VOPMMU_APREQ *Req, uint64_t *Iova, uint32_t *Z
 // =====================================================================================================================
 // 寄存器步骤：打开、关闭、换目录、清 TLB 与故障中断（复用视频 IOMMU 的第 2 版步骤表）
 // =====================================================================================================================
-// 三张步骤表与执行器在 video_calc.h，本文件只提供 vop_mmu 窗口的 MMIO 回调与调用入口。
+// 三张步骤表在 rk_iommu_v2.h、执行器在 video_seq_calc.h，本文件只提供 vop_mmu 窗口的 MMIO 回调与调用入口。
 //   打开、关闭与换目录在 PASSIVE 级的生命周期路径上执行，每一笔写之前写一行 'D' 并落盘（同视频上电链）；ISR、垂直
 //   同步与 MAP 路径的清 TLB 用不写日志的回调集（ISR 在 DIRQL 不能写日志；清 TLB 每次翻页都做，逐笔落盘太贵）。
 //   窗口没映射时入口不碰寄存器，写一行 'W' 说明原因（同一原因只写第一次）。
@@ -1193,7 +1219,7 @@ RkgVopMmuSeqFail (PCSTR What, const RKG_VID_MMU_RUN *Run)
   }
 }
 
-// 打开两组分页（接管与休眠恢复的 PASSIVE 路径）。返回 video_calc.h 的 RKG_VID_MMU_*。第 8 步轮询超时时把两组
+// 打开两组分页（接管与休眠恢复的 PASSIVE 路径）。返回 rk_iommu_v2.h 的 RKG_VID_MMU_*。第 8 步轮询超时时把两组
 //   AUTO_GATING 的 bit1 置 1 后重试一趟，重试不再强制复位（vopmmu_calc.c 的 RkgVopMmuPagingOnCb）。本体由下面的
 //   公开入口在互斥体之内调用。
 static uint32_t

@@ -4,7 +4,7 @@
 
 ## 后端表的视图两项
 
-两项是 `struct d3d12_device_backend` 的 `image_view_create` 与 `image_view_destroy`（mesa 的 `src/panfrost/d3d12/d3d12_device.h`）。实现是 `src/panfrost/d3d12/d3d12_texture_panvk.c` 的同名函数，由 `src/panfrost/d3d12/d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。视图句柄按不透明指针传递（PanVK 的 `VkImageView`），前端只存与传，不解引用。
+两项是 `struct d3d12_device_backend` 的 `image_view_create` 与 `image_view_destroy`（mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h`）。实现是 `src/panfrost/d3d12/d3d12_texture_panvk.c` 的同名函数，由 `src/panfrost/d3d12/d3d12_device_panvk.c` 填进 `d3d12_device_backend_panvk`。视图句柄按不透明指针传递（PanVK 的 `VkImageView`），前端只存与传，不解引用。
 
 | 项 | 入参要点 | 交出 | 返回 |
 |---|---|---|---|
@@ -17,7 +17,7 @@
 
 ## 视图参数
 
-`struct d3d12_image_view_params`（`d3d12_device.h`）装一次建视图的输入，字段与 PanVK 一侧的 `struct panvk_d3d12_image_view_params` 一一对应。前端填这张表，由 PanVK 一侧拼出 `VkImageViewCreateInfo` 建视图（[design.md](design.md)的"一条建视图的路"）。
+`struct d3d12_image_view_params`（`d3d12_draw_types.h`，`d3d12_device.h` 包含它）装一次建视图的输入，字段与 PanVK 一侧的 `struct panvk_d3d12_image_view_params` 一一对应。前端填这张表，由 PanVK 一侧拼出 `VkImageViewCreateInfo` 建视图（[design.md](design.md)的"一条建视图的路"）。
 
 | 字段 | 内容 |
 |---|---|
@@ -33,7 +33,7 @@
 | `min_lod` | SRV 的最小 LOD，按图像的 mip 号计，0 表示不钳制；不超过视图最后一级 |
 
 - 两份描述都交出，由调用方按视图类别挑（SRV 取 `texture`、UAV 取 `storage`）；只有 `usage` 带 `STORAGE` 的视图写存储描述。
-- 维度、aspect 位与分量映射的常量取值与 Vulkan 的 `VkImageViewType`、`VkImageAspectFlags`、`VkComponentSwizzle` 相等，由 `d3d12_texture_panvk.c` 的编译期断言逐项核对；`d3d12_device.h` 不引 Vulkan 头。
+- 维度、aspect 位与分量映射的常量取值与 Vulkan 的 `VkImageViewType`、`VkImageAspectFlags`、`VkComponentSwizzle` 相等，由 `d3d12_texture_panvk.c` 的编译期断言逐项核对；`d3d12_draw_types.h` 与 `d3d12_device.h` 都不引 Vulkan 头。
 - 参数只在本项调用期间读取，调用方不得把它存进纹理对象；建视图之后前端只保留视图句柄、两份描述与缓存的键。
 
 ## 压缩资源的非压缩视图的范围
@@ -49,7 +49,7 @@
 
 ## 两份 32 字节描述
 
-`struct d3d12_image_view_descs`（`d3d12_device.h`）装建视图交回的两份 Valhall 纹理描述，`texture` 是采样视图（SRV）用的纹理描述，`storage` 是存储视图（UAV）用的存储描述。
+`struct d3d12_image_view_descs`（`d3d12_draw_types.h`）装建视图交回的两份 Valhall 纹理描述，`texture` 是采样视图（SRV）用的纹理描述，`storage` 是存储视图（UAV）用的存储描述。
 
 - 字节是 PanVK 为这个视图写下的：入口从视图自己的描述表复制，不重算、不改写（编码口径见 [design.md](design.md)的"两份 32 字节描述"）。
 - 视图用途不带 `STORAGE` 时 `storage` 为全 0；纹理描述总能写出。

@@ -1158,7 +1158,7 @@ BOOLEAN RkgDispHdmiQpAviRewrite(_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
                                 _In_ const RKG_DISP_HDMIQP_AVI_CFG *Avi, _Out_ BOOLEAN *Skipped);
 
 // 只按目标记录的内容类型重写 AVI 数据字节 3 的 ITC 与数据字节 5 的 CN，不重配控制器、不改线路编码与位深。用本口最后一次
-// 真正写成的 AVI 参数（Disp->AviLast[Port]）重建同一帧。本口还没有写成过 AVI、参数不合格或映射失败时返回 FALSE 并
+// 真正写成的 AVI 参数（Disp->InfoFrame.AviLast[Port]）重建同一帧。本口还没有写成过 AVI、参数不合格或映射失败时返回 FALSE 并
 // 写 *Why；CMU 守卫放行才写，跳过时返回 FALSE、*Skipped = TRUE（原因写进 *Why）。返回 TRUE 表示五个字真的写了。
 // PASSIVE，调用方持 Disp->Lock。
 BOOLEAN RkgDispHdmiQpAviContentSet(_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ BOOLEAN *Skipped,
@@ -1167,7 +1167,7 @@ BOOLEAN RkgDispHdmiQpAviContentSet(_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out
 // 写或停 DRM 静态元数据信息帧。Frame 是 30 字节帧（RkgDispHdmiQpDrmFrame 的输出），为空表示只清
 // DRMI_TX_EN；Seq 是调用方给的待写序号，写成功后记进本口状态。给帧时：清 DRMI_TX_EN → 写八个字（0xC60～0xC7C）
 // → 清 DRMI_FIELDRATE → 置 DRMI_TX_EN → 读回八个字与使能位比对；给空时只清使能并读回。每口记"在发与否、当前帧、
-// 已写序号"（Disp->Drm[Port]）。换帧写一行（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果），同一帧重写只加
+// 已写序号"（Disp->InfoFrame.Drm[Port]）。换帧写一行（端口、EOTF、最大母版亮度、MaxCLL、校验和、读回结果），同一帧重写只加
 // 计数、不再写日志。CMU 守卫照 AviRewrite：时钟没全开时不写、*Skipped = TRUE 并返回 TRUE。端口 0 先做一次性准备
 // 核对，每笔访问过 hdmi0 白名单。PASSIVE，调用方持 Disp->Lock。
 BOOLEAN RkgDispHdmiQpDrmFrameSet(_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ const uint8_t *Frame,

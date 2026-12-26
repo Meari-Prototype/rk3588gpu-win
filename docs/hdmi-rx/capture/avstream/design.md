@@ -86,13 +86,13 @@
 
 ### 数据范围
 
-数据范围在每个过滤器实例创建时按当前信号与 EDID 档位生成（`hrx_calc.h` 的 `HrxModeTableBuild`）：应用每次打开设备都新建过滤器实例，在创建时生成就不必在实例存活时改描述；信号变化后重新打开设备即得到新的首选模式。数据范围是"模式表"与三种子类型的乘积，格式块一律为 `FORMAT_VideoInfo`（`KS_DATARANGE_VIDEO`）：
+数据范围在每个过滤器实例创建时按当前信号与 EDID 档位生成（`hrx_calc_pin.h` 的 `HrxModeTableBuild`）：应用每次打开设备都新建过滤器实例，在创建时生成就不必在实例存活时改描述；信号变化后重新打开设备即得到新的首选模式。数据范围是"模式表"与三种子类型的乘积，格式块一律为 `FORMAT_VideoInfo`（`KS_DATARANGE_VIDEO`）：
 
 - 子类型顺序：NV12、YUY2、RGB32（子类型 GUID：RGB32 取 SDK 的 `KSDATAFORMAT_SUBTYPE_RGB32` 同值 GUID，NV12 与 YUY2 按 FOURCC 的 GUID 自定义）。OBS 与相机管线按此优先。
 - 模式表：当前信号（已锁定且受支持时）排第一，`AvgTimePerFrame` 用实测帧率 round(10⁷ × FrameDen ÷ FrameNum)；其后是 EDID 当前档位声明的视频模式：1920×1080 的 60、50、30、25、24 Hz，1280×720 的 60、50 Hz，3840×2160 的 60、50、30、25、24 Hz（其中 60 与 50 Hz 仅第 1 档声明），720×480 60 Hz，720×576 50 Hz，640×480 60 Hz（第 0 档 13 个模式，第 1 档 15 个）。当前信号已在表中时不重复：实测帧间隔落在哪一档的容差范围内，那一档就由当前信号替换并保留该档的帧间隔范围；受支持但不在表中的信号排第一，帧间隔范围按实测值加同样的容差。
 - 帧间隔：每个模式的 `MinFrameInterval` 与 `MaxFrameInterval` 覆盖该档的两个场频（60 Hz 一档覆盖 60 与 59.94 Hz，30 Hz 一档覆盖 30 与 29.97 Hz，24 Hz 一档覆盖 24 与 23.976 Hz；50 与 25 Hz 只有一个标称值），加 ±0.5% 的容差：`MinFrameInterval` = floor(高场频间隔 × 0.995)、`MaxFrameInterval` = ceil(低场频间隔 × 1.005)。原因：CTA-861 允许像素时钟有偏差，信号源的实际帧率落在标称值两侧（实测 1080p60 的帧间隔是 166 662，低于标称下限 166 666）；容差不使相邻两档重叠（60 档上限 167 668 < 50 档下限 199 000）。`AvgTimePerFrame` 为标称值。
 - `biHeight`：三种输出都为正（RGB32 的正号表示自下而上，输出按自下而上写）。`biSizeImage` 按紧密排列计算（NV12 宽 × 高 × 1.5，YUY2 × 2，RGB32 × 4）。
-- 信号描述的代号变化后更新设备接口的缓存：一个工作项（`IoQueueWorkItem`，`PASSIVE_LEVEL`）调用 `KsFilterFactoryUpdateCacheData`，使应用重新打开设备时看到新的首选模式；已打开的实例不受影响，它在创建时已换上当时的数据范围。触发有三处：引脚处理函数发现代号变化（`hrx_pin.c`）、`FRAME` 诊断发现代号变化（`hrx_diag.c`）与一个 1 秒周期的检查（`hrx_filter.c` 的定时器 DPC，没有引脚运行时也更新）；三处走同一个排队判定（`hrx_filter.c` 的 `HrxFilterCacheUpdateQueue`），同一代号只更新一次，成功写一行 `filter: cache data updated for generation N`。锁、定时器、DPC 与工作项是设备级资源，添加设备时建立（`hrx_filter.c` 的 `HrxFilterCacheInit`）；第一个过滤器实例的 Create 开动 1 秒检查，最后一个实例的 Close 停检查（清启用标志与目标代号、取消定时器、等排队的 DPC），检查因此只在有过滤器实例的期间运行，没有实例时不排队，实例建立后的检查对当时的代号补一次更新。工作项的上下文是设备上下文。Close 不等在队的工作项：AVStream 调过滤器的 Close 时代持设备互斥体与该过滤器的控制互斥体，`IRP_MN_QUERY_REMOVE_DEVICE`、`IRP_MN_QUERY_STOP_DEVICE` 与 `IRP_MN_SET_POWER` 也要先取同一个设备互斥体再调本驱动的回调 [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/device-mutex-in-avstream.md:19-35][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/filter-control-mutex-in-avstream.md:20-34]；停用设备时相机应用与 Frame Server 在 PnP 的查询移除通知里关闭过滤器实例，Close 若在这里等一个工作项（`KsFilterFactoryUpdateCacheData` 所需的锁未查到 [推断]），设备互斥体一直被占，查询移除与关机时的进入 D3 都到不了回调，PnP 与关机一起停住。工作项随设备上下文保留，释放设备上下文时（`HrxFilterCacheRelease`，移除回调或信号线程调用，不持设备互斥体）先停检查、清工厂指针，再等它退出，最多 2 秒（`hdmirx/hrx_calc.h` 的 `HRX_CACHE_WORKER_WAIT_MS`）；退出了就释放工作项，到时限仍在运行时写一行原因，工作项与设备上下文都保留不释放（有意泄漏：它退出前还会访问二者）。每次 Close 写一行 `filter: closed, N instance(s) left (cache update worker M active, …)`。
+- 信号描述的代号变化后更新设备接口的缓存：一个工作项（`IoQueueWorkItem`，`PASSIVE_LEVEL`）调用 `KsFilterFactoryUpdateCacheData`，使应用重新打开设备时看到新的首选模式；已打开的实例不受影响，它在创建时已换上当时的数据范围。触发有三处：引脚处理函数发现代号变化（`hrx_pin.c`）、`FRAME` 诊断发现代号变化（`hrx_diag.c`）与一个 1 秒周期的检查（`hrx_filter.c` 的定时器 DPC，没有引脚运行时也更新）；三处走同一个排队判定（`hrx_filter.c` 的 `HrxFilterCacheUpdateQueue`），同一代号只更新一次，成功写一行 `filter: cache data updated for generation N`。锁、定时器、DPC 与工作项是设备级资源，添加设备时建立（`hrx_filter.c` 的 `HrxFilterCacheInit`）；第一个过滤器实例的 Create 开动 1 秒检查，最后一个实例的 Close 停检查（清启用标志与目标代号、取消定时器、等排队的 DPC），检查因此只在有过滤器实例的期间运行，没有实例时不排队，实例建立后的检查对当时的代号补一次更新。工作项的上下文是设备上下文。Close 不等在队的工作项：AVStream 调过滤器的 Close 时代持设备互斥体与该过滤器的控制互斥体，`IRP_MN_QUERY_REMOVE_DEVICE`、`IRP_MN_QUERY_STOP_DEVICE` 与 `IRP_MN_SET_POWER` 也要先取同一个设备互斥体再调本驱动的回调 [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/device-mutex-in-avstream.md:19-35][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/filter-control-mutex-in-avstream.md:20-34]；停用设备时相机应用与 Frame Server 在 PnP 的查询移除通知里关闭过滤器实例，Close 若在这里等一个工作项（`KsFilterFactoryUpdateCacheData` 所需的锁未查到 [推断]），设备互斥体一直被占，查询移除与关机时的进入 D3 都到不了回调，PnP 与关机一起停住。工作项随设备上下文保留，释放设备上下文时（`HrxFilterCacheRelease`，移除回调或信号线程调用，不持设备互斥体）先停检查、清工厂指针，再等它退出，最多 2 秒（`hdmirx/hrx_calc_sigfsm.h` 的 `HRX_CACHE_WORKER_WAIT_MS`）；退出了就释放工作项，到时限仍在运行时写一行原因，工作项与设备上下文都保留不释放（有意泄漏：它退出前还会访问二者）。每次 Close 写一行 `filter: closed, N instance(s) left (cache update worker M active, …)`。
 
 ### 交集处理
 
@@ -135,7 +135,7 @@
 
 CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有一项，仅管理独立分配的行列映射表指针（CPU 直接读取可缓存连续帧缓冲转换）。`MapBytes` 仅记映射表的实际分配容量，本次格式需要量由 `HrxPinMapBytes` 另算。输出格式从 1280×720 改为 1920×1080 时，需要量从 8,000 增至 12,000 字节：`ACQUIRE` 先分配新表，成功后才释放旧表、替换指针并把实际容量改为 12,000；失败保留旧指针和 8,000 容量，不替换对象包项，也不让大计划按虚增容量写 3,000 项。相同或较小格式复用现有容量。对象包释放回调依次释放当前映射表和固定工作区，扩容期间不增删对象包项。[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/ks/nf-ks-ksadditemtoobjectbag.md:66-80][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/processing-mutex-in-avstream.md:18-24]
 
-占用序列 `DmaClaimSerial` 每次取得空闲 DMA 时递增，跳过 0。占用者有三类：采集引脚、`FRAME` 导出与锁定后的帧 DMA 自检，按同一规则领、放（`hrx_calc.h` 的 `HrxPinDmaClaimGated` 与 `HrxPinDmaRelease`，两者都持 `RingLock`）：领到时记下自己的整数凭据，`STOP` 成功之后放回；停止失败时保留凭据，采集与导出都拒绝新的一轮，直到之后某次停止成功或设备释放适配器成功。凭据被占的一方领不到时结果为 `STATUS_DEVICE_BUSY`，日志写对象、凭据与释放状态。`DmaResourceRelease` 在适配器释放开始时置 1、资源与 owner 清理完成后清 0，持 `RingLock` 修改；即使未失效旧引脚的迟到 `STOP` 在等待期间清了 owner，释放中状态仍拒绝新凭据。`ACQUIRE` 登记 `RunningPin` 前再次核对凭据和释放状态，避免释放末尾留下无效运行引脚。成功释放适配器不清序列；释放后的未失效旧引脚凭据不匹配，不能停止新一轮。`HrxDmaAdapterRelease` 在 `DmaOpen` 非零时不设置释放中状态、不等待也不释放资源，停止失败保留的占用不能靠新应用抢占解除。
+占用序列 `DmaClaimSerial` 每次取得空闲 DMA 时递增，跳过 0。占用者有三类：采集引脚、`FRAME` 导出与锁定后的帧 DMA 自检，按同一规则领、放（`hrx_calc_pin.h` 的 `HrxPinDmaClaimGated` 与 `HrxPinDmaRelease`，两者都持 `RingLock`）：领到时记下自己的整数凭据，`STOP` 成功之后放回；停止失败时保留凭据，采集与导出都拒绝新的一轮，直到之后某次停止成功或设备释放适配器成功。凭据被占的一方领不到时结果为 `STATUS_DEVICE_BUSY`，日志写对象、凭据与释放状态。`DmaResourceRelease` 在适配器释放开始时置 1、资源与 owner 清理完成后清 0，持 `RingLock` 修改；即使未失效旧引脚的迟到 `STOP` 在等待期间清了 owner，释放中状态仍拒绝新凭据。`ACQUIRE` 登记 `RunningPin` 前再次核对凭据和释放状态，避免释放末尾留下无效运行引脚。成功释放适配器不清序列；释放后的未失效旧引脚凭据不匹配，不能停止新一轮。`HrxDmaAdapterRelease` 在 `DmaOpen` 非零时不设置释放中状态、不等待也不释放资源，停止失败保留的占用不能靠新应用抢占解除。
 
 可缓存连续帧缓冲的生命周期不依赖“设备 STOP/REMOVE 与引脚 `Process` 已由框架串行化”这一未得到直接参考证明的前提。设备上下文在首次 `HrxDmaAdapterInit`、还没有缓冲或引脚处理时一次初始化 `DmaBufferMutex` 与 `DmaCopyDone`，此后不随停止重新初始化。事件是 `NotificationEvent`，初始为置位；它位于非分页设备上下文，手动复位使等待前完成的通知不丢失，并允许多个等待者同时唤醒。[参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/defining-and-using-an-event-object.md:15-31][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/kernel/introduction-to-mutex-objects.md:15-29]
 
@@ -149,7 +149,7 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 
 ### 交帧率
 
-驱动持续统计应用实际收到的帧，随时一读即得，判据不必为统计专门跑一段采集（`hdmirx/hrx_calc.h` 的 `HrxPinRateRecord`）：
+驱动持续统计应用实际收到的帧，随时一读即得，判据不必为统计专门跑一段采集（`hdmirx/hrx_calc_pin.h` 的 `HrxPinRateRecord`）：
 
 - 处理函数每交出一个样本（输入画面或黑帧）在 `RingLock` 内记一次；窗口里第一个样本只定起点，窗口满 1 秒时结算一份：样本数 ÷ 用时（交帧率）、其中的输入画面数、窗口内单帧格式转换的最长用时、引脚流统计的丢帧增量与缓冲环的 FIFO 上溢增量（帧 DMA 重开时环计数清零，按从 0 起算），存进设备上下文的"最近一秒"，以这一刻为下一窗的起点。
 - 按交出的样本计、不按完成中断计：应用归还帧缓冲慢时交帧率低于信号的帧率，读数就是应用收到的帧率；应用关掉之后引脚停止，"最近一秒"作废，读数随之变为没有。
@@ -161,14 +161,14 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 处理函数由设备级专用唤醒线程同步调用（优先级 16，`LOW_REALTIME_PRIORITY`；DMA 完成 DPC 置位 `PinKickEvent` 唤醒它）。格式转换在这个线程上单线程运行，一帧的耗时取决于线程所在的核：
 
 - RK3588 有 4 个 Cortex-A55（处理器 0～3）与 4 个 Cortex-A76（处理器 4～7）。固件 MADT 的 GICC 项把 A55 的 "Processor Power Efficiency Class" 写为 0，A76 写为 1 [参考: edk2-rk3588-pr/edk2-rk3588/edk2-rockchip/Silicon/Rockchip/RK3588/AcpiTables/Madt.aslc:55-166]。驱动启动时的日志行写出实际读到的等级表，以它为准。Windows 把它报告为 `PROCESSOR_RELATIONSHIP.EfficiencyClass` [SDK: km/wdm.h:22397-22403]。
-- 线程启动前（`HrxPinKickStart`，`PASSIVE_LEVEL`）用 `KeQueryLogicalProcessorRelationship(NULL, RelationProcessorCore, …)` 读处理器组 0 内每个逻辑处理器的等级 [SDK: km/wdm.h:24620-24628]，由 `HrxCpuPickFastest`（`hrx_calc.h`）选出等级最高的一组。等级不全相同时，线程在进入等待循环之前调用 `KeSetSystemGroupAffinityThread` 把自己固定在这一组上，退出前调用 `KeRevertToUserGroupAffinityThread` 恢复 [SDK: km/wdm.h:23397-23413]。本板的结果是亲和性 `0xF0`（处理器 4～7）。
+- 线程启动前（`HrxPinKickStart`，`PASSIVE_LEVEL`）用 `KeQueryLogicalProcessorRelationship(NULL, RelationProcessorCore, …)` 读处理器组 0 内每个逻辑处理器的等级 [SDK: km/wdm.h:24620-24628]，由 `HrxCpuPickFastest`（`hrx_calc_pin.h`）选出等级最高的一组。等级不全相同时，线程在进入等待循环之前调用 `KeSetSystemGroupAffinityThread` 把自己固定在这一组上，退出前调用 `KeRevertToUserGroupAffinityThread` 恢复 [SDK: km/wdm.h:23397-23413]。本板的结果是亲和性 `0xF0`（处理器 4～7）。
 - 读不到等级、所有处理器等级相同（没有大小核之分），或线程没有建成而回退到 AVStream 的异步处理时，不限制亲和性。查询失败写一行 W 级原因（状态码与长度）。
 - 理由：同一份 NEON 转换在两类核上的耗时相差约 3 倍（开发板实测见[帧写入与缓冲的设计](../frame-dma/design.md#性能)的"性能"一节），落在 A55 上的帧超过一个帧间隔。只固定处理线程，不改 DPC 与其他线程；A76 上有 4 个处理器可选，一个被优先级更高的线程占住时线程仍可换到另一个。
 - 计数：每帧转换前后各读一次当前处理器编号（`KeGetCurrentProcessorNumberEx`），在 `RingLock` 内按结束时所在处理器的等级计入 `fast`（最高等级）或 `slow`（较低等级，或不在处理器组 0 的能效表内），起止编号不同时另计 `migrated`（`HrxConvCpuCountRecord`）。计数在 `ACQUIRE` 清零，停止时写成 `pin: stop conv cpu` 一行。判定按处理器自身的等级而不按亲和性，没有限制亲和性时也能看出转换落在哪一类核上。分带并行时每个条带各计一组（第 0 条带是处理线程，第 i 条带是工作线程 i），空条带不计。
 
 格式转换分带并行（理由与条带规则见[帧写入与缓冲的设计](../frame-dma/design.md#性能)的"性能"一节）：处理线程做第 0 条带，其余条带交给设备级的工作线程池。
 
-- 建立：`Start` 在启动专用处理线程（读出处理器等级）与读开关之后调用 `HrxConvPoolStart`，按 `HrxConvBandCount`（`hrx_calc.h`）计算条带数 n = min(`ConvBands`, 能效等级最高一组核的个数)，至少 1；能效等级最高一组核的个数按 `HrxCpuFastCount`：有大小核之分时数 `FastMask` 的位，所有处理器等级相同时为全部处理器数，读不到等级时为 0（按 1 条带）。随后建立 n − 1 个系统线程，写法与专用处理线程相同：`IoCreateSystemThread`（驱动对象引用保持到线程退出），优先级 `LOW_REALTIME_PRIORITY`，亲和性与专用处理线程相同（`PinKickCpu.FastMask`，为 0 时不限制）。建立结果写一行 `pin: conversion bands …`。
+- 建立：`Start` 在启动专用处理线程（读出处理器等级）与读开关之后调用 `HrxConvPoolStart`，按 `HrxConvBandCount`（`hrx_calc_pin.h`）计算条带数 n = min(`ConvBands`, 能效等级最高一组核的个数)，至少 1；能效等级最高一组核的个数按 `HrxCpuFastCount`：有大小核之分时数 `FastMask` 的位，所有处理器等级相同时为全部处理器数，读不到等级时为 0（按 1 条带）。随后建立 n − 1 个系统线程，写法与专用处理线程相同：`IoCreateSystemThread`（驱动对象引用保持到线程退出），优先级 `LOW_REALTIME_PRIORITY`，亲和性与专用处理线程相同（`PinKickCpu.FastMask`，为 0 时不限制）。建立结果写一行 `pin: conversion bands …`。
 - 建不起来：某个线程建立失败时停在这里，实际条带数 = 已建线程数 + 1，写一行 W 级原因（线程序号、状态码、已建个数）；一个都建不起来时单线程转换，仍然正常工作。取线程对象引用失败时整个池停掉、单线程转换（没有引用就不能有界等待它退出）。
 - 同步：每个工作线程有一个"有活"自动复位事件与一个"做完"手动复位事件，全部工作线程共用一个退出事件。工作线程以 `WaitAny` 等"有活"与"退出"，"有活"在前：两者都满足时先做完已派发的工作项。处理函数以比较交换取得派发权（`ConvPoolBusy`）且池可用（`ConvPoolReady`）时才派发；取不到（另一路处理正在用，例如专用线程没有建成而回退到 AVStream 的异步处理）时这一帧单线程转换。派发与等待见[帧写入与缓冲的设计](../frame-dma/design.md#并发与加锁)的"并发与加锁"。
 - 退出：`HrxPinKickStop`（`Stop` 与释放设备上下文时调用）先停专用处理线程，再停工作线程：清 `ConvPoolReady`，等派发权回收（正在转换的一帧做完），再置退出事件，按与专用处理线程相同的时限 `HRX_PIN_KICK_WAIT_MS`（2 秒）有界等待每个线程退出。等派发权回收的时限从第一次停止请求起算，等线程退出的时限从退出事件置位起算。派发权到时限仍未回收时不置退出事件（工作线程先退出会让处理线程一直等它的"做完"），线程与设备上下文都保留并写 E 级原因；之后再次停止时，派发权已回收就在这次置退出事件，等线程退出的 2 秒从这次置位起算，不扣除第一次停止已经用掉的时间。某个线程到时限仍未退出时保留它的对象引用、写 E 级原因，设备上下文同样保留（与专用处理线程的处置相同）。下一次 `Start` 发现上一次的工作线程没有退出时不重建，单线程转换并写一行 W 级原因。建池时派发权应为 0；不为 0 说明还有一路处理持有它，不强制清零（会与本次建池并发改写工作项），这次不建池、单线程转换，写一行 W 级原因（只写第一次）。
@@ -178,7 +178,7 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 流运行期间拔线、失锁、重新插回或信号源改分辨率时，引脚保持 `RUN`，流不结束，协商的格式不变（"设计选择"表"采集中不改变协商的格式"一行）。系统的动态格式变化事件只用于硬件编解码器 [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/ksevent-dynamic-format-change.md:24]，`avshws` 也没有格式变化的路径，采集引脚不在流中途换格式。
 
 - 谁让引脚处理：信号线程每次发布新的信号描述（代号加 1）之后放闸并通知运行引脚（[接收控制器](../controller/design.md#线程)的"代号变化的通知"，`HrxPinSignalNotify` 排队 `PinNotifyDpc`，DPC 放 `RingLock` 后调 `KsPinAttemptProcessing`）；无信号节拍在代号未处理时也调处理函数（`HrxPinTickWantsProcess`）。两条路都不依赖帧完成中断：无信号时帧 DMA 关着，没有完成中断。
-- 怎么处理：规则写成纯函数 `HrxPinStreamRule`（`hdmirx/hrx_calc.h`），输入是引脚持有的代号、上一次建成的计划的源一侧布局（`HeldSource`）、当前信号描述与协商的宽高，输出是模式与"停止 / 重建源一侧 / 开始 / 重开后第一张输入画面置不连续标志 / 是否缩放"几项。只看新信号描述，引脚错过中间的代号（例如从第 4 代直接见到第 6 代）时动作与逐代处理相同。
+- 怎么处理：规则写成纯函数 `HrxPinStreamRule`（`hdmirx/hrx_calc_pin.h`），输入是引脚持有的代号、上一次建成的计划的源一侧布局（`HeldSource`）、当前信号描述与协商的宽高，输出是模式与"停止 / 重建源一侧 / 开始 / 重开后第一张输入画面置不连续标志 / 是否缩放"几项。只看新信号描述，引脚错过中间的代号（例如从第 4 代直接见到第 6 代）时动作与逐代处理相同。
 
 | 新信号描述 | 动作 | 交出 |
 |---|---|---|
@@ -195,7 +195,7 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 
 ### 同一代号内的恢复
 
-代号不变时 `HrxPinStreamRule` 不动作；以下三种情形下帧 DMA 没有打开或不出帧，处理函数按 `hdmirx/hrx_calc.h` 的纯函数恢复（`hrx_pin.c` 的 `HrxPinRecoverSameGeneration`，在第 1 步代号处理之后、交帧之前调用；代号变化尚未处理时不做）。不恢复时整段 `RUN` 都只有黑帧，直到下一次代号变化。
+代号不变时 `HrxPinStreamRule` 不动作；以下三种情形下帧 DMA 没有打开或不出帧，处理函数按 `hdmirx/hrx_calc_pin.h` 的纯函数恢复（`hrx_pin.c` 的 `HrxPinRecoverSameGeneration`，在第 1 步代号处理之后、交帧之前调用；代号变化尚未处理时不做）。不恢复时整段 `RUN` 都只有黑帧，直到下一次代号变化。
 
 | 情形 | 判定 | 处置 |
 |---|---|---|
@@ -218,7 +218,7 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 | 属性 | 返回 |
 |---|---|
 | `KSPROPERTY_VIDEODECODER_CAPS` | `Capabilities` = `KS_VIDEODECODER_FLAGS_CAN_INDICATE_LOCKED`（只声明"能报告锁定状态"）；`StandardsSupported`、`SettlingTime`、`HSyncPerVSync` 为 0——HDMI 接收没有模拟视频的场频标准，后两项对数字输入没有意义 |
-| `KSPROPERTY_VIDEODECODER_STATUS`、`STATUS2` | 信号描述持 `SigLock` 复制一份后判定：`SignalLocked` = 已锁定且受支持（`hrx_calc.h` 的 `HrxSignalUnsupported` 为 NONE：采集能力、帧布局之外，HDR 的 EOTF 与 YCbCr 的 BT.2020 也判为不支持，见[接收控制器的设计](../controller/design.md#时序与色彩格式)）；`NumberOfLines` = 信号的高（未锁定时信号描述已清，为 0）；`STATUS2` 的 `ChromaLock` 随锁定状态——HDMI 的信号锁定后色度与亮度同时可恢复，没有单独的色度锁定态 |
+| `KSPROPERTY_VIDEODECODER_STATUS`、`STATUS2` | 信号描述持 `SigLock` 复制一份后判定：`SignalLocked` = 已锁定且受支持（`hrx_calc_sig.h` 的 `HrxSignalUnsupported` 为 NONE：采集能力、帧布局之外，HDR 的 EOTF 与 YCbCr 的 BT.2020 也判为不支持，见[接收控制器的设计](../controller/design.md#时序与色彩格式)）；`NumberOfLines` = 信号的高（未锁定时信号描述已清，为 0）；`STATUS2` 的 `ChromaLock` 随锁定状态——HDMI 的信号锁定后色度与亮度同时可恢复，没有单独的色度锁定态 |
 | `KSPROPERTY_DROPPEDFRAMES_CURRENT`（引脚上） | `PictureNumber` 与 `DropCount` 持 `RingLock` 同步当前环计数后从引脚流统计读出，`AverageFrameSize` = 协商的图像大小（分配器帧描述按它分配帧，每帧大小相同） |
 
 ### 私有诊断属性集
@@ -281,7 +281,7 @@ CPU 工作区是固定大小的 `HRX_PIN_WORKSPACE`，由引脚对象包持有�
 ## 并发与加锁
 
 - 诊断属性与信号线程经 `CtlLock` 互斥。设备 STOP/REMOVE 与引脚 `Process` 对可缓存连续帧缓冲及其 `MDL` 的生命周期同步由本驱动内部的 `DmaBufferMutex`、`CopyGate` 和 `DmaCopyDone` 闭合，不把冲洗排队 DPC 或未经直接参考证明的框架串行化视为释放依据。
-- 处理函数不取 `CtlLock`；它仅读信号描述（持 `SigLock` 复制一份）与帧缓冲环（经帧写入与缓冲的函数）；"取帧""归还"与引脚流统计 `Stats` 的全部读写持 `RingLock`（闭合引脚处理函数、停止汇总与丢帧属性查询的多核并发），持锁期间不复制、不睡眠。设备上下文的运行引脚指针 `RunningPin` 与专用唤醒状态机 `KickState`（`hrx_calc.h` 的 `HRX_PIN_KICK_STATE`）持 `RingLock` 设与清：
+- 处理函数不取 `CtlLock`；它仅读信号描述（持 `SigLock` 复制一份）与帧缓冲环（经帧写入与缓冲的函数）；"取帧""归还"与引脚流统计 `Stats` 的全部读写持 `RingLock`（闭合引脚处理函数、停止汇总与丢帧属性查询的多核并发），持锁期间不复制、不睡眠。设备上下文的运行引脚指针 `RunningPin` 与专用唤醒状态机 `KickState`（`hrx_calc_pin.h` 的 `HRX_PIN_KICK_STATE`）持 `RingLock` 设与清：
   - 专用高优先级唤醒线程在 `RingLock` 内检查 `RunningPin` 非空并经 `HrxPinKickAcquire` 取得本引脚单调序号 `PinSerial` 的活动占用、清除 `PinKickDoneEvent`，放开 `RingLock` 后在 `PASSIVE_LEVEL` 调用 `KsPinAttemptProcessing(Pin, FALSE)`（内部获取 `Processing Mutex`），返回后再持 `RingLock` 调 `HrxPinKickRelease` 归还占用并置位 `PinKickDoneEvent`。
   - `HrxPinSetDeviceState` 运行期间 AVStream 已持有 `Filter Control Mutex` 与非递归的 `Processing Mutex` [参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/filter-control-mutex-in-avstream.md:30-46][参考: ext-src/windows-driver-docs-stream/windows-driver-docs-pr/stream/processing-mutex-in-avstream.md:18-24]；因此在 `KSSTATE_STOP`（及 `KSSTATE_PAUSE`）中只在 `RingLock` 内清除 `RunningPin` 与 `HrxPinKickUnregister`，绝不在 `SetDeviceState` 内等待唤醒线程完成 `KsPinAttemptProcessing`（否则与等待 `Processing Mutex` 的唤醒线程发生死锁；且此时 `PKSPIN` 仍存活，离开 `RUN` 时 AVStream 已先关闭处理控制门）。
   - `KSPIN_DISPATCH.Close`（`HrxPinClose`）在引脚已停止、仅持有外层 `Filter Control Mutex`（不持 `Processing Mutex`）时运行 [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/ks/nc-ks-pfnkspinirp.md:69]；若 `HrxPinKickIsActiveFor` 显示唤醒线程仍在对该引脚序号执行 `KsPinAttemptProcessing`，则按 AVStream 正向锁序 `Device Mutex -> Filter Control Mutex -> Processing Mutex` 有界等待 `PinKickDoneEvent`（`HRX_PIN_KICK_DRAIN_WAIT_MS` = 2000 ms，经 `HrxPollStep` 判定，超时写警告原因行），确保 `PKSPIN` 销毁后无悬垂访问。设备停止与移除时经 `HrxPinKickStop` 有界等待唤醒线程退出（`HRX_PIN_KICK_WAIT_MS` = 2000 ms，超时写原因行并保留设备上下文）。

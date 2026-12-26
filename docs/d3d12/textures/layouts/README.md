@@ -4,6 +4,7 @@ title: 纹理布局
 paths:
   - mesa:src/panfrost/d3d12/d3d12_texture_rules.h
   - mesa:src/panfrost/d3d12/d3d12_layout_rules.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_texture.h
 ---
 # 纹理布局
 
@@ -31,6 +32,7 @@ mesa 的路径相对 `src/panfrost/d3d12/`。本模块是一组纯函数，全�
 | `d3d12_layout_rules.h` | `struct d3d12_image_params` 与四组常量；`d3d12_layout_rules_image_params`、`_layout_mask`、`_alloc_masks`、`_alignment`、`_alloc_info`、`_subresource_index`、`_subresource_split` |
 | `tests/d3d12_layout_rules_test.c` | 纯函数的单测（`D12-TEX-LAYT (rules)`） |
 | `tests/d3d12_texture_test.c` | 分配信息查询的用例（三种放置方式的掩码、对齐的五档、子资源下标），`D12-TEX-TRES (object)` |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_texture.h` | 内部接口的"纹理"一节（子头，只经伞头 `panvk_d3d12.h` 包含） |
 
 ## 验证
 

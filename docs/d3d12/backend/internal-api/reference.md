@@ -6,24 +6,27 @@
 
 | 节 | 文档号 | 声明在 | 实现于 |
 |---|---|---|---|
-| 设备 | `D12-PVK-DEV` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_device.c` |
-| 着色器能力 | `D12-SM6` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_device.c` |
-| 内存 | `D12-MEM-INTOP`、`D12-MEM-OFFER` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_memory.c` |
-| 着色器 | `D12-DXIL-HOOK`、`D12-DXIL-LOWER` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_shader.c` |
-| 图形着色器 | `D12-GSH-COMP` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` |
-| 绑定 | `D12-BIND-HTAB` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_bind.c` |
-| 队列 | `D12-QUE-QUEUE`、`D12-QUE-SUB`、`D12-QUE-TS`、`D12-PRES-FLIP` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_queue.c` |
-| 命令 | `D12-CMD-HOOK` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_cmd.c`、`src/panfrost/vulkan/panvk_d3d12_cmd_shader.c` |
-| 绘制 | `D12-RT-PASS`、`D12-RT-RSLV`、`D12-DRAW-DRAW`、`D12-DRAW-TCOPY` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_draw.c`、`src/panfrost/vulkan/panvk_d3d12_draw_shader.c` |
-| 纹理 | `D12-TEX-INTOP`、`D12-TEX-TVIEW` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_image.c`、`src/panfrost/vulkan/panvk_d3d12_view.c` |
-| 呈现 | `D12-PRES-DXGI` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_present.c` |
-| 着色器缓存 | `D12-CACH` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_shader_cache.c` |
-| 稀疏 | `D12-TILE-RSVD`、`D12-TILE-MAP` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_sparse.c`；完成点的两个入口在 `src/panfrost/vulkan/panvk_d3d12_queue.c` |
-| 光线追踪 | `D12-ADV-RT` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_rt.c` |
-| 光追管线 | `D12-ADV-RT` | `src/panfrost/vulkan/panvk_d3d12.h` | `src/panfrost/vulkan/panvk_d3d12_rt_pipeline.c` |
+| 设备 | `D12-PVK-DEV` | `src/panfrost/vulkan/panvk_d3d12_api_device.h` | `src/panfrost/vulkan/panvk_d3d12_device.c` |
+| 着色器能力 | `D12-SM6` | `src/panfrost/vulkan/panvk_d3d12_api_device.h` | `src/panfrost/vulkan/panvk_d3d12_device.c` |
+| 内存 | `D12-MEM-INTOP`、`D12-MEM-OFFER` | `src/panfrost/vulkan/panvk_d3d12_api_memory.h` | `src/panfrost/vulkan/panvk_d3d12_memory.c` |
+| 着色器 | `D12-DXIL-HOOK`、`D12-DXIL-LOWER` | `src/panfrost/vulkan/panvk_d3d12_api_shader.h` | `src/panfrost/vulkan/panvk_d3d12_shader.c` |
+| 图形着色器 | `D12-GSH-COMP` | `src/panfrost/vulkan/panvk_d3d12_api_shader.h` | `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` |
+| 管线 | `D12-INTG-TOOL` | `src/panfrost/vulkan/panvk_d3d12_api_shader.h` | `src/panfrost/vulkan/panvk_d3d12_shader.c` |
+| 绑定 | `D12-BIND-HTAB` | `src/panfrost/vulkan/panvk_d3d12_api_bind.h` | `src/panfrost/vulkan/panvk_d3d12_bind.c` |
+| 队列 | `D12-QUE-QUEUE`、`D12-QUE-SUB`、`D12-QUE-TS`、`D12-PRES-FLIP` | `src/panfrost/vulkan/panvk_d3d12_api_queue.h` | `src/panfrost/vulkan/panvk_d3d12_queue.c` |
+| 命令 | `D12-CMD-HOOK` | `src/panfrost/vulkan/panvk_d3d12_api_cmd.h` | `src/panfrost/vulkan/panvk_d3d12_cmd.c`、`src/panfrost/vulkan/panvk_d3d12_cmd_shader.c` |
+| 绘制 | `D12-RT-PASS`、`D12-RT-RSLV`、`D12-DRAW-DRAW`、`D12-DRAW-DYN`、`D12-DRAW-TCOPY`、`D12-DRAW-TUCLR` | `src/panfrost/vulkan/panvk_d3d12_api_draw.h` | `src/panfrost/vulkan/panvk_d3d12_draw.c`、`src/panfrost/vulkan/panvk_d3d12_draw_shader.c` |
+| 纹理 | `D12-TEX-INTOP`、`D12-TEX-TVIEW` | `src/panfrost/vulkan/panvk_d3d12_api_texture.h` | `src/panfrost/vulkan/panvk_d3d12_image.c`、`src/panfrost/vulkan/panvk_d3d12_view.c` |
+| 呈现 | `D12-PRES-DXGI` | `src/panfrost/vulkan/panvk_d3d12_api_present.h` | `src/panfrost/vulkan/panvk_d3d12_present.c` |
+| Blt 类呈现的拷贝程序 | `D12-PRES-FLIP` | `src/panfrost/vulkan/panvk_d3d12_api_present.h` | `src/panfrost/vulkan/panvk_d3d12_present_kit.c` |
+| 着色器缓存 | `D12-CACH` | `src/panfrost/vulkan/panvk_d3d12_api_cache.h` | `src/panfrost/vulkan/panvk_d3d12_shader_cache.c` |
+| 稀疏 | `D12-TILE-RSVD`、`D12-TILE-MAP` | `src/panfrost/vulkan/panvk_d3d12_api_sparse.h` | `src/panfrost/vulkan/panvk_d3d12_sparse.c`；完成点的两个入口在 `src/panfrost/vulkan/panvk_d3d12_queue.c` |
+| 光线追踪 | `D12-ADV-RT` | `src/panfrost/vulkan/panvk_d3d12_api_rt.h` | `src/panfrost/vulkan/panvk_d3d12_rt.c` |
+| 光追管线 | `D12-ADV-RT` | `src/panfrost/vulkan/panvk_d3d12_api_rt.h` | `src/panfrost/vulkan/panvk_d3d12_rt_pipeline.c` |
 
 - 路径相对 mesa 源码树的根目录。
-- 各节有哪些入口以头文件为准。名字以 `panvk_d3d12_internal_` 开头的入口里，不能装进两份 `api` 结构的与原因列在 `src/panfrost/d3d12/tests/d3d12_panvk_api_coverage.py` 的 `NOT_IN_API` 里（[testing.md](testing.md)）。
+- 子头只经伞头 `src/panfrost/vulkan/panvk_d3d12.h` 包含，调用方只包含伞头；伞头的分节总表同样写了每一节的子头。
+- 各节有哪些入口以各节的子头为准。名字以 `panvk_d3d12_internal_` 开头的入口里，不能装进两份 `api` 结构的与原因列在 `src/panfrost/d3d12/tests/d3d12_panvk_api_coverage.py` 的 `NOT_IN_API` 里（[testing.md](testing.md)）。
 
 ## 设备一节的接口
 
@@ -39,11 +42,16 @@
 | `panvk_d3d12_internal_logical_device_destroy` | 这块设备上建出来的缓冲、上下文与同步对象已释放；指针可以为 NULL | 无 | 拆掉逻辑设备，连同它内部的队列 |
 | `panvk_d3d12_internal_zero_vertex_buffer_create` | 逻辑设备已建好；`out_buffer` 非空；前端 `d3d12_panvk_logical_device_create` 在建逻辑设备后随即调用 | 成功 `VK_SUCCESS`，经 `out_buffer` 交出 64 字节内容全零、带非零 GPU 地址的 `VkBuffer`；参数为空 `VK_ERROR_INITIALIZATION_FAILED`；缓冲对象或底层私有 BO 分配失败返回对应的 `VkResult`，写一行原因 | 成功后缓冲归调用方，在拆逻辑设备之前用 `panvk_d3d12_internal_zero_vertex_buffer_destroy` 销毁 |
 | `panvk_d3d12_internal_zero_vertex_buffer_destroy` | 引用该缓冲的提交已结束且逻辑设备尚未销毁；`device` 为 NULL 或 `buffer` 为 `VK_NULL_HANDLE` 时什么也不做 | 无 | 释放全零顶点缓冲对象与它的私有 BO |
-| `panvk_d3d12_internal_address_reserve` | 逻辑设备已建好；起点非 0、长度非 0、末尾不回绕 | 预留成功真；设备为空、与地址堆没有可用的交集或裁后的一段不空闲时为假，并写一行原因 | 不改所有权；占位随逻辑设备销毁一并丢弃 |
+| `panvk_d3d12_internal_address_reserve` | 逻辑设备已建好；起点非 0、长度非 0、末尾不回绕 | 不能扩数据窗时：预留成功真；设备为空、与地址堆没有可用的交集或裁后的一段不空闲时为假，并写一行原因。能扩数据窗时按 4 GiB 窗切段，首窗外的段先按地址开数据窗：每段占住或丢弃（开不了窗、落在首窗底部 32 MiB、整条无效）就回真，整条全被丢弃也回真；只有某段占不住或预留范围表扩不出内存才回假（[GPU 地址](../../memory/gpu-va/design.md)的"回放：首窗外按地址开数据窗"） | 不改所有权；占位与按地址开的数据窗随逻辑设备销毁一并丢弃 |
+| `panvk_d3d12_internal_address_stats` | 逻辑设备已建好；`out` 非空；`with_largest_free` 为真时另遍历两个堆的空洞算最大空洞（为假时两项写 0）。D3D12 前端经设备后端表的 `address_stats` 一项调用：建堆前判容纳、每次导入之后算跨档、建设备时决定预留范围的口径 | 取到时为真，经 `out` 交出首窗与数据堆的统计（`struct panvk_d3d12_address_stats`，字段见 [GPU 地址的参考](../../memory/gpu-va/reference.md)的"统计与导入结果"）；`device` 或 `out` 为空、首窗长度为 0 时为假（与 `address_range` 同一判法），`out` 不动 | 不改所有权；统计在 `as.lock` 下一次取齐，`pan_kmod_dev_can_add_va_windows` 不在锁里调（建逻辑设备时取一次存下） |
 | `panvk_d3d12_internal_address_range` | 逻辑设备已建好；两个输出指针非空 | 取到地址堆的起点与长度时为真；设备为空、输出为空或地址堆长度为 0 时为假，并写一行原因 | 不改所有权；区间只读 |
 | `panvk_d3d12_internal_gpu_info` | 物理设备已建好 | 五项都取到时为真；物理设备为空、输出为空或物理设备没有 kmod 设备时为假，并写一行原因 | 不改所有权；不改 PanVK 的回答 |
 | `panvk_d3d12_internal_gfx_caps` | 逻辑设备已建好；D3D12 前端经设备后端表的 `gfx_caps` 一项调用（`src/panfrost/d3d12/d3d12_device_panvk.c` 的 `d3d12_panvk_gfx_caps`）：建图形管线状态时取一次，录制纹理之间的拷贝（`CopyTextureRegion` 与 `CopyResource`）时经 `d3d12_cmd_tcopy_maintenance8` 每次取一次，仅用 `maintenance8` 一项；只读设备的启用特性表与物理设备的属性，不加锁 | 取到时为真，经 `out` 交出十三项特性（`smooth_lines` 恒为假，其余十二项取逻辑设备的启用特性表）与顶点输入的四项上限（取物理设备的属性）；`device` 或 `out` 为空时为假，写一行原因（只写第一次），`out` 不改 | 不改所有权；不改 PanVK 的回答 |
 | `panvk_d3d12_internal_device_lost` | 逻辑设备已建好，拆逻辑设备之前调用；可在任意线程调用 | kmod 设备的某次内核调用回过 `STATUS_DEVICE_REMOVED` 或 `STATUS_GRAPHICS_GPU_EXCEPTION_ON_DEVICE` 之后为真，之后不再变回假；`device` 为空或逻辑设备没有 kmod 设备时为假 | 只读 kmod 设备上的标志，不进内核、不发 Escape、不改设备状态；不调 `vk_device_set_lost` |
+| `panvk_d3d12_internal_device_kmod` | 逻辑设备建好之后、拆逻辑设备之前；任意线程，只读、不加锁、不进内核；两个输出各自可以为 NULL（为 NULL 的那项不写）。调用方是视频队列（`d3d12_video_queue_panvk.c`）写表提交前取进程 VM 的分页点 | 无返回值；`device` 为空时两项都写 NULL，否则写逻辑设备的 `kmod.dev` 与 `kmod.vm` | 不改所有权；两个对象归逻辑设备（或它沿用的物理设备），调用方只读、不销毁 |
+| `panvk_d3d12_internal_vertex_stores_and_atomics` | 逻辑设备建好之后、拆逻辑设备之前；只读启用特性表、不加锁。调用方是从缓存读回图形着色器时填编译摘要（`d3d12_shader_panvk.c`） | 启用特性表里 `vertexPipelineStoresAndAtomics` 的取值；`device` 为空时为假 | 不改所有权 |
+| `panvk_d3d12_internal_priv_bo_create` | 逻辑设备建好之后、拆逻辑设备之前；`device`、`out_bo` 非空，`size` 非 0；`size`、`scope`、`label` 原样交给 `panvk_priv_bo_create_labeled`，`flags`（`PAN_KMOD_BO_FLAG_*`）先经 `panvk_device_adjust_bo_flags` 按设备调整。调用方是视频延后段的暂存块（`d3d12_panvk_video_scratch_create`） | 成功 `VK_SUCCESS`，经 `out_bo` 交出 BO 句柄，`out_host` 与 `out_gpu_va` 非空时写 CPU 映射（没有映射时为 NULL）与 GPU 地址；参数不合法 `VK_ERROR_INITIALIZATION_FAILED`（写一行原因）；分配失败返回 `panvk_priv_bo_create_labeled` 的 `VkResult`。失败时三项输出清成 NULL 与 0 | 成功后 BO 归调用方（一份引用），在拆逻辑设备之前用 `panvk_d3d12_internal_priv_bo_unref` 放掉 |
+| `panvk_d3d12_internal_priv_bo_unref` | 引用这块 BO 的提交都已完成，逻辑设备尚未拆掉；`bo` 为 NULL 时什么也不做 | 无 | 放掉一份引用（转给 `panvk_priv_bo_unref`），最后一份放掉时解映射并释放内存 |
 
 - 所有权一栏的"归调用方"指用对应的 `destroy` 销毁。把对象交出去之后由接收方拆，交出方此后不得再拆。
 - 本节的对象都不经 Vulkan 加载器，也不经适配器枚举。拆的次序与建的次序相反：逻辑设备、物理设备、实例。
@@ -53,6 +61,7 @@
 | 接口 | 调用条件 | 返回 | 所有权 |
 |---|---|---|---|
 | `panvk_d3d12_internal_memory_import` | 逻辑设备已建好；`h_allocation` 与 `size` 非 0、`va_alignment` 是 2 的幂；`out_memory` 与 `out_address` 非空，`out_allocation_owned` 可为 NULL；`h_rt_resource` 是该分配的运行时堆资源句柄；`runtime_residency` 为真时这块分配的驻留归运行时，BO 带 `PAN_KMOD_BO_FLAG_RUNTIME_RESIDENCY` 导入，kmod 第一次映射时不驻留（[驻留](../../memory/residency/design.md)的"驻留归属"） | 成功 `VK_SUCCESS`，经 `out_memory` 交出内存对象、经 `out_address` 交出 GPU 地址；参数不合法或找不到含有所要属性位的内存类型 `VK_ERROR_INITIALIZATION_FAILED`；内存对象建不成 `VK_ERROR_OUT_OF_HOST_MEMORY`；地址堆、BO 导入或映射失败 `VK_ERROR_OUT_OF_DEVICE_MEMORY` | 成功后内存对象归调用方，用 `panvk_d3d12_internal_memory_free` 销毁；BO 归内存对象，最后一次放 BO 时 kmod 按 `h_rt_resource` 拆分配。`out_allocation_owned` 为真时运行时分配已经归 kmod，失败之后也不得再调 `pfnDeallocateCb`；为假时分配仍归调用方 |
+| `panvk_d3d12_internal_memory_import_ex` | 与 `panvk_d3d12_internal_memory_import` 相同；`address` 为 0 时按 `kind` 自选地址（`PANVK_D3D12_VA_APP_DATA` 从数据堆取、取不到退回首窗，`PANVK_D3D12_VA_INTERNAL` 只从首窗取），非 0 时按给定地址从首窗或预留池取、不看 `kind`；`out_info` 可为 NULL。D3D12 前端建堆的导入一律经设备后端表的 `memory_import_ex` 走它 | 与 `panvk_d3d12_internal_memory_import` 相同；给定地址取不到 `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`。`out_info` 非空时写结果说明：成功时地址来自哪本账（`FIRST`、`DATA`、`POOL`），失败时原因（`PARAMS`、`MEMORY_TYPE`、`HOST_MEMORY`、`VA_HEAP`、`VA_AT`、`BO_IMPORT`、`BO_SIZE`、`VM_BIND`）、本该取址的那本账与两个地址堆的统计 | 与 `panvk_d3d12_internal_memory_import` 相同。BO 导入命中 kmod 的去重、BO 大小与取址长度不等时先还地址、再按 BO 大小从同一条路重取；重取失败按 `BO_SIZE` 失败，`out_allocation_owned` 为真（分配归已有的 BO 管）。`panvk_d3d12_internal_memory_import` 与 `_import_at` 是它的薄包装（`INTERNAL`，`out_info` 为空） |
 | `panvk_d3d12_internal_memory_open` | 逻辑设备已建好；`h_allocation` 与 `size` 非 0、`va_alignment` 是 2 的幂；`out_memory` 与 `out_address` 非空；`no_mmap` 为真时不给这块分配建 CPU 映射；打开的分配的驻留归运行时，BO 一律带 `PAN_KMOD_BO_FLAG_RUNTIME_RESIDENCY` | 成功 `VK_SUCCESS`，经 `out_memory` 交出内存对象、经 `out_address` 交出 GPU 地址；参数不合法或找不到含有所要属性位的内存类型 `VK_ERROR_INITIALIZATION_FAILED`；内存对象建不成 `VK_ERROR_OUT_OF_HOST_MEMORY`；地址堆、BO 导入或映射失败 `VK_ERROR_OUT_OF_DEVICE_MEMORY` | 成功后内存对象归调用方，用 `panvk_d3d12_internal_memory_free` 销毁；BO 以 `owned=false` 导入，最后一次放只 `Unlock2`，分配始终归创建方，本入口不回答分配管理权 |
 | `panvk_d3d12_internal_memory_set_log_owner` | 逻辑设备与内存对象已建好；`owner` 为 0（不再属于哪个对象）或运行时私有内存里那个对象的地址；在对象销毁之前、放掉内存对象之前调用 | 无返回值；设备或内存对象为空、内存对象没有 BO 时写一行原因，不动作 | 不改所有权，也不改 `Usage`、`Offset` 与 `Size`；属主有变化时 kmod 打旧值的解除与新值的映射 |
 | `panvk_d3d12_internal_memory_free` | 这块内存已解除映射；指针可以为 NULL | 无 | 拆掉内存对象，连同它的 BO 与地址堆范围 |
@@ -125,6 +134,7 @@
 | `d3d12_queue_present_handles` | `src/panfrost/d3d12/d3d12_queue.c`，前端的只读查询 | 队列对象已建出；三个输出非空 | 成功 `S_OK`，经三个输出交出运行时上下文句柄、硬件队列句柄与"有没有硬件队列"；队列未建出、设备为空、输出为空或后端失败时 `E_FAIL`，三个输出清零 |
 | `d3d12_panvk_queue_present_handles` | `src/panfrost/d3d12/d3d12_queue_panvk.c`，设备后端表"呈现"一节的 `queue_present_handles` | 设备与队列非空；三个输出非空 | 转给 PanVK 一侧：成功 `S_OK`，失败 `E_FAIL`；PanVK 一侧的失败原因由那一侧写出 |
 | `d3d12_panvk_cmd_blit_image` | `src/panfrost/d3d12/d3d12_present_panvk.c`，设备后端表"呈现"一节的 `cmd_blit_image` | 设备与内部逻辑设备已建出；`cmdbuf`、两个图像、区域数组与过滤方式按下面 PanVK 一侧 blit 入口的条件交下 | 成功 `S_OK`；区域数组分配失败 `E_OUTOFMEMORY`；设备或内部逻辑设备不在、PanVK 一侧判参数不合法 `E_FAIL`（原因由 PanVK 一侧与分配处写出）；`VkResult` 按本模块的规则折算 |
+| `d3d12_panvk_cmd_present_order` | `src/panfrost/d3d12/d3d12_device_panvk.c`（static），设备后端表"命令"一节的 `cmd_present_order` | 设备与内部逻辑设备已建出；`cmdbuf` 按下面 PanVK 一侧 `panvk_d3d12_internal_cmd_present_order` 的条件交下；`pfnPresent` 的 Blt 分支一进来调它 | 成功 `S_OK`；设备或内部逻辑设备不在 `E_FAIL`；`VkResult` 按本模块的规则折算。调用方失败时只写一行原因、不报运行时 |
 
 - 设备后端表末尾的"呈现"一节有两项：`queue_present_handles` 与 `cmd_blit_image`，表项在 `src/panfrost/d3d12/d3d12_device_panvk.c` 的 `d3d12_device_backend_panvk` 里填写。
 - 队列一项的三个输出先清零：失败时调用方见到的是清零后的值，不必先自己清。
@@ -166,6 +176,7 @@
 | `panvk_d3d12_internal_cmd_trace_rays_indirect_state` | `device`、`cmdbuf`、`args_buffer`、`buffer` 与 `desc` 非空；命令缓冲正在录制；四个偏移与两个步长按 4 字节对齐；项数不超过 128，每项的源偏移对齐、加该项的字节数不超过步长；推常量与递增常量的目的双字号小于 64；本入口不接受顶点与索引缓冲项；逻辑设备启用了 `VK_KHR_ray_tracing_maintenance1` 与它的 `rayTracingPipelineTraceRaysIndirect2`，分发表里的 `CmdTraceRaysIndirect2KHR` 非空，两个缓冲都能取到设备地址；`max_count` 为 0 时什么也不录 | 成功 `VK_SUCCESS`；参数不合条件写一行原因并返回 `VK_ERROR_INITIALIZATION_FAILED` | 不改所有权；描述与补丁表只在调用期间读取；动作参数从 `args_buffer` 的 `args_offset` 加 i × `args_stride` 读（104 字节），状态值从 `buffer` 的 `offset` 加 i × `stride` 读；每条命令先补推常量再录一次 `vkCmdTraceRaysIndirect2KHR` |
 | `panvk_d3d12_internal_cmd_set_predicate` | 逻辑设备与命令缓冲非空；命令缓冲正在录制；`buffer` 为空即清状态；非空时逻辑设备启用了 `conditionalRendering`、`offset` 按 4 字节对齐、缓冲有 GPU 地址 | 成功 `VK_SUCCESS`；参数不合条件 `VK_ERROR_INITIALIZATION_FAILED` 并写一行原因（含运行中的设备不是 v10） | 不改所有权；D3D12 的谓词区间据此设与清，只读 v10 的命令缓冲状态 |
 | `panvk_d3d12_internal_cmd_set_forced_sample_count` | `device` 与 `cmdbuf` 非空；命令缓冲正在录制；运行中的架构是 v10（本入口读 v10 的命令缓冲布局）；`count` 是 0、1、4、8、16 之一，其余取值按 0 记并写一行原因；同一个渲染通道里只接受与通道已用取值相同的值，不同时写一行原因并保留通道里的取值，改取值要先结束通道并重开（由前端负责） | 成功 `VK_SUCCESS`；参数为空或架构不是 v10 时写一行原因并返回 `VK_ERROR_INITIALIZATION_FAILED` | 不改所有权；取值记在命令缓冲的状态里，绘制时按它写帧缓冲描述符的 `force_samples`、采样位置表、绘制描述符的 `multisample_enable` 与 `sample_mask`。一个渲染通道只有一个取值 |
+| `panvk_d3d12_internal_cmd_present_order` | `device` 与 `cmdbuf` 非空；命令缓冲正在录制、是主命令缓冲；运行中的架构是 v10（本入口写 v10 的命令缓冲布局）；重复调只在第一次生效 | 成功 `VK_SUCCESS`；参数为空或架构不是 v10 时写一行原因并返回 `VK_ERROR_INITIALIZATION_FAILED` | 不改所有权；把命令缓冲切到三流模式（`state.force_all_streams`）：屏障源侧不收窄、对空的顶点与分块/片元子队列的等待不推迟也不丢、结尾三条流都发结束指令，切的那一刻已推迟的等待当场落地。D3D12 的 Blt 呈现在 `pfnPresent` 里调它，内核排在子队列 0 流之后的 Blt 因此等齐计算与片元（[呈现的执行次序](../../present/flip-present/design.md)）。后端表的 `cmd_present_order` 转到这里（`d3d12_device_panvk.c`） |
 | `panvk_d3d12_internal_cmd_predicate_for_test` | 只供单测；命令缓冲非空，三个输出非空 | 读到为真，交出是否开着（含继承）、地址与 `cover_meta`；参数为空或架构不是 v10 为假 | 不改所有权 |
 
 - 一个 D3D12 命令分配器对应本节的一个命令池；命令缓冲属于池，池的复位与销毁是命令缓冲仅有的两个回收点。本节入口都不加锁，同一个池的取用、结束与复位由调用方串行化。
@@ -211,7 +222,7 @@
 - 本节入口只往正在录制的命令缓冲里写：开通道经 `CmdBeginRendering`、结束经 `CmdEndRendering`、清除经 `CmdClearAttachments`，拷贝经 `CmdCopyImageToBuffer2`、`CmdCopyBufferToImage2` 与 `CmdCopyImage2`，解析经 `CmdResolveImage2`，绑定经设备的 `shader_ops`，设状态折成动态状态后经 `shader_ops` 交给命令缓冲，输入装配经 `CmdBindVertexBuffers2` 与 `CmdBindIndexBuffer2` 绑定，动态状态经 `CmdSetPrimitiveTopology`、`CmdSetPrimitiveRestartEnable`、`CmdSetPatchControlPointsEXT`、`CmdSetViewportWithCount`、`CmdSetScissorWithCount`、`CmdSetBlendConstants`、`CmdSetStencilReference`、`CmdSetDepthWriteEnable` 与 `CmdSetStencilWriteMask` 写进命令缓冲，两类绘制经 `CmdDraw` 与 `CmdDrawIndexed` 录制，间接绘制经 `CmdDrawIndirect`、`CmdDrawIndexedIndirect`、`CmdDrawIndirectCount` 或 `CmdDrawIndexedIndirectCount` 之一录制，整张清颜色图像经 `CmdClearColorImage` 录制，改写属性格式的入口直接写命令缓冲的动态顶点输入（不经过 Vulkan 分发表），不建 `VkRenderPass`、`VkFramebuffer` 与 `VkPipeline`。
 - 拷贝三项的图像布局一律 `VK_IMAGE_LAYOUT_GENERAL`，区域由前端按 D3D12 的足迹换算好（行距按纹素、图像高度按行、0 表示紧凑排布），12 字节纹素的行距不能整除时前端按行拆成多段，PanVK 一侧收到的区域个数就是段数。足迹换算与拆行的规则见[纹理拷贝的设计](../../draw/texture-copy/design.md)。
 - 解析一项的区域、方式与转换位由前端换算好（规则在 `src/panfrost/d3d12/d3d12_resolve_rules.h`）。后端表"绘制"一节的 `cmd_resolve_image` 实现在 `src/panfrost/d3d12/d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_resolve_image`：把 `struct d3d12_draw_image_resolve` 换成一个 `VkImageResolve2`，两端布局写 `GENERAL`，`pNext` 挂 `VkResolveImageModeInfoKHR`；设备或内部逻辑设备缺席回 `E_FAIL`，区域为空回 `E_INVALIDARG`，`VkResult` 按"返回码"一节折算。`vk_meta` 只认 `SKIP_TRANSFER_FUNCTION`、平均只对浮点成立，两条拒绝的理由见 [design.md](design.md) 的"解析一项"。
-- 后端表"绘制"一节的 `cmd_` 成员与本节入口一一对应，只供单测的读回图形状态与不录命令的变换反馈空缓冲查询除外；改写属性格式的一项经 `cmd_set_vertex_attribute_formats`（`src/panfrost/d3d12/d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_set_vertex_attribute_formats`）转接，格式按 `uint32_t` 传、转接里换回 `VkFormat`。间接绘制一项见 `d3d12_device.h` 的"绘制"一节与[间接绘制的参考](../../queries-indirect/draw-indirect/reference.md)，变换反馈三项见 `d3d12_device.h` 同名一项与[流输出的参考](../../gs-tess-so/stream-output/reference.md)。
+- 后端表"绘制"一节的 `cmd_` 成员与本节入口一一对应，只供单测的读回图形状态与不录命令的变换反馈空缓冲查询除外；改写属性格式的一项经 `cmd_set_vertex_attribute_formats`（`src/panfrost/d3d12/d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_set_vertex_attribute_formats`）转接，格式按 `uint32_t` 传、转接里换回 `VkFormat`。间接绘制一项见 `d3d12_cmd_backend.h` 的"绘制"一节与[间接绘制的参考](../../queries-indirect/draw-indirect/reference.md)，变换反馈三项见 `d3d12_cmd_backend.h` 同名一项与[流输出的参考](../../gs-tess-so/stream-output/reference.md)。
 - 本节入口不加锁，同一命令缓冲的调用由调用方串行化。
 
 ## 间接执行的补丁表
@@ -227,7 +238,7 @@
 
 描述 `struct d3d12_istat_desc`：项数与项数组（最多 128 项）、`restart16` 与 `restart32`（签名改索引缓冲时两遍的图元重启开关）、`zero_vb` 与 `zero_vb_size`（设备级全零顶点缓冲与字节数）、`zero_formats`（按属性位置号的取零格式，`VkFormat` 的原值按 32 位传）。
 
-PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero_vb` 按不透明指针传。
+PanVK 一侧的同名结构在 `panvk_d3d12_core.h`（由 `panvk_d3d12.h` 包含）。前端不引 Vulkan 头，`zero_vb` 按不透明指针传。
 
 补丁表的一项按指针整体交给 PanVK，两份逐字节相同。描述在转接处经 `d3d12_panvk_istat_desc`（`src/panfrost/d3d12/d3d12_panvk_backend.h`）逐字段换算成 `struct panvk_d3d12_istat_desc`，两份不要求布局相同。编译期断言的清单见[间接执行的状态参数的参考](../../cmd-12x/indirect-state/reference.md#补丁表的四种项)。
 
@@ -281,8 +292,8 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 | `panvk_d3d12_internal_rt_omm_driver_identifier` | 任何时点；`out` 是 32 字节的数组 | 取到标识时为真（`driverUUID` 与微贴图格式的兼容 UUID）；参数为空或没有启用加速结构时为假 | 不改所有权，写出的标识归调用方 |
 
 - 不透明度微图的三项按地址收 OMM 数组，不建 `VkMicromapEXT` 对象；三角形几何的 OMM 链接（OMM 数组地址、下标缓冲地址与步长、下标格式、`BaseLocation`）随构建的中立描述一起交，不另设入口。见[光线追踪的设计](../../advanced/raytracing/design.md)的"不透明度微图"。
-- 前端结构 `panvk_d3d12_rt_omm_build_desc` 与 `panvk_d3d12_rt_omm_build_args` 的前一半由本接口定义（`panvk_d3d12.h`），D3D12 一侧的同形结构在 `d3d12_rt_rules.h` 与 `d3d12_device.h`。
-- 前端结构 `d3d12_rt_build_desc`、`d3d12_rt_build_loc`、`d3d12_rt_build_sizes`、`d3d12_rt_build_args`、`d3d12_rt_copy_args`、`d3d12_rt_postbuild_info`、`d3d12_rt_postbuild_args` 在 `d3d12_device.h`；PanVK 一侧的 `panvk_d3d12_rt_*` 与它们同形。
+- 前端结构 `panvk_d3d12_rt_omm_build_desc` 与 `panvk_d3d12_rt_omm_build_args` 的前一半由本接口定义（`panvk_d3d12.h` 的子头 `panvk_d3d12_api_rt.h`），D3D12 一侧的同形结构在 `d3d12_rt_rules.h` 与 `d3d12_device.h`。
+- 前端结构 `d3d12_rt_build_desc` 在 `d3d12_rt_rules.h`，`d3d12_rt_build_loc`、`d3d12_rt_build_sizes`、`d3d12_rt_build_args`、`d3d12_rt_copy_args`、`d3d12_rt_postbuild_info`、`d3d12_rt_postbuild_args` 在 `d3d12_device.h`；PanVK 一侧的 `panvk_d3d12_rt_*` 与它们同形。
 - 中立编号的取值与 Vulkan 的同名枚举相同：加速结构类型、几何类型、顶点格式、索引类型与拷贝模式由后端在编译期断言核对后直接取值。拷贝模式有五个取值，其中 4 是工具可视化（DDI 的 `VISUALIZATION_DECODE_FOR_TOOLS`）：它不是 Vulkan 的取值，克隆、压缩、序列化与反序列化分别取 0～3。模式 4 仍走 `panvk_d3d12_internal_cmd_rt_copy` 一个入口，前端与 PanVK 之间不另加表入口；解码由 PanVK 一侧的 `src/panfrost/vulkan/bvh/decode.comp` 按架构编译、分两遍计算派发完成（[光线追踪的参考](../../advanced/raytracing/reference.md)）。
 - 模式 4 的目的地既交原地址又交"缓冲、偏移与缓冲从偏移起的余下字节数"：解码大小只有加速结构头部知道，写不写得下由 PanVK 一侧按它判。
 - 五个入口的前提相同：内部逻辑设备启用了 `VK_KHR_acceleration_structure`。没有启用时写原因并失败。入口之间的取值约定与日志行见[光线追踪的参考](../../advanced/raytracing/reference.md)。
@@ -309,7 +320,7 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 
 ## 视频一节的接口
 
-视频子表装在设备后端表的 `video` 一项（`struct d3d12_video_backend`，定义在 `src/panfrost/d3d12/d3d12_video_backend.h`），把堆的分配映射到 32 位视频地址与把映射解掉；前端不认 kmod，映射要的分页队列与同步对象由本节的命令缓冲提供。映射以堆的分配为单位、按堆缓存（[堆的设计](../../memory/heaps/design.md)的"32 位视频映射"）。映射两项之后依次是上下文组的三项、执行器的五项、延后段的四项、W 专用队列的两项与跨队列 GPU 等待一项。后续只向表尾追加，不改已有项的签名。
+视频子表装在设备后端表的 `video` 一项（`struct d3d12_video_backend`，定义在 `src/panfrost/d3d12/d3d12_video_backend.h`），把堆的分配映射到 32 位视频地址与把映射解掉；前端不认 kmod，映射要的分页队列与同步对象由本节的命令缓冲提供。映射以堆的分配为单位、按堆缓存（[堆的设计](../../memory/heaps/design.md)的"32 位视频映射"）。映射两项之后依次是上下文组的三项、执行器的五项、延后段的四项、W 专用队列的两项、跨队列 GPU 等待一项、VDPU121 计数一项，以及前端库按表调用的编码执行两项与 IEP2 四项。后续只向表尾追加，不改已有项的签名。
 
 | 接口 | 调用条件 | 返回 | 所有权 |
 |---|---|---|---|
@@ -339,6 +350,35 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 | `group_gpu_wait_queue`（`d3d12_panvk_video_group_gpu_wait_queue`） | 在 `role` 的上下文上 GPU 等一条 PanVK 队列 `backend_queue` 的完成时间线到达 `point`，供视频执行器在开段之前等保留资源的初始化点；由视频执行器在队列提交锁与 `reserved_lock` 内调用（拆那条 PanVK 队列之前，记录已在同一把锁内清掉）。栅栏与值经 `d3d12_panvk_queue_completion_fence` 取得，与 `queue_gpu_wait_queue` 同一做法；`role` 为 `COMPANION` 时取伴随队列的内核上下文。只等不信号 | 成功 `S_OK`（`point` 为 0 或按 0 超时查得已到点时不进内核等待）；组、kmod 设备或队列为空、角色没有上下文 `E_INVALIDARG`；设备丢失 `DXGI_ERROR_DEVICE_REMOVED`；取不到栅栏或等待失败 `E_FAIL`，原因写一行 | 不改所有权 |
 
 上下文组的三项在建队列与拆队列时调用；执行器的五项由 `d3d12_video_exec.c` 在队列提交锁内调用；延后段的四项由 `d3d12_video_deferred.c` 的工作线程调用；`group_gpu_wait_queue` 由 `d3d12_video_exec.c` 在开段之前调用。设计见[视频队列与执行的设计](../../../video/d3d12-video/queue/design.md)。
+
+前端库按表调用的六项（实现在 PanVK 一侧的库里，前端库不点名直调；表项为空按不带 PanVK 的档处理）：
+
+| 接口 | 调用条件 | 返回 | 所有权 |
+|---|---|---|---|
+| `enc_encode_frame`（`d3d12_video_enc_exec_encode_frame`） | 执行器表 `ENCODE_FRAME` 一行（`d3d12_video_exec_table.c`）；`ex` 是本批的执行器，`payload` 是编码记录的载荷 | 成功 `S_OK`（记录交给延后段，工作线程在影子上下文上编一帧）；执行器、组、设备或载荷为空 `E_INVALIDARG`，组查询失败、没有影子上下文或交延后段失败 `E_FAIL`，各写一行原因。表项为空时执行器表按未实现处理（`E_NOTIMPL`，写种类名）；执行器或设备为空时执行器表写一行原因、回 `E_INVALIDARG` | 载荷由执行器表复制进延后段，本项不持有 |
+| `enc_resolve_metadata`（`d3d12_video_enc_exec_resolve_metadata`） | 执行器表 `RESOLVE_ENCODER_METADATA` 一行；载荷是 `struct d3d12_video_enc_resolve_cmd` | 同上一行（交一段延后段，工作线程判定谓词后拷元数据） | 同上 |
+| `iep2_proc_destroy`（`d3d12_vp_iep2_proc_destroy`） | 拆视频处理器时（`d3d12_video_vp.c` 的 `d3d12_video_vp_destroy`）；不带 `dev` | 无返回值；等在途作业后拆掉全部 IEP2 流会话并置空槽位 | 会话归视频处理器，本项释放 |
+| `iep2_session_get`（`d3d12_vp_iep2_session_get`） | 录制视频处理（`d3d12_video_vp_record.c`），`dev`、`proc`、流号与宽高 | 会话指针；建不成时写一行原因、回空 | 会话归视频处理器 |
+| `iep2_session_get_resources`（`d3d12_vp_iep2_session_get_resources`） | 同上；不带 `dev`；不要的输出传空 | 无返回值；交出两张 NV12 输出纹理与 MD、MV、ROI 三块缓冲 | 资源归会话 |
+| `iep2_seg_begin`（`d3d12_video_vp_iep2_seg_begin`） | 同上；收 `D3D12DDI_HCOMMANDLIST` 与 `D3D12DDIARG_VIDEO_PROCESS_INPUT_STREAM_ARGUMENTS_0043` | 成功 `S_OK` 并经 `out_cmdbuf` 交出退回路径的命令缓冲；参数或参考帧下标不合法 `E_INVALIDARG`；开段失败返回失败码并经 `d3d12_cmd_list_backend_failed` 上报 | 命令缓冲归命令列表 |
+
+录制只在 `iep2_session_get`、`iep2_session_get_resources` 与 `iep2_seg_begin` 三项都在时才走 IEP2，缺一项按无 PanVK 档退回 bob。单测的假子表（`tests/d3d12_fake_backend_video.c`）直接装这六个真函数。
+
+## 前端库按表调用的设备表项
+
+前端库（`libd3d12umd_fe`）不点名调用 PanVK 侧两份静态库（`d3d12_panvk_dev`、`d3d12_panvk_dev_shader`）的函数，一律经 `dev->backend` 或它的 `video` 子表。设备后端表为此有五项：序列化两项在 shader 子表末尾（`d3d12_shader_backend.h`），另三项在主表末尾（`d3d12_device_backend.h`）；调用点先判 `dev->backend != NULL && dev->backend->X != NULL`，序列化两项写成 `dev->backend->shader->shader_serialize != NULL`（子表指针在每份表里都非空，不另判），表项为空时走原来"不带 PanVK 的档"那一支。
+
+| 表项 | 签名 | 真后端装什么 | 假后端装什么 | 前端调用点 |
+|---|---|---|---|---|
+| `shader_serialize` | `HRESULT (*)(struct d3d12_device *dev, void *shader, struct blob *out)` | `d3d12_shader_panvk.c` 的薄包装 `d3d12_panvk_shader_serialize`：先过 `D3D12_PANVK_HAS_DEVICE`，再调 `panvk_d3d12_shader_serialize`，返回码经 `d3d12_panvk_hr` 折算 | 静态转发函数，转给 `d3d12_device_backend_panvk.shader->shader_serialize` | `d3d12_shader_cache.c` 的存入、`d3d12_pipeline_library.c` 的条目序列化 |
+| `shader_deserialize` | `HRESULT (*)(struct d3d12_device *dev, const void *data, size_t size, void **out_shader)` | 薄包装 `d3d12_panvk_shader_deserialize`（同上） | 静态转发函数，转给 `d3d12_device_backend_panvk.shader->shader_deserialize` | `d3d12_shader_cache.c` 的两条查找、`d3d12_pipeline.c` 与 `d3d12_pipeline_gfx.c` 的管线库命中 |
+| `kmod_device_get` | `struct pan_kmod_dev *(*)(struct d3d12_device *dev)` | `d3d12_present_panvk.c` 的 `d3d12_panvk_kmod_device` | 只回 `dev->kmod_device`（假物理设备是占位字节，不能按 PanVK 的结构读） | `d3d12_dxgi.c` 的呈现时长查询、`d3d12_video_aux.c` 的解码结果读取 |
+| `binding_layouts_get` | `bool (*)(struct d3d12_device *dev, struct panvk_d3d12_binding_layouts *out)` | `d3d12_shader_panvk.c` 的 `d3d12_panvk_layouts_get` | 同一个函数 | `d3d12_rt_state_object.c` 建光追管线 |
+| `vertex_input_translate` | 与 `d3d12_vertex_input_translate` 的 8 个参数和返回值逐字相同（纯函数，不带 `dev`） | `d3d12_vertex_input_translate` | 同一个函数 | `d3d12_pipeline_gfx.c` 建图形管线状态（表项为空时写一行原因、返回 `E_FAIL`） |
+
+- 序列化两项的原因行由前端按自己的对象写，返回码按 `HRESULT 0x%08lx` 打印；薄包装在逻辑设备为空时多写一行 `cannot use the internal PanVK device`。
+- `d3d12_panvk_kmod_device` 与 `d3d12_panvk_layouts_get` 仍被 PanVK 一侧库内的文件直调（视频队列、视频资源、编码执行、IEP2、绑定与着色器桥），那是库内调用。
+- 同类的先例是两侧各定义一份、在桥里核对：`PANVK_D3D12_STATIC_SAMPLER_BINDINGS`、`PANVK_D3D12_MAX_SHADER_VISIBLE_*`（`d3d12_shader_panvk.c` 的 `static_assert`）与上面管线一节的段表结构。
 
 ## 稀疏一节的接口
 
@@ -383,10 +423,12 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 |---|---|---|---|
 | `panvk_d3d12_internal_binding_layouts_create` | 逻辑设备已建好；`device`、`out_layouts` 非空 | 成功 `VK_SUCCESS`，经 `out_layouts` 交出四套布局的句柄；参数为空或 PanVK 不支持其中一套 `VK_ERROR_INITIALIZATION_FAILED`（日志写出套号、类型与个数）；建布局失败返回它的 `VkResult`。失败时不留下句柄 | 成功后四套布局归调用方，用 `panvk_d3d12_internal_binding_layouts_destroy` 销毁 |
 | `panvk_d3d12_internal_binding_layouts_destroy` | 四套布局不再被任何管线状态或描述符集引用；指针可以为 NULL | 无 | 拆掉四套布局，把结构里的句柄清成 `VK_NULL_HANDLE` |
-| `panvk_d3d12_internal_shader_compile` | 逻辑设备已建好；`device`、`spirv`、`entry_point`、`binding_layouts`、`out_shader`、`out_info` 非空，`binding_layouts` 里四个句柄都已建出；`stage` 为 `VK_SHADER_STAGE_COMPUTE_BIT`；`spirv_size` 不小于 20、是 4 的倍数、首字为 `0x07230203` | 成功 `VK_SUCCESS`，经 `out_shader` 交出着色器对象、经 `out_info` 交出五个量；参数不合法或阶段不是计算 `VK_ERROR_INITIALIZATION_FAILED`；SPIR-V 译成 NIR 失败 `VK_ERROR_UNKNOWN`；编译失败返回编译器的 `VkResult` | 成功后着色器对象归调用方，用 `panvk_d3d12_internal_shader_destroy` 销毁。SPIR-V 码流与四套布局只读，返回之后调用方即可释放码流。失败时不交出对象 |
+| `panvk_d3d12_internal_shader_compile` | 逻辑设备已建好；`device`、`spirv`、`entry_point`、`binding_layouts`、`out_shader`、`out_info` 非空，`binding_layouts` 里四个句柄都已建出；`stage` 为 `VK_SHADER_STAGE_COMPUTE_BIT`；`spirv_size` 不小于 20、是 4 的倍数、首字为 `0x07230203`；`capture_ir`（在 `push_constant_size` 之后）为真时带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA` 多留一份反汇编，取值由调用方给（桥按前端的反汇编快照传），本入口不读前端的状态 | 成功 `VK_SUCCESS`，经 `out_shader` 交出着色器对象、经 `out_info` 交出五个量；参数不合法或阶段不是计算 `VK_ERROR_INITIALIZATION_FAILED`；SPIR-V 译成 NIR 失败 `VK_ERROR_UNKNOWN`；编译失败返回编译器的 `VkResult` | 成功后着色器对象归调用方，用 `panvk_d3d12_internal_shader_destroy` 销毁。SPIR-V 码流与四套布局只读，返回之后调用方即可释放码流。失败时不交出对象 |
 | `panvk_d3d12_internal_shader_destroy` | 着色器不再被任何提交引用；指针可以为 NULL | 无 | 拆掉着色器对象，连同它的代码块与描述符内存 |
+| `panvk_d3d12_internal_shader_summary` | `shader` 是编译、图形编译或反序列化入口交出、尚未销毁的着色器对象（任何阶段）；任意线程，只读、不加锁 | 无返回值；`out` 为 NULL 时什么也不做，`shader` 为 NULL 时把 `out` 整份清零，否则先清零再按下面"着色器摘要"一节填；阶段不对不报错，调用方按 `stage` 判 | 不改所有权；`out` 是调用方的副本 |
 
 - 本节只有计算阶段。图形阶段、阶段链接与几何着色器的多段拆分归图形着色器（`D12-GSH`）。
+- 第 0、1 套布局的个数取本头的 `PANVK_D3D12_MAX_SHADER_VISIBLE_VIEWS`（1000000）与 `PANVK_D3D12_MAX_SHADER_VISIBLE_SAMPLERS`（4080）。它们与前端 `d3d12_bind_layout.h` 的 `D3D12_BIND_MAX_SHADER_VISIBLE_*` 同值，相等由桥 `d3d12_shader_panvk.c` 的 `static_assert` 核对；PanVK 一侧不包含前端的头。
 - 编译在内部逻辑设备上进行，传的是 SPIR-V：D3D12 前端先把 DXIL 译成 SPIR-V（[DXIL 转 NIR](../../shaders/dxil-to-nir/README.md)）。编译步骤、越界行为与入口名的来历见[编译接入的设计](../../shaders/compile-hook/design.md)。
 - `binding_layouts` 是四套描述符集布局：第 0 套是 CBV/SRV/UAV 堆，第 1 套是采样器堆，第 2 套是与堆同下标的辅助数组，第 3 套是当前根签名的静态采样器集合（2032 个绑定，绑定 i 是 1 个采样器）。四套的取值、第 3 套绑定 i 的描述符位置、辅助数组的字节位置与范围映射见[资源访问降低的设计](../../shaders/resource-lowering/design.md)。
 - 入口名是 SPIR-V 模块里的那个，翻译库产出的一律是 `main`；DXIL 的入口名由翻译入口另报，用在日志与管线状态里。
@@ -410,13 +452,29 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 - 二进制本身在着色器对象里，结构只给长度。空程序（一条指令也没有）的长度是 0：Mesa 的 Valhall 打包器让空程序保持零字节，PanVK 这时不上传代码块。
 - 两个 api 单测核对结构的大小是 20 字节。
 
+## 着色器摘要
+
+`struct panvk_d3d12_shader_summary`，大小 636 字节（POD）。D3D12 前端从缓存读回的着色器取编译摘要、判两段能否配对时（`d3d12_shader_panvk.c` 的 `d3d12_panvk_shader_cache_info`、`d3d12_panvk_gfx_shader_cache_info` 与 `d3d12_panvk_gfx_shader_pair_interface`）一律经 `panvk_d3d12_internal_shader_summary` 取这份副本，前端不包含 `panvk_shader.h`，也不按某个架构的布局读着色器对象。
+
+| 字段 | 取值来源 |
+|---|---|
+| `stage` | `shader->vk.stage`（`mesa_shader_stage` 原值） |
+| `binary_size`、`shared_size`、`used_set_mask`、`writes_global` | 硬件变体 `variants[0]` 的 `bin_size`、`info.wls_size`、`desc_info.used_set_mask`、`info.writes_global`（计算阶段即唯一的变体） |
+| `workgroup_x/y/z` | 仅计算阶段：变体的 `cs.local_size`；其余阶段为 0 |
+| `vertex_writes_point_size`、`vertex_software_binary_size` | 仅顶点阶段：`info.vs.writes_point_size` 与软件变体 `variants[PANVK_VS_VARIANT_SW]` 的 `bin_size`（没有多编时为 0）；其余阶段为假与 0 |
+| `fragment_writes_depth`、`_stencil`、`_coverage`、`fragment_sample_shading`、`fragment_early_fragment_tests` | 仅片元阶段：`info.fs` 的同名五位；其余阶段为假 |
+| `varyings_input`、`varyings_output`、`varyings_noperspective` | `info.varyings` 的输入表、输出表（各 37 项 = `PAN_MAX_VARYINGS`，每项 `location` 与 `format` 两个 `uint32_t`，整表复制、不按个数截）与 noperspective 位 |
+
+- 实现在带 `-DPAN_ARCH=10` 的库（`panvk_d3d12_shader.c`），按 v10 的布局读。读的偏移在 v10、v12、v13 上相同，由 `src/panfrost/vulkan/panvk_vX_d3d12_layout_check.c` 在每个架构的 PanVK 库里用 `static_assert` 核对；软件变体 `variants[1]` 的偏移例外（变体大小 v10 是 2584 字节，v12、v13 是 2568），只在 v10 上对。
+- 两个 api 单测核对结构的大小与 `writes_global`、两张表的偏移（36、44、340）。
+
 ## 图形着色器一节的接口
 
 编译状态子集、编译摘要的字段与一至五段链接的做法见[图形阶段编译的设计](../../gfx-shaders/stage-compile/design.md)。这里只列调用条件与返回值。
 
 | 接口 | 调用条件 | 返回 | 所有权 |
 |---|---|---|---|
-| `panvk_d3d12_internal_gfx_shader_compile` | 逻辑设备已建好；`device`、`vertex_spirv`、`vertex_entry_point`、`binding_layouts`、`state`、`out_vertex_shader`、`out_hull_shader`、`out_domain_shader`、`out_geometry_shader`、`out_fragment_shader` 与 `out_info` 非空，`binding_layouts` 里四个句柄都已建出；给出的每份码流都满足着色器一节的长度与魔数规则；外壳与域两段同时给出或同时为空，几何段与片元段各自的两项同时给出或同时为空（入口名为空表示没有这一段，此时对应的码流指针为空且长度为 0）；`state` 的拓扑是点列表至三角形扇之一（外壳与域两段给出时是补丁列表）、渲染目标不超过 8 个、采样数是 1、2、4、8 或 16、`forced_sample_count` 是 0、1、4、8 或 16；`xfb` 是流输出表，可以为空（空表与项数为 0 的表都表示这条管线没有流输出），非空时在最后一个光栅化前的阶段建 `nir_xfb_info`（[流输出的参考](../../gs-tess-so/stream-output/reference.md)） | 成功 `VK_SUCCESS`，经各段的输出交出给出的各段着色器对象（缺席的阶段对应的输出交出空指针），经 `out_info` 交出编译摘要；参数或状态不合法 `VK_ERROR_INITIALIZATION_FAILED`（流输出表与 NIR 不符、裁剪与剔除个数不符同样回它并写原因）；码流声明了设备不报告的能力 `VK_ERROR_FEATURE_NOT_PRESENT`；SPIR-V 译成 NIR 失败 `VK_ERROR_UNKNOWN`；编译或链接失败返回编译器的 `VkResult`。失败时写一行原因（同一种原因只写第一次），各段对象都不交出 | 成功后给出的各段对象归调用方，用 `panvk_d3d12_internal_gfx_shader_destroy` 一起销毁；码流、四套布局与流输出表只读，返回之后调用方即可释放码流 |
+| `panvk_d3d12_internal_gfx_shader_compile` | 逻辑设备已建好；`device`、`vertex_spirv`、`vertex_entry_point`、`binding_layouts`、`state`、`out_vertex_shader`、`out_hull_shader`、`out_domain_shader`、`out_geometry_shader`、`out_fragment_shader` 与 `out_info` 非空，`binding_layouts` 里四个句柄都已建出；给出的每份码流都满足着色器一节的长度与魔数规则；外壳与域两段同时给出或同时为空，几何段与片元段各自的两项同时给出或同时为空（入口名为空表示没有这一段，此时对应的码流指针为空且长度为 0）；`state` 的拓扑是点列表至三角形扇之一（外壳与域两段给出时是补丁列表）、渲染目标不超过 8 个、采样数是 1、2、4、8 或 16、`forced_sample_count` 是 0、1、4、8 或 16；`xfb` 是流输出表，可以为空（空表与项数为 0 的表都表示这条管线没有流输出），非空时在最后一个光栅化前的阶段建 `nir_xfb_info`（[流输出的参考](../../gs-tess-so/stream-output/reference.md)）；`capture_ir`（在 `spec_info` 之后）为真时给出的每一段都带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`，规则同计算入口 | 成功 `VK_SUCCESS`，经各段的输出交出给出的各段着色器对象（缺席的阶段对应的输出交出空指针），经 `out_info` 交出编译摘要；参数或状态不合法 `VK_ERROR_INITIALIZATION_FAILED`（流输出表与 NIR 不符、裁剪与剔除个数不符同样回它并写原因）；码流声明了设备不报告的能力 `VK_ERROR_FEATURE_NOT_PRESENT`；SPIR-V 译成 NIR 失败 `VK_ERROR_UNKNOWN`；编译或链接失败返回编译器的 `VkResult`。失败时写一行原因（同一种原因只写第一次），各段对象都不交出 | 成功后给出的各段对象归调用方，用 `panvk_d3d12_internal_gfx_shader_destroy` 一起销毁；码流、四套布局与流输出表只读，返回之后调用方即可释放码流 |
 | `panvk_d3d12_internal_gfx_shader_destroy` | 各段着色器不再被任何提交引用；`device` 为空时什么也不做；除顶点段外各段可以为空 | 无 | 拆掉给出的各段着色器对象，连同它们占的 GPU 内存；按片元段、几何段、域段、外壳段、顶点段的次序收回 |
 
 - 两个入口都在建逻辑设备之后、拆逻辑设备之前调用；各段着色器对象要先于逻辑设备收回。
@@ -429,10 +487,10 @@ PanVK 一侧的同名结构在 `panvk_d3d12.h`。前端不引 Vulkan 头，`zero
 
 | 接口 | 调用条件 | 返回 | 所有权 |
 |---|---|---|---|
-| `panvk_d3d12_internal_pipeline_describe` | 逻辑设备已建好；`device`、`pipeline`、`sink` 非空；段数不小于 1，段表非空，sink 的三个回调非空；每段的 `shader` 是编译入口交出的 PanVK 着色器对象 | 成功 `VK_SUCCESS`，逐段经 sink 交回段名、散列、统计与反汇编；参数为空、某一段的着色器对象为空、取统计或内部表示失败 `VK_ERROR_INITIALIZATION_FAILED` 并写一行原因；数组分配失败 `VK_ERROR_OUT_OF_HOST_MEMORY` | 段表与 sink 只在本次调用期间读取；本入口不分配前端的内存，只临时分配统计与内部表示的数组，返回前释放 |
+| `panvk_d3d12_internal_pipeline_describe` | 逻辑设备已建好；`device`、`pipeline`（`struct panvk_d3d12_comment_pipeline`）、`sink`（`struct panvk_d3d12_comment_sink`）非空；段数不小于 1，段表非空，sink 的三个回调非空；每段的 `shader` 是编译入口交出的 PanVK 着色器对象 | 成功 `VK_SUCCESS`，逐段经 sink 交回段名、散列、统计与反汇编（反汇编只在编译时 `capture_ir` 为真时有）；参数为空、某一段的着色器对象为空、取统计或内部表示失败 `VK_ERROR_INITIALIZATION_FAILED` 并写一行原因；数组分配失败 `VK_ERROR_OUT_OF_HOST_MEMORY` | 段表与 sink 只在本次调用期间读取；本入口不分配前端的内存，只临时分配统计与内部表示的数组，返回前释放 |
 
-- 设备后端表的"管线"一节多一项 `pipeline_describe`（`HRESULT (*)(struct d3d12_device *, void *pipeline, struct d3d12_shader_comment_sink *sink)`），实现在 `src/panfrost/d3d12/d3d12_device_panvk.c` 的 `d3d12_panvk_pipeline_describe` 转给上面的入口；装表在同一文件的 `d3d12_device_backend_panvk`。
-- 段表与 sink 的结构定义在前端的 `src/panfrost/d3d12/d3d12_shader_comment.h`，本头只按指针使用。段名由前端的段表给出，PanVK 一侧没有取 `vkGetPipelineExecutablePropertiesKHR`。
+- 设备后端表的"管线"一节多一项 `pipeline_describe`（`HRESULT (*)(struct d3d12_device *, void *pipeline, struct d3d12_shader_comment_sink *sink)`，收前端的结构），实现在 `src/panfrost/d3d12/d3d12_device_panvk.c` 的 `d3d12_panvk_pipeline_describe`：先过设备检查，再把前端的段表逐字段换算到栈上的 `struct panvk_d3d12_comment_stage` 数组（长度 `D3D12_SHADER_COMMENT_STAGES`，定义在 `d3d12_shader_comment.h`），sink 的 `context` 与三个回调直接赋值（签名不一致时编译失败），再转给上面的入口；段表、sink 为空或段数为 0 时原样转给 PanVK，由它写参数拒绝行；段数超过 `D3D12_SHADER_COMMENT_STAGES` 时桥写一行原因、返回 `E_FAIL`。装表在同一文件的 `d3d12_device_backend_panvk`。
+- 两侧各有一份同形结构：前端的 `struct d3d12_shader_comment_stage` / `_pipeline` / `_sink` 在 `src/panfrost/d3d12/d3d12_shader_comment.h`，PanVK 一侧的 `struct panvk_d3d12_comment_stage` / `_pipeline` / `_sink` 在本头，逐项同名同型，只用标准 C 类型。PanVK 一侧不包含前端的头。段名由前端的段表给出，PanVK 一侧没有取 `vkGetPipelineExecutablePropertiesKHR`。
 - 统计取第 0 个可执行文件；反汇编取内部表示里名为 `Assembly` 的一项，没留时给 sink 传空指针。日志行见[抓帧与回放的参考](../../integration/capture-replay/reference.md)的"日志行"。
 
 ## GPU 参数结构的字段

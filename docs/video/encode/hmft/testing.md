@@ -191,6 +191,7 @@ hmftenc.exe -codec h264|hevc -sinkwriter [-manager d3d12|d3d11|none] [-expect-ou
 | `FRAME index=<n> verdict=<match\|previous\|sentinel\|zero\|other> psnr=<y>/<u>/<v> mean=<y>/<u>/<v> want=<y>/<u>/<v>` | 逐帧判读：首帧、末帧与每类不符第一次出现的一帧各一行；`psnr` 是与本帧图样比的三个平面，`mean`、`want` 是解码帧与本帧图样三个平面的均值 |
 | `FRAMES input=<mem\|gpu\|gpu-shared> judged=<n> match=<n> previous=<n> sentinel=<n> zero=<n> other=<n> first_bad=<序号:类\|-> last_bad=<…>` | 逐帧判读的计数 |
 | `MANAGER kind=<d3d12\|d3d11\|none> ...` | 只在 Sink Writer 模式出现：交给 Sink Writer 的设备管理器；`d3d11` 另写 D3D11 设备的功能等级 |
+| `SINKWRITER transform=<i> category=<类别> module=<模块文件名> name="<友好名>"` | 只在 Sink Writer 模式出现，写在 `SINKWRITER manager=` 一行之前：Sink Writer 为该流装上的变换链，每个变换一行，序号从 0 起。类别名同 capprobe 的 `REC transform[<i>]` 行（`video-encoder`、`video-processor`、`video-effect`、`video-decoder`、`multiplexer`，其余写 `unknown`）；`module=` 是实现这个变换的模块（虚表首项所在的已装载 DLL）的文件名，不在任何模块里时写 `-`；`name=` 是友好名，没有时写 `-`。选错编码器时先看 `video-encoder` 那一行：开发板上系统的软件 H.264 编码器是 `mfh264enc.dll`，商店 HEVC 扩展的是 `mfH265Enc.dll`，两者都没有友好名；本项目的是 `rk3588gpu_hmft_h264_arm64.dll` 一类（ARM64 进程的读数）。成因与读数见 [platform.md](platform.md) 的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT" |
 | `SINKWRITER manager=<名> encoder="<友好名>" url="<URL>"` | 只在 Sink Writer 模式出现：Sink Writer 选中的编码器；属性仓里没有该项时写 `-` |
 | `READBACK samples=<n> first_clean_point=<0\|1>` | 只在 Sink Writer 模式出现：Source Reader 读回的视频样本数与第一个样本的清洁点 |
 | `SAVE file="<文件>" ...` | 给了 `-save` 时写出的文件 |
@@ -304,7 +305,7 @@ mesa\tests\out\x64\hmftenc.exe -codec h264 -sinkwriter -manager d3d12 -frames 60
 | HEVC，`-manager none` | `NVIDIA HEVC Encoder MFT` | `hmftenc: PASS (codec=hevc frames=60 activation=sinkwriter manager=none encoder="NVIDIA HEVC Encoder MFT")` |
 | H.264，`-manager d3d12 -expect-ours` | `NVIDIA H.264 Encoder MFT` | `hmftenc: FAIL (the sink writer chose the encoder "NVIDIA H.264 Encoder MFT", not "Microsoft AVC DX12 Encoder HMFT" (-expect-ours))` |
 
-六次 PASS 的 `READBACK` 行都是 `samples=60 first_clean_point=1`；NVIDIA 编码器的 URL 属性与友好名相同。
+六次 PASS 的 `READBACK` 行都是 `samples=60 first_clean_point=1`；NVIDIA 编码器的 URL 属性与友好名相同。加了 `SINKWRITER transform=` 行之后（2026-12-24），`SINKWRITER manager=` 之前多一行，例如 H.264 `-manager d3d12` 一次是 `SINKWRITER transform=0 category=video-encoder module=nvEncMFTH264x.dll name="NVIDIA H.264 Encoder MFT"`，HEVC `-manager d3d11` 一次是 `module=nvEncMFThevcx.dll name="NVIDIA HEVC Encoder MFT"`；链上只有编码器一个变换。电脑上 D3D12 管理器也选中 NVIDIA，是因为 NVIDIA 的 H.264 编码器带 `MFT_CODEC_MERIT_Attribute`、在 `MFTEnumEx` 的排序结果里排第一，不是 Sink Writer 认 D3D12 设备（[platform.md](platform.md) 的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"）。
 
 D3D11 输入（`-input`），H.264：
 
@@ -411,17 +412,19 @@ mesa\tests\out\x64\hmftenc.exe -codec h264 -sinkwriter -manager d3d11 -input gpu
    ```
 
    再用 `probe-x64\hmftenc.exe` 各运行一次。结果：H.264 与 HEVC 的四次末行都是 `hmftenc: PASS (...)`，`VERIFY` 行 PSNR 不低于下限（本驱动的适配器上判定）。HEVC 要靠本项目在 HEVC 配置探测里补的第七组，见 [design.md](design.md) 的"上游前端与本驱动的编码能力"。
-4. 经 Sink Writer 编码。前提同第 3 步。
+4. 经 Sink Writer 编码，交 D3D11 设备管理器（回归一步 mft 的两项，`VID-TEST-APPS:regress-hmft`）。前提同第 3 步。
 
    ```
-   hmftenc.exe -codec h264 -sinkwriter -manager d3d12 -expect-ours -frames 60
+   hmftenc.exe -codec h264 -sinkwriter -manager d3d11 -expect-ours -frames 60
    ```
 
    ```
-   hmftenc.exe -codec hevc -sinkwriter -manager d3d12 -expect-ours -frames 60
+   hmftenc.exe -codec hevc -sinkwriter -manager d3d11 -expect-ours -frames 60
    ```
 
-   结果：H.264 的末行是 `hmftenc: PASS (...)`，`SINKWRITER` 行的 `encoder=` 是 `Microsoft AVC DX12 Encoder HMFT`，`READBACK` 行 `samples=60 first_clean_point=1`。HEVC 的一次原因同第 3 步，不判失败。
+   结果：两次末行都是 `hmftenc: PASS (...)`；`SINKWRITER transform=0 category=video-encoder` 一行的 `module=` 是本项目的 HMFT（`rk3588gpu_hmft_<h264|hevc>_arm64.dll`），`SINKWRITER manager=d3d11` 一行的 `encoder=` 是 `Microsoft AVC DX12 Encoder HMFT`、`Microsoft HEVC DX12 Encoder HMFT`；`READBACK` 行 `samples=60 first_clean_point=1`。
+
+   同样两条换成 `-manager d3d12`、不带 `-expect-ours`，只记录选中的是谁，不判：Windows 的 Sink Writer 拿到 D3D12 设备管理器时不配硬件 MFT，选中的是系统的 `mfh264enc.dll` 与商店的 `mfH265Enc.dll`（`name="-"`），驱动与注册都改不了（[platform.md](platform.md) 的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"）。回归脚本把这两项记 INFO，说明里带 `SINKWRITER` 行。想让 Sink Writer 用本项目的 HMFT，应用要交一个建在本驱动适配器上的 D3D11 设备的管理器。
 5. HMFT 的 D3D11 输入路径（切片 `VID-ENC-HMFT:d3d11-input`，缺省状态，不写开关、不重启；Preflight 核对 HMFT 已注册）：
 
    ```
@@ -464,9 +467,9 @@ mesa\tests\out\x64\hmftenc.exe -codec h264 -sinkwriter -manager d3d11 -input gpu
 | 第 3 步在编码循环失败 | FAIL 行的 `frames_in` 与 `frames_out`；D3D12 用户态驱动日志里 `pfnEncodeFrame` 的拒绝行（字段与取值） |
 | 第 3 步在激活之后失败 | `hmftenc` 的 `d3d12 encoder codec` 行与 FAIL 行的 HRESULT 与帧数；上游 MFT 的 WPP 跟踪（提供者见上游 `wpptrace.h` 的 `DEFINE_MFE_WPP_GUID`）；D3D12 用户态驱动的日志 |
 | 第 3 步超时 | FAIL 行写出的阶段与帧数；建立阶段超时时看最后一行 `SETUP ... begin` 与此前各步的 `ms=`；D3D12 用户态驱动的日志里同一条 `pfnGetCaps(video)` 关键行是否重复出现（重复说明"只写一次"没有生效，每行都在写盘），以及最后一次提交与栅栏信号 |
-| 第 4 步选中的不是本驱动的 MFT | `SINKWRITER` 行的 `encoder=` 取值；第 1 步 `0x44` 一组的次序 |
+| 第 4 步（`-manager d3d11`）选中的不是本驱动的 MFT | `SINKWRITER transform=` 行的 `module=` 与 `name=`；`SINKWRITER manager=` 行的 `encoder=`；第 1 步 `0x44` 一组的次序；D3D11 设备是否建在本驱动的适配器上（`MANAGER kind=d3d11` 行与 `ADAPTER` 行）。`-manager d3d12` 时选中系统或商店的软件编码器是平台行为，不是这一行要查的现象 |
 | 第 4 步在 `step input type` 失败 | 没有编码器接受 NV12 与该输出类型；第 3 步是否通过 |
-| 第 7 步 x86 报语法不符 | x86 探针是否在 `ff750e504` 之后重编（`mesa\tests\build-tests.ps1 -Arch x86 -Only hmftenc`）；FAIL 行括号里写第一个不符的字段与帧号，`slice.nal_unit_type is … expected …` 是逐帧期望没整体写 `VPC_H265_NOCARE` 的旧探针 |
+| 第 7 步 x86 报语法不符 | x86 探针是否在 HEVC 逐帧期望改成整体写 `VPC_H265_NOCARE` 之后重编（`mesa\tests\build-tests.ps1 -Arch x86 -Only hmftenc`）；FAIL 行括号里写第一个不符的字段与帧号，`slice.nal_unit_type is … expected …` 是逐帧期望没整体写 `VPC_H265_NOCARE` 的旧探针 |
 | 第 7 步 `d3d12 encoder codec hevc supported=0` | 第 3 步开关表里的四项；32 位的 `rk3588gpu_umd12_x86.dll` 是否随包安装（[../mft-x86/testing.md](../mft-x86/testing.md) 第 3 步的判读表）；探针紧随其后那行 `INFO` 写的就是这四项 |
 
 建立阶段驱动日志里可以出现的编码能力行（上游 d3d12 驱动的枚举与固定探测值，详见 [design.md](design.md) 的"上游前端与本驱动的编码能力"）：
@@ -497,3 +500,4 @@ mesa\tests\out\x64\hmftenc.exe -codec h264 -sinkwriter -manager d3d11 -input gpu
 | 2026-11-28 | 30.0.1128.908 | 开发板，两个架构：HEVC `hmftenc` 60 帧 PASS，满足 |
 | 2026-12-07 | 电脑（不涉及驱动包） | `hmftprobe chromium`、`hmftenc -order` 的 x64、ARM64、x86 构建 0 警告。`hmftprobe chromium`：5 个适配器、5 个 H.264 编码器，第一个是 NVIDIA（`ours=0`），`setoutputtype hr=0x00000000`、`max_mb_per_sec=983040`。用改动之前的 x64 上游 MFT（`-dll`，NVIDIA 适配器）：`-order upstream` PASS；`-order chromium` 为 `hmftenc: FAIL (the MFT rejected the h264 output type (320 x 240, cqp) (hr=0x80041000))` |
 | 2026-12-22 | 30.26.1222.1355 | 开发板，Windows 26300.10251（`dxgkrnl.sys`、`D3D12Core.dll` 10.0.26100.10248）。缺省开关下 D3D12 不返回视频设备（见 [D3D12 视频接口的验证记录](../../d3d12-video/ddi/testing.md#验证记录)），编码 MFT 依赖它，未在缺省的 `VideoLegacy` 下单独测试；以下在 `Parameters\VideoLegacy = 0`、四个专利开关为 1 时测试。`-enum -frames 60 -qp 26`：H.264 与 HEVC、ARM64 与 x64 共 4 次 PASS。`-sinkwriter -manager d3d11 -expect-ours`：两种编码、`-input mem` 与 `gpu` 共 4 次 PASS，选中本项目的编码器。`-sinkwriter -manager d3d12 -expect-ours`：两种编码都 FAIL，选中的编码器没有友好名（`-`），与 2026-11-25 的结果相同 |
+| 2026-12-24 | 30.26.1224.2035 | 开发板，Windows 26300.10251 ARM64，一次性诊断切片（查 `-sinkwriter -manager d3d12` 选中的编码器为什么没有名字）。定因：`-manager d3d12` 时 Sink Writer 选中系统的 `mfh264enc.dll`（H.264）与商店的 `mfH265Enc.dll`（HEVC），30 帧由软件编码器编完、读回全对，本项目的 HMFT 一次都没有被激活；系统 `mfreadwrite` 向 D3D12 设备管理器取 `IDXGIDevice` 得到 `0x80004002`，就不按适配器调 `MFTEnum2`，激活 `MFTEnumEx` 排序后的第一项，本项目没有 merit，第一项总是软件编码器。`-manager d3d11` 两种编码选中本项目的 HMFT、PASS。属平台行为，驱动与注册都改不了，详见 [platform.md](platform.md) 的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"。随后第 4 步改成 `-manager d3d11 -expect-ours`，`-manager d3d12` 两项只记录；`hmftenc` 加 `SINKWRITER transform=` 行（电脑上写出 `module=nvEncMFTH264x.dll name="NVIDIA H.264 Encoder MFT"`，其余输出与之前逐字相同），x64、ARM64、x86 构建 0 警告 |

@@ -51,7 +51,7 @@
 // PresentationCaps 一致）。
 #include "wddmif.h"          // render.h 的 RKG_PROCESS/PRKG_PT_QUERY 与 RkgProcessQueryPt
 #include "dispout.h"
-#include "hwq.h"             // RkgHwqGdiRecRegister：写好的 'DBLT' 记录当场登记
+#include "host_gdi.h"        // RkgGpuGdiRecRegister：写好的 'DBLT' 记录当场登记（转调 hwq.c 的 RkgHwqGdiRecRegister）
 #include "vopmmu.h"          // 就绪位：就绪时表面在光圈的 IOVA 空间，CPU 一律经分页进程页表与 MDL 访问
 
 // ---- 页表与日志常量 -------------------------------------------------------------------------------------------------
@@ -823,9 +823,9 @@ RkgDispBltPresent (_In_ PGPU_DEVICE Dev, _In_opt_ HANDLE hKmdProcess, _In_ const
   Rec->Size = (ULONG)sizeof(*Rec);
   Rec->Magic = RKG_DISP_BLT_MAGIC;
   // 记录与 DMA 命令都写好后才拷进私有数据，提交路径这时才看得到它。登记用栈上这一份：GDI 执行端只执行与登记
-  // 逐字节相同的记录（ddi.c 的 RkgHwqExecGdiRecord），登记不能取私有数据里那份——那份写进去之后就不归驱动独占。
+  // 逐字节相同的记录（hwq_exec.c 的 RkgHwqExecGdiRecord），登记不能取私有数据里那份——那份写进去之后就不归驱动独占。
   RtlCopyMemory(P->pDmaBufferPrivateData, Rec, sizeof(*Rec));
-  RkgHwqGdiRecRegister(Dev, Owner, Rec);
+  RkgGpuGdiRecRegister(Dev, Owner, Rec);
   *Why = "recorded";
   return STATUS_SUCCESS;
 }

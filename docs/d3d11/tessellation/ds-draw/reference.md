@@ -87,12 +87,12 @@ panfrost: tess rast state: hull #9, domain #10, point mode 0, declared ccw 1, do
 |---|---|
 | 绘制图元的换算（点 / 线 / 三角形） | `src/gallium/drivers/panfrost/pan_tess_chain.h` 的 `pan_tess_rast_prim` |
 | 面朝向与点大小的换算、点大小常量 | 同文件的 `pan_tess_rast_state`、`PAN_TESS_POINT_SIZE`（结构 `pan_tess_rast_state`） |
-| 换入一份光栅化状态副本、rast 段的选择与收尾 | `src/gallium/drivers/panfrost/pan_cmdstream.c` 的 `panfrost_tess_single_draw` |
+| 换入一份光栅化状态副本、rast 段的选择与收尾 | `src/gallium/drivers/panfrost/pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` |
 | 派发 rast 段（按架构编译） | `src/gallium/drivers/panfrost/pan_csf.c` 的 `GENX(csf_launch_tess_rast)`，声明在 `pan_csf.h` |
 | 图元编号位的打包与位置流格式 | 同文件的 `csf_emit_draw_state`（`PRIMITIVE_FLAGS`、`needs_extended_fifo`） |
 | 域硬件变体的编译入口（按编译键、点模式、像素着色器读不读图元编号缓存） | `src/gallium/drivers/panfrost/pan_tess.c` 的 `panfrost_tes_compile`，缓存 `panfrost_tess_programs::vs_hw` 在 `pan_tess.h` |
 | 图元编号的 flat 输出与固定槽掩码 | `src/panfrost/compiler/pan_nir_poly.h` 的 `pan_nir_add_primitive_id_output`、`pan_tess.h` 的 `pan_tess_varying_fixed_mask` |
-| 计数缓冲的布局、输入装配统计内核写哪几格、查询结果的换算 | `src/gallium/drivers/panfrost/pan_tess_stats.h` 的 `struct panfrost_gs_stats`、`pan_ia_stats_addrs`、`pan_pipeline_stats_convert`；派发在 `pan_cmdstream.c` 的 `panfrost_ia_stats` 与 `pan_csf.c` 的 `csf_launch_ia_stats` |
+| 计数缓冲的布局、输入装配统计内核写哪几格、查询结果的换算 | `src/gallium/drivers/panfrost/pan_tess_stats.h` 的 `struct panfrost_gs_stats`、`pan_ia_stats_addrs`、`pan_pipeline_stats_convert`；派发在 `pan_cmdstream_gs.c` 的 `panfrost_ia_stats` 与 `pan_csf.c` 的 `csf_launch_ia_stats` |
 | 统计地址的填写（查询进行中才填） | `pan_tess.c` 的 `panfrost_tess_chain_vs_hull` |
 | 查询结果的换算与 11_0 结果结构 | `src/gallium/drivers/panfrost/pan_context.c` 的 `panfrost_get_query_result`；`src/gallium/frontends/d3d10umd/Query.cpp` |
 | 单元测试 | `pan_tess_chain_test.c`（绘制图元与八种组合）、`pan_tess_stats_test.c`（布局、地址分配与换算） |

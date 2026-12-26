@@ -71,7 +71,7 @@ D3D11 一侧可能的绑定位共十一位。写的一侧写下属于资源形�
 
 两平面格式先核布局：`DECODER` 参与 `RkgSurfYuvLayout` 的对齐高度（64）与 P010 的紧凑区。写这两位之前先按创建方的行距算一遍色度起点与总长，与创建方交回的布局事实不一致时不写这两位——打开方按 `DECODER` 算出的色度起点与分配对不上时，整份分配照常打开，只是不带解码与编码绑定。
 
-打开方按描述块建视图：`src/gallium/frontends/d3d10umd/SharedDesc.h` 的描述块一路按 `bind_flags` 建视图（十一位都进 D3D10 DDI 的绑定位），缓冲另走 `plan.buffer`/`plan.buffer_byte_size`，同目录 `Resource.cpp` 的 `OpenResourceWithSharedDesc` 按字节数建 `PIPE_BUFFER`（`R8_UINT`、stride 0、无图像布局），缓冲的共享打开路径由此打通。D3D9 一侧显式拒缓冲："is not a 2D texture, D3D9 shares no buffers"。
+打开方按描述块建视图：`src/gallium/frontends/d3d10umd/common/SharedDesc.h` 的描述块一路按 `bind_flags` 建视图（十一位都进 D3D10 DDI 的绑定位），缓冲另走 `plan.buffer`/`plan.buffer_byte_size`，同目录 `Resource.cpp` 的 `OpenResourceWithSharedDesc` 按字节数建 `PIPE_BUFFER`（`R8_UINT`、stride 0、无图像布局），缓冲的共享打开路径由此打通。D3D9 一侧显式拒缓冲："is not a 2D texture, D3D9 shares no buffers"。
 
 四种打开情形的行为：
 

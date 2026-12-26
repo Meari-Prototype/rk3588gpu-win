@@ -6,7 +6,7 @@
 
 | 项 | 内容 |
 |---|---|
-| DDI（软件调度） | `DxgkDdiResetEngine`，入口 `RkgDxgkResetEngine`，实现 `RkgErRunReset` |
+| DDI（软件调度） | `DxgkDdiResetEngine`，入口 `RkgDxgkResetEngine`（`driver/ddi_tdr.c`），实现 `RkgEngineResetRun`（`driver/engreset.c`） |
 | DDI（硬件调度） | `DxgkDdiResetHwEngine` 与 `DxgkDdiResumeHwEngine`，入口 `RkgDxgkResetHwEngine`、`RkgDxgkResumeHwEngine`；只在 `HwSchActive` 非 0 时挂表 |
 | 开关关（写了 0） | 计数 `RKG_DDI_RESETENGINE`，记一行 `W`，回 `STATUS_UNSUCCESSFUL` |
 | 开关开、返回成功 | 按 [design.md](design.md) 的 1～11 步；写 `LastAbortedFenceId`，回 `STATUS_SUCCESS` |
@@ -65,7 +65,7 @@ k3588gpu\Parameters\TermAckDrop` |
 
 - 原因码写进 `rkgpu_device_info.last_reset_reason`；`CollectDbgInfo` 的 `BucketingKey` 也取这个值。
 - 驱动内部另有 8 = 整卡 TDR，只在驱动里定义（`driver/render.h` 的 `RKGPU_RESET_TDR`），不进共用头文件。
-- 9 由 `RkgErRunReset` 返回成功时写入 `LastResetReason`；没有未完成包的 `OK_NOTHING` 与收尾 0 组的复位也写 9，只是不加计数。`gpudiag` 的名表已能显示它。
+- 9 由 `RkgEngineResetRun` 返回成功时写入 `LastResetReason`；没有未完成包的 `OK_NOTHING` 与收尾 0 组的复位也写 9，只是不加计数。`gpudiag` 的名表已能显示它。
 - `RkgResetReasonName` 仍没有 9；单引擎复位本身不打印原因名，只有别处用原因名打印 9 时会显示 `?`。
 
 ## 4. 计数器

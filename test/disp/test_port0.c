@@ -448,7 +448,7 @@ D37RestoreWalk (uint32_t Touched, uint32_t *Seq, uint32_t *At, uint32_t Max, uin
 
 // "PHY0 动过"标志与写回的模型：照驱动在三处改 Port0PhyTouched（取快照清 0、换模式第 1 步、写回重走之后）。
 typedef struct {
-  uint32_t Touched;   // RKG_DISP.Port0PhyTouched
+  uint32_t Touched;   // RKG_DISP.Port0.Port0PhyTouched
   uint32_t Relocks;   // 写回里重走了几次
 } D37_FLAG;
 
@@ -1316,7 +1316,7 @@ TestPort0LayerSnap (void)
 // =====================================================================================================================
 // DSP-HDMI-P0SW port0 scan pick：端口 0 只扫长度够当前窗口的缓冲
 // =====================================================================================================================
-// RkgDispCalcPort0ScanPick 判一块缓冲（行距 × 高）装不装得下端口 0 的当前窗口（RKG_DISP.Port0Win）。驱动现在只在按快照
+// RkgDispCalcPort0ScanPick 判一块缓冲（行距 × 高）装不装得下端口 0 的当前窗口（RKG_DISP.Port0.Port0Win）。驱动现在只在按快照
 // 写回之前用它判固件帧缓冲装不装得下窗口；翻页与翻页之外的重写（恢复、显示器唤醒）按 RkgDispCalcDeskFlipPlan 选写法，
 // 配不上就不写本口、不改扫固件帧缓冲（D138）。下面的假端口 0 按"配不上就扫固件帧缓冲"走一遍，核的是这个判定本身与
 // "生效的地址够不够生效的窗口"这条不变量，不是翻页的现行走法。按快照写回
@@ -1555,7 +1555,7 @@ TestPort0ScanPick (void)
 // DSP-HDMI-P0SW port0 fw fit：目标 0 离开拓扑时按长度判能否改扫固件帧缓冲
 // =====================================================================================================================
 // 驱动的走法（dispout_vidpn.c 的 RkgDispCommitPort0Left）：RkgDispCalcPort0ToFw 判要换之后，RkgDispCalcPort0FwFit 拿
-// RKG_DISP.Port0Win 与固件帧缓冲（AcquireInfo 的宽、高、行距）比长度：窗口的行距 × 高不超过 7680 × 1080 = 8294400 字节
+// RKG_DISP.Port0.Port0Win 与固件帧缓冲（AcquireInfo 的宽、高、行距）比长度：窗口的行距 × 高不超过 7680 × 1080 = 8294400 字节
 // 就换。Port0Win 为 0（不知道）或固件帧缓冲的几何不知道时按已生效模式判。D36 的提交序列走的是同一个判定。
 // 板上值：固件帧缓冲 1920×1080、行距 7680；快照读回的
 // 固件窗口 ACT_INFO 0x0437077F、VIR 0x780；

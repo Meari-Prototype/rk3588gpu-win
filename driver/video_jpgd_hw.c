@@ -17,12 +17,14 @@
 //   docs\video\platform\diagnostics\reference.md。
 //   上电链与下电链同样经公共段，次序见本文件"上电链与下电链"一段；rkjpegd 的链完成之后它有"在运行"标志与两路中断，
 //   并为它的引擎建立超时定时器、DPC 与复位工作项。引擎回调要的窗口、切换页目录与作业后软复位入口也在本文件，引擎描述
-//   （vdec.c 的 vidEngDesc）引用它们；作业描述在 video_jpgd_calc.h。
+//   （本文件末尾的引擎描述 RkgVidEngDescJpgd）引用它们；作业描述在 video_jpgd_calc.h。
+//   文件末尾是本单元的引擎适配段（从 vdec.c 迁来）：作业路径上按引擎不同的读数、日志行与引擎描述 RkgVidEngDescJpgd。
 // 文档：VID-PLAT-PWR
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
 #include "video.h"
+#include "video_eng.h"     // 引擎描述 RKG_VID_ENG_DESC、作业结构与日志表的类型，vdec 一族给适配函数的入口（文件末尾的适配段用）
 #include "video_jpgd_calc.h"  // RKG_VID_SP_JPEGD、两张上下电表、两张复位表、快照表、两项判定、产品号判定、一组 IOMMU 的 Bank
 
 // 探测模式 2 在置软复位使能之后每 1 µs 读一次 0x004 的次数：软复位表里的轮询上限会把归位时间藏起来，逐笔做 10 次读
@@ -73,6 +75,7 @@ const RKG_VID_UNIT_DESC RkgVidUnitDescJpegd = {
   .CanPowerOn = vidJpgdCanPowerOn, .CanAccess = vidJpgdCanAccess,
   .SeqPowerOn = vidJpgdSeqUp, .SeqPowerOff = vidJpgdSeqDown,
   .ChainUp = vidJpgdChainUp, .ChainDown = vidJpgdChainDown,
+  .Isr = RkgVidJpgdIsr, .Dpc = RkgVidJpgdDpc, .LifeDown = RkgVidJpgdLifeDown, .ReadCores = NULL,
   .SwName = L"VideoJpeg", .SwNameA = "VideoJpeg", .SwUnit = "the jpegd unit",
   // 缺省开：值不存在时按 1 处理，节点照报、第一次用到时上电。VideoJpeg 为 1 不代表这一次一定上电：rkjpegd 的窗口
   //   没有映射、单元已失效或资源表没有它的两路中断时整条链不执行
@@ -122,7 +125,7 @@ vidJpgdFillCru (const RKG_VID_JPGD_SNAP *S, uint32_t *Clksel98, uint32_t *Clksel
 static VOID
 vidJpgdMmuRead (PGPU_DEVICE Dev, uint32_t *Dte, uint32_t *Status, uint32_t *IntMask, uint32_t *Gating)
 {
-  volatile UCHAR *Win = Dev->Vid.Jpegd;
+  volatile UCHAR *Win = Dev->Vid->Jpegd;
   uint32_t        Base = RKG_VID_JPGD_MMU_BASE + RKG_VID_JPGD_MMU_GROUP * 0x40u;
 
   *Dte = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_DTE_ADDR));
@@ -214,20 +217,20 @@ vidJpgdProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     return FALSE;
   }
   // 模式 1 与 2 要读写 rkjpegd 的窗口与它的 IOMMU：资源表里没有时不为一次必然失败的读写上电，不执行任何阶段
-  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid.HaveJpegd == FALSE || Dev->Vid.Jpegd == NULL)) {
+  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid->HaveJpegd == FALSE || Dev->Vid->Jpegd == NULL)) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_NOWIN_JPGD, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_NOT_READY;
     return FALSE;
   }
   // rkjpegd 已失效（上一次的回退、下电或复位失败）时按状态拒绝，不执行任何阶段
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].State == RKG_VID_ST_BROKEN) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].State == RKG_VID_ST_BROKEN) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BROKEN_JPGD, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_INVALID_DEVICE_STATE;
     return FALSE;
   }
   // 视频单元任一在运行时三种模式都按"设备忙"拒绝：三种模式的前提都是 PD_VDPU 已断电，运行中的单元不能再上电一次
-  if (RkgVidIsRunning(Dev) || Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running) {
+  if (RkgVidIsRunning(Dev) || Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BUSY_JPGD, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_BUSY;
     return FALSE;
@@ -301,9 +304,9 @@ vidJpgdProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
       // 模式 1 只读：固定段（0x000、0x004、0x09C）的三个寄存器与强制复位之前的 IOMMU 四个寄存器。第一笔读之前落盘
       GpuLog('D', "video: jpgd probe: reading the window");
       GpuLogPersist();
-      Out->JpgdId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_ID));
-      Out->JpgdIntStatus = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_INT));
-      Out->JpgdPerfCnt = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_PERF));
+      Out->JpgdId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_ID));
+      Out->JpgdIntStatus = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_INT));
+      Out->JpgdPerfCnt = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_PERF));
       vidJpgdMmuRead(Dev, &Out->JpgdMmuPreFrDte, &Out->JpgdMmuPreFrStatus, &Out->JpgdMmuPreFrIntMask,
                      &Out->JpgdMmuPreFrAutoGating);
       GpuLog('I', "video: probe unit %lu mode %lu readings: id 0x%08x int 0x%08x perf 0x%08x mmu dte 0x%08x status "
@@ -357,7 +360,7 @@ vidJpgdProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     // 软复位逐笔做（写值与次序与 video_jpgd_calc.h 的软复位表相同）：读 0x004 判 bit0，单元空闲时写 0x008 的
     //   bit17，再读改写 0x004 或上 bit5；之后每 1 µs 读一次、共 10 次；最后 0x004 ← 0。表里的轮询会把归位时间
     //   藏起来，逐笔做才能看出 bit14 在第几次置起
-    Out->JpgdDtePreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_MMU_BASE +
+    Out->JpgdDtePreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE +
                                                                     RKG_VID_JPGD_MMU_GROUP * 0x40u +
                                                                     RKG_VID_MMU_DTE_ADDR));
     SoftPre = RkgVidSeqCbCru.Rd(&Ctx, RKG_VID_SP_JPEGD, RKG_VID_JPGD_INT);
@@ -367,7 +370,7 @@ vidJpgdProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     SoftPre = RkgVidSeqCbCru.Rd(&Ctx, RKG_VID_SP_JPEGD, RKG_VID_JPGD_INT);
     RkgVidSeqCbCru.Wr(&Ctx, RKG_VID_SP_JPEGD, RKG_VID_JPGD_INT, SoftPre | RKG_VID_JPGD_SOFT_EN);
     for (I = 0u; I < VID_JPGD_SOFT_READS; I++) {
-      Soft[I] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_INT));
+      Soft[I] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_INT));
       if (I + 1u < VID_JPGD_SOFT_READS) {
         RkgVidSeqCbCru.DelayUs(&Ctx, 1u);
       }
@@ -384,10 +387,10 @@ vidJpgdProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     Out->JpgdSoftRstRead9 = Soft[9];
     RkgVidSeqCbCru.Wr(&Ctx, RKG_VID_SP_JPEGD, RKG_VID_JPGD_INT, 0u);
     // 软复位之后的 DTE_ADDR 与 STATUS：作业后的软复位不重开分页，判据要确认分页仍开着
-    Out->JpgdDtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_MMU_BASE +
+    Out->JpgdDtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE +
                                                                      RKG_VID_JPGD_MMU_GROUP * 0x40u +
                                                                      RKG_VID_MMU_DTE_ADDR));
-    Out->JpgdMmuStatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_MMU_BASE +
+    Out->JpgdMmuStatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE +
                                                                           RKG_VID_JPGD_MMU_GROUP * 0x40u +
                                                                           RKG_VID_MMU_STATUS));
     GpuLog('I', "video: probe unit %lu mode %lu soft reset: id 0x%08x dte 0x%08x -> 0x%08x status 0x%08x polls %lu",
@@ -528,7 +531,7 @@ vidJpgdMmuOpen (PGPU_DEVICE Dev, uint32_t Dte, RKG_VID_MMU_RUN *Run)
 static uint32_t
 vidJpgdMmuCloseIfOpen (PGPU_DEVICE Dev, RKG_VID_MMU_RUN *Run)
 {
-  volatile UCHAR  *Win = Dev->Vid.Jpegd;
+  volatile UCHAR  *Win = Dev->Vid->Jpegd;
   RKG_VID_SEQ_CTX  Ctx;
 
   if ((READ_REGISTER_ULONG((volatile ULONG *)(Win + RKG_VID_JPGD_MMU_BASE +
@@ -544,7 +547,7 @@ vidJpgdMmuCloseIfOpen (PGPU_DEVICE Dev, RKG_VID_MMU_RUN *Run)
 VOID
 RkgVidJpgdLifeUp (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_JPEGD];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_JPEGD];
   RKG_VID_USNAP    Snap;
   RKG_VID_CHK      Chk;
   RKG_VID_SEQ_FAIL Fail;
@@ -569,21 +572,21 @@ RkgVidJpgdLifeUp (struct _GPU_DEVICE *Dev)
   }
   // 资源表的视频中断少于 RKG_VID_IRQ_RES_JPEGD 路（旧的十四路表没有 rkjpegd 的一对）时整条不执行：认领与清除它的两路
   //   中断做不到，上电并打开屏蔽之后中断无人认领、电平线保持。原因行只在第一次写，之后只计数（与 VDPU121 的同一做法）
-  if (Dev->Vid.IrqResCount < RKG_VID_IRQ_RES_JPEGD) {
-    Dev->Vid.JpgdIrqRefused++;
-    if (Dev->Vid.JpgdIrqRefused == 1u) {
+  if (Dev->Vid->IrqResCount < RKG_VID_IRQ_RES_JPEGD) {
+    Dev->Vid->JpgdIrqRefused++;
+    if (Dev->Vid->JpgdIrqRefused == 1u) {
       GpuLog('W', "video: jpgd power-on chain skipped: the resource table has no jpegd interrupt pair (irq lines %lu, "
-             "need %lu); the jpegd unit stays off", Dev->Vid.IrqResCount, (ULONG)RKG_VID_IRQ_RES_JPEGD);
+             "need %lu); the jpegd unit stays off", Dev->Vid->IrqResCount, (ULONG)RKG_VID_IRQ_RES_JPEGD);
     }
     return;
   }
   // 窗口没有映射与状态为失效两项各写一行 W（同一原因只在第一次写，之后只计数）；已在运行（重复的 D0）静默返回、
   //   不写日志（与 vdec1、VDPU121 相同）
-  if (Dev->Vid.HaveJpegd == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->HaveJpegd == FALSE || Dev->Vid->Jpegd == NULL) {
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpgd power-on chain skipped: the jpegd window is not mapped (window 0x%08llx, mapped %p); "
-             "the jpegd unit stays off", (unsigned long long)Dev->Vid.JpegdPhys.QuadPart, Dev->Vid.Jpegd);
+             "the jpegd unit stays off", (unsigned long long)Dev->Vid->JpegdPhys.QuadPart, Dev->Vid->Jpegd);
     }
     return;
   }
@@ -629,8 +632,10 @@ RkgVidJpgdLifeUp (struct _GPU_DEVICE *Dev)
     Stage = VID_JPGD_UP_ACCCHK;
     goto Unwind;
   }
-  // 5：通路核对（读 0x000 的产品号）。这是第一笔读 rkjpegd 窗口的寄存器，读之前落盘一次
-  GpuLogPersist();
+  // 5：通路核对（读 0x000 的产品号）。这是第一笔读 rkjpegd 窗口的寄存器，读之前落盘一次：判据与别的单元同一份
+  //    （RkgVidPersistForSeq）。本链只由运行时电源的 RkgVidRtpmNodeUp 经 vidJpgdChainUp 调用，那时只叫醒落盘线程，
+  //    不同步写穿（每次按需 F1→F0 不再多等一次磁盘）
+  RkgVidPersistForSeq(Dev);
   RtlZeroMemory(&Chk, sizeof(Chk));
   if (vidJpgdPathCheck(Dev, &Ctx, "jpgd path", &Id, &Chk) == 0u) {
     St = STATUS_IO_DEVICE_ERROR;
@@ -688,7 +693,7 @@ RkgVidJpgdLifeUp (struct _GPU_DEVICE *Dev)
   }
   MmuOpen = TRUE;
   // 8：读一组的 STATUS、DTE_ADDR 写一行 I（读数只进日志：rkjpegd 还没有在开发板上过电，没有可用的期望值）
-  Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_MMU_BASE +
+  Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE +
                                                    RKG_VID_JPGD_MMU_GROUP * 0x40u + RKG_VID_MMU_STATUS));
   GpuLog('I', "video: jpgd power-on chain done: hwid 0x%08x group 0 status 0x%08x dte 0x%08x (chains up %lu, down %lu)",
          Id, Status, Dte, S->UpCount, S->DownCount);
@@ -770,7 +775,7 @@ Unwind:
 VOID
 RkgVidJpgdLifeDown (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_JPEGD];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_JPEGD];
   RKG_VID_SEQ_FAIL Fail;
   RKG_VID_MMU_RUN  MmuRun;
   BOOLEAN          KeepRun = FALSE;
@@ -785,13 +790,13 @@ RkgVidJpgdLifeDown (struct _GPU_DEVICE *Dev)
   }
   // 窗口已经解映射：屏蔽与关闭分页都要访问窗口，一笔都不写，只清标志（ISR 另判窗口为空），写一行原因。
   //   清掉标志之后本次加载期间不会再进这个分支（上电链要求窗口已映射），这一行至多写一次
-  if (Dev->Vid.HaveJpegd == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->HaveJpegd == FALSE || Dev->Vid->Jpegd == NULL) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_JPEGD, FALSE);
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpgd power-off chain skipped: the jpegd window is not mapped (window 0x%08llx, mapped %p); "
              "the unit is left as it is and its power state is checked by the next power-on check",
-             (unsigned long long)Dev->Vid.JpegdPhys.QuadPart, Dev->Vid.Jpegd);
+             (unsigned long long)Dev->Vid->JpegdPhys.QuadPart, Dev->Vid->Jpegd);
     }
     return;
   }
@@ -806,7 +811,7 @@ RkgVidJpgdLifeDown (struct _GPU_DEVICE *Dev)
   if (!KeepRun) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_JPEGD, FALSE);
   }
-  // 停单元（vdec.c 的 RkgVidEngPowerDownStop，与 vdec0、vdec1、VDPU121 的下电链同一段）：清本引擎的整队（被中止的作业
+  // 停单元（vid_reset.c 的 RkgVidEngPowerDownStop，与 vdec0、vdec1、VDPU121 的下电链同一段）：清本引擎的整队（被中止的作业
   //   按失败上报完成）；清掉了已经启动、还没报完成的队首，或本引擎还有扣留时，先复位 rkjpegd（引擎描述的 UnitReset）
   //   ——单元可能还在执行那个作业，复位之后再关闭分页。复位失败时单元可能仍在访存：不关闭分页、不下电、不放公共段，
   //   原因行由它写。FailBreaks 为假，这里不补标失效（复位入口自己按失败的种类决定）
@@ -854,9 +859,9 @@ RkgVidJpgdLifeDown (struct _GPU_DEVICE *Dev)
   // I 行带中断的各计数（与 vdec1、VDPU121 下电链的同一写法，取 rkjpegd 自己的计数）：isr 与 dpc 是 ISR 认领与 DPC
   //   处理两路中断的次数；三个数按页错误读、页错误写、总线读错误
   GpuLog('I', "video: jpgd power-off chain done (chains up %lu, down %lu; irq isr %lu dpc %lu; group 0 page %lu write "
-         "%lu bus %lu)", S->UpCount, S->DownCount, Dev->Vid.IrqJpgdIsrCount, Dev->Vid.IrqJpgdDpcCount,
-         Dev->Vid.IrqJpgdMmuCount[RKG_VID_IRQ_KIND_PAGE_RD], Dev->Vid.IrqJpgdMmuCount[RKG_VID_IRQ_KIND_PAGE_WR],
-         Dev->Vid.IrqJpgdMmuCount[RKG_VID_IRQ_KIND_BUS]);
+         "%lu bus %lu)", S->UpCount, S->DownCount, Dev->Vid->IrqJpgdIsrCount, Dev->Vid->IrqJpgdDpcCount,
+         Dev->Vid->IrqJpgdMmuCount[RKG_VID_IRQ_KIND_PAGE_RD], Dev->Vid->IrqJpgdMmuCount[RKG_VID_IRQ_KIND_PAGE_WR],
+         Dev->Vid->IrqJpgdMmuCount[RKG_VID_IRQ_KIND_BUS]);
 }
 
 // 单元描述里的两条链（运行时的 rkjpegd 节点上电与下电）：上电完成 = "rkjpegd 在运行"为真；下电完成 = 它在运行为假且
@@ -865,27 +870,27 @@ static BOOLEAN
 vidJpgdChainUp (PGPU_DEVICE Dev)
 {
   RkgVidJpgdLifeUp(Dev);
-  return (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running != FALSE) ? TRUE : FALSE;
+  return (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running != FALSE) ? TRUE : FALSE;
 }
 
 static BOOLEAN
 vidJpgdChainDown (PGPU_DEVICE Dev)
 {
   RkgVidJpgdLifeDown(Dev);
-  return ((Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running == FALSE) &&
-          (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
+  return ((Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE) &&
+          (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
 }
 
-// ---- 引擎回调（vdec.c 的 vidEngDesc 引用）------------------------------------------------------------------------------
+// ---- 引擎回调（本文件末尾的引擎描述 RkgVidEngDescJpgd 引用）---------------------------------------------------------
 // 窗口：0xFDB90000 的映射。"在运行"为假、`HaveJpegd` 为 0 或窗口没有映射时返回 NULL：启动作业的第一道判定因此不写任何
 //   寄存器（与 VDPU121、VEPU121、RGA3、IEP2 的窗口回调同一做法）。探测与上电链的窗口访问走各自的前提判定，不经这里。
 volatile UCHAR *
 RkgVidJpgdWindow (struct _GPU_DEVICE *Dev)
 {
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid.HaveJpegd == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid->HaveJpegd == FALSE || Dev->Vid->Jpegd == NULL) {
     return NULL;
   }
-  return Dev->Vid.Jpegd;
+  return Dev->Vid->Jpegd;
 }
 
 // 切换页目录：一组 IOMMU 的 Bank（RkgVidMmuBankJpgd，组 0 在 +0x480）。DirPa 是提交时记下的第 2 版影子目录物理地址
@@ -923,7 +928,7 @@ RkgVidJpgdJobSoftReset (struct _GPU_DEVICE *Dev)
   uint32_t         Pre;
   uint32_t         Post;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid->Jpegd == NULL) {
     return STATUS_DEVICE_NOT_READY;      // 没有在运行或窗口没有映射：一笔寄存器都不写
   }
   RkgVidSeqCtxInit(&Ctx, Dev, RKG_VID_UNIT_JPEGD, "jpgd-after-job-soft-reset", 0u);
@@ -957,7 +962,7 @@ RkgVidJpgdJobSoftReset (struct _GPU_DEVICE *Dev)
 NTSTATUS
 RkgVidJpgdReset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_JPEGD];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_JPEGD];
   RKG_VID_SEQ_CTX  Ctx;
   RKG_VID_SEQ_FAIL FailRst;
   RKG_VID_MMU_RUN  Mmu;
@@ -976,12 +981,12 @@ RkgVidJpgdReset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fai
   if (Chk != NULL) {
     RtlZeroMemory(Chk, sizeof(*Chk));
   }
-  if (Dev->Vid.HaveJpegd == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->HaveJpegd == FALSE || Dev->Vid->Jpegd == NULL) {
     // 窗口：软复位与重新打开分页都要写它。没有映射时不写任何寄存器，也不标失效（主机的资源问题）
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpgd reset refused: the jpegd window is not mapped (window 0x%08llx, mapped %p); not a single "
-             "register is written", (unsigned long long)Dev->Vid.JpegdPhys.QuadPart, Dev->Vid.Jpegd);
+             "register is written", (unsigned long long)Dev->Vid->JpegdPhys.QuadPart, Dev->Vid->Jpegd);
     }
     return STATUS_DEVICE_NOT_READY;
   }
@@ -1093,7 +1098,7 @@ RkgVidJpgdMaskOn (struct _GPU_DEVICE *Dev)
 {
   RKG_VID_SEQ_FAIL Fail;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid->Jpegd == NULL) {
     return STATUS_DEVICE_NOT_READY;
   }
   RtlZeroMemory(&Fail, sizeof(Fail));
@@ -1105,8 +1110,8 @@ RkgVidJpgdMaskOn (struct _GPU_DEVICE *Dev)
 }
 
 // ---- 中断分派（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 rkjpegd 一节）----------------------------------
-// rkjpegd 的两路电平中断（解码核 SPI 129、它的 IOMMU SPI 130）进 GPU 的同一个 ISR：hw.c 在 VDPU121 的分支之后调用
-//   RkgVidJpgdIsr（一行调用）。ISR 只在"rkjpegd 在运行"为真时读寄存器：读 0x004，bit6（厂商的 JPGDEC_IRQ_RAW）为 0
+// rkjpegd 的两路电平中断（解码核 SPI 129、它的 IOMMU SPI 130）进 GPU 的同一个 ISR：由 video_hw.c 的 RkgVidIsrAll
+//   按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidJpgdIsr，排在 VDPU121 的分支之后。ISR 只在"rkjpegd 在运行"为真时读寄存器：读 0x004，bit6（厂商的 JPGDEC_IRQ_RAW）为 0
 //   时不认领，否则写 0x004 ← 0（产品号小于 0xdb1f0006 的单元只写这一笔，厂商对 VPU720 另写的清除掩码不写），
 //   再读一组 INT_STATUS 并按第 2 版的顺序清源（与 vdec0 同一个函数 RkgVidMmuIsrGroup，组基址 0x480），把读数用原子
 //   操作并进待处理位，排 DPC 并返回 TRUE。
@@ -1130,25 +1135,25 @@ RkgVidJpgdIsr (PGPU_DEVICE Dev)
   uint32_t St;
   uint32_t Claimed = 0u;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid.Jpegd == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE || Dev->Vid->Jpegd == NULL) {
     return FALSE;                                  // rkjpegd 没有上电、正在下电，或窗口没有映射：一笔寄存器都不读
   }
-  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_INT));
+  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_INT));
   if ((St & RKG_VID_JPGD_IRQ_RAW) != 0u) {
     // 先撤电平线（0x004 ← 0）。厂商在这里另有一笔对 VPU720 的清除掩码，本驱动只为产品号小于 0xdb1f0006 的单元
     //   上电（通路核对），因此不写
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Jpegd + RKG_VID_JPGD_INT), 0u);
-    InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendJpgd, (LONG)St);
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_INT), 0u);
+    InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendJpgd, (LONG)St);
     Claimed = 1u;
   }
-  if (RkgVidMmuIsrGroup(Dev->Vid.Jpegd, vidJpgdMmuIsrBase, RKG_VID_JPGD_MMU_GROUP, &Dev->Vid.IrqPendJpgdMmu,
-                        &Dev->Vid.IrqJpgdIova, &Dev->Vid.IrqJpgdStatus) != 0u) {
+  if (RkgVidMmuIsrGroup(Dev->Vid->Jpegd, vidJpgdMmuIsrBase, RKG_VID_JPGD_MMU_GROUP, &Dev->Vid->IrqPendJpgdMmu,
+                        &Dev->Vid->IrqJpgdIova, &Dev->Vid->IrqJpgdStatus) != 0u) {
     Claimed = 1u;
   }
   if (Claimed == 0u) {
     return FALSE;                                  // 两处都是 0：不是 rkjpegd 的中断，交给后面的 GPU 三路判断
   }
-  InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpgdIsrCount);
+  InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpgdIsrCount);
   (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
   return TRUE;
 }
@@ -1161,7 +1166,7 @@ VOID
 RkgVidJpgdDpc (PGPU_DEVICE Dev)
 {
   static PCSTR const FaultName[RKG_VID_IRQ_KIND_COUNT] = { "page fault read", "page fault write", "bus error" };
-  RKG_VID_JOB_ENG  *E = &Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD];
+  RKG_VID_JOB_ENG  *E = &Dev->Vid->Eng[RKG_VID_ENGINE_JPEGD];
   RKG_VID_MMU_FAULT F;
   uint32_t          Kinds;
   uint32_t          K;
@@ -1170,27 +1175,218 @@ RkgVidJpgdDpc (PGPU_DEVICE Dev)
 
   St = InterlockedExchange(&E->VidJobTakeVdec0, 0);
   if (St != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpgdDpcCount);
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpgdStCount);
-    if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqJpgdStShown, 1, 0) == 0) {
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpgdDpcCount);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpgdStCount);
+    if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqJpgdStShown, 1, 0) == 0) {
       GpuLog('D', "video: jpgd status 0x%08x after the job verdict (first time; later ones are only counted)",
              (uint32_t)St);
     }
   }
   Ist = InterlockedExchange(&E->VidJobTakeMmu[0], 0);
   if (Ist != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpgdDpcCount);
-    RkgVidMmuFault((uint32_t)Ist, Dev->Vid.IrqJpgdStatus, Dev->Vid.IrqJpgdIova, &F);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpgdDpcCount);
+    RkgVidMmuFault((uint32_t)Ist, Dev->Vid->IrqJpgdStatus, Dev->Vid->IrqJpgdIova, &F);
     Kinds = RkgVidIrqFaultKinds(&F);
     for (K = 0u; K < RKG_VID_IRQ_KIND_COUNT; K++) {
       if ((Kinds & (1u << K)) == 0u) {
         continue;
       }
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpgdMmuCount[K]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqJpgdMmuShown[K], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpgdMmuCount[K]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqJpgdMmuShown[K], 1, 0) == 0) {
         GpuLog('E', "video: jpgd iommu %s at iova 0x%08x (INT_STATUS 0x%08x, STATUS 0x%08x; first time, later ones are "
-               "only counted)", FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid.IrqJpgdStatus);
+               "only counted)", FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid->IrqJpgdStatus);
       }
     }
   }
 }
+
+// ---- 引擎适配（VID-ENG-JOB）：rkjpegd（引擎 6）在作业路径上按引擎不同的部分 ----
+//   窗口、切换页目录、单元复位、页错误的状态与故障解码、结果锁存、日志行与本单元的引擎描述对象（video_eng.h 声明，
+//   vdec.c 的指针表按引擎号排）。公共的判定与动作在 vdec 一族（vdec.c、vid_reset.c），这里只放读数、行文与描述；
+//   行文逐字沿用，探针与开发板判据按行首找行
+
+// rkjpegd 的一组 IOMMU 的诊断读数（组 0 在窗口 +0x480，组 1 不存在：第二组的各项填 0xFFFFFFFF）。字段与 vidMmuSnap
+//   相同，窗口换成 rkjpegd 的。"在运行"取 rkjpegd 自己单元的标志；不在运行或窗口没有映射时一笔都不读。用途同上：作业
+//   失败、页错误的现场与复位开始/完成各读一次写进日志
+static VOID
+vidEngJpgdMmuSnap (PGPU_DEVICE Dev, VID_MMU_SNAP *S)
+{
+  uint32_t G;
+
+  for (G = 0u; G < RKG_VID_MMU_GROUPS; G++) {
+    S->Status[G] = 0xFFFFFFFFu;
+    S->Raw[G] = 0xFFFFFFFFu;
+    S->Mask[G] = 0xFFFFFFFFu;
+    S->Iova[G] = 0xFFFFFFFFu;
+    S->Dte[G] = 0xFFFFFFFFu;
+  }
+  if ((Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running == FALSE) || (Dev->Vid->Jpegd == NULL)) {
+    return;
+  }
+  S->Status[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE + RKG_VID_MMU_STATUS));
+  S->Raw[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE + RKG_VID_MMU_INT_RAWSTAT));
+  S->Mask[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE + RKG_VID_MMU_INT_MASK));
+  S->Iova[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE + RKG_VID_MMU_PAGE_FAULT));
+  S->Dte[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Jpegd + RKG_VID_JPGD_MMU_BASE + RKG_VID_MMU_DTE_ADDR));
+}
+
+// rkjpegd 的故障解码：组只有一组（组 0），读数取它的 ISR 记下的 STATUS 与故障地址（video_jpgd_hw.c 的 RkgVidJpgdIsr
+//   在并进待处理位之前记下）
+static VOID
+vidEngJpgdFault (PGPU_DEVICE Dev, uint32_t Ist, uint32_t Group, RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Group);
+  RkgVidMmuFault(Ist, Dev->Vid->IrqJpgdStatus, Dev->Vid->IrqJpgdIova, F);
+}
+
+// rkjpegd 的单元复位：软复位（等不到 0x004 的 bit14 时按 CRU 复位表拉住再撤销）、通路核对、已打开分页的一组关闭、强制
+//   复位并重新打开一组分页（video_jpgd_hw.c 的 RkgVidJpgdReset）。失败时入口把 rkjpegd 标为失效（分页关不掉的那一支
+//   分页状态不明）；屏蔽的补写在复位体的第 3 步（RkgVidJpgdMaskOn）
+static NTSTATUS
+vidEngJpgdUnitReset (PGPU_DEVICE Dev, RKG_VID_JOB_ENG *E)
+{
+  NTSTATUS St = RkgVidJpgdReset(Dev, NULL, NULL, NULL);
+
+  if (NT_SUCCESS(St)) {
+    InterlockedIncrement(&E->VidRecoverHard);
+  }
+  return St;
+}
+
+// rkjpegd 的页错误行与事件的状态字段：它的 ISR 记下的那一组 STATUS（只有一组）
+static uint32_t
+vidEngJpgdPfStatus (PGPU_DEVICE Dev, uint32_t Group, const RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Group);
+  UNREFERENCED_PARAMETER(F);
+  return Dev->Vid->IrqJpgdStatus;
+}
+
+// rkjpegd 的窗口缺失（在运行标志为真而窗口先没了）：一笔寄存器都没有写、没有步号与读数。回非 0 的原因，调用者因此
+//   不再补写"page directory switch, no step was written"
+static uint32_t
+vidEngJpgdNoWindow (PGPU_DEVICE Dev, const RKG_VID_JOB *J, LONG Fails)
+{
+  if (Fails <= RKG_VID_SW_LOG_FIRST) {
+    GpuLog('E', "video: jpgd job %u failed (window): pid %p, dir %llx: the window (0xFDB90000) is not mapped (%p); no "
+           "register is written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, (PVOID)Dev->Vid->Jpegd, Fails);
+    (VOID)GpuLogPersistAsync();
+  }
+  return 1u;
+}
+
+// ---- rkjpegd（引擎 6）的日志行：状态读数是 0x004（启动、软复位与状态同一个寄存器），组只有一组。页错误的越界与上报
+//      两行与 vdec0 共用（行文不读窗口，组号与地址由现场给）
+static VOID
+vidLogJpgdStart (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换页目录之前那一组的 IOMMU 状态：上一个作业留下的页错误或停顿在这里就能看到。第二组不存在，各项是 0xFFFFFFFF */
+  vidEngJpgdMmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: jpgd job %u start: pid %p, %u entry(ies), dir %llx (dte 0x%08x), %u step(s); iommu status "
+         "0x%08x raw 0x%08x mask 0x%08x dte 0x%08x", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->Count, J->ShadPa,
+         RkgVidMmuEnt(J->ShadPa, RKG_VID_MMU_ENT_VALID), Steps, Mmu.Status[0], Mmu.Raw[0], Mmu.Mask[0], Mmu.Dte[0]);
+}
+
+static VOID
+vidLogJpgdSwFail (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)
+{
+  VID_MMU_SNAP Mmu;
+
+  vidEngJpgdMmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: jpgd job %u failed (page directory switch): pid %p, dir %llx dte 0x%08x: group %u step %u (%s) "
+         "reg 0x%x expected 0x%08x last 0x%08x after %u read(s); iommu status 0x%08x dte 0x%08x; the start bit is not "
+         "written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, Dte, Sw->Group, Sw->Seq.Step,
+         RkgVidMmuSwitchStepName(Sw->Seq.Step), Sw->Seq.Off, Sw->Seq.Expect, Sw->Seq.Last, Sw->Seq.Polls, Mmu.Status[0],
+         Mmu.Dte[0], Fails);
+}
+
+static VOID
+vidLogJpgdSwitched (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换之后的读回：组的 DTE_ADDR 应为写值去掉低 4 位，STATUS 的 bit0 为 1、bit2 为 0（分页打开、不在停顿中） */
+  vidEngJpgdMmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: jpgd job %u page directory switched: dte 0x%08x read back 0x%08x, iommu status 0x%08x; paging "
+         "was off on group mask 0x%x, pending fault acknowledged on group mask 0x%x", J->FenceId, Dte, Mmu.Dte[0],
+         Mmu.Status[0], Sw->PagingOff, Sw->FaultAck);
+}
+
+// 失败行写 0x004 的读数、置起的错误位与那一组 IOMMU 的读数。rkjpegd 没有可读的出错状态字（DecErrSnap 为 NULL）
+static VOID
+vidLogJpgdFail (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status, uint32_t FailBits,
+                const RKG_VID_DEC_ERR *Err)
+{
+  VID_MMU_SNAP Mmu;
+
+  UNREFERENCED_PARAMETER(Err);
+  vidEngJpgdMmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: jpgd job %u failed (%s): pid %p, 0x004 = 0x%08x, fail bits 0x%08x; iommu status 0x%08x raw "
+         "0x%08x mask 0x%08x fault addr 0x%08x; the jpegd unit is reset before the next job", S->FenceId,
+         RkgVidJobVerdictName(Verdict), (PVOID)(ULONG_PTR)S->Pid, Status, FailBits, Mmu.Status[0], Mmu.Raw[0],
+         Mmu.Mask[0], Mmu.Iova[0]);
+}
+
+static VOID
+vidLogJpgdPfHit (PGPU_DEVICE Dev, uint32_t EngIx, const VID_JOB_SEEN *S, uint32_t Status, uint32_t Fault)
+{
+  GpuLog('E', "video: jpgd job %u hit an IOMMU fault (0x004 = 0x%08x, INT_STATUS 0x%08x): the job stays at the head "
+         "of the queue and the jpegd unit is reset; node %u stalls until then", S->FenceId, Status, Fault,
+         (ULONG)vidJobNodeOf(Dev, EngIx));
+}
+
+static VOID
+vidLogJpgdPfNoJob (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('W', "video: jpgd iommu group %u addr 0x%08x with no job in flight: counted, not reported (there is no fence "
+         "to attribute it to); the jpegd unit is reset to reopen paging and unmask the group", Group, F->Iova);
+}
+
+static VOID
+vidLogJpgdPfInReset (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('D', "video: jpgd iommu group %u addr 0x%08x while the jpegd unit is being reset: counted, not reported",
+         Group, F->Iova);
+}
+
+// rkjpegd 的日志行：开始、切换失败与切换完成、失败、页错误各行用本单元自己的（vidLogJpgd*），越界与上报两行与 vdec0
+//   共用；生命周期四行用引擎号与节点序的那一套（"vdec: engine 6 (node <节点序>): ..."）。队列就绪一行在 rkjpegd 没有
+//   上电时不写（与编码核、VDPU121 同一做法）
+static const VID_ENG_LOG vidLogJpgd = {
+  .ShadWord = "dir ", .Start = vidLogJpgdStart, .SwFail = vidLogJpgdSwFail, .Switched = vidLogJpgdSwitched,
+  .Fail = vidLogJpgdFail, .PfHit = vidLogJpgdPfHit, .PfNoJob = vidLogJpgdPfNoJob, .PfRange = vidLogVdec0PfRange,
+  .PfScene = vidLogVdec0PfScene, .PfInReset = vidLogJpgdPfInReset, .PfEnd = NULL, .PfReport = vidLogVdec0PfReport,
+  .QueueReady = vidLogVencQueueReady, .RstFlag = vidLogEngRstFlag, .RstWorkFail = vidLogEngRstWorkFail,
+  .RstWorkKept = vidLogEngRstWorkKept,
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescJpgd = {
+  // rkjpegd：JPEG 解码单元，主引擎是其自身（节点接在 VDPU121 节点之后）。单元号 5；窗口 0xFDB90000 与一组 IOMMU
+  //   （同一窗口 +0x480）均由本描述提供。作业描述为 video_jpgd_calc.h 的 RkgVidJobJpgd（固定笔 0x004 ← 0、17 条
+  //   用户条目、启动笔 (用户值 & 0x0001009E) | 0x0D）；判为完成且状态读数 bit14 为 0 时由 JobSoftReset 在 DPC 中
+  //   补一次软复位。切换页目录用一组的 Bank（RkgVidMmuBankJpgd）；单元复位是 video_jpgd_hw.c 的 RkgVidJpgdReset，
+  //   屏蔽补写是 RkgVidJpgdMaskOn。自管屏蔽（PfMasked 为 TRUE）；页错误之后立即复位（PfWaitEnd 为 FALSE）。
+  //   挂载解码结果环；无 SRAM 行缓冲、无单独的出错状态字
+  .Unit = RKG_VID_SUB_UNIT_RKJPEGD, .PwrUnit = RKG_VID_UNIT_JPEGD, .Window = RkgVidJpgdWindow,
+  .Job = &RkgVidJobJpgd,
+  .SwitchDir = RkgVidJpgdSwitch, .UnitReset = vidEngJpgdUnitReset,
+  .MaskOn = RkgVidJpgdMaskOn, .MmuSnap = vidEngJpgdMmuSnap, .RstLine = "video: jpgd engine reset",
+  .RstWhyName = RkgVidRstWhyName, .RstPurgeWhy = vidRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqJpgdIsrCount),
+  .MmuCountOff = FIELD_OFFSET(GPU_VIDEO, IrqJpgdMmuCount), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: jpgd", .FaultDecode = vidEngJpgdFault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_DEC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = FALSE,
+  .NoWindow = vidEngJpgdNoWindow, .DecErrSnap = NULL, .JobSoftReset = RkgVidJpgdJobSoftReset,
+  .ResultPut = vidEngDecResultPut,
+  .PfStatus = vidEngJpgdPfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogJpgd, .Sys = &RkgVidEngSysJpgd, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // JPEG 解码核不使用 SRAM 行缓冲
+};

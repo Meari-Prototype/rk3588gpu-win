@@ -5,7 +5,7 @@
 ## 命令行
 
 ```
-d3d12probe.exe [-caps | -device [-loop <次数>] | -devloop <次数> | -mem | -pso | -queue | -bind | -cmd | -compute | -hang [<毫秒>] [-dry [-remove]] | -tex] [-warp] [-core] [-h]
+d3d12probe.exe [-caps | -device [-loop <次数>] | -devloop <次数> | -mem | -gva | -pso | -queue | -bind | -cmd | -compute | -hang [<毫秒>] [-dry [-remove]] | -tex] [-warp] [-core] [-h]
 ```
 
 - 不带参数时等于 `-caps`。
@@ -13,6 +13,7 @@ d3d12probe.exe [-caps | -device [-loop <次数>] | -devloop <次数> | -mem | -p
 - `-devloop` 取 1～1000 的整数，没有缺省值。缺少数值、数值越界、或与 `-device` 同时给出时，向 stderr 写原因并退出码 2。
 - `-mem` 与 `-device`、`-devloop` 同时给出时，向 stderr 写原因并退出码 2。
 - `-hang` 的毫秒数取 1000～60000，缺省 10000；数值越界或不是整数时，向 stderr 写原因并退出码 2。`-hang` 与除 `-dry` 之外的组开关互斥。
+- `-gva` 与其余任一组同给时，向 stderr 写 `d3d12probe: -gva cannot be used with any other subcommand` 并退出码 2。可带 `-warp`（地址只记录、不判）与 `-only gva_high` 或 `-only gva_frag`。
 - `-dry` 只与 `-hang` 同用；单独给出、或与除 `-hang` 之外的组开关同用时，向 stderr 写原因并退出码 2。
 - `-remove` 只与 `-hang -dry` 同用；缺 `-hang` 或 `-dry` 时向 stderr 写 `d3d12probe: -remove requires -hang -dry` 并退出码 2。
 - `-core` 与 `-mem`、`-pso`、`-queue`、`-bind`、`-cmd`、`-compute` 同用：把每个适配器都按最高只到核心级处理，各组选核心级的写法，用于在电脑上运行这些写法。运行时不因这个开关拒绝任何调用。
@@ -49,6 +50,7 @@ d3d12probe.exe [-caps | -device [-loop <次数>] | -devloop <次数> | -mem | -p
 | `D12P-DEVLOOP` | `a<序号> fl=1_0_core n=<次数> ok=<建出次数> first_fail=<序号>:0x<8 位>\|- handles=<前>-><后> private_bytes=<前>-><后>` | 只做建拆循环时的结果与进程的句柄数、私有字节数（`-devloop`） |
 | `D12P-DEV` | `a<序号> caps fl_hr=0x<8 位> max_fl=0x<等级> opt_hr=0x<8 位> binding_tier=<层级> opt19_hr=0x<8 位> custom_heap=<0\|1> core=<0\|1> forced_core=<0\|1>`；`a<序号> device removed by <子测试名\|create> reason=0x<8 位>`；`a<序号> device recreated for <子测试名> refs=<引用数\|-> hr=0x<8 位> removed=0x<8 位> us=<微秒>` | `-mem`、`-pso`、`-queue`、`-bind`、`-cmd`、`-compute` 与 `-tex` 的设备：每台设备查到的能力一行；一个子测试开始前发现设备已被移除时的原因一行与换新设备一行。含义见 [README.md](README.md) 的"子测试的运行与换设备" |
 | `D12P-MEM` | `a<序号> test=<子测试名> <字段>=<值> …` | `-mem` 子测试的明细；子测试名与字段见"`-mem` 的输出行"一节 |
+| `D12P-GVA` | `a<序号> test=<gva_high\|gva_frag> <字段>=<值> …`；字段见"`-gva` 的输出行"一节 | `-gva` 的明细 |
 | `D12P-HANG` | `a<序号> step=<步骤名> <PASS\|FAIL\|INFO> <字段>=<值> …`；另有 `a<序号> SKIP reason=<warp_needs_dry\|not_this_driver\|no_watchdog>` 与 `WATCHDOG step=<步骤名> elapsed_ms=<毫秒>` | `-hang` 的每一步；字段见"`-hang` 的输出行"一节 |
 | `D12P-MODS` | `<模块名>=<全路径>; ...` | 进程里与 D3D 有关的模块 |
 | `TEST` | `<测试名> PASS\|FAIL\|SKIP [<原因>]` | 一项判定的结果；`SKIP` 只出现在 `-mem` 建不成设备时，原因写 `a<序号> hr=0x<8 位>` |
@@ -120,6 +122,22 @@ d3d12probe.exe [-caps | -device [-loop <次数>] | -devloop <次数> | -mem | -p
 - 一个子测试让设备被移除之后，后面的子测试在新设备上运行，之间有两行 `D12P-DEV`；换不出设备的子测试打 `TEST <测试名> FAIL no usable device after <上一个子测试>: recreate hr=0x<8 位> removed=0x<8 位>`。
 - 建不成设备时没有 `D12P-MEM` 明细行：二十个子测试各打一行 `TEST <测试名> SKIP a<序号> hr=0x<8 位>`，其中四个紧密对齐项是 `mem_tight_caps`、`mem_tight_info`、`mem_tight_placed` 与 `mem_tight_tex`；`hr` 是建设备的返回值，不计入 `RESULT`。
 - 地址是 `GetGPUVirtualAddress` 的原值，按十六进制打印。
+
+## `-gva` 的输出行
+
+`-gva` 输出 `D12P-PROC`、`D12P-ADAPTER`、`D12P-CREATE`、`D12P-DEV`、`D12P-GVA`、`TEST`、`D12P-MODS` 与 `RESULT`。每项一行 `TEST <gva_high|gva_frag> PASS|FAIL|SKIP`，`SKIP` 的原因是 `not_selected`、`wow32` 或 `low_memory`。`D12P-GVA` 的各行：
+
+| 行 | 含义 |
+|---|---|
+| `a<序号> test=<名> when=<start\|full\|freed> avail_phys_mib=<MiB> avail_commit_mib=<MiB>` | 开头、建满、拆完三个时刻的可用物理内存与可用提交 |
+| `a<序号> test=<名> stopped=low_memory avail_phys_mib=<MiB> avail_commit_mib=<MiB> next_mib=<MiB>` | 可用物理内存低于 2 GiB 或可用提交低于"下一块堆加 2 GiB"，停止建堆，本项 `SKIP` |
+| `a<序号> test=gva_high heap=<序号> size_mib=<MiB> va=0x<地址>` | 每块堆的大小与 GPU 地址 |
+| `a<序号> test=gva_high not_resident=0 first_hr=0x<8 位>` | 第一块带 `CREATE_NOT_RESIDENT` 的堆被拒，改按 256 MiB 不带这一位建 |
+| `a<序号> test=gva_high created=<块数> planned=<块数> not_resident=<0\|1> first_fail_index=<序号\|-1> first_fail_hr=0x<8 位> total_mib=<MiB> min_va=0x<地址> max_va=0x<地址> high=<块数> windows=<个数> judged=<0\|1>` | 建堆的汇总：`high` 是地址不小于 `0x200000000` 的块数，`windows` 是这些堆落在几个 4 GiB 窗里，`judged=0` 表示 `-warp`、地址不判 |
+| `a<序号> test=gva_high step=rw copy_ok=<0\|1> cs_ok=<0\|1> a_va=0x<地址> b_va=0x<地址> mismatch=<个数> mismatch_a=<个数> mismatch_b=<个数> device_removed=0x<8 位>` | 地址最高的一块上的拷贝与根 SRV/UAV 计算读回 |
+| `a<序号> test=gva_frag round=<1..3> small_created=<块数> small_total_mib=<MiB> small_fail_hr=0x<8 位> small_freed=<块数> big_hr=0x<8 位> big_va=0x<地址> big_high=<0\|1> not_resident=<0\|1>` | 每轮的小堆个数与总量、拆掉的个数，以及 126.19 MiB 上传堆的返回码与地址 |
+
+WARP 上实测（电脑，x64）：`D12P-GVA a1 test=gva_high created=11 planned=11 not_resident=1 first_fail_index=-1 first_fail_hr=0x00000000 total_mib=5632 min_va=0x100000000 max_va=0x1500000000 high=10 windows=11 judged=0`，末行 `RESULT pass=2 fail=0 exit=0 skip=0`。
 
 ## `-hang` 的输出行
 

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 纯定义头：不包含内核头，主机单测 test/hosttest_hrx.c 经 hrx_calc.h（或 hrx_diag.h）
+// 纯定义头：不包含内核头，主机单测的共用头 test/hrx/hosttest_hrx.h 经 hrx_calc.h（或 hrx_diag.h）
 // 间接包含。定宽整数的准备（内核态编译器内建 typedef、用户态 <stdint.h>）在本文件：
 // 本文件先于 hrx_calc.h 的其余内容被包含。
 // 偏移与位的规则来源：[HRX-CAP-CTRL] "HRX-CAP-CTRL-REG 寄存器与快照"，

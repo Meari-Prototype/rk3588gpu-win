@@ -20,8 +20,8 @@
   # 一张表（本模块的驱动源码都在 mesa 树），因此判据文件自己写明这四条。
   Paths   = @(
     'mesa/tests/d3d9probe/'
-    'src/gallium/frontends/d3d10umd/D3D9Resource.cpp'
-    'src/gallium/frontends/d3d10umd/D3D9SharedDesc.h'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp'
+    'src/gallium/frontends/d3d10umd/d3d9/D3D9SharedDesc.h'
     'src/panfrost/lib/kmod/pan_wddm_shared_desc.h'
   )
   Slices  = @(

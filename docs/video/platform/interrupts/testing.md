@@ -6,6 +6,7 @@
 |---|---|---|
 | `VID-PLAT-IRQ` | 两组 `INT_MASK` 的开关表逐行对照 [design.md](design.md) 的"屏蔽与标志的先后"一节：组 0 在窗口 `0x71c`、组 1 在 `0x75c`，上电链第 9 步写 `3`、下电链第 1 步写 `0`，每笔读回整字；"屏蔽与标志的先后"的状态表逐步核对（上电链：屏蔽写 0 → 置标志 → 开两位；下电链：屏蔽写 0 → 清标志），三种顺序错的组合被拒（先开屏蔽再置标志、先清标志再屏蔽、带着打开的屏蔽重新打开分页）；vdec0 的 `0x380` 状态位的解码（bit2～bit9 共八项，bit0 与 bit1 不算状态位）；故障的计数项（页错误读、页错误写、总线读错误各一项，两位同时置起时按两项计）；上电链第 9 步失败之后要关什么（两组分页与下电序列） | `pwsh -NoProfile -File test\run-core.ps1` |
 | `VID-PLAT-IRQ av1` | AV1 swreg1 的认领判据（bit8 或 bit12～bit18）与解码表（八项）；各解码项的名称与日志级别逐项对照期望（bit8 `raw irq` 与 bit12 `done` 为 `D`，bit13～bit18 为 `E`），`E` 级的项正好是完成判定的错误掩码 `0x7E000`；VSI `0x384` 的解码与认领；"AV1 在运行"标志、分页与 `0x384` 的先后状态表 | `pwsh -NoProfile -File test\run-core.ps1` |
+| `test_kmd_vidpwr`（kshim） | 视频单元的次序表：`TestVidUnitOrderTables` 核 `RkgVidIsrOrder`、`RkgVidDpcOrder`、`RkgVidDownOrder` 逐项等于改动前 `hw.c` 与 `video_hw.c` 的点名序列（下电表含 `RKG_VID_ORDER_RST_STOP` 的位置），各项的槽按名字比对函数指针，不在表里的单元槽为 `NULL`，`ReadCores` 只在 VEPU121 核 0 与 RGA3 核 0 上，`RkgVidUnitDescOf` 下标内非 `NULL` 且 `Ix` 相符、越界为 `NULL`；`TestVidIsrAllDispatch` 在 `HwOn` 为假时于 DIRQL 调 `RkgDxgkInterruptRoutine`：没有单元在运行时返回 `FALSE`、一笔 MMIO 都不读写、`IsrWhileOff` 加 1，IEP2（表的最后一项）上电并摆一次页错误时返回 `TRUE`、IEP2 的认领计数与排 DPC 各加 1，且全部 MMIO 轨迹落在 IEP2 窗口内 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_vidpwr` |
 
 单元测试按原样输入下列开发板读数（开发板实测，见[电源域与时钟的测试](../power-clock/testing.md)的验证记录与 [design.md](design.md) 的寄存器表）：
 

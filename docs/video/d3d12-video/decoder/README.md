@@ -9,6 +9,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_video_dec_exec.c
   - mesa:src/rockchip/vcore/vcore_decode.h
   - mesa:src/rockchip/vcore/vcore_c.h
+  - mesa:src/panfrost/d3d12/d3d12_video_dec.h
 ---
 # 视频解码
 

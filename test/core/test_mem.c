@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "hosttest_core.h"
+#include "rk_yuv420_vectors.h"   // NV12、P010 两平面布局的共享向量表（与 mesa vcore 的 VideoFormat_test.cpp 共用）
 
 // 固定种子的 LCG（结果可复现）
 static CSF_U64 gRng = 0x9E3779B97F4A7C15ull;
@@ -851,36 +852,17 @@ TestSurfdesc (void)
           "AFBC 分配大小按 4 KiB 取整（8 486 912 B）→ 合格，不要求与总长相等");
   }
 
-  // ---- NV12 与 P010 共享表面的两平面布局。下表与 mesa d3d10umd 的 VideoFormat_test.cpp 的"共享 NV12 与 P010 布局"一组
-  // 逐行相同：行距取 D3D 用户态驱动建资源时写进 RKG_SURF_PRIV.Pitch 的值（align(宽 × 每样本字节, 256)），两端各自算出的
-  // 色度起点与总长必须一致（用户态的层大小另按 4 KiB 取整，等于本表的 Alloc）。带 BIND_DECODER 的 P010 另含紧凑区
-  // （紧凑行距 align(ceil(宽 × 10 / 8), 256)，长 = 紧凑行距 × 对齐高 × 3 / 2）。开发板上还没有记下 NV12 与 P010 的
-  // RKG_SURF_PRIV 原值（那条日志只有原因串），BindFlags 另按 SDK 把 0 与全 1 各输入一遍 ----
+  // ---- NV12 与 P010 共享表面的两平面布局。向量表在共用头 driver/rk_yuv420_vectors.h（RkgYuv420Vectors），mesa 一侧的
+  // src/rockchip/vcore/VideoFormat_test.cpp（test_shared_nv12_layout_matches_kernel）包含同一份：行距取 D3D 用户态驱动
+  // 建资源时写进 RKG_SURF_PRIV.Pitch 的值，两端各自算出的对齐高度、色度起点、紧凑行距与总长必须等于表中的值，本端另按
+  // 表中的 Alloc 当分配大小核 RkgSurfValidate。表的字段说明见那份头 ----
   {
-    static const struct {
-      uint32_t Fmt, W, H, Bind, Pitch, AlignedH;
-      uint64_t Chroma, Compact, Total, Alloc;
-    } Nv[] = {
-      { 103u, 1920u, 1080u, 0x28u,  2048u, 1080u, 2211840ull, 0u, 3317760ull, 3317760ull },     // 浏览器共享的视频帧（着色器资源 + 渲染目标）
-      { 103u, 1920u, 1080u, 0x208u, 2048u, 1088u, 2228224ull, 0u, 3342336ull, 3342336ull },     // 带 BIND_DECODER 的解码表面
-      { 103u, 1280u, 720u,  0x28u,  1280u, 720u,  921600ull,  0u, 1382400ull, 1384448ull },
-      { 103u, 3840u, 2160u, 0x200u, 3840u, 2176u, 8355840ull, 0u, 12533760ull, 12533760ull },
-      { 103u, 64u,   64u,   0u,     256u,  64u,   16384ull,   0u, 24576ull,   24576ull },
-      { 103u, 352u,  288u,  0x200u, 512u,  320u,  163840ull,  0u, 245760ull,  245760ull },
-      { 103u, 640u,  360u,  0xFFFFFFFFu, 768u, 384u, 294912ull, 0u, 442368ull, 442368ull },    // BindFlags 全 1：含 BIND_DECODER
-      { 104u, 1920u, 1080u, 0x28u,  3840u, 1080u, 4147200ull, 0u,    6220800ull,  6221824ull },  // 10 位视频帧（无紧凑区）
-      { 104u, 1920u, 1080u, 0x208u, 3840u, 1088u, 4177920ull, 2560u, 10444800ull, 10444800ull }, // HEVC Main10 / AV1 10 位解码表面
-      { 104u, 1280u, 720u,  0x28u,  2560u, 720u,  1843200ull, 0u,    2764800ull,  2764800ull },
-      { 104u, 3840u, 2160u, 0x200u, 7680u, 2176u, 16711680ull, 4864u, 40943616ull, 40943616ull },
-      { 104u, 64u,   64u,   0u,     256u,  64u,   16384ull,   0u,    24576ull,    24576ull },
-      { 104u, 352u,  288u,  0x200u, 768u,  320u,  245760ull,  512u,  614400ull,   614400ull },
-      { 104u, 640u,  360u,  0xFFFFFFFFu, 1280u, 384u, 491520ull, 1024u, 1327104ull, 1327104ull }, // BindFlags 全 1：含 BIND_DECODER
-    };
-    RKG_SURF_YUV_LAYOUT L;
-    RKG_SURF_DESC       A;
-    int                 AllOk = 1;
+    const RKG_YUV420_VECTOR *Nv = RkgYuv420Vectors;
+    RKG_SURF_YUV_LAYOUT      L;
+    RKG_SURF_DESC            A;
+    int                      AllOk = 1;
 
-    for (i = 0; i < (int)(sizeof(Nv) / sizeof(Nv[0])); i++) {
+    for (i = 0; i < (int)RKG_YUV420_VECTOR_COUNT; i++) {
       uint32_t WantFmt = (Nv[i].Fmt == RKG_DXGI_P010) ? RKG_D3DFMT_P010 : RKG_D3DFMT_NV12;
 
       RkgSurfYuvLayout(Nv[i].Fmt, Nv[i].W, Nv[i].H, Nv[i].Pitch, Nv[i].Bind, &L);

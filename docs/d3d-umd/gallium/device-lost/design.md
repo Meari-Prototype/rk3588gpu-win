@@ -24,8 +24,8 @@
   2. VM 不可用而设备已移除：按未知复位上报（`kernel-device-removed`），不重建。
   3. VM 可用而设备已被系统置错（`pan_kmod_dev_query_removed` 为真，wddm 后端的移除与置错共用这一个粘滞位）：按有罪或无罪上报（原因串 `kernel-device-in-error`），写一行 `Group became unusable and the system put the kernel device in the error state: the context is not re-initialized (the device is lost)`，不重建。重建建不进去：开发板实测建组回 `0xC0000017`。
   4. 其余（组故障、设备完好）：重建上下文。组故障而设备没有被置错时重建的语义保留：那是 Linux panthor 与本驱动硬件调度路径共有的行为。
-- 设备是否丢失读 `pan_kmod_dev_query_removed`。wddm 后端在设备尚未被记成移除或置错时会为这次查询发一次 Escape（`pan_wddm_kmod.c` 的 `pan_wddm_kmod_dev_probe_removed`）；设备已被记成移除或置错时只读粘滞位，不发调用。查询发生在组故障之后的检查点（提交失败路径），不在提交的热路径上。
-- 置错误态的那一次（`pan_wddm_kmod.c` 的 `pan_wddm_kmod_note_nt` 第一次收到 0xC01E0200），驱动经 `D3DKMTGetDeviceState` 补读一次设备状态并把读数接在原有那行之后：按 `D3DKMT_DEVICESTATE_EXECUTION`（期望 `D3DKMT_DEVICEEXECUTION_ERROR_DMAPAGEFAULT` = 7 [SDK: shared/d3dkmthk.h:4353-4364]）与 `D3DKMT_DEVICESTATE_PAGE_FAULT`（`PageFaultFlags`、`FaultErrorCode`、`FaultedVirtualAddress` [SDK: shared/d3dkmthk.h:4406-4414]）各查一次 [SDK: shared/d3dkmthk.h:5949]。查询按 `hDevice` 发，错误态挂在 D3DKMT 设备上 [推断]。导出缺失或查询失败写一行原因，不影响处置。这是"之后还能不能救回这台设备"的数据。
+- 设备是否丢失读 `pan_kmod_dev_query_removed`。wddm 后端在设备尚未被记成移除或置错时会为这次查询发一次 Escape（`pan_wddm_kmod_util.c` 的 `pan_wddm_kmod_dev_probe_removed`）；设备已被记成移除或置错时只读粘滞位，不发调用。查询发生在组故障之后的检查点（提交失败路径），不在提交的热路径上。
+- 置错误态的那一次（`pan_wddm_kmod_util.c` 的 `pan_wddm_kmod_note_nt` 第一次收到 0xC01E0200），驱动经 `D3DKMTGetDeviceState` 补读一次设备状态并把读数接在原有那行之后：按 `D3DKMT_DEVICESTATE_EXECUTION`（期望 `D3DKMT_DEVICEEXECUTION_ERROR_DMAPAGEFAULT` = 7 [SDK: shared/d3dkmthk.h:4353-4364]）与 `D3DKMT_DEVICESTATE_PAGE_FAULT`（`PageFaultFlags`、`FaultErrorCode`、`FaultedVirtualAddress` [SDK: shared/d3dkmthk.h:4406-4414]）各查一次 [SDK: shared/d3dkmthk.h:5949]。查询按 `hDevice` 发，错误态挂在 D3DKMT 设备上 [推断]。导出缺失或查询失败写一行原因，不影响处置。这是"之后还能不能救回这台设备"的数据。
 
 设备丢失之后同一进程能不能恢复，还没有定，候选三支待开发板数据回来后选（读数来自探针 `-groupfault` 的 `newctx` 一步）：
 

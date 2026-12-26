@@ -2,21 +2,22 @@
 id: D3D-LOAD-D111
 title: D3D11.1 接口
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/OutputMerger.cpp
   - mesa:src/gallium/frontends/d3d10umd/Rasterizer.cpp
-  - mesa:src/gallium/frontends/d3d10umd/Compute.cpp
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Compute.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
   - mesa:src/gallium/frontends/d3d10umd/Draw.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.h
   - mesa:src/gallium/frontends/d3d10umd/State.h
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
 ---
 # D3D11.1 接口
 
@@ -73,7 +74,7 @@ paths:
 | 开关读取 | `X3Smoke.cpp` 的 `x3_d3d11_switch`、`d3d10umd_d3d11_enabled`、`d3d10umd_fl11_enabled` |
 | 单元测试 | `UmdPolicy_test.cpp`（测名 `d3d10umd_umd_policy`） |
 
-以上 `d3d10umd/` 指 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/`。
+以上文件都在 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` 下：`UmdPolicy.h`、`X3Smoke.cpp`、`UmdPolicy_test.cpp` 在其中的 `common/`，`Compute.cpp`、`Uav.cpp` 在 `d3d11/`，其余在目录本身。
 
 ## 依赖与被依赖
 

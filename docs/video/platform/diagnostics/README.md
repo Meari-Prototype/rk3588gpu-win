@@ -3,6 +3,7 @@ id: VID-PLAT-DIAG
 title: 诊断
 paths:
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/escape.c
   - driver/video_hw.c
   - driver/video_av1_hw.c
@@ -39,7 +40,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/rk3588gpu_wddm.h` | 码表的 `VIDEO_PROBE` 一行、入参与出参结构 |
+| `driver/rk3588gpu_wddm.h`、`driver/rk3588gpu_wddm_video.h` | 码表的 `VIDEO_PROBE` 一行、入参与出参结构 |
 | `driver/escape.c` | `VIDEO_PROBE` 的分发分支 `RkgEscVideoProbe`（全部单元交给 `RkgVidProbe`） |
 | `driver/video_hw.c` | 探测的唯一入口 `RkgVidProbe`：先拷入参、清出参，入参校验，按单元描述分发；公共段（加锁、开始行、上电前快照、vdec0 的上电与下电、结果行）、拒绝原因行 `RkgVidProbeRefuseLog`、失败点进出参 `RkgVidProbeFillFail` / `RkgVidProbeFillChk`；单元 0 的探测体 `vidVdec0ProbeBody` |
 | `driver/video_av1_hw.c` | 单元 2 的探测体 `vidAv1ProbeBody`（夹在 vdec0 的上电与下电之间：AV1 的上电、判定、复位、读数与下电）与收尾 `vidAv1ProbeAfter`（AV1 的下电后快照） |

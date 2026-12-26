@@ -3,6 +3,7 @@ id: VRT-KPV-DATA
 title: 虚拟机数据与安全虚拟机
 paths:
   - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/paging.c
   - driver/render.h
   - driver/vmpolicy.h
@@ -15,7 +16,7 @@ paths:
 
 ## 职责
 
-1. 实现 `DxgkDdiSetVirtualMachineData`：核对工作者进程，记下虚拟机 GUID 与两个标志，返回 `STATUS_SUCCESS`（`driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData`）。
+1. 实现 `DxgkDdiSetVirtualMachineData`：核对工作者进程，记下虚拟机 GUID 与两个标志，返回 `STATUS_SUCCESS`（`driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData`）。
 2. 给其它小模块一个入口：由来宾进程对象取"属于哪台虚拟机（GUID、安全位）"（`driver/paging.c` 的 `RkgProcessVmRecord`）。取不到时回"判不出"，调用方按没有虚拟机记录处理。
 3. 安全位只取 `SetVirtualMachineData` 收下的记录；没有记录时按非安全处理。来宾查询（`DXGKARG_QUERYADAPTERINFO.Flags.SecureVirtualMachine`）不带进程句柄，这一位落不到某个进程上，不作来源。
 
@@ -47,9 +48,9 @@ paths:
 
 | 位置 | 做什么 |
 |---|---|
-| `driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData` | 取工作者进程对象、判拒绝、写记录、记收下的日志与拒绝日志 |
+| `driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData` | 取工作者进程对象、判拒绝、写记录、记收下的日志与拒绝日志 |
 | `driver/ddi.c` 的 `RkgLogSetVirtualMachineData` | 系统的 DDI 包装：每次调用记一行带返回值的日志 |
-| `driver/ddi.c` 的 `RkgSvmdRejSeen`、`RkgSvmdRejCount` | 四个拒绝原因的"已记过"位图与计数 |
+| `driver/ddi_misc.c` 的 `RkgSvmdRejSeen`、`RkgSvmdRejCount` | 四个拒绝原因的"已记过"位图与计数 |
 | `driver/paging.c` 的 `RkgProcessVmRecord` | 由来宾进程对象取虚拟机记录的共用入口 |
 | `driver/render.h` 的 `RKG_PROCESS` | 记录的四个字段与发布规则 |
 | `driver/vmpolicy.h` 的 `RkgPvSvmdReject` | 拒绝分类：0 = 收下，1..4 = 四个拒绝原因 |
@@ -61,7 +62,7 @@ paths:
 
 ## 依赖
 
-- 依赖：[能力声明与观测日志](../caps/README.md) 在建进程时把 `hKmdVmWorkerProcess` 与进程标志记进进程对象；`driver/paging.c` 的 `RkgProcessFromHandle` 核 magic 取进程对象。
+- 依赖：[能力声明与观测日志](../caps/README.md) 在建进程时把 `hKmdVmWorkerProcess` 与进程标志记进进程对象；`driver/render.h` 的 `RkgProcessFromHandle`（内联） 核 magic 取进程对象。
 - 被依赖：[Escape 与诊断接口的限制](../escape-policy/README.md) 用 `RkgProcessVmRecord` 判调用方属于哪台虚拟机；[故障归属与虚拟机退出清理](../fault-cleanup/README.md) 用同一入口取 GUID 与安全位。
 
 ## 安全虚拟机

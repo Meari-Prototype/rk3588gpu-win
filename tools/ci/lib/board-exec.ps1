@@ -242,11 +242,14 @@ function Get-BoardLinuxHost {
 }
 
 # ---- ssh 后端 ----
+# 子进程（ssh、scp、bash、python）的输出一律按 UTF-8 解：板上一侧经 ssh 发出的命令先把输出编码设成 UTF-8
+# （ConvertTo-BoardSshCommand），不再随电脑上这个进程有没有控制台、控制台是什么代码页而变。
 function Invoke-BoardProcess {
   param([string]$Exe, [string[]]$ArgList, [int]$TimeoutSec)
   $psi = [Diagnostics.ProcessStartInfo]::new($Exe)
   foreach ($a in $ArgList) { $psi.ArgumentList.Add($a) }
   $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true; $psi.UseShellExecute = $false
+  $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
   $p = [Diagnostics.Process]::Start($psi)
   $p.StandardInput.Close()
   $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
@@ -256,6 +259,36 @@ function Invoke-BoardProcess {
   }
   $p.WaitForExit()
   [pscustomobject]@{ TimedOut = $false; Exit = $p.ExitCode; Text = "$($o.Result)`n$($e.Result)" }
+}
+
+# 经 ssh.exe 发给开发板的命令：开发板 ssh 的缺省 shell 是 PowerShell 7（tools\board\sdwin\README.md），先把它的
+# 输出编码设成 UTF-8，这一设也把这次会话控制台的代码页改成 65001，命令里起的 pwsh（board-agent.ps1 等）与系统工具
+# 继承它，输出都是 UTF-8，与电脑一侧按 UTF-8 解码（Invoke-BoardProcess）一致。不设时它们按板上的 OEM 代码页写：
+# 英文系统 437 把 '—' 写成 '-'，中文系统 936 写成 A1 AA，电脑上按 UTF-8 解成两个替换字符（开发板 SD 卡系统实测，
+# 没有 PSRP 子系统时每个板上动作都走这一路）。会话没有控制台时设置抛异常、被接住，命令照原样运行；退出码仍取命令
+# 本身（-c 按最后一条命令定退出码，前缀不改变它）。PSRP 一路传的是对象，不经这里。
+function ConvertTo-BoardSshCommand([string]$Command) {
+  'try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }; ' + $Command
+}
+
+# ssh.exe 一次调用的结果整理成后端 Run 的返回行（Clean 筛掉 ssh 自己的杂讯行）。到时：首行 SSH-TIMEOUT after <秒> s，
+# 其后是已有的输出。ssh 以 255 退出（连不上、认证失败、连接中途断开）而筛过之后没有一行非空时，只返回一行
+# SSH-FAIL exit=255 no output：原先返回的是 stdout 与 stderr 之间那两行空行，调用方分不出"板上答了空"与"根本没连上"，
+# 读数为空的判据于是判 FAIL（开发板 SD 卡系统实测：sshd 为用户生成令牌连续失败 8 分钟，ssh 不出一字、以 255 退出，
+# 设备状态读成空串判了 FAIL）。这一行以 SSH- 开头，不是任何板上动作的回答前缀；读原文落盘的调用方见
+# Get-BoardSshLost。255 而有输出时原样返回（那是 ssh 或板上写的原因）。
+function Format-BoardSshResult {
+  param($Result, [int]$TimeoutSec, [scriptblock]$Clean)
+  if ($Result.TimedOut) { return @("SSH-TIMEOUT after $TimeoutSec s") + @(& $Clean $Result.Text) }
+  $lines = @(& $Clean $Result.Text)
+  if ($Result.Exit -eq 255 -and -not @($lines | Where-Object { "$_".Trim() }).Count) { return @('SSH-FAIL exit=255 no output') }
+  $lines
+}
+# 后端回答里表示"这一调用没有到达开发板或没有回来"的第一行（SSH-TIMEOUT 或 SSH-FAIL），没有时返回空串。
+function Get-BoardSshLost {
+  param([AllowEmptyCollection()][object[]]$Lines = @())
+  $hit = @($Lines | Where-Object { "$_" -match '^SSH-(TIMEOUT|FAIL) ' }) | Select-Object -First 1
+  if ($hit) { "$hit".Trim() } else { '' }
 }
 
 # reboot-wait.sh 用 Git for Windows 的 bash 运行：PATH 里的 bash.exe 可能是 WSL 的入口，它不认 F:/… 写法的路径。
@@ -429,9 +462,8 @@ function New-BoardSshBackend {
         $pr = & $invokePsrp { param($c) Invoke-Expression $c 2>&1 | ForEach-Object { foreach ($x in @($_)) { "$x" } } } @($Command) $TimeoutSec
         if ($null -ne $pr) { return $pr.Lines }
       }
-      $r = & $retry 'ssh' ($opts + @($BoardHost, $Command)) $TimeoutSec
-      if ($r.TimedOut) { return @("SSH-TIMEOUT after $TimeoutSec s") + (& $clean $r.Text) }
-      & $clean $r.Text
+      $r = & $retry 'ssh' ($opts + @($BoardHost, (ConvertTo-BoardSshCommand $Command))) $TimeoutSec
+      Format-BoardSshResult -Result $r -TimeoutSec $TimeoutSec -Clean $clean
     }.GetNewClosure()
     RunAgent         = {
       param([string]$AgentPath, [string]$Action, [string[]]$Rest, [int]$TimeoutSec = 60, [string]$EnvText = '')
@@ -591,7 +623,7 @@ function Stop-BoardStepTree {
   if ($StepPid) { $rest = @('-StepPid', $StepPid) }
   $raw = @(Invoke-BoardAgent $Backend 'step-kill' $rest $TimeoutSec)
   if ($File) { Save-BoardLines $File $raw }
-  if ($raw -match '^SSH-TIMEOUT') { return [pscustomobject]@{ Ok = $false; Text = "the cleanup could not be sent to the board ($($raw | Select-Object -First 1))" } }
+  if ($lost = Get-BoardSshLost $raw) { return [pscustomobject]@{ Ok = $false; Text = "the cleanup could not be sent to the board ($lost)" } }
   $wedged = Test-BoardWedgedLeft -Lines $raw -Where "the step with process $(if ($StepPid) { $StepPid } else { '(step.pid)' })"
   if ($wedged) { return [pscustomobject]@{ Ok = $false; Text = "the board is wedged: $wedged" } }
   $line = "$(@($raw | Where-Object { "$_" -match '^STEPKILL ' }) | Select-Object -First 1)"
@@ -1292,6 +1324,10 @@ function Test-BoardBatchModifiesTopo([object[]]$Specs) {
 
 # 批末还原开批保存的显示拓扑：仅在同批运行过会修改拓扑的切片且开批已保存 topo-probe.json 时调用。
 # 批内发生过整板重启时先重传本地备份，再执行 display-topo.ps1 -Mode restore。返回一条 INFO run.topo 行。
+# 判据按 display-topo.ps1 的末行 RESULT mode=restore validate=<rc[,rc]> apply=<rc|none> verify=<ok|mismatch|skipped>
+# （返回码是数字，none 是没调到）：apply=0 且 verify=ok 才算还原了；apply=0 而核对不一致时写明已应用、核对不符；
+# 其余写没有还原，原因取 RESULT 行，前面带最后一行 ERROR:（例如 VALIDATE 的返回码）。原先按 apply=ok 判，
+# display-topo.ps1 从不这样写，成功的还原也报成没有还原。
 function Restore-BoardTopo {
   param([hashtable]$Backend, [hashtable]$Facts, [string]$Evidence)
   if ($script:BoardLost) {
@@ -1310,17 +1346,57 @@ function Restore-BoardTopo {
   $topoCmd = "pwsh -NoProfile -File $pkgDir\display-topo.ps1"
   $raw = @(& $Backend.Run "$topoCmd -Mode restore -File $script:BoardWork\topo-probe.json" 120)
   Save-BoardLines (Join-Path $probeDir 'topo-restore.txt') $raw
-  $res = @($raw | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^RESULT mode=restore ' }) | Select-Object -Last 1
-  if ($res -and $res -match 'apply=ok' -and $res -notmatch 'verify=fail') {
+  $trim = @($raw | ForEach-Object { "$_".Trim() })
+  $res = @($trim | Where-Object { $_ -match '^RESULT mode=restore ' }) | Select-Object -Last 1
+  $applied = "$res" -match '\bapply=0(\s|$)'
+  if ($applied -and "$res" -match '\bverify=ok(\s|$)') {
     return (New-BoardLine 'INFO' 'run.topo' "display topology restored from topo-probe.json ($res)")
   }
-  $why = if ($res) { $res } else { @($raw | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -Last 1 }
-  New-BoardLine 'INFO' 'run.topo' "display topology restore did not report apply=ok: $(Format-BoardClip "$why" 200)"
+  if ($applied) {
+    return (New-BoardLine 'INFO' 'run.topo' "display topology applied from topo-probe.json but the check after it did not match ($res; probe\topo-restore.txt has the VERIFY lines)")
+  }
+  $err = @($trim | Where-Object { $_ -match '^ERROR: ' }) | Select-Object -Last 1
+  $why = if ($res) { $(if ($err) { "$err; $res" } else { $res }) } else { @($trim | Where-Object { $_ }) | Select-Object -Last 1 }
+  New-BoardLine 'INFO' 'run.topo' "display topology not restored from topo-probe.json: $(Format-BoardClip "$why" 300)"
 }
 
-# 只读（不给 -SaveTopo 时不写板端拓扑备份）。把 board-agent.ps1 传到板上，一次 probe 代理调用取齐基本事实与
+# 开批时的主显示器是不是标准那一台（开发板的标准拓扑：扩展，主显示器是 Linkr，位置 (0,0)）。
+# 入参是 ConvertFrom-BoardTopo 的事实。Linkr 按显示器名认（以 Linkr 开头），不在活动路径里、拓扑读不出时不核（Unknown）。
+# 返回 State 与 Text：
+#   standard  扩展且 Linkr 在 (0,0)：不写。
+#   fixable   扩展、两条路径（目标 0 与 1）、Linkr 在目标 1 而主显示器是另一台：display-topo.ps1 -Mode extend -Targets 0,1
+#             正好把目标 1 放在 (0,0) 当主屏、目标 0 放在右侧，与切片恢复扩展的写法相同（DSP-HDMI-P0SW:mode-720p-topo）。
+#   other     扩展而主显示器不是 Linkr、又放不回去（Linkr 在目标 0、三条路径等）：只记一行。display-topo.ps1 -Mode extend
+#             固定让目标 1 当主屏，Linkr 在目标 0 时用它只会让另一台当主屏。
+# 不是扩展时不核：只接 Linkr 一台（Pixio 关着）是正常的环境；复制模式没有主显示器。
+# 开发板实测（SD 卡系统 12-24）：装驱动重启之后 Windows 为这组显示器新建了一份配置，Pixio（3840x2160，推荐缩放 150%）在
+# (0,0) 当主显示器、Linkr 在 (3840,0)；直到一片切片重新套用扩展才回到标准。这期间不设 DPI 感知、按屏幕坐标取点的探针
+# 取错了点（D3D-PRES-BLT:rgb10-conv）。
+function Get-BoardPrimaryCheck([hashtable]$Topo) {
+  $none = [pscustomobject]@{ State = 'unknown'; Text = '' }
+  if ("$($Topo['display.readable'])" -cne 'yes') { return $none }
+  $targets = @("$($Topo['display.targets'])" -split ',' | Where-Object { $_ })
+  $linkr = @($targets | Where-Object { "$($Topo["display.t$_.receiver"])" -match '^Linkr\b' }) | Select-Object -First 1
+  if ($null -eq $linkr) { return $none }
+  if ("$($Topo['display.kind'])" -cne 'extend') { return $none }
+  $prim = "$($Topo['display.primary.target'])"
+  $primName = "$($Topo["display.t$prim.receiver"])"
+  if ($prim -ceq "$linkr") { return [pscustomobject]@{ State = 'standard'; Text = '' } }
+  $std = 'the standard board setup is extend with Linkr as the primary display at (0,0)'
+  $now ="the primary display is '$(if ($primName) { $primName } else { '?' })' (target $prim, $($Topo["display.t$prim.active"]) at (0,0)), Linkr is target $linkr"
+  if ("$linkr" -ceq '1' -and @($targets).Count -eq 2 -and ($targets -ccontains '0')) {
+    return [pscustomobject]@{ State = 'fixable'; Text = "$now; $std" }
+  }
+  [pscustomobject]@{ State = 'other'; Text = "$now; $std. The runner cannot put it back: display-topo.ps1 -Mode extend always makes target 1 the primary display; set Linkr as the main display in the Windows display settings" }
+}
+
+# 只读（不给 -SaveTopo 时不写板端拓扑备份；主显示器偏离标准而放得回时切一次拓扑，见下）。把 board-agent.ps1 传到板上，一次 probe 代理调用取齐基本事实与
 # 内核日志长度、Parameters 注册表值；仅在 -VerifyKlog 或 probe 未给出数字 klog.len 时补跑 klen/kread，仅在
 # -NeedDisplay 或 -SaveTopo 时跑 display-topo -Mode query，仅在 -SaveTopo 时跑 -Mode save 并取回 topo-probe.json。
+# 读了拓扑时核一次主显示器（Get-BoardPrimaryCheck）：偏离标准时写事实 display.primary.note（运行器记一行 INFO
+# run.display.primary）；能放回标准时（fixable，环境变量 GPUWIN_PRIMARY_FIX=0 时不放）在保存拓扑之前交一次
+# display-topo.ps1 -Mode extend -Targets 0,1 并重查一次：只切换这一次，不重试；批末按保存的（标准的）拓扑还原。
+# 原先那次查询存为 probe\topo-query-before.txt，切换的原文存为 probe\topo-primary.txt。
 # 探测的原文存在 <证据目录>\probe\ 下，事实表写成 <证据目录>\facts.json。Expect 里的 package.version 给了而与板上的
 # 包不同时抛出 BoardInvalid。板上的包取实装状态记的最近一次装包（装包时保留的组件仍是旧版本，GPU 设备的驱动版本不等于
 # 包版本也算这一包），实装状态用不上时才按 GPU 设备的驱动版本认，原文写明原因（Format-BoardPackageSource）。
@@ -1385,6 +1461,29 @@ function Invoke-BoardProbe {
     $topoCmd = "pwsh -NoProfile -File $($facts['package.dir'])\display-topo.ps1"
     $query = @(& $Backend.Run "$topoCmd -Mode query" 120)
     Save-BoardLines (Join-Path $probeDir 'topo-query.txt') $query
+    # 主显示器（Get-BoardPrimaryCheck）：先于保存拓扑核，放回标准之后保存的就是标准的拓扑。
+    $prim = Get-BoardPrimaryCheck (ConvertFrom-BoardTopo -Query $query)
+    if ($prim.State -ceq 'fixable' -and $env:GPUWIN_PRIMARY_FIX -ne '0') {
+      $facts['display.primary.fixed'] = 'no'
+      Save-BoardLines (Join-Path $probeDir 'topo-query-before.txt') $query
+      $ext = @(& $Backend.Run "$topoCmd -Mode extend -Targets 0,1" 180)
+      Save-BoardLines (Join-Path $probeDir 'topo-primary.txt') $ext
+      $extRes = @($ext | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^RESULT mode=extend ' }) | Select-Object -Last 1
+      $query = @(& $Backend.Run "$topoCmd -Mode query" 120)
+      Save-BoardLines (Join-Path $probeDir 'topo-query.txt') $query
+      $after = Get-BoardPrimaryCheck (ConvertFrom-BoardTopo -Query $query)
+      $how = if ($extRes) { $extRes } else { 'no RESULT line from display-topo.ps1 -Mode extend' }
+      if ($after.State -ceq 'standard') {
+        $facts['display.primary.fixed'] = 'yes'
+        $facts['display.primary.note'] = "at the start $($prim.Text). Put back with one switch, display-topo.ps1 -Mode extend -Targets 0,1 ($how); Linkr is the primary display now (probe\topo-query-before.txt, probe\topo-primary.txt)"
+      } else {
+        $facts['display.primary.note'] = "at the start $($prim.Text). One switch with display-topo.ps1 -Mode extend -Targets 0,1 did not put it back ($how)$(if ($after.Text) { "; now $($after.Text)" } else { '' }); not tried again (probe\topo-primary.txt)"
+      }
+    } elseif ($prim.State -ceq 'fixable') {
+      $facts['display.primary.note'] = "$($prim.Text). Not put back: GPUWIN_PRIMARY_FIX=0"
+    } elseif ($prim.State -ceq 'other') {
+      $facts['display.primary.note'] = $prim.Text
+    }
     $json = ''
     if ($SaveTopo) {
       $save = @(& $Backend.Run "$topoCmd -Mode save -File $script:BoardWork\topo-probe.json" 120)
@@ -1394,7 +1493,10 @@ function Invoke-BoardProbe {
       & $Backend.Get "$script:BoardWorkFwd/topo-probe.json" $jsonFile
       if (Test-Path -LiteralPath $jsonFile) {
         $json = [IO.File]::ReadAllText($jsonFile)
-        if ($json.Trim() -and -not ($save -match 'ERROR:|verify=fail|apply=fail')) { $facts['topo.saved'] = 'yes' }
+        # 存档成了：display-topo.ps1 -Mode save 的末行 RESULT mode=save … verify=ok（写出的文件读回逐字段一致）。原先找
+        # verify=fail、apply=fail，它从不这样写，读回不符（verify=mismatch）的存档也当成了可以还原。
+        $saveRes = @($save | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^RESULT mode=save ' }) | Select-Object -Last 1
+        if ($json.Trim() -and "$saveRes" -match '\bverify=ok(\s|$)' -and -not ($save -match 'ERROR:')) { $facts['topo.saved'] = 'yes' }
       }
     }
     $topo = ConvertFrom-BoardTopo -Query $query -SaveJson $json
@@ -1650,15 +1752,37 @@ function Test-BoardKlogFrom([string]$From, [string]$InstName, [string]$StepName,
 }
 
 # 本步内核日志里要留下的 D 级行（Save-BoardKlogForStep 取日志时，板上不取其余的 D 级行；不是 D 级的行一律留下）。
+# 一条判据在 Get-BoardKlogKeep 里要留下的正则：组合判据（Kind = 'all' / 'any'）递归取 Of 里各子判据的正则；
+# 不是逐行匹配的种类（value、probe-result、errors 等）返回 $null，调用方整份照取。
+function Get-BoardCheckKeepRegexes([hashtable]$Check) {
+  $kind = "$($Check['Kind'])"
+  $pats = [Collections.Generic.List[string]]::new()
+  if ($kind -ceq 'all' -or $kind -ceq 'any') {
+    if (-not $Check.ContainsKey('Of')) { return $null }
+    foreach ($sub in @($Check['Of'])) {
+      if ($sub -isnot [hashtable]) { return $null }
+      $inner = Get-BoardCheckKeepRegexes -Check $sub
+      if ($null -eq $inner) { return $null }
+      foreach ($p in $inner.Patterns) { $pats.Add("$p") }
+    }
+    return [pscustomobject]@{ Patterns = [string[]]$pats.ToArray() }
+  }
+  if (@('match', 'absent', 'info', 'klog-clean', 'latency', 'each', 'order') -cnotcontains $kind) { return $null }
+  foreach ($k in 'Pattern', 'After', 'Until', 'Start', 'End', 'Trigger', 'Response', 'Before') { if ($Check[$k]) { $pats.Add("$($Check[$k])") } }
+  if ($kind -ceq 'klog-clean') { $pats.Add('sched counts') }
+  [pscustomobject]@{ Patterns = [string[]]$pats.ToArray() }
+}
+
 # D 级是驱动的调试行，量最大（页表更新一类，一步可达几十 MB）。判定层读这份日志的只有判据（Checks）与取值（Extract）
 # 的各个正则（match、absent、info 按 Pattern 逐行计数，After、Until 只看边界行，latency、each 只看 Start、End、
-# Trigger、Response 命中的行及其时间戳），以及 klog-clean（E 级行、kernel-faults.ps1 认的 W、E 级事件行与
-# 'sched counts' 计数行）。留下匹配这些正则的 D 级行（klog-clean 另留 'sched counts' 行，不依赖驱动以哪一级写它），
-# 每条判定读到的行与整份取回时相同，判定不变。返回 Patterns（正则的数组；可为空，即没有判据读 D 级行）、Hex（交给
-# 板上的 -KeepHex）与 Why（一句说明）。下列情形不筛（Patterns、Hex 为 $null，Why 写原因），整份照取：
+# Trigger、Response 命中的行及其时间戳；组合判据 all/any 取 Of 里各子判据的正则），以及 klog-clean（E 级行、
+# kernel-faults.ps1 认的 W、E 级事件行与 'sched counts' 计数行）。留下匹配这些正则的 D 级行（klog-clean 另留
+# 'sched counts' 行，不依赖驱动以哪一级写它），每条判定读到的行与整份取回时相同，判定不变。返回 Patterns（正则的
+# 数组；可为空，即没有判据读 D 级行）、Hex（交给板上的 -KeepHex）与 Why（一句说明）。下列情形不筛（Patterns、Hex
+# 为 $null，Why 写原因），整份照取：
 #   - 环境变量 GPUWIN_KLOG_KEEP_ALL=1；
 #   - SkipWhen 读这份日志：它对全文（各行以换行相接，. 匹配换行）匹配，一个正则可以跨几行，不能逐行判；
-#   - 判据的判法不是逐行匹配的几种（match、absent、info、klog-clean、latency、each）；
+#   - 判据的判法不是逐行匹配的几种（match、absent、info、klog-clean、latency、each、order 与全由它们组成的 all/any）；
 #   - 正则里有占位符 {名字}（判定时才换成取到的值，这里按 .* 放宽）又有否定的环视：放宽之后否定环视反而收紧；
 #   - 正则写错：判定层同样报错，这里不筛，免得少取；
 #   - 正则写成十六进制超过 6000 个字符：经 ssh 的一条命令放不下（板上 cmd 一行最多 8191 个字符）。
@@ -1673,11 +1797,11 @@ function Get-BoardKlogKeep([hashtable]$Spec, [string]$InstName, [string]$StepNam
   $pats = [Collections.Generic.List[string]]::new()
   foreach ($c in @($Spec['Checks'])) {
     if ($c -isnot [hashtable] -or -not (Test-BoardKlogFrom "$($c['From'])" $InstName $StepName $BaseName)) { continue }
-    if (@('match', 'absent', 'info', 'klog-clean', 'latency', 'each', 'order') -cnotcontains "$($c['Kind'])") {
+    $keepRx = Get-BoardCheckKeepRegexes -Check $c
+    if ($null -eq $keepRx) {
       return & $none "check '$($c['Id'])' reads $($c['From']) with Kind '$($c['Kind'])', which is not matched line by line"
     }
-    foreach ($k in 'Pattern', 'After', 'Until', 'Start', 'End', 'Trigger', 'Response', 'Before') { if ($c[$k]) { $pats.Add("$($c[$k])") } }
-    if ("$($c['Kind'])" -ceq 'klog-clean') { $pats.Add('sched counts') }
+    foreach ($p in $keepRx.Patterns) { $pats.Add("$p") }
   }
   foreach ($e in @($Spec['Extract'])) {
     if ($e -isnot [hashtable] -or -not (Test-BoardKlogFrom "$($e['From'])" $InstName $StepName $BaseName)) { continue }
@@ -1971,12 +2095,23 @@ function Wait-BoardKlog {
 
 # 步骤脚本：设环境变量，进驱动包目录，运行程序，最后一行写退出码。单引号里的单引号写两遍。
 # 判定按最后这一行 exit=<进程退出码> 核对 RESULT 之后程序是否以非 0 退出（board-checks.ps1 文件头 probe-result 一条）。
+# 第二行把控制台输出编码设成 UTF-8（无 BOM），程序跑完（含没能启动）再改回原来的：包装层按 [Console]::OutputEncoding
+# 解子进程的输出、再按它写回，原先就是控制台代码页。英文系统的 OEM 437 是单字节代码页，一来一回逐字节不变；中文系统
+# 的 936 是双字节代码页，子进程写的 UTF-8 经这一来一回有损（开发板 SD 卡系统实测：vid-regress.ps1 登记行的
+# "— " 成了 '?'，后面的空格也没了，判据对不上）。设置时改的是这一步所在控制台的代码页，子进程启动时继承：按控制台
+# 代码页输出的程序（pwsh、.NET 程序、cmd 与多数系统命令行工具）随之写 UTF-8，自己设 UTF-8 的脚本与原样写字节的探针
+# 本来就是 UTF-8，包装层都按 UTF-8 正确读回。读这份输出的几处本来就按 UTF-8 读：run-step 把字节落盘后按 UTF-8 读回，
+# run-steps 在代理进程里拿字符串，会话 1 的 lc-agent.ps1 对包装脚本按 UTF-8 解码。固定按 OEM 或 ANSI 代码页写的程序
+# 写出的非 ASCII 字节原先也在 run-step 按 UTF-8 读回时坏掉，现在坏在包装层，结果相同。改回原来的代码页是因为控制台可能
+# 与别的进程共用（lc-agent.ps1、run-steps 在代理进程的运行空间里执行这一步、电脑上单测直接运行它）；控制台不在时
+# 设置会抛异常，这时什么也不改，与原先一样。
 function New-BoardStepScript {
   param([hashtable]$Step, [hashtable]$Vars)
   $q = { param($s) "'" + ("$s" -replace "'", "''") + "'" }
   $sub = { param($s) $t = "$s"; foreach ($k in $Vars.Keys) { $t = $t.Replace("{$k}", "$($Vars[$k])") }; $t }
   $lines = [Collections.Generic.List[string]]::new()
   $lines.Add("`$ErrorActionPreference = 'Continue'")
+  $lines.Add($script:BoardStepUtf8On)
   if ($Step['Env']) { foreach ($k in @($Step.Env.Keys | Sort-Object)) { $lines.Add("`$env:$k = $(& $q $Step.Env[$k])") } }
   $lines.Add("Set-Location -LiteralPath $(& $q $Vars['pkg'])")
   $argv = @(@($Step['Args']) | Where-Object { $null -ne $_ } | ForEach-Object { & $q (& $sub $_) }) -join ' '
@@ -1986,11 +2121,17 @@ function New-BoardStepScript {
   $lines.Add('} catch [System.Management.Automation.CommandNotFoundException] {')
   $lines.Add('  "CommandNotFoundException: ''$($_.Exception.CommandName)''"')
   $lines.Add('  $_.Exception.Message')
+  $lines.Add("  $script:BoardStepUtf8Off")
   $lines.Add('  return "exit="')
   $lines.Add('}')
+  $lines.Add($script:BoardStepUtf8Off)
   $lines.Add('"exit=$LASTEXITCODE"')
   $lines.ToArray()
 }
+# 步骤脚本里设与还原 UTF-8 输出编码的两行（New-BoardStepScript 的说明）。只在设成了时还原，exit= 一行是 ASCII，
+# 还原之后再写与哪种代码页都是同样的字节。
+$script:BoardStepUtf8On = '$__rkOutEnc = $null; try { $__rkOutEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { $__rkOutEnc = $null }'
+$script:BoardStepUtf8Off = 'if ($null -ne $__rkOutEnc) { try { [Console]::OutputEncoding = $__rkOutEnc } catch { } }'
 
 # 一个步骤实例的架构：PerArch 步骤是它自己那一份的架构；其余步骤只在 arm64 上跑一次、实例不带架构，按 arm64
 # 算（与 Get-BoardPrograms 的 arches 同一口径）。Upload 与参数里的 {arch} 都按它展开：不带架构的步骤写
@@ -2433,6 +2574,11 @@ function Invoke-BoardRunStep {
       $stop = Stop-BoardStepTree -Backend $Backend -StepPid (Get-BoardStepPid $lines) -File "$Dir\$($Inst.Name)-stepkill.txt"
       $script:BoardStopGroup = -not $stop.Ok
       & $Say (New-BoardLine 'INVALID' "$pre.$($Inst.Name).run" "$(if ($stop.Ok) { "the step did not return within $($limit + 60) s over ssh (the board-side limit is $limit s): the step is incomplete and its process tree on the board was ended ($($stop.Text))" } else { "the step did not return within $($limit + 60) s over ssh and its process tree could not be ended ($($stop.Text)): the processes on the board may still be running; the later steps of this group did not run" })")
+    } elseif ($lines -match '^SSH-FAIL ') {
+      # ssh 以 255 退出、一字未出：板上代理没有回答（连不上、认证失败或连接被丢弃）。不留证据文件，读它的判据判 INVALID，
+      # 与代理没有运行这一步同一处理；空输出不当作这一步的读数。
+      Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+      & $Say (New-BoardLine 'INVALID' "$pre.$($Inst.Name).run" "the board agent gave no answer over ssh ($(Get-BoardSshLost $lines)): the step may not have run and its output, if any, is lost")
     }
   }
   if ($wantUmd) {
@@ -2562,11 +2708,13 @@ function Invoke-BoardBgReap {
   $outFile = Join-Path $Bg.Dir "$($Bg.Inst.Name).txt"
   $raw = @()
   $sshTimedOut = $false
+  $sshLost = ''
   if ($ForceStop) {
     $raw = @(Invoke-BoardAgent $Backend 'bg-stop' @('-Name', $Bg.Name) 60)
   } else {
     $raw = @(Invoke-BoardAgent $Backend 'bg-wait' @('-Name', $Bg.Name, '-TimeoutSec', "$TimeoutSec") ($TimeoutSec + 60))
-    if (@($raw | Where-Object { "$_" -match '^SSH-TIMEOUT' }).Count) {
+    # ssh 到时或一字未出（SSH-FAIL）都是没等到回答：照样发 bg-stop 收输出、结束进程树。判定行写明是哪一种。
+    if ($sshLost = Get-BoardSshLost $raw) {
       $sshTimedOut = $true
       $raw = @(Invoke-BoardAgent $Backend 'bg-stop' @('-Name', $Bg.Name) 60)
     }
@@ -2581,7 +2729,14 @@ function Invoke-BoardBgReap {
     }
   }
   $body = @(if ($statusIdx -gt 0) { $raw[0..($statusIdx - 1)] } elseif ($statusIdx -eq 0) { @() } else { $raw })
-  Save-BoardLines $outFile ([string[]]$body)
+  # 没有状态行、回答是 ssh 没连上的那一行时，这一步的输出没有取回：不留证据文件（读它的判据判 INVALID），
+  # 不把 SSH-FAIL / SSH-TIMEOUT 当作程序的输出。
+  if (-not $statusLine -and (Get-BoardSshLost $raw)) {
+    $body = @()
+    Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+  } else {
+    Save-BoardLines $outFile ([string[]]$body)
+  }
   if ($Bg.WantUmd) {
     try {
       $umdDir = Join-Path $Bg.Dir "$($Bg.Inst.Name)-umd12-logs"
@@ -2679,7 +2834,7 @@ function Invoke-BoardBgReap {
   if ($stateKind -ceq 'done') {
     & $Say (New-BoardLine 'INFO' $jid "background step '$($Bg.Inst.Name)' finished (exit=$exitVal, $($body.Count) line(s))")
   } elseif ($stateKind -ceq 'timeout') {
-    $via = if ($sshTimedOut) { "over ssh and bg-stop ran" } else { "within $TimeoutSec s" }
+    $via = if ($sshTimedOut) { "over ssh ($sshLost) and bg-stop ran" } else { "within $TimeoutSec s" }
     if (-not $ended) {
       $script:BoardStopGroup = $true
       & $Say (New-BoardLine 'INVALID' $jid "background step '$($Bg.Inst.Name)' did not exit $via and its process tree could not be ended ($statusLine, retrieved $($body.Count) line(s)): the later steps of this group did not run")
@@ -2956,7 +3111,7 @@ function Invoke-BoardRunSteps {
   $got = ConvertFrom-BoardStepBatch $raw $names.ToArray()
   if (-not $got.Contains($names[0]) -and -not $script:BoardLost) {
     # 一步都没有到：板上的那一步没有执行（脚本不在、ssh 到时、board-agent.ps1 报错）。原文留作原因，后面各步的证据为空
-    $why = @($raw | Where-Object { $_ -match '^SSH-TIMEOUT|^ERROR ' }) | Select-Object -First 1
+    $why = @($raw | Where-Object { $_ -match '^SSH-(TIMEOUT|FAIL) |^ERROR ' }) | Select-Object -First 1
     & $Say (New-BoardLine 'INVALID' "$pre.$($names[0]).run" "the batch of $($names.Count) step(s) did not run: $(if ($why) { $why } else { (@($raw | Select-Object -First 1) -join '') })")
   }
   foreach ($n in $names) {
@@ -3145,7 +3300,7 @@ function Invoke-BoardConsoleBatch {
   $raw = @(& $Backend.Run $cmd ($totalLimit + 120))
   $r = "$(Get-BoardValue $raw 'LC-BATCH ')"
   if ($r -notlike 'ok*') {
-    $why = if ($r -like 'down*') { "$r".Substring(4).Trim() } elseif ($r -like 'timeout*') { "the batch did not end within $totalLimit s ($r)" } else { "no answer from lc-agent-run.ps1 -Action batch ($r)" }
+    $why = if ($r -like 'down*') { "$r".Substring(4).Trim() } elseif ($r -like 'timeout*') { "the batch did not end within $totalLimit s ($r)" } else { "no answer from lc-agent-run.ps1 -Action batch ($(if ($lost = Get-BoardSshLost $raw) { $lost } else { $r }))" }
     $script:BoardAgentState = @{ Ok = $false; Text = $why }
     return [pscustomobject]@{ Ok = $false; Fallback = $true; Mark = $null }
   }
@@ -3770,6 +3925,31 @@ function Stop-BoardHostAgent {
   }
 }
 
+# 设备动作（pnp-check、disable-enable）的证据与判定行（<步骤>.device）。board-agent.ps1 的这两个动作不论设备在不在，
+# 第一行都写 DEVICE <实例号>：回答里没有这一行就是板上代理没有回答（ssh 没连上或一字未出、代理没跑起来），判 INVALID，
+# 不按空的设备状态判 FAIL，也不留证据文件（读它的判据判 INVALID），原因写回答的第一行（开发板 SD 卡系统实测：sshd 生成令牌
+# 连续失败的 8 分钟里 device.txt 只有两行空行，原先判了 FAIL）。有这一行时照原样落盘、按读数判。
+function Save-BoardDeviceStep {
+  param([string]$Action, [AllowEmptyCollection()][object[]]$Raw = @(), [string]$File, [string]$Id, [string]$DevId, [string]$Want = 'OK')
+  $raw = @($Raw | ForEach-Object { "$_" })
+  if (-not @($raw | Where-Object { $_.StartsWith('DEVICE ') }).Count) {
+    Remove-Item -LiteralPath $File -Force -ErrorAction SilentlyContinue
+    $first = Get-BoardSshLost $raw
+    if (-not $first) { $first = Format-BoardClip "$(@($raw | Where-Object { $_.Trim() }) | Select-Object -First 1)" 160 }
+    return New-BoardLine 'INVALID' "$Id.device" "the board agent gave no answer to $Action ($DevId): $(if ($first) { "first line '$first'" } else { "$($raw.Count) empty line(s)" }); the device state was not read"
+  }
+  Save-BoardLines $File $raw
+  if ($Action -ceq 'disable-enable') {
+    $d = Get-BoardValue $raw 'DISABLE '; $e = Get-BoardValue $raw 'ENABLE '; $p = Get-BoardValue $raw 'PNPPROB '
+    $ok = ("$d" -match '^exit=0\b' -and "$e" -match '^exit=0\b' -and "$p" -match '^0 OK$')
+    return New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$Id.device" "disable '$d', enable '$e', then device problem and status '$p' ($DevId)"
+  }
+  $p = "$(Get-BoardValue $raw 'PNPPROB ')"; $ver = Get-BoardValue $raw 'PNPVER '
+  $parts = @($p -split ' ', 2) + @('', '')
+  $ok = ($parts[1] -ceq $Want -and ($Want -cne 'OK' -or $parts[0] -eq '0'))
+  New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$Id.device" "device problem and status '$p' (want status $Want$(if ($Want -ceq 'OK') { ' and problem 0' })), driver version '$ver' ($DevId)"
+}
+
 # 运行一个切片的全部步骤，证据写到 <证据目录>\<切片的 Dir>\。结果行（步骤没有跑完、动作的判定、AfterMatch）经 Say 写出；
 # 判据的结果行由调用方随后对证据目录判定得到。Mark 是第一步 AfterMatch 读内核日志的起点（$null 表示到时再取）。
 # Verifier 只对下一次开机生效，但开了之后的这次开机一直在 Verifier 下：切片结束时（含异常退出）复位并再重启一次。
@@ -4002,23 +4182,15 @@ function Invoke-BoardSliceSteps {
         'disable-enable' {
           $off = Get-BoardKlen $Backend
           $raw = Invoke-BoardAgent $Backend 'disable-enable' @('-InstanceIdHex', (ConvertTo-BoardHex $devId), '-TimeoutSec', "$limit") ($limit + 180)
-          Save-BoardLines "$base.txt" $raw
-          $d = Get-BoardValue $raw 'DISABLE '; $e = Get-BoardValue $raw 'ENABLE '; $p = Get-BoardValue $raw 'PNPPROB '
-          $ok = ("$d" -match '^exit=0\b' -and "$e" -match '^exit=0\b' -and "$p" -match '^0 OK$')
-          & $Say (New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$id.device" "disable '$d', enable '$e', then device problem and status '$p' ($devId)")
+          & $Say (Save-BoardDeviceStep -Action 'disable-enable' -Raw $raw -File "$base.txt" -Id $id -DevId $devId)
           if ($klog) { Save-BoardKlog $Backend $off "$base-klog.txt" }
           $Mark = $off
         }
         'pnp-check' {
           $off = if ($klog) { Get-BoardKlen $Backend } else { $null }
           $raw = Invoke-BoardAgent $Backend 'pnp-check' @('-InstanceIdHex', (ConvertTo-BoardHex $devId))
-          Save-BoardLines "$base.txt" $raw
-          $p = "$(Get-BoardValue $raw 'PNPPROB ')"; $ver = Get-BoardValue $raw 'PNPVER '
           $want = if ($st['Status']) { "$($st.Status)" } else { 'OK' }
-          $parts = @($p -split ' ', 2) + @('', '')
-          $code = $parts[0]; $status = $parts[1]
-          $ok =($status -ceq $want -and ($want -cne 'OK' -or $code -eq '0'))
-          & $Say (New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$id.device" "device problem and status '$p' (want status $want$(if ($want -ceq 'OK') { ' and problem 0' })), driver version '$ver' ($devId)")
+          & $Say (Save-BoardDeviceStep -Action 'pnp-check' -Raw $raw -File "$base.txt" -Id $id -DevId $devId -Want $want)
           if ($klog) { Save-BoardKlog $Backend $off "$base-klog.txt"; $Mark = $off }
         }
         'reboot' {
@@ -4166,21 +4338,14 @@ function Invoke-BoardSliceSteps {
           'disable-enable' {
             $foff = Get-BoardKlen $Backend
             $raw = Invoke-BoardAgent $Backend 'disable-enable' @('-InstanceIdHex', (ConvertTo-BoardHex $fdevId), '-TimeoutSec', "$flimit") ($flimit + 180)
-            Save-BoardLines "$fbase.txt" $raw
-            $d = Get-BoardValue $raw 'DISABLE '; $e = Get-BoardValue $raw 'ENABLE '; $p = Get-BoardValue $raw 'PNPPROB '
-            $ok = ("$d" -match '^exit=0\b' -and "$e" -match '^exit=0\b' -and "$p" -match '^0 OK$')
-            & $Say (New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$fid.device" "disable '$d', enable '$e', then device problem and status '$p' ($fdevId)")
+            & $Say (Save-BoardDeviceStep -Action 'disable-enable' -Raw $raw -File "$fbase.txt" -Id $fid -DevId $fdevId)
             if ($fklog) { Save-BoardKlog $Backend $foff "$fbase-klog.txt" }
           }
           'pnp-check' {
             $foff = if ($fklog) { Get-BoardKlen $Backend } else { $null }
             $raw = Invoke-BoardAgent $Backend 'pnp-check' @('-InstanceIdHex', (ConvertTo-BoardHex $fdevId))
-            Save-BoardLines "$fbase.txt" $raw
-            $p = "$(Get-BoardValue $raw 'PNPPROB ')"; $ver = Get-BoardValue $raw 'PNPVER '
             $want = if ($fst['Status']) { "$($fst.Status)" } else { 'OK' }
-            $parts = @($p -split ' ', 2) + @('', '')
-            $ok = ($parts[1] -ceq $want -and ($want -cne 'OK' -or $parts[0] -eq '0'))
-            & $Say (New-BoardLine $(if ($ok) { 'PASS' } else { 'FAIL' }) "$fid.device" "device problem and status '$p' (want status $want$(if ($want -ceq 'OK') { ' and problem 0' })), driver version '$ver' ($fdevId)")
+            & $Say (Save-BoardDeviceStep -Action 'pnp-check' -Raw $raw -File "$fbase.txt" -Id $fid -DevId $fdevId -Want $want)
             if ($fklog) { Save-BoardKlog $Backend $foff "$fbase-klog.txt" }
           }
           'reboot' {
@@ -4365,6 +4530,7 @@ function Invoke-BoardDumpSingleRun {
     $lines = @(Invoke-BoardAgent $Backend 'run-step' @('-Name', $Tag, '-TimeoutSec', "$limit") ($limit + 60) -Env @{ BOARD_STEP_NONCE = $nonce })
     Save-BoardLines $outFile @($lines | Where-Object { "$_" -notmatch '^STEP-START pid=\d+$' })
     if ($lines -match '^STEP-TIMEOUT |^SSH-TIMEOUT') { $note = 'timed out' }
+    elseif ($lines -match '^SSH-FAIL ') { $note = 'no answer over ssh' }
   }
   $sw.Stop()
   $bytes = if (Test-Path -LiteralPath $outFile -PathType Leaf) { ([IO.FileInfo]::new($outFile)).Length } else { 0L }
@@ -5154,11 +5320,19 @@ function Invoke-BoardClosing {
   $ev = Invoke-BoardAgent $Backend 'events' @('-SinceFt', "$($Facts['now.filetime'])") 90
   Save-BoardLines (Join-Path $Evidence 'probe\events.txt') $ev
   $n = Get-BoardValue $ev 'EVENTS '
-  $prob = Get-BoardValue (Invoke-BoardAgent $Backend 'devprob') 'PNPPROB '
+  $devRaw = @(Invoke-BoardAgent $Backend 'devprob')
+  $prob = Get-BoardValue $devRaw 'PNPPROB '
   @(
     if ("$n" -notmatch '^\d+$') { [pscustomobject]@{ Verdict = 'INVALID'; Id = 'run.events'; Text = "the event log could not be read: $(($ev | Select-Object -First 1))" } }
     elseif ([int]$n -eq 0) { [pscustomobject]@{ Verdict = 'PASS'; Id = 'run.events'; Text = 'no event 41, 1001 or 6008 since the start of the run' } }
     else { [pscustomobject]@{ Verdict = 'FAIL'; Id = 'run.events'; Text = "$n event(s) 41, 1001 or 6008 since the start of the run; first: $(Get-BoardValue $ev 'EVENT ')" } }
-    [pscustomobject]@{ Verdict = $(if ("$prob" -match '^0 ') { 'PASS' } else { 'FAIL' }); Id = 'run.device'; Text = "GPU device problem code and status: $prob" }
+    # 没有 PNPPROB 一行（ssh 没连上、代理没回答）时设备状态没有读到：判 INVALID，与 run.events 读不出同一处理，不判 FAIL。
+    if (-not "$prob".Trim()) {
+      $first = Get-BoardSshLost $devRaw
+      if (-not $first) { $first = Format-BoardClip "$(@($devRaw | Where-Object { "$_".Trim() }) | Select-Object -First 1)" 160 }
+      [pscustomobject]@{ Verdict = 'INVALID'; Id = 'run.device'; Text = "the GPU device state could not be read: $(if ($first) { "first line '$first'" } else { 'the board agent gave no answer' })" }
+    } else {
+      [pscustomobject]@{ Verdict = $(if ("$prob" -match '^0 ') { 'PASS' } else { 'FAIL' }); Id = 'run.device'; Text = "GPU device problem code and status: $prob" }
+    }
   )
 }

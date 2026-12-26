@@ -176,7 +176,7 @@ VpCapsFormatHevc (VP_D3D11 *V)
 }
 
 /* caps_format_vp9p2：VP9 profile 2 只收 P010。别家显卡没有报 profile 2 时记 SKIP。-expect-video off 时
-   一个解码 profile 都不报，三次都应回失败的 hr（判定在 vdecprobe.c 的 VpCapsVp9p2Ok）。 */
+   一个解码 profile 都不报，三次都应回失败的 hr（判定在 vdecprobe_judge.h 的 VpCapsVp9p2Ok）。 */
 static void
 VpCapsFormatVp9p2 (VP_D3D11 *V)
 {

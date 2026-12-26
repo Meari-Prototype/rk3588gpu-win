@@ -23,9 +23,9 @@
 10. 核对几何与格式：宽、高非 0，行距不小于宽 × 4，格式只留 `X8R8G8B8` 与 `A8R8G8B8`。
 11. 交回前的清理：把固件帧缓冲清成黑，再打开保留口的可见性。
 12. 填 `DisplayInfo`。
-13. 调 `RkgDxgkStopDevice` 停设备。走到 `RkgDispDestroy` 时先在 `RkgDispStop` 之后关掉 `vop_mmu` 的分页，见[交回时的 vop_mmu 分页](#交回时的-vop_mmu-分页)。
+13. 本体返回成功之后，L4 外壳（`device.c` 的 `RkgDispStopDeviceAndReleasePostDisplayOwnership`）调 `RkgDxgkStopDevice` 停设备；本体返回失败时外壳不停。走到 `RkgDispDestroy` 时先在 `RkgDispStop` 之后关掉 `vop_mmu` 的分页，见[交回时的 vop_mmu 分页](#交回时的-vop_mmu-分页)。
 
-当返回给系统的帧缓冲地址与 VOP2 正在扫描的地址不同时，系统随后写入该帧缓冲的画面不会出现在屏幕上。因此，先写回扫描地址，再填写返回信息。停设备放在返回之前：成功后系统不再调 `DxgkDdiStopDevice`。填信息放在停设备之前：停设备会释放 `RKG_DISP`。
+当返回给系统的帧缓冲地址与 VOP2 正在扫描的地址不同时，系统随后写入该帧缓冲的画面不会出现在屏幕上。因此，先写回扫描地址，再填写返回信息。停设备放在外壳返回系统之前：成功后系统不再调 `DxgkDdiStopDevice`。填信息放在停设备之前（本体填、外壳随后停）：停设备会释放 `RKG_DISP`。
 
 关第一个口放在第二个口读回确认之后：两个口的地址都指向固件帧缓冲之后，才只留第二个口出画面。关的是 PHY0 的三个复位，VP2 与 ESMART2 不动。扫描地址已经是固件帧缓冲，VP2 没有像素时钟就不再出帧。
 
@@ -180,7 +180,7 @@ Gamma 没有可复位的状态：`RkgDispStop`（停止设备把第二个口分�
 
 `RkgDispStart` 经 `RkgDispPort1Preflight` 做启动预检。当 `PortMask` 含第二个口时，纯函数 `RkgDispCalcPort1StartCleanup` 只在三个条件同时成立时选中收尾：`DSP_IF_EN` 的 hdmi1 使能位仍置上、掩码后的 HPD 为高、除 `hdmi1_free` 外没有缺项。当 `Hdmi1Port` 为 0 时保持只读（`driver/dispout_calc.c`、`driver/dispout_mode.c`）。
 
-通用撤回在新驱动首次启动时有覆盖缺口：显示上下文里的 `Disp->VpEntry[1].Stage` 为 0（上下文分配时清零），`RkgDispPort1Off` 调用的 `RkgDispVpRestore` 直接返回，不执行 `DSP_IF_EN` 的接口恢复，旧 hdmi1 使能位因此仍在（`driver/dispout_vop2.c`）。启动专用路径在收尾后补清这一位；其它预检调用方不变。
+通用撤回在新驱动首次启动时有覆盖缺口：显示上下文里的 `Disp->Desk.VpEntry[1].Stage` 为 0（上下文分配时清零），`RkgDispPort1Off` 调用的 `RkgDispVpRestore` 直接返回，不执行 `DSP_IF_EN` 的接口恢复，旧 hdmi1 使能位因此仍在（`driver/dispout_vop2.c`）。启动专用路径在收尾后补清这一位；其它预检调用方不变。
 
 1. 写一行启动收尾日志，包含 `dsp_if_en`、HPD 与其它缺项数。
 2. 拿 `Disp->Lock`，调 `RkgDispPort1Off(Disp, TRUE)`，复用拔线关输出的步骤（VP1 在出时序时先置 avmute，再关链路，再走撤回的硬件四步）。这段只写第二个口的字段，不写第一个口。

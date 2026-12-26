@@ -16,9 +16,9 @@
 
    可选三步另取四个纯函数（`Get-HmftListVerdict`、`Get-HmftencVerdict`、`Compare-ProbeOutput`、`Compare-JobsDelta`）核对：
    - `hmftprobe list -activate` 的开发板实测全文（测试 MFT 注册在适配器软件键下的一次）：期望名取测试 MFT 的 `gpu-win HMFT Test Encoder` 时通过；取两个上游友好名时失败并写缺哪个名字；把 `MFTEnumEx flags=0x44` 之后的 `activate` 行改成 `hr=0x80040154`、厂商号改成 `VEN_1414`、删去 `MFTEnum2 flags=0x44` 各行、截去 `RESULT:` 行、同名列两次、没有 `activate` 行时都失败；按两个上游 MFT 注册后应有的输出构造的一份通过。
-   - `hmftenc`（开发板实测）：`PASS` 且退出码 0 通过；`PASS` 而退出码 1、没有结论行、别的 `FAIL` 判失败；`d3d12 encoder codec hevc supported=0` 与 `0xC00D6D76` 判失败（编码能力的回退）。开发板实测的输入有：设 `RK_D3D12=1` 重新运行后的 `d3d12 encoder codec h264|hevc supported=0 hr=0x80004002` 加结论行（判失败，说明引两行原文）；没有设开关时的 `hmftenc: FAIL (D3D12CreateDevice failed … (hr=0x887A0004))`（判失败，说明写 `OpenAdapter12: REFUSE`）。
+   - `hmftenc`（开发板实测）：`PASS` 且退出码 0 通过；`PASS` 而退出码 1、没有结论行、别的 `FAIL` 判失败；`d3d12 encoder codec hevc supported=0` 与 `0xC00D6D76` 判失败（编码能力的回退）。开发板实测的输入有：设 `RK_D3D12=1` 重新运行后的 `d3d12 encoder codec h264|hevc supported=0 hr=0x80004002` 加结论行（判失败，说明引两行原文）；没有设开关时的 `hmftenc: FAIL (D3D12CreateDevice failed … (hr=0x887A0004))`（判失败，说明写 `OpenAdapter12: REFUSE`）。Sink Writer 两组：`-manager d3d11` 一项选中的不是本项目的编码器、末行是 `-expect-ours` 的 `FAIL` 时判失败；`-manager d3d12` 一项（`InfoWhy` 不为空）末行 `PASS` 而 `encoder="-"`（2026-12-24 开发板实测的两行，前面加上 `SINKWRITER transform=0 … module=mfh264enc.dll name="-"`）、末行是 `-expect-ours` 式的 `FAIL`、`supported=0`、没有结论行，都记 `INFO`，说明依次是原因、全部 `SINKWRITER` 行与照常判出的说明。
    - 对照：vdecprobe 九组的 110 行 `TEST` 加三行 CRC 与 MD5 原文（一行带 `luid=`）与它自己相同；一行 `TEST … PASS` 改成 `FAIL` 时失败并写出该名字；只差 `luid=` 时相同；`Av1Done 59->61` 换成开发板实测的 `156->158` 或 `100->102` 而 `delta` 不变时相同，`delta`、`md5 mismatch` 变了时失败；改了 CRC、少了一行 `TEST` 时失败；计数用开发板实测的增量与它自己相同，`done` 差 1 时失败。另一份开发板实测是两次回归同名输出的四对行：`pcm-1920x1080-key` 的 `fence 1 in 16 ms` 对 `in 0 ms`、`vp9-conf-size-66x66-0` 的两个地址、`av1-1-b8-23-film_grain-50-1` 的 `md5 (hidden)` 与两个地址、`after-arm64-vdec.txt` 的 `fence 1 in 0 ms` 对 `in 15 ms`，都判相同；把值改成 `crc 0x00000000`、把用例名改成 `pcm-1920x1088-key` 时判不同，说明里的 `first new-only` 写出本次那一行的原文。
-   - 计划：不请求时只比不带可选步的计划多三行 `skipped: not requested`；全部请求时 `d3d12` 两项（环境 `RK_D3D12=1` 与 `RK_D3D12_LEVEL=11_0`、五个 `-expect-*`）、六项 `hmftenc`（环境 `RK_D3D12=1`，`hmftprobe list` 一项没有环境）、`baseline` 一项，日志文件名不重复；没有 AV1 与编码节点时 `-expect-av1`、`-expect-h264e`、`-expect-hevce` 为 `off`、`hmftenc` 六项跳过；程序找不到时跳过并写工具名。
+   - 计划：不请求时只比不带可选步的计划多三行 `skipped: not requested`；全部请求时 `d3d12` 两项（环境 `RK_D3D12=1` 与 `RK_D3D12_LEVEL=11_0`、五个 `-expect-*`）、八项 `hmftenc`（环境 `RK_D3D12=1`，`hmftprobe list` 一项没有环境；只有 `-sinkwriter -manager d3d12` 两项带 `InfoOnly`、不带 `-expect-ours`，计划行末尾写 `[INFO only]`；`-manager d3d11` 两项带 `-expect-ours`）、`baseline` 一项，日志文件名不重复，登记名（`Get-PlanItemName`）整份计划不重复，Sink Writer 四项的日志名是 `mft-arm64-sinkwriter-<d3d11|d3d12>-<codec>.txt`、登记名带 `-manager <m>`；没有 AV1 与编码节点时 `-expect-av1`、`-expect-h264e`、`-expect-hevce` 为 `off`、`hmftenc` 八项跳过；程序找不到时跳过并写工具名。
 
 2. 计划：
 
@@ -34,7 +34,7 @@
    pwsh -NoProfile -File tools\board\vid-apps.ps1 list
    ```
 
-   内部工具单测另用 AST 从 `tools/board/vid-apps.ps1` 取出三十一个纯函数，核对整个脚本无解析错误。输入有开发板实测的原文：浏览器直接打开 H.264 短片前后的 `gpudiag state` 计数行（`done` 增加 300）、Edge 关闭 GPU 沙箱时浏览器进程的用户态驱动日志（段头、`video: caps summary`、`video: EndFrame decoder`）与同期 `dwm.exe` 的段头、`chrome_debug.log` 的控制台行、`hmftprobe list -activate` 的输出、应用清单里的三个程序路径、会话 0 经 `127.0.0.1:9222` 取回的 Edge 与 Chrome 的 `/json/version` 与 `/json/list`；另有设想的输入：结果行拼在控制台行里、两行取后一行、缺键、`frames=na`、页面写 `error=`、计数行 `not reported`、两核调度多出的解码行、故障类增量、`caps summary` 只在 `not-reported=` 里写 H.264；CDP 的 `Media` 事件（解码器名为 `D3D11VideoDecoder`、为带引号的 `FFmpegVideoDecoder`、没有这个属性）、控制台消息里的结果行、`SystemInfo.getInfo` 的应答（能力表、空表、错误应答、没有 `gpu`）。判定另核：软件解码器名判失败；取不到名字时结论不变，原因写出理由；WebRTC 项不看解码器名。单测还把录屏一项的参数串交给本机的 `node` 打印它收到的参数，核对页面地址带 `&` 与 `?` 时作为一个参数传到程序（计划任务直接启动程序，不经 `cmd.exe`）；核对没有一项带 `--use-fake-ui-for-media-stream`；`wmp-play-h264` 的门槛 270，开发板实测的 `+300` 记 `pass`、`+269` 记 `info`；等按键一行在开发板实测的控制台行行形与 CDP 消息里都认得出。运行器代替人按键的三条 CDP 命令逐字核 JSON（`Emulation.setFocusEmulationEnabled`、`Input.dispatchKeyEvent` 的 `keyDown` 与 `keyUp`，没有 `Runtime` 一类命令），应答按 `id` 读成 `ok`、`error <消息>` 或 `no reply`，事件、数字与别的 `id` 不算。Media Player 一项另核：跳过向导的三个值（两个视图的策略值与控制台用户的一个值，没有 SID 时只有前两个）；窗口清单的行形取本机实测（`winlist explorer` 写出的 `WIN` 行），`WMPlayerApp` 主窗口出现而没有对话框时判就绪，`#32770` 对话框或 `setup_wm` 的窗口判向导，没有 `WINLIST START`、没有主窗口、别的进程与别的类名都不就绪，标题改变时保留第一次出现的时刻；判定在计数达标而界面不就绪时记 `info`，原因末尾写窗口清单的读数。通过时退出码 0，末行 `all <n> checks passed`。盖板项与片源项另核：清单里只有 `edge-av1web-*` 带盖板与片源、页面带 `loop=0`；缺省（`Use-VidAppCover`）每一项都在盖板下，浏览器项的画面说明以盖板一句开头、仍以 `; no flashing` 结尾，参数多出两个后台开关与窗口位置，Media Player 一项的参数不变，前提多一条盖板脚本，调用两次不重复；带 `-NoCover` 的项参数没有这几个开关；盖板脚本的参数（主屏、`202020`、`-ReadyFile`）；片源清单取电脑实测的 `CLIP` 原文（720p 8 位一段 `shown=300 coded=310`），缺行、`coded=0`、缺 `shown=` 与同名的 `P0` 行都取不到帧数；判定在作业数等于 310、页面帧数等于 300 时通过，作业 300（隐藏帧没有解码）、311、帧数 299、AV1 段超时增量 1、解码器名为 `Dav1dVideoDecoder` 时失败。`list` 每项一行 `CASE …`（缺省写盖板下的画面说明，带 `-NoCover` 写清单原样），末行 `VIDAPPS LIST 23 case(s)`，不访问开发板、不建目录。
+   内部工具单测另用 AST 从 `tools/board/vid-apps.ps1` 取出三十六个纯函数，核对整个脚本无解析错误。输入有开发板实测的原文：浏览器直接打开 H.264 短片前后的 `gpudiag state` 计数行（`done` 增加 300）、Edge 关闭 GPU 沙箱时浏览器进程的用户态驱动日志（段头、`video: caps summary`、`video: EndFrame decoder`）与同期 `dwm.exe` 的段头、`chrome_debug.log` 的控制台行、`hmftprobe list -activate` 的输出、应用清单里的三个程序路径、会话 0 经 `127.0.0.1:9222` 取回的 Edge 与 Chrome 的 `/json/version` 与 `/json/list`；另有设想的输入：结果行拼在控制台行里、两行取后一行、缺键、`frames=na`、页面写 `error=`、计数行 `not reported`、两核调度多出的解码行、故障类增量、`caps summary` 只在 `not-reported=` 里写 H.264；CDP 的 `Media` 事件（解码器名为 `D3D11VideoDecoder`、为带引号的 `FFmpegVideoDecoder`、没有这个属性）、控制台消息里的结果行、`SystemInfo.getInfo` 的应答（能力表、空表、错误应答、没有 `gpu`）。判定另核：软件解码器名判失败；取不到名字时结论不变，原因写出理由；WebRTC 项不看解码器名。单测还把录屏一项的参数串交给本机的 `node` 打印它收到的参数，核对页面地址带 `&` 与 `?` 时作为一个参数传到程序（计划任务直接启动程序，不经 `cmd.exe`）；核对没有一项带 `--use-fake-ui-for-media-stream`；`wmp-play-h264` 的门槛 270，开发板实测的 `+300` 记 `pass`、`+269` 记 `info`；等按键一行在开发板实测的控制台行行形与 CDP 消息里都认得出。程序没有装在开发板上时记 `skip`，原因写程序名与安装位置（开发板实测：SD 卡上的专业版没有装 Chrome）；`run` 里写 `cdp-media.jsonl` 的赋值在没有 CDP 连接、连上但没有消息时得到空的 `string[]`，不是 `$null`（开发板实测：缺 Chrome 时 `WriteAllLines` 拿到 `$null` 抛异常）。运行器代替人按键的三条 CDP 命令逐字核 JSON（`Emulation.setFocusEmulationEnabled`、`Input.dispatchKeyEvent` 的 `keyDown` 与 `keyUp`，没有 `Runtime` 一类命令），应答按 `id` 读成 `ok`、`error <消息>` 或 `no reply`，事件、数字与别的 `id` 不算。Media Player 一项另核：跳过向导的三个值（两个视图的策略值与控制台用户的一个值，没有 SID 时只有前两个）；窗口清单的行形取本机实测（`winlist explorer` 写出的 `WIN` 行），`WMPlayerApp` 主窗口出现而没有对话框时判就绪，`#32770` 对话框或 `setup_wm` 的窗口判向导，没有 `WINLIST START`、没有主窗口、别的进程与别的类名都不就绪，标题改变时保留第一次出现的时刻；判定在计数达标而界面不就绪时记 `info`，原因末尾写窗口清单的读数。通过时退出码 0，末行 `all <n> checks passed`。盖板项与片源项另核：清单里只有 `edge-av1web-*` 带盖板与片源、页面带 `loop=0`；缺省（`Use-VidAppCover`）每一项都在盖板下，浏览器项的画面说明以盖板一句开头、仍以 `; no flashing` 结尾，参数多出两个后台开关与窗口位置，Media Player 一项的参数不变，前提多一条盖板脚本，调用两次不重复；带 `-NoCover` 的项参数没有这几个开关；盖板脚本的参数（主屏、`202020`、`-ReadyFile`）；片源清单取电脑实测的 `CLIP` 原文（720p 8 位一段 `shown=300 coded=310`），缺行、`coded=0`、缺 `shown=` 与同名的 `P0` 行都取不到帧数；判定在作业数等于 310、页面帧数等于 300 时通过，作业 300（隐藏帧没有解码）、311、帧数 299、AV1 段超时增量 1、解码器名为 `Dav1dVideoDecoder` 时失败。`list` 每项一行 `CASE …`（缺省写盖板下的画面说明，带 `-NoCover` 写清单原样），末行 `VIDAPPS LIST 23 case(s)`，不访问开发板、不建目录。
 
 4. 电脑侧脚本与测试页：
 
@@ -60,7 +60,7 @@
    1. 删去适配器类键的 `VideoDecodeH264`（不必重启 GPU 设备），再运行第 2 步的命令。正常：`state` 的说明写 `VideoDecodeH264=absent -> off`，`dec-d3d11`、`dec-d3d9`、`dec-arch` 各项的命令行带 `-expect-h264 off` 并通过，SKIP 只列在说明里。恢复原值。
    2. 设 `Parameters` 下 `VideoEnc` = 0 并重启 GPU 设备，再运行。正常：`enc-kmt` 三项与 `fault` 的 vencprobe 一项记 `INFO`（`no encoding node`），其余通过。恢复原值并重启 GPU 设备。
 4. D3D12 视频（前提：D3D12 视频各部分已进包并在开发板上通过；包根有 `d3d12probe.exe`，`probe-x64\` 有它的 x64 版）：第 2 步的命令加 `-D3d12Video`。正常：`d3d12 arm64 s0 d3d12probe -vcaps -vdec` 与 `d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec` 两行 `PASS`，命令行的五个 `-expect-*` 与 `state` 一步的读数相符；其余各步与第 2 步相同。
-5. 硬件编码 MFT（前提：驱动包带两个 MFT 的注册与 `hmftprobe.exe`、`hmftenc.exe`，`probe-x64\` 有 `hmftenc.exe`）：第 2 步的命令加 `-Hmft`。正常：`mft arm64 s0 hmftprobe list -activate` 一行 `PASS`，说明写 `MFTEnum2 flags=0x44: all under <LUID>`；`hmftenc` 六行 `PASS`。`VideoEnc` 或对应编码的专利开关（`VideoEncodeH264`、`VideoEncodeHevc`）读作关时，这六项按项记 `SKIP` 并写是哪个开关；读作开时 `supported=0` 与 `0xC00D6D76` 判失败（能力回退，不记 `INFO`）。
+5. 硬件编码 MFT（前提：驱动包带两个 MFT 的注册与 `hmftprobe.exe`、`hmftenc.exe`，`probe-x64\` 有 `hmftenc.exe`）：第 2 步的命令加 `-Hmft`。正常：`mft arm64 s0 hmftprobe list -activate` 一行 `PASS`，说明写 `MFTEnum2 flags=0x44: all under <LUID>`；`hmftenc` 六行 `PASS`（`-enum` 四行与 `-sinkwriter -manager d3d11` 两行），`-sinkwriter -manager d3d12` 两行记 `INFO`，说明里的 `SINKWRITER transform=0` 写出选中的系统或商店软件编码器（开发板上是 `mfh264enc.dll`、`mfH265Enc.dll`，见 [reference.md](reference.md) 的"硬件编码 MFT 的判定"）。`VideoEnc` 或对应编码的专利开关（`VideoEncodeH264`、`VideoEncodeHevc`）读作关时，这八项按项记 `SKIP` 并写是哪个开关；读作开时 `supported=0` 与 `0xC00D6D76` 判失败（能力回退，不记 `INFO`；d3d12 的两项除外）。
 6. 与上一次对照：运行第 2 步，记下日志目录 `<上一次>`；换包后再运行，命令加 `-Baseline <上一次>`。正常：`baseline <文件名>` 各行 `PASS`，`baseline jobs` 一行 `PASS`；两次开关不同时，只在一边运行的项记 `INFO`。
 
 ## 判读
@@ -71,8 +71,9 @@
 | 会话 1 的项记 `INFO` 且说明写 `no console user` | 控制台用户是否登录（`Win32_ComputerSystem.UserName`） |
 | 会话 1 的项 `no RESULT line`，第一行是 `Access is denied.` | 日志目录与程序是否在 `C:\rock5t\` 下、控制台用户能否读写 |
 | 会话 1 的项 `FAIL` 且说明写 `session 1 run produced no output`（有控制台用户而这一项没有运行） | 说明里的计划任务结果码与 `run level`：`0x800710E0` 说明用户没有登录或拒绝；`0x00000001` 说明 `cmd` 写不进输出文件，日志目录只给管理员，查 `run level` 是否为 `Highest`、控制台用户是不是管理员组的成员；注册失败的原文 |
-| 某项 `SKIP not allowed` | 该项名字对应的开关或节点：`state` 一步的说明（两个开关、AV1、编码与 IEP2 的节点序、有节点的 VEPU121 核数）；计划行方括号里的例外正则。`mf_mpeg2`、`d9_mf_mpeg2` 看探针原因末尾的返回值：只有 `hr=0xc004f011`（没有 MPEG-2 解码许可）按缺前提放过，别的返回值说明许可在而解码器建不起来或拒绝设备管理器 |
+| 某项 `SKIP not allowed` | 该项名字对应的开关或节点：`state` 一步的说明（两个开关、AV1、编码与 IEP2 的节点序、有节点的 VEPU121 核数）；计划行方括号里的例外正则。`mf_mpeg2`、`d9_mf_mpeg2` 看探针原因末尾的返回值：只有 `hr=0xc004f011`（没有 MPEG-2 解码许可）按缺前提放过；`d9_mf_mpeg2` 另放过原因是 `MFT_MESSAGE_SET_D3D_MANAGER` 被拒、末尾 `hr=0x80004002`（E_NOINTERFACE：系统先找到的商店 MPEG-2 扩展只用 D3D11，不接 Direct3D 9 设备管理器）。别的返回值说明许可在而解码器建不起来或拒绝设备管理器 |
 | 登记行之后有 `[SKIP] … hr=0xc004f011 SL_E_LICENSE_FILE_NOT_INSTALLED` | 不是失败：开发板的系统没有 MPEG-2 解码许可，两项 MPEG-2 没有测到。要测时在有许可的系统上运行 |
+| 登记行之后有 `[SKIP] d9_mf_mpeg2 … hr=0x80004002 E_NOINTERFACE` | 不是失败：系统的 MPEG-2 解码器不接 Direct3D 9 设备管理器，`d9_mf_mpeg2` 没有测到；`mf_mpeg2`（D3D11）照常测 |
 | 某组通过数比上一次少 | 少的 `TEST` 名；该组所属模块最近的改动 |
 | `jobs` 写某段 `timeout +n` 或 `fail +n` | 哪一项之后增加（各项的输出里探针自己读的 `0xE08` 计数）；内核日志里该段的 `failed`、`timed out` 行 |
 | `jobs` 写 `went down` | 回归期间 GPU 设备是否重启过（内核日志的启动行） |
@@ -96,7 +97,7 @@
 - 页面（`mesa/tests/vidapps/` 下的五个文件）、三份短片（`pattern-720p-h264.mp4`、`pattern-720p-hevc.mp4`、`pattern-720p-av1.mp4`）、MSE 用的两份 WebM（`pattern-720p-vp9.webm`、`pattern-720p-av1.webm`）与 `vid-apps.ps1` 放在开发板的 `C:\rock5t\tmp\vidapps\`。
 - 以管理员在会话 0 运行（例如经 ssh）：`pwsh -NoProfile -File C:\rock5t\tmp\vidapps\vid-apps.ps1 run <项>`。控制台用户必须已登录；没有时记 `info` 并写原因。
 - `gpudiag.ps1` 缺省取 `C:\rock5t\drivers\rk3588gpu\<现装驱动版本>\gpudiag.ps1`，`hmftprobe.exe` 在同一目录；可用 `-Gpudiag` 指定。
-- 运行器不改开关；只有 `wmp-play-h264` 一项临时写跳过第一次启动向导的注册表值，结束时恢复（见"一项的过程与输出"）。前提按运行状态读：两个专利开关读适配器类键，AV1 与编码有没有节点读 `gpudiag state` 的 `video_jobs_inflight` 行，H.264 硬件编码 MFT 读 `hmftprobe list` 在 `MFTEnum2 flags=0x44` 一组里有没有 `Microsoft AVC DX12 Encoder HMFT`。前提不满足时不启动程序，记 `info` 并写缺什么。
+- 运行器不改开关；只有 `wmp-play-h264` 一项临时写跳过第一次启动向导的注册表值，结束时恢复（见"一项的过程与输出"）。前提按运行状态读：两个专利开关读适配器类键，AV1 与编码有没有节点读 `gpudiag state` 的 `video_jobs_inflight` 行，H.264 硬件编码 MFT 读 `hmftprobe list` 在 `MFTEnum2 flags=0x44` 一组里有没有 `Microsoft AVC DX12 Encoder HMFT`。前提不满足时不启动程序，记 `info` 并写缺什么。这一项的程序没有装在开发板上（清单里的安装位置没有程序文件，例如 SD 卡上的专业版没有装 Chrome）时更早停下：不读前提、不开盖板、不起计划任务，打印 `PROGRAM-MISSING <项> <程序> <路径>`，记 `skip`，原因 `<程序> is not installed (<路径> not found)`；`apps` 与 `apps-h264ltr` 两片里 Chrome 各项与 Media Player 一项对它判 `SKIP`（Edge 随系统安装，照常判）。
 
 ### 清单
 
@@ -168,7 +169,7 @@
 
 ### 一项的过程与输出
 
-1. 读前提，结束残留的 `msedge`、`chrome`、`wmplayer`、`setup_wm` 进程，第一次 `gpudiag state`。片源项另读清单里该片源的 `CLIP` 行，打印 `clip: <原文>`。打印 `d3d12 off: …` 一行：D3D12 的两处关闭文件（`C:\rock5t\rk_d3d12_off.txt` 与驱动库目录 `rk3588gpu.inf_*` 下的 `rk_d3d12_off.txt`）在不在，只记录。
+1. 程序不在开发板上时打印 `PROGRAM-MISSING …` 后直接记 `skip`（见上文），以下各步都不做。读前提，结束残留的 `msedge`、`chrome`、`wmplayer`、`setup_wm` 进程，第一次 `gpudiag state`。片源项另读清单里该片源的 `CLIP` 行，打印 `clip: <原文>`。打印 `d3d12 off: …` 一行：D3D12 的两处关闭文件（`C:\rock5t\rk_d3d12_off.txt` 与驱动库目录 `rk3588gpu.inf_*` 下的 `rk_d3d12_off.txt`）在不在，只记录。
 2. 开盖板（带 `-NoCover` 时只有 `edge-av1web-*` 开）：另一个一次性交互计划任务运行 `paint-screen.ps1`（打印 `cover: <命令行>`），等它写出"已在屏上"的文件，打印 `COVER-SHOWN <项> <HH:mm:ss> after <n> s: shown …`；30 秒内等不到时撤去盖板任务、不启动程序，末行 `fail`，原因 `cover not shown: …`（[design.md](design.md)"盖板"）。
 3. `wmp-play-h264` 另做两件事：
    - 跳过第一次启动的向导（只在带 `-WmpFirstRun` 时写；`apps` 切片的 `wmp-play-h264` 一步带这个开关；不带时只打印 `WMP-FIRSTRUN <项> skipped: …`，向导挡住时这一项按窗口清单记 `info`）：先读后写，把机器策略 `HKLM\SOFTWARE\Policies\Microsoft\WindowsMediaPlayer` 的 `GroupPrivacyAcceptance`（64 位与 32 位两个视图）与控制台用户 `HKU\<SID>\Software\Microsoft\MediaPlayer\Preferences` 的 `AcceptedPrivacyStatement` 写成 `REG_DWORD 1`，打印 `WMP-FIRSTRUN <项> preset: <值> <原值> -> 1; …`。值名按 [platform.md](platform.md)"开发板上的应用"，本机没有原文。
@@ -221,7 +222,7 @@
    | `edge-rec-h264` | 640×360 的画布录 10 秒；窗口约 15 秒 | 编码计数增量不低于 135 记 `pass`，否则 `info` |
    | `edge-rec-screen` | 同上，录整个屏幕 10 秒，浏览器显示自己的"正在共享"提示条；运行器打印 `PAGE-WAITING-KEY` 之后（页面已挂上按键监听，最多等 30 秒）经 CDP 发空格键（`KEY-SENT`），电脑侧脚本再用 Linkr 按一次作后备（页面只认第一次）；窗口约 25 秒；第一次运行时在按键之后的截图里核对没有出现屏幕共享的选择框 | `info`：录制格式、字节数与编码计数增量；`KEY-SENT` 三条应答都是 `ok` |
 
-5. 末行 `R-VID-APPS DONE pass=<n> fail=<n> info=<n>`；每项的输出目录取回到证据目录下。
+5. 末行 `R-VID-APPS DONE pass=<n> fail=<n> info=<n> skip=<n>`；每项的输出目录取回到证据目录下。
 
 Edge 播放 H.264 短片的检验由 `edge-play-h264` 一项完成：判据是作业计数、页面帧数与 CDP 的解码器名；`edge://gpu` 的"Video Decode"一行不作证据（[platform.md](platform.md)"解码路径与解码器名"）。
 
@@ -283,8 +284,8 @@ VEPU121 没有节点，自适应去隔行四项与 `reject-u6-` 各项按计划�
 ### `VID-TEST-APPS:regress-d3d12`
 
 同一个回归脚本加 `-D3d12Video`，即“回归一步的开发板步骤”第 4 步：`pwsh -NoProfile -File <包>\vid-regress.ps1 -Package <包> -D3d12Video -NoFault -NoMultiArch`。
-判据只取 `d3d12` 一步的两行登记，`[PASS] d3d12 arm64 s0 d3d12probe -vcaps -vdec — …` 与
-`[PASS] d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec — …`：脚本按每次调用的 `RESULT pass>0 fail=0 exit=0` 判 PASS，五个
+判据只取 `d3d12` 一步的两行登记，`[PASS] d3d12 arm64 s0 d3d12probe -vcaps -vdec - …` 与
+`[PASS] d3d12 x64 s0 d3d12probe-x64 -vcaps -vdec - …`：脚本按每次调用的 `RESULT pass>0 fail=0 exit=0` 判 PASS，五个
 `-expect-*` 由脚本按专利开关与节点推出。汇总行、退出码与 `jobs`、`klog` 两步的登记只记录：`-vaux` 的错误帧一段按设计
 造出失败作业（[作业执行与完成](../../engine/jobs/testing.md)的切片用它判完成行），`jobs` 一步要求故障类计数的增量为 0、
 `klog` 一步要求没有新的 `E` 行种类，加 `-D3d12Video` 时这两步会判 FAIL；开发板两轮读数已证实（`video_jobs fail +18` 与

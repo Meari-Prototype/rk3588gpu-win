@@ -172,7 +172,7 @@ Esmart 的 12 笔，字段位置按主线的 Esmart 字段表 `[参考: ext-src/
   总线号）随每帧写表带上，与主线每次平面更新都写 `AXI_BUS_ID`、`AXI_YRGB_R_ID`、`AXI_UV_R_ID` 相同
   `[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:1352-1356]`：Esmart 在 `CTRL1` 与 `AXI_CTRL`，Cluster 在
   `CTRL2` 与 `CLUSTER_CTRL` 的 bit13。图层池的启用只写窗口延迟。
-- 窗口的线路格式转换位（R2Y 与 CSC）也在表里，编码取 `Disp->Wire.Port[口].Encoding`（没写过时按 RGB），CSC 按本口
+- 窗口的线路格式转换位（R2Y 与 CSC）也在表里，编码取 `Disp->Output.Wire.Port[口].Encoding`（没写过时按 RGB），CSC 按本口
   目标记录的输出色彩空间：主线在同一次平面更新里写 CSC `[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:1475]`。
   表外不再对叠加窗口补写转换位。Cluster 的 `WIN_CTRL0` 第一笔同时写格式、R2Y（bit9）与 CSC（`[11:10]`）。
 - 第 4 笔与第 2 笔的掩码比改动前宽：同一个窗口在相邻两帧可能承载 RGB 与 YUV 平面（[叠加窗口的分派与换窗口](#叠加窗口的分派与换窗口)），
@@ -287,7 +287,7 @@ Esmart 的 12 笔，字段位置按主线的 Esmart 字段表 `[参考: ext-src/
 
 虚拟模式下系统让平面 0 自己放大：核对收下的层 0 可以只扫分配中的一块、目标矩形不铺满源模式（见
 [能力与配置核对的设计](../caps-check/design.md)第 10 条）。翻页一侧每口记一份"上一次写进桌面窗口的层 0 几何"
-（`Disp->DeskL0[Port]`，只由翻页一侧读写，不拿锁，与窗口几何记录分开）：这一次层 0 的几何与上一次相同就只换
+（`Disp->Desk.DeskL0[Port]`，只由翻页一侧读写，不拿锁，与窗口几何记录分开）：这一次层 0 的几何与上一次相同就只换
 扫描地址，不同就写整张表——整幅 1:1 按窗口几何记录，带缩放按复合几何排表（`RkgDispMpoLayer0Table`，与核对
 同一张表，经 `RkgDispVop2DeskTableWritesL0` 执行），与本帧地址同一笔 `CFG_DONE`；换模式与第二个口绑定换过
 窗口描述之后第一次翻页照现行写整张表，这一次层 0 若带缩放，以层 0 的复合几何为准。几何变化的那几笔经日志环由
@@ -558,8 +558,8 @@ CLUSTER3 的两笔关窗（`RkgDispCalcMpoFlipTable`，`driver/dispout_mpo_calc.
 
 | 调用点 | 日志里的调用点名 | 做法 |
 |---|---|---|
-| `DxgkDdiResetFromTimeout`（`driver/ddi.c`） | `tdr reset` | `RkgDispMpoPlanesReset` |
-| `DxgkDdiRestartFromTimeout`（`driver/ddi.c`） | `tdr restart` | `RkgDispMpoPlanesReset`；两个阶段之间若来过叠加翻页，这里再收掉 |
+| `DxgkDdiResetFromTimeout`（`driver/dispout_core.c` 的 `RkgDispTdrReset`） | `tdr reset` | `RkgDispMpoPlanesReset` |
+| `DxgkDdiRestartFromTimeout`（`driver/dispout_core.c` 的 `RkgDispTdrRestart`） | `tdr restart` | `RkgDispMpoPlanesReset`；两个阶段之间若来过叠加翻页，这里再收掉 |
 | `RkgDispStop` 关表那一步，在 `RkgDispMpoPoolDisableAll` 之前（交回固件与重启 GPU 设备都经过） | `stop` | `RkgDispMpoPlanesReset` |
 | 第一个口整组写回之后（`RkgDispCursorAfterRestore`，`HwCursor` = 0）、恢复重放叠加池之前（`RkgDispResumeLayers`） | `port 0 write back`、恢复的调用点名 | `RkgDispMpoPortReset`：只取本口的候选，只清本口的池窗口与本口上的源的记录，并清本口的池启用记录，随后按池重新启用 |
 | `RkgDispPostSystemDisplayEnable`（蓝屏画面） | 不写日志 | `RkgDispMpoBsClose`：任意 IRQL，不等待、不拿锁、不分配、不写日志、不改记录 |
@@ -720,7 +720,7 @@ directly (interrupt sync not available)
 | 系统关平面 | 没有开着的平面，`PresentId` 全是 0，含平面数 0、平面表或平面指针为空 | `system plane off (no plane enabled, every present id is 0)` |
 
 限次（`RkgDispCalcMpoRawDue`）：显示上下文建好之后的前 6 次第 3 版调用都记；之后只记没有开着的平面的调用，再记 4 次。
-计数是 `RKG_DISP` 的 `MpoRawSeen` 与 `MpoRawOffSeen`。另外，本源翻页带的合成后参数与上一次不同时（指针为空按全 0 比）
+计数是 `RKG_DISP` 的 `PlaneDiag.MpoRawSeen` 与 `MpoRawOffSeen`。另外，本源翻页带的合成后参数与上一次不同时（指针为空按全 0 比）
 不受限次再记一组，第一行括号里带 `post composition change <k> of at most 64`，每源每次加载最多 64 组
 （`RkgDispCalcMpoFlipPostDue`；用途见[合成后缩放](../post-composition/README.md)）。
 

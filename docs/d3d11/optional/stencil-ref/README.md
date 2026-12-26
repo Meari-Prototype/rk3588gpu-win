@@ -5,9 +5,10 @@ paths:
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
 ---
 # 着色器写模板参考值
 
@@ -37,9 +38,9 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 | `src/gallium/frontends/d3d10umd/ShaderParse.h` | 操作数类型 41 的常量（`DX11_SB_OPERAND_TYPE_OUTPUT_STENCIL_REF`） |
 | `src/gallium/frontends/d3d10umd/ShaderParse.c` | 操作数类型上限改为 41；与 WDK 头 40 接上的 `static_assert` |
 | `src/gallium/frontends/d3d10umd/ShaderTGSI.c` | 声明、写入与三条回错原因 |
-| `src/gallium/frontends/d3d10umd/ShaderSM5_test.c` | 手写的 `ps_5_0` 用例与回错用例 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 类型 129 的 `0x10` 位与应答 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp` | 129 应答的逐值核对 |
+| `src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c` | 手写的 `ps_5_0` 用例与回错用例 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 类型 129 的 `0x10` 位与应答 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp` | 129 应答的逐值核对 |
 
 ## 测试
 

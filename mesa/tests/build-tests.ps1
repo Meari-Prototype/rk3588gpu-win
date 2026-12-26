@@ -187,6 +187,12 @@ if (Test-Path -LiteralPath $VencDir) {
     Where-Object { $_.Name -notlike '*_test.c' } | Sort-Object Name | ForEach-Object { $_.FullName })
 }
 $DriverDir = Join-Path (Split-Path $MesaRoot -Parent) 'driver'
+# 拆成多个编译单元的探针：<目录>\<前缀>_*.c 按名排序的全路径，目录不在时是空表（程序表的 ExtraSources 用）。
+function Get-ProbeParts([string]$Dir, [string]$Prefix) {
+  if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
+  @(Get-ChildItem -LiteralPath $Dir -File -Filter '*.c' | Where-Object { $_.Name -like "${Prefix}_*.c" } |
+    Sort-Object Name | ForEach-Object { $_.FullName })
+}
 # 程序表。InputDirs 列出程序经 #include（含传递包含）读到的、程序目录以外的 mesa\tests 目录，common\ 除外；
 # ExtraIncludes 里已有的 mesa\tests 目录也写上。它只用于判断是否重编（Test-UpToDate），以及让
 # tools\pkg\build-batch.py 由这些目录的改动推出本程序，不进编译命令行：这些头按相对路径包含，不需要 -I，
@@ -197,7 +203,7 @@ $Programs = @(
   # vkcompute 的 -cond 绘制与清附件项（cond.11～26）按相对路径读 vkgfx 的两份着色器头（vert_vbo、frag_push）：
   # vkgfx 目录因此写在 InputDirs 里，改那里的头会重编 vkcompute。
   @{ Name = 'vkcompute'; Dir = Join-Path $TestsRoot 'vkcompute'; ExtraLibs = @(); ExtraDlls = @()
-     InputDirs = @((Join-Path $TestsRoot 'vkgfx')) },
+     InputDirs = @((Join-Path $TestsRoot 'vkgfx')); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'vkcompute') 'vkcompute') },
   @{ Name = 'vkgfx';     Dir = Join-Path $TestsRoot 'vkgfx';     ExtraLibs = @(); ExtraDlls = @() },
   # wgltri 直接链系统 opengl32 导入库（运行时被同目录的 Mesa opengl32.dll 替身接管，app-local），
   # 所以导入表里有 opengl32.dll——dumpbin 白名单对它额外放行（gdi32/user32 本就在 $SystemDlls）。
@@ -220,7 +226,7 @@ $Programs = @(
   # 要等下个节拍才完成）；$SystemDlls 没有 winmm.dll，随本条 ExtraDlls 放行依赖。
   # 另链 dbghelp（崩溃时 MiniDumpWriteDump 写小转储），同样随 ExtraDlls 放行系统 dbghelp.dll。
   @{ Name = 'd3d11probe'; Dir = Join-Path $TestsRoot 'd3d11probe'; ExtraLibs = @('dxgi.lib', 'd3d11.lib', 'user32.lib', 'gdi32.lib', 'winmm.lib', 'dbghelp.lib'); ExtraDlls = @('dxgi.dll', 'd3d11.dll', 'winmm.dll', 'dbghelp.dll');
-     ExtraIncludes = @((Join-Path $WdkInc 'um'), (Join-Path $WdkInc 'shared')) }
+     ExtraIncludes = @((Join-Path $WdkInc 'um'), (Join-Path $WdkInc 'shared')); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'd3d11probe') 'd3d11probe') }
   # fmtprobe——DXGI 格式能力探针（-luid 选适配器照 d3d11probe；缺省列表模式打全格式的
   # CheckFormatSupport 位名 + MSAA 档 1/2/4/8，-smoke 对 9 个关键格式做 RT 清屏 / 采样读回烟测）。
   # 只链 dxgi+d3d11（无 user32/gdi32：不打会话信息）；d3dcompiler_47.dll 运行时动态取（不链导入库）。
@@ -255,7 +261,8 @@ $Programs = @(
   # 都在 $SystemDlls，d3d9.dll 随 ExtraDlls 放行）；只用公开运行时 API，不需要 WDK 头；-Validate 不跑它（无
   # Vulkan 层路径）。三架构都编：D3D9 的主要场景是 32 位老游戏。
   # 另链 gdi32（-clear 的可见窗口类背景刷用 CreateSolidBrush 画红底，本就在 $SystemDlls）。
-  @{ Name = 'd3d9probe'; Dir = Join-Path $TestsRoot 'd3d9probe'; ExtraLibs = @('dxgi.lib', 'd3d9.lib', 'd3d12.lib', 'user32.lib', 'gdi32.lib'); ExtraDlls = @('d3d9.dll') }
+  @{ Name = 'd3d9probe'; Dir = Join-Path $TestsRoot 'd3d9probe'; ExtraLibs = @('dxgi.lib', 'd3d9.lib', 'd3d12.lib', 'user32.lib', 'gdi32.lib'); ExtraDlls = @('d3d9.dll');
+     ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'd3d9probe') 'd3d9probe') }
   # gammaprobe——GDI 的 Get/SetDeviceGammaRamp 探针（-list、-ramp、-reset、-dry-run），
   # 不开窗口；链 gdi32+user32 导入库（两者本就在 $SystemDlls，这里显式再列一遍）；-Validate 不跑它
   # （无 Vulkan 层路径）。只编 arm64 与 x64：x86 档的程序表白名单不含它。
@@ -275,7 +282,7 @@ $Programs = @(
   # kernel32 与 ucrt；不开窗口。CL 头在 -I <Src>\include（$VkInclude 就是它）。三架构都编：
   # x86 版要上来判 32 位进程经 ARM64X 垫片的 x86 实体这条路（32 位调用约定不对时第一次经
   # 分派表调用就会破坏栈）。
-  @{ Name = 'clprobe';   Dir = Join-Path $TestsRoot 'clprobe';   ExtraLibs = @(); ExtraDlls = @() }
+  @{ Name = 'clprobe';   Dir = Join-Path $TestsRoot 'clprobe';   ExtraLibs = @(); ExtraDlls = @(); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'clprobe') 'clprobe') }
   # vkgeom——几何着色器的离屏 Vulkan 验证（64×64、R8G8B8A8_UNORM、逐像素比对）。-gs 跑几何组：
   # 静态与动态形状、实例化、带索引与图元重启、四种邻接、间接与带计数的间接、写层号、写点大小。
   # 另有 -xfb 变换反馈组（固定与可变数量、续写、截断、多缓冲、两条流与 4 条流、按字节数绘制、
@@ -287,12 +294,12 @@ $Programs = @(
   # 结果从存储缓冲读回）。
   # 不链导入库（运行时载入 vulkan-1.dll）；不开窗口。只编 arm64 与 x64：x86 档的程序表白名单不含它
   # （与 gammaprobe 相同）。
-  @{ Name = 'vkgeom';    Dir = Join-Path $TestsRoot 'vkgeom';    ExtraLibs = @(); ExtraDlls = @() },
+  @{ Name = 'vkgeom';    Dir = Join-Path $TestsRoot 'vkgeom';    ExtraLibs = @(); ExtraDlls = @(); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'vkgeom') 'vkgeom') },
   # vkray——加速结构与属性查询的离屏 Vulkan 验证（第一段）：设备与特性、三类几何在七个叶数上的
   # accelerationStructureSize、构建、压缩、序列化往返、原地与异地更新、四种属性查询。不链导入库
   # （运行时载入 vulkan-1.dll）；不开窗口、不绘制任何东西。只编 arm64 与 x64：x86 档的程序表白名单
   # 不含它（与 gammaprobe 相同）。
-  @{ Name = 'vkray';     Dir = Join-Path $TestsRoot 'vkray';     ExtraLibs = @(); ExtraDlls = @() },
+  @{ Name = 'vkray';     Dir = Join-Path $TestsRoot 'vkray';     ExtraLibs = @(); ExtraDlls = @(); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'vkray') 'vkray') },
   # clinterop——OpenCL 与 D3D11 的互操作（luid、extmem、extsema 三项）。
   # 与 clprobe 一样 -icd <DLL 路径> / -loader 两种载入、入口全部运行时解析，不链 OpenCL.lib
   # （dumpbin 里没有 OpenCL.dll）；D3D11、D3D12 与 DXGI 链导入库（dxgi.dll 与 d3d12.dll
@@ -314,7 +321,7 @@ $Programs = @(
   # 与 vkGetInstanceProcAddr 运行时取，取不到时那两项记 SKIP 并写原因；vulkan-1.dll 不进 ExtraDlls
   # （用系统目录装的那一份，与 vkinterop 相同）。它与 extmem 一样按 CL 设备的 LUID 选设备。
   @{ Name = 'clinterop'; Dir = Join-Path $TestsRoot 'clinterop'; ExtraLibs = @('d3d11.lib', 'd3d12.lib', 'dxgi.lib', 'd3d10_1.lib', 'd3d9.lib', 'user32.lib', 'opengl32.lib', 'gdi32.lib'); ExtraDlls = @('d3d11.dll', 'd3d10.dll', 'd3d10_1.dll', 'd3d9.dll', 'opengl32.dll');
-     ExtraSources = @((Join-Path (Join-Path $TestsRoot 'clinterop') 'clinterop_d3d10.c'), (Join-Path (Join-Path $TestsRoot 'clinterop') 'clinterop_dx9.c'), (Join-Path (Join-Path $TestsRoot 'clinterop') 'clinterop_gl.c'), (Join-Path (Join-Path $TestsRoot 'clinterop') 'clinterop_vk.c')) }
+     ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'clinterop') 'clinterop') }
   # fl11probe——D3D11 功能等级 11 探针的公共框架：选适配器（缺省 Description 含 RK3588；
   # -warp / -luid / -swdll <dll> 软件屏）→ 按 -fl 11_0|11_1 建被测设备、同等级 WARP 参照设备 →
   # 两边同跑负载、STAGING 读回、逐字节/按容差/按集合比对。链 dxgi+d3d11 导入库（d3d11.dll 随
@@ -337,13 +344,13 @@ $Programs = @(
   # Exports = @()：编完用 dumpbin /exports 核对没有任何导出（不带 D3D12SDKVersion，系统运行时）。
   # 视频各组的码流、解析、源图样与期望值按相对 #include 取 vdecprobe 与 vencprobe 的纯逻辑头（InputDirs）。
   @{ Name = 'd3d12probe'; Dir = Join-Path $TestsRoot 'd3d12probe'; ExtraLibs = @('dxgi.lib', 'd3d12.lib', 'dxcore.lib', 'gdi32.lib', 'user32.lib', 'dwmapi.lib', 'ole32.lib'); ExtraDlls = @('dxcore.dll', 'user32.dll', 'dwmapi.dll'); Exports = @();
-     InputDirs = @((Join-Path $TestsRoot 'vdecprobe'), (Join-Path $TestsRoot 'vencprobe')) },
+     InputDirs = @((Join-Path $TestsRoot 'vdecprobe'), (Join-Path $TestsRoot 'vencprobe')); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'd3d12probe') 'd3d12probe') },
   # d3d12probe-agility——同一份 d3d12probe.c，定义 D12P_AGILITY=<SDK 版本> 后导出 D3D12SDKVersion 与 D3D12SDKPath，
   # 系统的 d3d12.dll 从 exe 目录的 D3D12\ 装载 Agility SDK 运行时 D3D12Core.dll（版本 620 取自运行时包
   # microsoft.direct3d.d3d12.1.620.2 的 d3d12.h：D3D12_SDK_VERSION）。exe 带导出时链接器会写导入库，
   # 导入库放进 obj 目录（Exports 非空时链接加 /IMPLIB）。编完核对恰好这两个导出。读到的目录与 d3d12probe 相同。
   @{ Name = 'd3d12probe-agility'; Dir = Join-Path $TestsRoot 'd3d12probe'; Source = 'd3d12probe.c'; Defines = @('D12P_AGILITY=620'); ExtraLibs = @('dxgi.lib', 'd3d12.lib', 'dxcore.lib', 'gdi32.lib', 'user32.lib', 'dwmapi.lib', 'ole32.lib'); ExtraDlls = @('dxcore.dll', 'user32.dll', 'dwmapi.dll'); Exports = @('D3D12SDKPath', 'D3D12SDKVersion');
-     InputDirs = @((Join-Path $TestsRoot 'vdecprobe'), (Join-Path $TestsRoot 'vencprobe')) },
+     InputDirs = @((Join-Path $TestsRoot 'vdecprobe'), (Join-Path $TestsRoot 'vencprobe')); ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'd3d12probe') 'd3d12probe') },
   # dmlprobe——DirectML 的算子探针：逐元素加（fp32 与 fp16）、GEMM、卷积，结果与 CPU 参照逐位比对；
   # 按适配器类型选本 GPU（有渲染能力、不是虚拟显示器），-warp 只测 WARP，电脑自检。DirectML.h
   # 只有 C++ 接口，源文件是 .cpp（编译时另加 /std:c++17 /EHsc）；DMLCreateDevice1 运行时经
@@ -408,8 +415,9 @@ $Programs = @(
 
   # vdecprobe_test——探针纯逻辑部分（码流生成、解析、DXVA 填写）的电脑单测，见同目录的
   # vdecprobe_test.c。只吃普通数据、不调系统接口，所以不链任何导入库（只踩 kernel32 与 ucrt）。
-  # 只编 x64 档，且编完立刻跑一遍：失败即构建失败。当前是骨架，没有用例。
-  @{ Name = 'vdecprobe_test'; Dir = Join-Path $TestsRoot 'vdecprobe'; ExtraLibs = @(); ExtraDlls = @() },
+  # 只编 x64 档，且编完立刻跑一遍：失败即构建失败。
+  @{ Name = 'vdecprobe_test'; Dir = Join-Path $TestsRoot 'vdecprobe'; ExtraLibs = @(); ExtraDlls = @();
+     ExtraSources = @(Get-ProbeParts (Join-Path $TestsRoot 'vdecprobe') 'vdecprobe_test') },
   # vencprobe_test——编码探针纯逻辑部分（vencprobe\vencprobe_core.h：源图样、PSNR、MD5、语法核对与期望值、
   # 段表与切拍、.md5 行、按片段取驱动日志的行、护栏页，以及 HEVC 的段表、几何与语法核对）的电脑单测，见
   # vencprobe\vencprobe_test.c。只吃普通数据、不调系统接口，所以不链任何导入库（只踩 kernel32 与 ucrt）；只读包含 vdecprobe 的纯逻辑头与同目录的数据头
@@ -417,7 +425,7 @@ $Programs = @(
   # src\rockchip\venc\ 下除 *_test.c 之外的 .c（取法见上），包含路径含该目录与槽位 driver\。
   # 只编 x64 档，且编完立刻跑一遍：失败即构建失败。vdecprobe 的纯逻辑头按相对 #include 读（InputDirs）。
   @{ Name = 'vencprobe_test'; Dir = Join-Path $TestsRoot 'vencprobe'; ExtraLibs = @(); ExtraDlls = @();
-     ExtraSources = $VencSources; ExtraIncludes = @($VencDir, $DriverDir); InputDirs = @((Join-Path $TestsRoot 'vdecprobe')) },
+     ExtraSources = @($VencSources) + @(Get-ProbeParts (Join-Path $TestsRoot 'vencprobe') 'vencprobe_test'); ExtraIncludes = @($VencDir, $DriverDir); InputDirs = @((Join-Path $TestsRoot 'vdecprobe')) },
   # vdecvecgen——用系统 Media Foundation 的 H.264 编码器生成向量头，-mp4 用 MF 的 Sink Writer
   # 写短片。链 mf/mfplat/mfuuid/ole32 的导入库（MFStartup、MFT 与 COM 的入口），-mp4 的
   # MFCreateSinkWriterFromURL 由 mfreadwrite.lib 提供，运行依赖 MFReadWrite.dll；mf.dll、
@@ -492,7 +500,14 @@ $Programs = @(
   @{ Name = 'd3d11bench'; Dir = Join-Path $TestsRoot 'gfxbench'; ExtraLibs = @('dxgi.lib', 'd3d11.lib'); ExtraDlls = @('dxgi.dll', 'd3d11.dll') },
   @{ Name = 'd3d12bench'; Dir = Join-Path $TestsRoot 'gfxbench'; ExtraLibs = @('dxgi.lib', 'd3d12.lib'); ExtraDlls = @('dxgi.dll', 'd3d12.dll') },
   @{ Name = 'vkbench'; Dir = Join-Path $TestsRoot 'gfxbench'; ExtraLibs = @(); ExtraDlls = @() },
-  @{ Name = 'glbench'; Dir = Join-Path $TestsRoot 'gfxbench'; ExtraLibs = @('opengl32.lib', 'gdi32.lib', 'user32.lib'); ExtraDlls = @('opengl32.dll', 'gdi32.dll', 'user32.dll') }
+  @{ Name = 'glbench'; Dir = Join-Path $TestsRoot 'gfxbench'; ExtraLibs = @('opengl32.lib', 'gdi32.lib', 'user32.lib'); ExtraDlls = @('opengl32.dll', 'gdi32.dll', 'user32.dll') },
+  # x-iss-umc-kmod-t564-synth——一次性探针（定因后删）：五类合成 D3D12 负载
+  # （-mt 多线程多分配器、-reset 提交后立即 Reset、-upload 上传缓冲增长与大块重建、-xq 拷贝与图形
+  # 队列交叉、-present 高频 Present + 每帧提交/复位）。链 dxgi+d3d12+user32+gdi32 导入库（四者都在
+  # $SystemDlls，ExtraDlls 为空）；只用 SDK 头，不要 WDK 头；只有 -present 开 64x64 静态灰窗（控制台
+  # 会话），其余类离屏。只编 arm64 与 x64：x86 档的程序表白名单（第 513 行）不含它。
+  @{ Name = 'x-iss-umc-kmod-t564-synth'; Dir = Join-Path $TestsRoot 'x-iss-umc-kmod-t564-synth';
+     ExtraLibs = @('dxgi.lib', 'd3d12.lib', 'user32.lib', 'gdi32.lib'); ExtraDlls = @() }
 )
 # x86 只交付多架构验收使用的程序（vkmini、vkgfx、wgltri、d3d9probe、clprobe、clinterop、fl11probe、d3d12probe、d3d12probe-agility、vdecprobe、hmftprobe、hmfttest、hmftenc 与 mjpgprobe），不借此声明其它测试程序支持 32 位。
 $BuildPrograms = @($Programs | Where-Object { $Arch -ne 'x86' -or @('vkmini', 'vkgfx', 'wgltri', 'd3d9probe', 'clprobe', 'clinterop', 'fl11probe', 'd3d12probe', 'd3d12probe-agility', 'vdecprobe', 'hmftprobe', 'hmfttest', 'hmftenc', 'mjpgprobe') -contains $_.Name } |
@@ -550,6 +565,12 @@ if ($Selected.Name -contains 'vencprobe' -and -not (Test-Path -LiteralPath $Venc
 if ($Selected.Name -contains 'vkprofile' -and -not (Test-Path -LiteralPath $VkProfileSdkInc)) {
   Write-Host "build-tests.ps1: skipping vkprofile: missing $VkProfileSdkInc (SDK headers for vulkan_profiles.hpp)"
   $Selected = @($Selected | Where-Object { $_.Name -ne 'vkprofile' })
+}
+# 一次性探针（mesa/tests/x-*，定因后删）不随公开仓库发布（tools/release/manifest.txt 排除）：目录不在时只跳过
+# 这一个程序并打印一行原因，其余程序照常编。
+foreach ($xp in @($Selected | Where-Object { $_.Name -like 'x-*' -and -not (Test-Path -LiteralPath $_.Dir -PathType Container) })) {
+  Write-Host "build-tests.ps1: skipping $($xp.Name): missing $($xp.Dir) (one-off probe, not in this tree)"
+  $Selected = @($Selected | Where-Object { $_.Name -ne $xp.Name })
 }
 
 # 增量：优先按输入内容哈希（$ObjDir\<程序>.inputs.sha256，含程序目录、InputDirs、common\、ExtraSources、

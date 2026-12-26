@@ -10,7 +10,7 @@
   Minutes = 3
   Visible = 'none'
   Package = 'any'
-  Paths   = @('driver/video_calc.h', 'driver/qai.c', 'driver/ddi.c', 'driver/video.h', 'driver/video_hw.c', 'driver/video_rtpm.c')
+  Paths   = @('driver/video_calc.h', 'driver/video_node_calc.h', 'driver/vid_ids.h', 'driver/qai.c', 'driver/ddi.c', 'driver/ddi_ctx.c', 'driver/ddi_misc.c', 'driver/ddi_tdr.c', 'driver/video.h', 'driver/video_hw.c', 'driver/video_rtpm.c')
   Preflight = @{
     Steps  = @(
       @{ Name = 'gpu-device'; Action = 'pnp-check' }

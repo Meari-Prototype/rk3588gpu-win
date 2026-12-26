@@ -2,10 +2,10 @@
 id: D11-OPT-DDI13
 title: WDDM 1.3 接口表
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
 ---
 # WDDM 1.3 接口表
@@ -33,10 +33,10 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp` | 1.3 表的填表、两个换签名入口的适配、9 个新槽（7 项平铺实现、2 个标记空实现） |
+| `src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp` | 1.3 表的填表、两个换签名入口的适配、9 个新槽（7 项平铺实现、2 个标记空实现） |
 | `src/gallium/frontends/d3d10umd/Device.cpp` | `CreateDevice` 的接口分派与选表、1.3 接口行的日志 |
 | `src/gallium/frontends/d3d10umd/Device.h` | 两个填表入口与 `CheckMultisampleQualityLevels` 的声明 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 接口值常量（`DDI_INTERFACE_WDDM1_3`、`DDI_INTERFACE_WDDM2_0`）、`DdiLimit` 与版本表 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 接口值常量（`DDI_INTERFACE_WDDM1_3`、`DDI_INTERFACE_WDDM2_0`）、`DdiLimit` 与版本表 |
 | `src/gallium/frontends/d3d10umd/DxgiFns.cpp` | DXGI 表的判法与 WDK 宏同判的 `static_assert` |
 
 ## 测试

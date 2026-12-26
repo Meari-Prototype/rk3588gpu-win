@@ -79,7 +79,7 @@
 | `D12-PRES-DXGI` | `src/panfrost/d3d12/tests/d3d12_dxgi_test.c` | 三个叠加入口经表调用（见 [DXGI 函数表](../dxgi-ddi/design.md)） |
 | `D12-PRES-FLIP (rules)` | `src/panfrost/d3d12/tests/d3d12_present_rules_test.c` | 平面数的折算、组能力的能力位换算（逐位与内核的 0x54）、源号范围与 `MULTIPLANE_OVERLAY` 的格式表 |
 
-三个都在套件 `d3d12` 里。`D12-PRES-DFLIP` 不建设备，直接 include 纯函数头；dwm 的询问（D3D 用户态驱动 `Resource.cpp` 的 `CheckDirectFlipSupport11_1` 经 `UmdPolicy.h` 的 `CheckDirectFlipSupportFor`）与本模块调同一个 `pan_wddm_dflip_check`（mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`），用例直接调用它，不另抄一份。用例的取值与核对见 [testing.md](testing.md)。
+三个都在套件 `d3d12` 里。`D12-PRES-DFLIP` 不建设备，直接 include 纯函数头；dwm 的询问（D3D 用户态驱动 `Resource.cpp` 的 `CheckDirectFlipSupport11_1` 经 `UmdPolicy.h` 的 `CheckDirectFlipSupportFor`）与本模块调同一个 `pan_wddm_dflip_check`（mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`），用例直接调用它，不另抄一份。用例的取值与核对见 [testing.md](testing.md)。
 
 命令：
 

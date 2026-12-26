@@ -1,5 +1,7 @@
-// feature.c：WDDM 3.2 的特性接口与系统侧的退回链。四件事：
-//   1. DriverEntry 读 Parameters\FeatureProbe。系统在 StartDevice 之前就问特性，开关必须先定下来。
+// feature.c：WDDM 3.2 的特性接口与系统侧的退回链，以及 DriverEntry 读的四个开关。四件事：
+//   1. DriverEntry 读 Parameters\FeatureProbe，以及 HwSch、HwFlipQueue（30 档起）、Vrr（只计算变体恒 0）三个开关并存下取值，
+//      DriverEntry 的挂表、device.c 的特性握手、qai.c 的能力位、显示侧的 VRR 判定与本文件的特性表都经取值函数取。
+//      系统在 StartDevice 之前就问特性，开关必须先定下来。
 //   2. 回答 DxgkDdiQueryInterface(GUID_WDDM_INTERFACE_FEATURE)：只给 1 版（48 字节）。2 版与其它版本返回不支持并写原因。
 //   3. 实现接口里的 QueryFeatureSupport 与 QueryFeatureInterface，回答由 feature_calc.c 的纯函数定。
 //   4. StartDevice 取系统的 DXGK_FEATURE_INTERFACE；取不到时按编译级别退回 DxgkCbQueryFeatureSupport（2.9 起）
@@ -20,7 +22,8 @@
 #include "wddmif.h"
 #include "hwq.h"
 #include "feature.h"
-#include "dispout_hwfq.h"       // RKG_HWFQ_READY 与开关归一（RkgHwfqCalcSwitch）：特性表第 1 号的报支持条件
+#include "dispout_hwfq.h"       // RKG_HWFQ_READY 与开关归一（RkgHwfqCalcSwitch）：特性表第 1 号的报支持条件与 HwFlipQueue 的读取
+#include "dispout_vrr.h"        // 开关归一 RkgVrrCalcSwitch 与 RkgDispVrrSwitchValue 的原型（定义在本文件，按原型核对）
 
 #if RKG_DDI_LEVEL >= 32
 
@@ -76,6 +79,242 @@ RkgFeatureReadSwitch (PCUNICODE_STRING RegistryPath)
     }
 }
 
+/* ================= 硬件调度开关（DriverEntry 读，StartDevice 用） =================
+   与 GpuDisplay 同一个做法：DDI 表在 DriverEntry 定，StartDevice 不再读注册表，两边取同一份值，免得改了开关
+   出现"表按旧值、握手按新值"。改这个开关后要重载驱动。没有这个值或写 1 时按缺省报告支持（询问系统，系统允许时声明），写 0 时一句日志都不记（同 device.c 的
+   "开关都没设时不记"）。取值与判定见 hwq.h、hwq_calc.c。 */
+static BOOLEAN RkgHwSchSwitchSet;      /* Parameters\HwSch 有没有取到 */
+static ULONG   RkgHwSchSwitchValue;    /* 换算后的内部开关值（RkgHwSchRegMap）；没取到时按缺省 1 */
+
+/* 一次性开关：把 HwSch 的值写回持久状态键里的 0 并立即刷盘。写入成功即返回 TRUE；刷盘失败只记进 *FlushSt——值已在
+   内存的注册表里，系统的延迟写会在几秒内落盘，开机早期刷盘可能失败。*SetSt、*FlushSt 进日志。
+   参数键按系统规定只读，写回落在持久状态键；参数键仍是 2 时读开关先读到它（GpuRegQueryULongSwitchEx），下次加载
+   读到 0。参数键不是 2 时这个 0 已过期，由 GpuRegQueryULongSwitchEx 删掉，之后再写 2 又是一次性打开。 */
+static BOOLEAN
+RkgHwSchWriteBackZero (NTSTATUS *OpenSt, NTSTATUS *SetSt, NTSTATUS *FlushSt)
+{
+    return GpuRegWriteStateULong(RKG_HWSCH_REG_NAME, 0, OpenSt, SetSt, FlushSt);
+}
+
+_Use_decl_annotations_
+VOID
+RkgHwSchReadSwitch (PCUNICODE_STRING RegistryPath)
+{
+    ULONG    Value = 0;
+    BOOLEAN  Present = FALSE;
+    NTSTATUS St;
+    NTSTATUS OpenSt = STATUS_SUCCESS;
+    NTSTATUS SetSt = STATUS_SUCCESS;
+    NTSTATUS FlushSt = STATUS_SUCCESS;
+    BOOLEAN  WriteOk = TRUE;
+    ULONG    Src = GPU_REG_SRC_NONE;
+    RKG_HWSCH_MAP  Map;
+    RKG_HWSCH_PLAN Plan;
+
+    UNREFERENCED_PARAMETER(RegistryPath);   /* GpuLogInit 已记下驱动对象；开关经 GpuRegQueryULongSwitchEx 读持久状态键与参数键，不用 RegistryPath */
+    RkgHwSchSwitchSet = FALSE;
+    RkgHwSchSwitchValue = 0;
+    St = GpuRegQueryULongSwitchEx(RKG_HWSCH_REG_NAME, &Value, &Src);
+    if (NT_SUCCESS(St)) {
+        Present = TRUE;
+    } else if (St != STATUS_OBJECT_NAME_NOT_FOUND) {
+        /* 值读不出来（例如类型不是 REG_DWORD）时按没有这个值处理，即缺省报告支持；写一行，免得开关"没生效"无从查起。 */
+        GpuLog('W', "hwsch: Parameters\\HwSch could not be read (0x%08x) -> treated as the default (start device asks the OS "
+               "and declares hardware scheduling if the OS allows it; reload the driver after writing 0 to turn it off)", St);
+    }
+    /* 持久状态里一次性开关写回的值压着参数键：参数键仍是 2，这一次按写回的值走。写一行，免得开关"没生效"无从查起。 */
+    if (Present && Src == GPU_REG_SRC_STATE) {
+        GpuLog('I', "hwsch: Parameters\\HwSch 2 is held at %lu by the persistent state: an earlier driver load used the "
+               "one-shot (write another value to Parameters\\HwSch and reload the driver once, then 2 arms it again)", Value);
+    }
+    /* 一次性开关（注册表写 2）：先把注册值写回 0，再按 1 处理。打开硬件调度后整机复位时，下次开机读到的是 0。
+       写回失败时按 0 处理（RkgHwSchRegMap），不冒复位后反复复位的风险。其余取值不写注册表，与没有这个开关时相同。 */
+    (VOID)RkgHwSchRegMap(Present ? 1u : 0u, Value, 1u, &Map);
+    if (Map.WriteBack != 0u) {
+        WriteOk = RkgHwSchWriteBackZero(&OpenSt, &SetSt, &FlushSt);
+        (VOID)RkgHwSchRegMap(Present ? 1u : 0u, Value, WriteOk ? 1u : 0u, &Map);
+        if (WriteOk) {
+            GpuLog(NT_SUCCESS(FlushSt) ? 'I' : 'W', "hwsch: switch 2 from Parameters\\HwSch: %s (set 0x%08x, flush 0x%08x%s)",
+                   RkgHwSchMapName(Map.Reason), SetSt, FlushSt,
+                   NT_SUCCESS(FlushSt) ? "" : "; the value reaches the disk with the registry lazy flush, a reset within the "
+                                             "next seconds can still find 2");
+        } else {
+            GpuLog('W', "hwsch: switch 2 from Parameters\\HwSch: %s (open 0x%08x, set 0x%08x); hardware scheduling stays off "
+                   "so that a reset cannot repeat on the next boot", RkgHwSchMapName(Map.Reason), OpenSt, SetSt);
+        }
+    }
+    RkgHwSchSwitchSet = (BOOLEAN)(Map.Present != 0u);
+    /* 没有这个值按缺省报告支持（同 1）：交给 StartDevice 的取值也写 1，日志里的 "switch <v>" 才与声明一致。 */
+    RkgHwSchSwitchValue = (Map.Present != 0u) ? Map.Value : RKG_HWSCH_ON;
+    /* 这里只判开关本身；问系统要等 StartDevice（那时才有 DeviceHandle），所以 OsAllows 与 CallbackOk 传占位值。 */
+    (VOID)RkgHwSchPlan(RkgHwSchSwitchSet ? 1u : 0u, RkgHwSchSwitchValue, 0u, 1u, &Plan);
+    switch (Plan.Mode) {
+    case RKG_HWSCH_OFF:
+        if (Plan.Reason == RKG_HWSCH_R_BAD_SWITCH) {
+            GpuLog('W', "hwsch: switch %lu from Parameters\\HwSch is not 0, 1, 2 or 3 -> treated as 0 (the DDI table is built as "
+                   "without it; reload the driver after changing it)", RkgHwSchSwitchValue);
+        }
+        break;                              /* 没有这个值、写 0、一次性开关写回失败：这里不再记日志 */
+    case RKG_HWSCH_QUERY_ONLY:
+        GpuLog('I', "hwsch: switch 3 from Parameters\\HwSch: start device asks the OS and logs the answer, but hardware "
+               "scheduling is not declared (write 1 or 2 to declare it; reload the driver after changing it)");
+        break;
+    case RKG_HWSCH_ON:
+        if (RkgHwSchSwitchSet == FALSE) {
+            GpuLog('I', "hwsch: no Parameters\\HwSch (default): start device asks the OS and declares hardware scheduling if "
+                   "the OS allows it; write 0 to turn it off (reload the driver after changing it)");
+        } else {
+            GpuLog('I', "hwsch: switch %lu from Parameters\\HwSch: start device asks the OS and declares hardware scheduling if the "
+                   "OS allows it (reload the driver after changing it)", Value);
+        }
+        break;
+    default:                                /* 不会到这里：Mode 只有三档 */
+        break;
+    }
+}
+
+_Use_decl_annotations_
+VOID
+RkgHwSchLoadValue (BOOLEAN *Present, ULONG *Value)
+{
+    if (Present != NULL) {
+        *Present = RkgHwSchSwitchSet;
+    }
+    if (Value != NULL) {
+        *Value = RkgHwSchSwitchValue;
+    }
+}
+
+#if RKG_DDI_LEVEL >= 30
+/* ================= 硬件翻转队列的开关（DriverEntry 读） =================
+   同 HwSch、NewDdiStubs：DDI 表与特性表都在 DriverEntry 定，改开关要重载驱动。缺省不设或写 0：五个 DDI 不挂、
+   不查询系统、MaxHwQueuedFlips 报 0，一句日志都不记，行为与没有这个模块时相同。写 1：StartDevice 在硬件调度
+   生效后用特性入口问系统允不允许 DXGK_FEATURE_HWFLIPQUEUE，DRIVERCAPS 报排队深度。其它数值按 0 处理并写一行 W。 */
+#define RKG_HWFQ_REG_NAME   L"HwFlipQueue"
+
+static BOOLEAN RkgHwfqSwitchSet;      /* Parameters\HwFlipQueue 有这个值（写成 0 也算有） */
+static ULONG   RkgHwfqSwitchValue;    /* 归一到 0 或 1 之后的取值 */
+
+VOID
+RkgHwfqReadSwitch (PCUNICODE_STRING RegistryPath)
+{
+    HANDLE   Key = NULL;
+    ULONG    Value = 0;
+    NTSTATUS St;
+    uint32_t Invalid = 0u;
+
+    UNREFERENCED_PARAMETER(RegistryPath);   /* GpuLogInit 已记下驱动对象；这里的开关只读参数键（GpuRegOpenParameters 按驱动对象打开），不用 RegistryPath */
+    RkgHwfqSwitchSet = FALSE;
+    RkgHwfqSwitchValue = 0;
+    St = GpuRegOpenParameters(KEY_READ, &Key);
+    if (!NT_SUCCESS(St) || Key == NULL) {
+        return;
+    }
+    St = GpuRegQueryULong(Key, RKG_HWFQ_REG_NAME, &Value);
+    ZwClose(Key);
+    if (!NT_SUCCESS(St)) {
+        return;                            /* 没有这个值：缺省 0，不记日志 */
+    }
+    RkgHwfqSwitchSet = TRUE;
+    RkgHwfqSwitchValue = (ULONG)RkgHwfqCalcSwitch(1u, Value, &Invalid);
+    if (Invalid != 0u) {
+        GpuLog('W', "disp.hwfq: switch %lu from Parameters\\HwFlipQueue is not 0 or 1 -> treated as 0 (no queue DDI is "
+               "hooked and no flip is queued; reload the driver after changing it)", Value);
+    } else if (RkgHwfqSwitchValue == 1u) {
+        GpuLog('I', "disp.hwfq: switch 1 from Parameters\\HwFlipQueue: the queue is declared only when hardware scheduling "
+               "is active and the OS allows HWFLIPQUEUE (set Parameters\\HwSch = 1; reload the driver after changing either "
+               "switch)");
+    }
+}
+
+VOID
+RkgHwfqLoadValue (BOOLEAN *Present, ULONG *Value)
+{
+    if (Present != NULL) {
+        *Present = RkgHwfqSwitchSet;
+    }
+    if (Value != NULL) {
+        *Value = RkgHwfqSwitchValue;
+    }
+}
+#endif /* RKG_DDI_LEVEL >= 30 */
+
+#if !(defined(RKG_MCDM) && RKG_MCDM)
+/* ================= 可变刷新率的开关（DriverEntry 读） =================
+   同 HwSch、NewDdiStubs：能力上报与 DP 链路配置都按这一份值走，改开关要重载驱动。缺省不设或写 1：
+   按目标的链路能力报 VariableRefresh（RkgVrrCalcCaps 的 Capable），DP 链路配置在能力成立时置 DPCD 0x107 的
+   bit7；写 0：UpdateMonitorLinkInfo 不报 VariableRefresh、DP 链路配置不置 bit7。其它数值按 0 处理并写一行 W。
+   只计算变体没有显示目标，不编这一段。 */
+#define RKG_VRR_REG_NAME   L"Vrr"
+
+static ULONG RkgVrrSwitchValue = 1;  /* Parameters\Vrr 归一到 0 或 1 之后的取值（缺省 1） */
+
+_Use_decl_annotations_
+VOID
+RkgVrrReadSwitch (PCUNICODE_STRING RegistryPath)
+{
+    HANDLE   Key = NULL;
+    ULONG    Value = 0;
+    NTSTATUS St;
+    uint32_t Invalid = 0u;
+
+    UNREFERENCED_PARAMETER(RegistryPath);   /* GpuLogInit 已记下驱动对象；这里的开关只读参数键（GpuRegOpenParameters 按驱动对象打开），不用 RegistryPath */
+    RkgVrrSwitchValue = 1;
+    St = GpuRegOpenParameters(KEY_READ, &Key);
+    if (!NT_SUCCESS(St) || Key == NULL) {
+        GpuLog('I', "disp.vrr: switch 1 (default; Parameters key not readable 0x%08x): VariableRefresh is reported for "
+               "capable targets and DP links enable MSA timing parameter ignore (reload the driver after changing it)",
+               St);
+        return;
+    }
+    St = GpuRegQueryULong(Key, RKG_VRR_REG_NAME, &Value);
+    ZwClose(Key);
+    if (!NT_SUCCESS(St)) {
+        if (St == STATUS_OBJECT_NAME_NOT_FOUND) {
+            GpuLog('I', "disp.vrr: switch 1 (default): VariableRefresh is reported for capable targets and DP links "
+                   "enable MSA timing parameter ignore (reload the driver after changing it)");
+        } else {
+            GpuLog('W', "disp.vrr: Parameters\\Vrr read failed (0x%08x) -> treated as 1 (VariableRefresh is reported "
+                   "for capable targets and DP links enable MSA timing parameter ignore; reload the driver after "
+                   "changing it)", St);
+        }
+        return;
+    }
+    RkgVrrSwitchValue = (ULONG)RkgVrrCalcSwitch(1u, (uint32_t)Value, &Invalid);
+    if (Invalid != 0u) {
+        GpuLog('W', "disp.vrr: switch %lu from Parameters\\Vrr is not 0 or 1 -> treated as 0 (VariableRefresh is not "
+               "reported and DPCD 0x107 bit7 stays 0; reload the driver after changing it)", Value);
+    } else if (RkgVrrSwitchValue == 1u) {
+        GpuLog('I', "disp.vrr: switch 1 from Parameters\\Vrr: VariableRefresh is reported for capable targets and DP "
+               "links enable MSA timing parameter ignore (reload the driver after changing it)");
+    } else {
+        GpuLog('I', "disp.vrr: switch 0 from Parameters\\Vrr: VariableRefresh is not reported and DPCD 0x107 bit7 "
+               "stays 0 (reload the driver after changing it)");
+    }
+}
+
+// Parameters\Vrr 的缓存值：显示模块的能力判定与 DP 链路配置取它（声明在 dispout_vrr.h）。
+// 本文件只调 log.c、feature_calc.c、hwq_calc.c、dispout_hwfq_calc.c、dispout_vrr_calc.c 与头文件内联函数，不调回 ddi.c、
+// device.c 或别的环内文件：显示侧（dispout_dp.c、dispout_vidpn.c）经下面这个取值函数到这里，一调回去 dp/dpconn 就回到大环。
+uint32_t
+RkgDispVrrSwitchValue (VOID)
+{
+    return (uint32_t)RkgVrrSwitchValue;
+}
+#else  /* 只计算变体：没有显示目标，Vrr 开关恒 0（不读注册表，不记日志） */
+VOID
+RkgVrrReadSwitch (PCUNICODE_STRING RegistryPath)
+{
+    UNREFERENCED_PARAMETER(RegistryPath);
+}
+
+uint32_t
+RkgDispVrrSwitchValue (VOID)
+{
+    return 0u;
+}
+#endif /* !RKG_MCDM */
+
 // ---- 查询的快照 ------------------------------------------------------------------------------------------------------
 // 只读 DriverEntry 记下的开关：系统在 StartDevice 之前就调这两个查询，引擎与硬件那时还没起来。
 
@@ -96,7 +335,7 @@ RkgFeatureProbeBits (VOID)
 }
 
 // 硬件翻转队列的开关（Parameters\HwFlipQueue）。读法与 HwSch 相同：DriverEntry 记下的取值经同一个纯函数归一，
-// 只有 1 算打开。级别 30 以下不读这个开关（ddi.c 的读取函数在那里整段不编），恒报 0。
+// 只有 1 算打开。级别 30 以下不读这个开关（本文件的读取函数在那里整段不编），恒报 0。
 static uint32_t
 RkgFeatureHwFlipQueueOn (VOID)
 {

@@ -3,7 +3,10 @@ id: KMD-LC-START
 title: 启动、停止与撤销
 paths:
   - driver/device.c
+  - driver/core_hooks.h
   - driver/ddi.c
+  - driver/hw.c
+  - driver/core_state.c
   - driver/engine.c
   - driver/ddilevel.h
   - driver/pwrsave.h
@@ -32,13 +35,16 @@ paths:
 | PnP 入口与电源编排 | `KMD-LC-START-PNP` | 七个生命周期 DDI 的入口、参数检查、加锁与状态字段 | `driver/device.c` 的 `RkgDxgkAddDevice`、`RkgDxgkStartDevice`、`RkgDxgkStopDevice`、`RkgDxgkRemoveDevice`、`RkgDxgkUnload`、`RkgDxgkResetDevice`、`RkgDxgkSetPowerState` |
 | 资源与启动参数 | `KMD-LC-START-RES` | 解析翻译后的资源表、映射 MMIO、定计时频率、读服务键参数、读故障注入开关 | `driver/device.c` 的 `GpuParseResources`、`GpuReadStartParams`、`GpuReadStartFailAt`、`GpuStartFailHit`、`GpuFailStart` |
 | 启动序列与撤销 | `KMD-LC-START-BRING` | 六步 bringup、失败注入点、三层撤销 | `driver/device.c` 的 `GpuBringupLocked`、`GpuStartUnwindHwLocked`、`GpuStartFailExit`、`GpuReleaseHwLocked` |
-| 拆除 | `KMD-LC-START-TEAR` | 按已到达的状态反序拆电、等锁上限、`BROKEN` 终点 | `driver/device.c` 的 `GpuQuiesce`、`GpuTeardownLocked`、`GpuShutdownTeardown`、`GpuEnterBroken` |
+| 拆除 | `KMD-LC-START-TEAR` | 按已到达的状态反序拆电、等锁上限、`BROKEN` 终点 | `driver/device.c` 的 `GpuQuiesce`、`GpuTeardownLocked`、`GpuShutdownTeardown`；`driver/hw.c` 的 `GpuEnterBroken` |
 
 ## 代码位置
 
 | 文件 | 本模块用到的部分 |
 |---|---|
-| `driver/device.c` | 本模块的全部实现：七个生命周期 DDI 与 bringup、拆除、资源解析、参数读取 |
+| `driver/device.c` | 本模块的主体：七个生命周期 DDI 与 bringup、拆除、资源解析、参数读取；`kRkgCoreHooks` 在 AddDevice 登记 |
+| `driver/core_hooks.h` | 核心文件调显示、视频与 L4 的表 `RKG_CORE_HOOKS`（`device.c` 的 `kRkgCoreHooks` 在 AddDevice 登记） |
+| `driver/hw.c` | `GpuEnterBroken`：拆除失败时转入 `BROKEN` 终点（不再访问寄存器、不下电、内存不放） |
+| `driver/core_state.c` | `GpuStateName`：日志里 `HwState` 的名字 |
 | `driver/ddi.c` | 包装 `RkgLogStartDevice`、`RkgLogStopDevice` 在生命周期 DDI 前后各做一件事（放行与关闭 VOP2 中断） |
 | `driver/engine.c` | `RkgEngineInit`、`RkgEngineStart`、`RkgEngineForceStop`、`RkgEngineCleanup`：引擎上下文的建与放，引擎启停 |
 | `driver/ddilevel.h` | `RkgDdiLevelName`：`add device` 行与 `start device` 行输出的级别名字 |

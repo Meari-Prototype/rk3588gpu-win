@@ -10,6 +10,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_shader_link.c
   - mesa:src/panfrost/d3d12/d3d12_gfx_shader_key.h
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_panvk_backend.h
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
@@ -53,7 +54,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxbc.c`、`.h` | DXBC 一路的翻译与 `PSG1` 部件的合成；DXBC 域段的输入控制点数契约 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_link.c`、`.h` | 五段链接 `d3d12_shader_link_gfx_stages`：补丁常量的对位与补丁位置偏移 |
 | mesa 的 `src/panfrost/d3d12/d3d12_gfx_shader_key.h` | 变体键的阶段枚举（外壳 3、域 4）与补丁常量表 |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`.h` | 外壳与域句柄的校验、两级判定、能力判断、五段翻译与编译、`hs=`/`ds=`/`tess=` 建成行、缓存跳过、销毁与查询 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_gfx.h` | 外壳与域句柄的校验（`d3d12_pipeline_gfx_check.c`）、两级判定、能力判断、五段翻译与编译、`hs=`/`ds=`/`tess=` 建成行、缓存跳过、销毁与查询 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c` | 补丁拓扑的换算与刷新、补丁控制点数的设置与不符原因、外壳与域句柄的绑定 |
 | mesa 的 `src/panfrost/d3d12/d3d12_panvk_backend.h`、`d3d12_shader_panvk.c` | 后端表五段的编译、销毁与绑定，`cmd_set_patch_control_points` 的转接 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 五段一次编译与链接、外壳输出 0 个控制点按 1 个编、能力拒绝 |

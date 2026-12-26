@@ -82,7 +82,7 @@
 | 前两位都有，有 `AFBC_OVL_KNOWN`、没有 `AFBC_OVL_SCANOUT` | 0 | `kernel: port <n> overlay window <名字> is not a cluster window`（口号与窗口名取自 bit 7..6 与 bit 11..8；表外编号写 `unknown`） |
 | 前两位与 `AFBC_OVL_KNOWN`、`AFBC_OVL_SCANOUT` 都有 | 1 | 空 |
 
-第二至六行是两个前端共用的 `pan_wddm_afbc_app_kernel_allows`（mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`），D3D 用户态驱动的 `AfbcDisplayableWanted`（应用的可显示缓冲与 dwm 的交换链缓冲）在环境变量开时调同一个函数；第二至四行同时是 dwm 主表面所用的 `pan_wddm_afbc_primary_kernel_allows`。第一行是 D3D12 自己的取法：D3D 用户态驱动在应答不可用时按 AFBC 建，D3D12 按线性建。
+第二至六行是两个前端共用的 `pan_wddm_afbc_app_kernel_allows`（mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`），D3D 用户态驱动的 `AfbcDisplayableWanted`（应用的可显示缓冲与 dwm 的交换链缓冲）在环境变量开时调同一个函数；第二至四行同时是 dwm 主表面所用的 `pan_wddm_afbc_primary_kernel_allows`。第一行是 D3D12 自己的取法：D3D 用户态驱动在应答不可用时按 AFBC 建，D3D12 按线性建。
 
 `d3d12_displayable_current_afbc`（`d3d12_displayable.h`）取打包值并计算这份输入；建立与分配信息两个入口各取一次。单测用 `d3d12_displayable_set_test_afbc_qai` 覆盖打包值。
 
@@ -95,7 +95,7 @@
 | 名称 | 值 |
 |---|---|
 | `R16G16B16A16_FLOAT`、`R10G10B10A2_UNORM`、`R8G8B8A8_UNORM`、`R8G8B8A8_UNORM_SRGB`、`B8G8R8A8_UNORM`、`B8G8R8A8_UNORM_SRGB` | 10、24、28、29、87、91 |
-| 线性行距对齐 `PAN_WDDM_DISPLAY_PITCH_ALIGN`（`src/panfrost/lib/kmod/pan_wddm_display.h`，与 D3D 用户态驱动的共享资源同一个常量） | 256 |
+| 线性行距对齐 `PAN_WDDM_DISPLAY_PITCH_ALIGN`（`src/panfrost/win32_umd_common/pan_wddm_display.h`，与 D3D 用户态驱动的共享资源同一个常量） | 256 |
 | 绑定位 `SHADER_RESOURCE`、`RENDER_TARGET`、`PRESENT`、`UNORDERED_ACCESS` | 0x8、0x20、0x80、0x100 |
 | 杂项位 `SHARED`、`DISPLAYABLE_SURFACE` | 0x2、0x20000 |
 | 分配私有标志 `F_DISPLAYABLE`、`F_NO_CPU_VISIBLE` | 0x20、0x1 |

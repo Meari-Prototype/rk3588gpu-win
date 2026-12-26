@@ -315,7 +315,7 @@ v10 的命令流没有移位指令：组数取 `min(大小的低 32 位, 16)`，
 - 不补写时步长为 0：线程 0 的偏移从 0 起始终小于大小，循环不结束，计算作业也不结束。CSG 的挂起请求因此得不到应答，内核驱动按挂起超时复位，应用看到设备丢失（开发板实测的读数见 [troubleshooting.md](troubleshooting.md) 的"间接内存拷贝之后设备丢失"）。
 - 三个字一律补写，不看内核读不读。预编译内核的推常量都带这一段，写进去的就是静态派发时 CPU 会填的值，对不读组数的内核没有影响。gallium 的 `pan_precomp.c` 动态网格一支也这样做。
 - 不能按 `shader_uses_sysval` 判断要不要补：预编译内核的 `fau.used_sysvals` 为空（`create_shader_from_binary` 不填），判断永远为假；那里的偏移按 PanVK 自己的系统值布局取，也不是预编译内核推常量的布局。
-- 同一函数也用于其余动态组数的预编译派发：细分器的间接派发（`csf/panvk_vX_cmd_gs.c` 的 `tess_launch_tessellator_indirect`）与带计数缓冲、按图元重启的图元数查询（`csf/panvk_vX_cmd_draw.c` 的 `update_prims_generated_query`）。这些内核不读组数，补写不改变结果。
+- 同一函数也用于其余动态组数的预编译派发：细分器的间接派发（`csf/panvk_vX_cmd_tess.c` 的 `tess_launch_tessellator_indirect`）与带计数缓冲、按图元重启的图元数查询（`csf/panvk_vX_cmd_draw.c` 的 `update_prims_generated_query`）。这些内核不读组数，补写不改变结果。
 
 ### 内核的循环
 

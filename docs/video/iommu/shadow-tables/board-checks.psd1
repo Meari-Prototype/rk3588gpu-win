@@ -10,8 +10,8 @@
   Minutes = 2
   # 只离屏运行 vdecprobe，不出画面。
   Visible = 'none'
-  # 影子的建立与首次填充（vmmu.c），根表的来源（paging.c 的钩子）与同步引擎（video_calc.h）。
-  Paths   = @('driver/vmmu.c', 'driver/paging.c', 'driver/video_calc.h')
+  # 影子的建立与首次填充（vmmu.c），根表的来源（paging.c 的钩子）与同步引擎（video_shad_calc.h，经 video_calc.h 包含）。
+  Paths   = @('driver/vmmu.c', 'driver/paging.c', 'driver/video_calc.h', 'driver/video_shad_calc.h', 'driver/rk_iommu_v2.h')
   Slices  = @(
     # first-fill：testing.md"开发板测试"一节的第 5 条，从缺省状态验证（不写开关、不重启 GPU 设备）。
     # 前提（Preflight）：GPU 设备正常，Parameters\VideoEnable 为缺省（absent 或 1）。

@@ -10,7 +10,7 @@
 
 // =====================================================================================================================
 // INS-ACPI-MVID vid-window（视频资源并入 GPU 节点）：GPU0 _CRS 第 8 块内存起的视频窗口识别（header-only video_calc.h，
-//   device.c 的 GpuParseResources 用同一份）与显示判定的新规则，以及 AV1 两块窗口的识别（header-only video_av1_calc.h）。
+//   video_hw.c 的 RkgVidWinMapFromRes 用同一份）与显示判定的新规则，以及 AV1 两块窗口的识别（header-only video_av1_calc.h）。
 //   真实输入按 acpi/gpu0-ssdt.asl 的 _CRS 顺序：GPU 0xFB000000/0x200000、VOP2 0xFDD90000/0x4200、HDMI0、HDMI1、
 //   PHY0、PHY1、Gamma 0xFDD95000/0x1000，随后 4 个中断（GSIV 124/125/126/188）。板上现行的表是 7 块内存 + 4 个中断
 //   （开发板实测启动日志）；第 8 块 vdec0 0xFDC38000/0x800 已写入测试 ACPI 表（acpi/gpu0-ssdt.asl 的 _CRS 段），
@@ -310,7 +310,7 @@ TestVidWindow (void)
 
 // =====================================================================================================================
 // INS-ACPI-MVID venc-window（编码核 0/1 的四块窗口并入 GPU 节点）：第 11～14 块内存的识别（header-only
-//   video_venc_calc.h，device.c 的 GpuParseResources 用同一份）。真实输入按起点测试表（并入 vdec1 之前）的 _CRS 顺序：
+//   video_venc_calc.h，video_hw.c 的 RkgVidWinMapFromRes 用同一份）。真实输入按起点测试表（并入 vdec1 之前）的 _CRS 顺序：
 //   前 10 块（GPU、六块显示窗口、vdec0 0xFDC38000/0x800、AV1 的两块）之后是编码核 0 0xFDBD0000/0x6000、编码核 0 的
 //   IOMMU 组 0xFDBDF000/0x80（+0x00 与 +0x40 两组）、编码核 1 0xFDBE0000/0x6000、编码核 1 的 IOMMU 组
 //   0xFDBEF000/0x80，随后 14 个中断（GSIV 124/125/126/188/127/128/140/141/133/131/132/136/134/135）；
@@ -1224,7 +1224,7 @@ TestVidPower (void)
 }
 
 // =====================================================================================================================
-// VID-PLAT-PWR seq（电源域与时钟）：上电与下电的步骤表、执行器与回退（header-only video_calc.h，video_hw.c 的
+// VID-PLAT-PWR seq（电源域与时钟）：上电与下电的步骤表、执行器与回退（header-only video_calc.h 与 video_seq_calc.h，video_hw.c 的
 //   RkgVidUnitPowerOn / RkgVidUnitPowerOff 经 MMIO 回调跑同一份表与执行器）。模拟寄存器按 PMU 与 CRU 的写协议应答：
 //   写 0x14C 写使能内的位 0 = 上电（repair、chain 位置 1）、1 = 断电（清 0）；写 0x1A0 的数据位镜像到 0x1F8
 //   （内存位号 = pwr 位号 + 8，platform.md 的表）；写 0x10C 的数据位 1 = 请求空闲（0x118、0x120 同号位置 1）、
@@ -1467,7 +1467,7 @@ VidSimWr (void *Ctx, uint32_t Space, uint32_t Off, uint32_t Val)
   if (Space == RKG_VID_SP_VDPU121) {
     // VDPU121 窗口的写模型：寄存器直存；写软复位（0x4E8）写 1 之后读回 0，即厂商轮询 !val 的完成条件。一组 IOMMU
     //   的命令按命令码改同组的 STATUS 位（打开与关闭分页的判定列）；写命令 6（强制复位）清掉该组的 DTE_ADDR 与 STATUS
-    //   （强制复位的完成条件是 DTE_ADDR 读回 0，见 video_calc.h 的 RkgVidMmuOnTable 第 13 步）
+    //   （强制复位的完成条件是 DTE_ADDR 读回 0，见 rk_iommu_v2.h 的 RkgVidMmuOnTable 第 13 步）
     uint32_t Rel = Off & 0x3Fu;
 
     if (Rel == RKG_VID_MMU_COMMAND && Val == RKG_VID_MMU_CMD_FORCE_RST) {
@@ -1490,7 +1490,7 @@ VidSimWr (void *Ctx, uint32_t Space, uint32_t Off, uint32_t Val)
     // rkjpegd 窗口的写模型：寄存器直存。软复位的完成位（0x004 bit14）不自动置起：板上它何时置起要开发板上的
     //   探测才知道，用例用 VidSimFreezeSkip 给出轮询的读数，成功与超时两种都能构造。一组 IOMMU（+0x480）的命令按
     //   命令码改同组的 STATUS 位（打开与关闭分页的判定列）；写命令 6（强制复位）清掉该组的 DTE_ADDR 与 STATUS
-    //   （强制复位的完成条件是 DTE_ADDR 读回 0，见 video_calc.h 的 RkgVidMmuOnTable 第 13 步）
+    //   （强制复位的完成条件是 DTE_ADDR 读回 0，见 rk_iommu_v2.h 的 RkgVidMmuOnTable 第 13 步）
     uint32_t Rel = Off & 0x3Fu;
 
     if (Off >= RKG_VID_JPGD_MMU_BASE && Rel == RKG_VID_MMU_COMMAND && Val == RKG_VID_MMU_CMD_FORCE_RST) {

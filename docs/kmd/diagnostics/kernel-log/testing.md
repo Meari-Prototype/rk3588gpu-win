@@ -9,6 +9,7 @@
 | `hosttest_core` 的 KMD-DIAG-KLOG | 落盘阈值判断：两个条件都要（没落盘的够 128 KB、距前一次叫醒又新写 128 KB）、落完盘不再叫、文件打不开时不每行都叫；常量：环 2 MB、阈值固定 128 KB、一块 64 KiB；最老内容的位置；环的模拟：开发板上那次 746 KB 的突发在 2 MB 环上不丢、换回 256 KB 环加 4 KiB 一块就丢、整段停顿也兜得住；`overwritten` 记号行的拼法：十进制、行首补换行、缓冲不够回 0、记号行不以 `[` 开头；轮转判断（到阈值、块尾半行时等不等）、改名失败后的下一次阈值、`rotated` 记号行的拼法；轮转上限与份数的上下限与缺省（越界回缺省并置位）、改名计划（份数 2～8 的步数与每一步的来源代与目标代、越界与缓冲放不下回 0 步） | `pwsh -NoProfile -File testun-core.ps1` |
 | `compile-kernel-one` | `driver/log.c` 过内核态 `/kernel /W4 /WX`（主机单测编不了的文件靠它） | `pwsh -NoProfile -File test\compile-kernel-one.ps1 driver\log.c` |
 | `test\run-sched.ps1` 的 `KMD-SCH-SLOT sched thread stall timing` | 调度线程一轮超过 500 ms 时的那一行（判定 `RkgSchedStallPlan`）：落盘这一步的用时算在内，同量级慢轮限速、更长的一轮不受限速，醒来迟到的差值与「哪一步慢」分开 | `pwsh -NoProfile -File test\run-sched.ps1` |
+| `test\run-kshim.ps1 -Only test_kmd_mem` 的 `klog-sys-run-sampled` | 限频（`rk3588gpu.h` 的 `GpuLogSampled`，规则见 [reference.md](reference.md) 的“限频的行”）：系统上下文分页命令表的执行结果行（`hwq_exec.c` 的 `RkgHwqRunPagingTable`）正常执行 2048 次只写 2 行（任意连续 2048 个累计数里恰有 2 个 1024 的倍数；本进程从没执行过时另多 `#1` 一行）、行尾带 `; run #n)`；1 条记录放不下的反常执行照常写 `0/1 paging record(s) executed`。用例必须登记在 `main` 的最后：计数器是文件级 `static`，它一口气执行 2049 次，排在前面会改掉后面各用例那次执行的累计数。同一程序的 `pg-queued-update-pt-live`、`pg-vapa-fallback-close` 原来找 `1/1 paging record(s) executed` 那一行，改读分页诊断计数 `executed`（`RKG_PGC_EXECUTED`）的增量 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_mem` |
 
 KMD-DIAG-KLOG 取用的开发板真实取值：五条 `overwritten` 记号 532920、13037、6307、340、113724 字节，一段截在半行上的原文 `D pg update: process FFFF8A88436CB6`，以及 0.3 s 写进 746533 字节、丢 75453 字节、16 ms 里 12 轮这组数。
 
@@ -33,6 +34,7 @@ KMD-DIAG-KLOG 取用的开发板真实取值：五条 `overwritten` 记号 53292
 | 运行压力测试时文件不会无限长 | 10 分钟压力后文件不超过单份上限加一轮落盘的量（压力下约几百 KB，上限一个环）；按缺省 4 份时同一目录有 `.log.1`～`.log.3`；文件里 `log: rotated at` 至少一条 |
 | 轮转失败也留一行 | 删除或改名失败时有一行 `W log: rotation at N bytes failed at generation A to B …`，带失败码、下一次阈值与份数；同一个失败码只出现一次 |
 | 读日志不蓝屏 | `gpudiag log -All` 与 `gpudiag log -Follow` 运行期间不出现 `0xD1`，环里有内容时按 `Next` 读完 |
+| 日志量（`KMD-DIAG-KLOG:volume`） | arm64 上跑一次 `d3d12probe -sm6`：15 类限频行（[reference.md](reference.md) 的“限频的行”）每类不超过 256 行；`alloc … created` 与 `pg upd#… queued` 照写；判据里读全部 `D` 行的一条 info 让板上不筛 `D` 行，证据里是整份内核日志（`load-arm64-klog-filter.txt` 是 `KLOGR-FILTER dropped=0`），拿它量限频后的 MiB/分钟。判据见同目录 `board-checks.psd1` |
 
 ## 验证记录
 
@@ -50,3 +52,4 @@ KMD-DIAG-KLOG 取用的开发板真实取值：五条 `overwritten` 记号 53292
 | 2026-11-07 | 30.0.1107.1908 | 通过：`gpudiag log -All` 读完整个日志环三遍（每遍约 17,600 行、2.17 MB），`gpudiag engine info` 五遍，退出码都是 0，不蓝屏；打开硬件调度后 `gpudiag engine fault 1` 不蓝屏。HDMI 输入回接后给接收控制器上电的一项没有做，随 HDMI 输入复测 |
 | 2026-11-08 | 30.0.1108.1958 | 通过：第二个输出口的线接到本板 `HDMI IN` 后，接收控制器 `power on`、`5v`、写 EDID、`hpd on`，再 `hpd off`、`hpd on` 一轮，两轮相同，不蓝屏；接回 Pixio 后 `kmtsmoke -LongMs 3000` `RESULT PASS` |
 | 2026-12-04 | 未生成驱动包 | 主机：`hosttest_core` 的 KMD-DIAG-KLOG 加 34 条（logring 用例由 48 条增至 82 条；上限与份数的上下限、改名计划的步数与来源代与目标代），`SELFTEST-CORE: PASS`；`driver/log.c` 过内核态 `/kernel /W4 /WX` 与正式构建 0 警告。轮转改为按注册表给的上限与份数保留多代，未上板 |
+| 2026-12-26 | 未生成驱动包 | 主机：按提交、围栏、中断频率出现的 15 处 `D` 行限频（`GpuLogSampled`）。`compile-kernel-one` 编改动的 7 个 `.c` 四档（缺省、`RKG_DDI_LEVEL=30`、`=32`、`=30` 加 `RKG_MCDM=1`）与 `driver/*.c` 全部 112 个都是 `RESULT: OK`；`/analyze` 各文件的告警条数与改前相同；`test\run-kshim.ps1 -Only test_kmd_mem,test_kmd_sched,test_kmd_diag,test_kmd_video` `SELFTEST-KSHIM: PASS (1825 ok, 0 warnings)`。新切片 `KMD-DIAG-KLOG:volume` 用文明 6 第二局的日志模拟回放：旧驱动的行判 7 项 FAIL、按限频口径模拟的新驱动行全部 PASS。未上板 |

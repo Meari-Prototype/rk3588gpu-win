@@ -6,6 +6,7 @@ paths:
   - driver/dispout_vrr_calc.c
   - driver/dispout_vrr_k.h
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_vrr.c
   - driver/dispout_vidpn.c
   - driver/dispout_dp.c
@@ -17,6 +18,7 @@ paths:
   - driver/dispout_core.c
   - driver/dispout_post.c
   - driver/ddi.c
+  - driver/feature.c
   - driver/rk3588gpu.vcxproj
 ---
 # 可变刷新率
@@ -47,8 +49,8 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 链路能力与上报 | `DSP-SCAN-VRR-CAP` | 开关、EDID 范围、DPCD 位、判定次序、能力位与 DPCD `0x107` | `driver/dispout_vrr.h` 的 `RkgVrrCalcCaps`、`RkgVrrCalcEdidRange`、`RkgVrrCalcHfVsdbVrr`、`RkgVrrCalcCapsReasonName`；`driver/dispout_vrr_calc.c`；`driver/dispout_vidpn.c` 的 `RkgDispVrrRefresh`；`driver/dispout_dp.c` 的 `RkgDpCalcMsaTimingParIgnoreEn`；`driver/dispout_calc.c` 的 `RkgDispCalcMonitorLinkCaps`；`driver/ddi.c` 的 `RkgDispVrrSwitchValue` |
-| 拉长前肩的引擎 | `DSP-SCAN-VRR-ENG` | 名义时序、最长帧、当前行连读、唯一写点、帧开始写回、清空点、计数 | `driver/dispout_vrr.c` 的 `RkgDispVrrNoteTiming`、`RkgDispVrrNoteAppliedTarget`、`RkgDispVrrReadLine`、`RkgDispVrrWriteVtotal`、`RkgDispVrrOnFrameStart`、`RkgDispVrrExit`、`RkgDispVrrReset`、`RkgDispVrrCountsLog`、`RkgDispVrrLogDrain`；`driver/dispout_vrr.h` 的 `RkgVrrCalcVtotalMax`、`RkgVrrCalcAboveRange`、`RkgVrrCalcVcntPick`、`RkgVrrCalcWrite`、`RkgVrrCalcNote`、`RkgVrrCalcExit`；`driver/dispout.h` 的 `RKG_DISP_VRR_PORT` |
+| 链路能力与上报 | `DSP-SCAN-VRR-CAP` | 开关、EDID 范围、DPCD 位、判定次序、能力位与 DPCD `0x107` | `driver/dispout_vrr.h` 的 `RkgVrrCalcCaps`、`RkgVrrCalcEdidRange`、`RkgVrrCalcHfVsdbVrr`、`RkgVrrCalcCapsReasonName`；`driver/dispout_vrr_calc.c`；`driver/dispout_vidpn.c` 的 `RkgDispVrrRefresh`；`driver/dispout_dp.c` 的 `RkgDpCalcMsaTimingParIgnoreEn`；`driver/dispout_calc.c` 的 `RkgDispCalcMonitorLinkCaps`；`driver/feature.c` 的 `RkgVrrReadSwitch`、`RkgDispVrrSwitchValue` |
+| 拉长前肩的引擎 | `DSP-SCAN-VRR-ENG` | 名义时序、最长帧、当前行连读、唯一写点、帧开始写回、清空点、计数 | `driver/dispout_vrr.c` 的 `RkgDispVrrNoteTiming`、`RkgDispVrrNoteAppliedTarget`、`RkgDispVrrReadLine`、`RkgDispVrrWriteVtotal`、`RkgDispVrrOnFrameStart`、`RkgDispVrrExit`、`RkgDispVrrReset`、`RkgDispVrrCountsLog`、`RkgDispVrrLogDrain`；`driver/dispout_vrr.h` 的 `RkgVrrCalcVtotalMax`、`RkgVrrCalcAboveRange`、`RkgVrrCalcVcntPick`、`RkgVrrCalcWrite`、`RkgVrrCalcNote`、`RkgVrrCalcExit`；`driver/dispout_state.h` 的 `RKG_DISP_VRR_PORT`（`RKG_DISP` 的 `Vrr[]` 在 `driver/dispout.h`） |
 | 不撕裂立即翻页与退出 | `DSP-SCAN-VRR-FLIP` | 三版翻页入口的判定、写入的三支、进入与退出、可变模式的扫描行 | `driver/dispout_flip.c` 的 `RkgDispVrrFlipTargets`、`RkgDispMpo3NoTear`、`RkgDispGetScanLine`；`driver/dispout_vrr.c` 的 `RkgDispVrrOnFlip`；`driver/dispout_vrr.h` 的 `RkgVrrCalcNoTear`、`RkgVrrCalcPlaneNoTear`、`RkgVrrCalcFlip`、`RkgVrrCalcScanLine`；`driver/dispout_irq.c` 的帧开始分支 |
 
 ## 代码位置
@@ -57,15 +59,16 @@ paths:
 |---|---|
 | `driver/dispout_vrr.h` | 纯类型、常量与纯函数原型：原因码、模式、`RKG_VRR_GUARD_LINES`、`RKG_VRR_VTOTAL_LIMIT`、`RKG_VRR_MIN_SPAN_HZ`、能力与 EDID 范围的结构 |
 | `driver/dispout_vrr_calc.c` | 全部判定：开关归一、EDID 范围、HF-VSDB、能力、最长帧、连读、扫描行、写值、模式转换、退出 |
-| `driver/dispout_vrr_k.h` | 内核一侧的原型与清空点的原因码；由 `dispout.h` 包含 |
+| `driver/dispout_vrr_k.h` | 内核一侧的原型与清空点的原因码；由 `driver/dispout_mode_k.h` 末尾包含（`dispout.h` 末尾经它展开） |
 | `driver/dispout_vrr.c` | 每口的引擎状态、读当前行、唯一写函数、名义时序的发布、帧开始的写回、清空点、模式行与计数行 |
-| `driver/dispout.h` | `RKG_DISP` 的 `Vrr[]`（每目标一份 `RKG_DISP_VRR_PORT`）与每目标的 `VrrCaps`、`VrrCapsValid` |
+| `driver/dispout.h` | `RKG_DISP` 的 `Vrr[]` |
+| `driver/dispout_state.h` | 每目标一份的 `RKG_DISP_VRR_PORT` 与目标记录（`RKG_DISP_TARGET`）的 `VrrCaps`、`VrrCapsValid`；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_vidpn.c` | `RkgDispUpdateMonitorLinkInfo` 报能力位；`RkgDispVrrRefresh` 重算能力；提交模式成功与"时序没变"两处记名词或退出 |
 | `driver/dispout_dp.c`、`driver/dispout_dp.h` | 能力区的 `MsaTimingParIgnored`；链路配置的 `0x107` bit7 |
 | `driver/dispout_flip.c` | 三版入口在写完扫描地址与 `CFG_DONE` 之后调引擎；`GetScanLine` 的非名义模式一支 |
 | `driver/dispout_irq.c` | 帧开始（场）中断里调 `RkgDispVrrOnFrameStart`；DPC 写模式行 |
 | `driver/dispout_vop2.c`、`driver/dispout_resume.c` | 时序写组开始前置"过期"位 |
-| `driver/dispout_core.c`、`driver/dispout_post.c`、`driver/ddi.c` | 建上下文初始化；停机交回、停设备与超时恢复的调用点 |
+| `driver/dispout_core.c`、`driver/dispout_post.c` | 建上下文初始化；停机交回、停设备与超时恢复的调用点（超时恢复两阶段在 `dispout_core.c` 的 `RkgDispTdrReset` / `RkgDispTdrRestart`） |
 | `driver/rk3588gpu.vcxproj` | 两个源文件的编译项 |
 
 ## 依赖

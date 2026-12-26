@@ -2,11 +2,11 @@
 id: D3D-LOAD-ALLOW
 title: 拒绝名单
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdDeny.h
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdDeny.h
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
   - tools/build.ps1
   - tools/resident-recover.ps1
   - tools/board/set-allow.ps1
@@ -124,7 +124,7 @@ D3D 用户态驱动缺省为所有进程工作。只有拒绝名单里的进程�
 | 开发板上改名单 | `tools/board/set-allow.ps1` |
 | 停用 | `tools/resident-recover.ps1` 的 `umd-off` |
 
-以上路径除 `tools/` 四项外都在 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` 下。
+以上路径除 `tools/` 四项外都在 `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` 下：`UmdPolicy.h`、`UmdPolicy_test.cpp`、`X3Smoke.cpp` 在其中的 `common/`，`Adapter.cpp` 在目录本身。
 
 ## 依赖与被依赖
 

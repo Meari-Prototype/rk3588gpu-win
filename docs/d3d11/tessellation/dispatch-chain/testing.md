@@ -150,7 +150,7 @@ pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src mesa\src\mesa-26.0.8 -
 
 ## 绘制接线（本机的核验口径）
 
-绘制接线（`pan_cmdstream.c` 的 `panfrost_tess_draw_vbo` / `panfrost_tess_single_draw`）与 rast 段（`pan_csf.c` 的 `csf_launch_tess_rast`）是设备路径代码，电脑上没有能执行细分的被测设备，也没有新的单测目标。本机核的是：
+绘制接线（`pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo` / `panfrost_tess_single_draw`）与 rast 段（`pan_csf.c` 的 `csf_launch_tess_rast`）是设备路径代码，电脑上没有能执行细分的被测设备，也没有新的单测目标。本机核的是：
 
 - 三个用户态驱动架构（arm64、x64、x86）的整档编译退出码 0、`FAILED 行：共 0`、改动文件 0 新警告。
 - **非细分绘制的发射逐项不变（硬判据）**：公共状态发射函数 `csf_emit_draw_state`（`pan_csf.c`）里，图元编号的两位与位置流格式的判据就在该函数内，按着色器声明取值——两位按（片段着色器读图元编号、顶点着色器写 `VARYING_SLOT_PRIMITIVE_ID`）置，不涉图元编号的绘制两位为假；位置流格式在点大小之外另看编译产物的 `needs_extended_fifo`（写图元编号或渲染目标数组索引的绘制取扩展格式）。函数里其余寄存器的发射不随这两处变化，普通绘制、几何链 rast 与细分 rast 走同一段发射代码；资源表阶段的差别只在各派发入口传入的阶段参数（普通绘制 `VERTEX`、几何链 rast `GEOMETRY`、细分 rast `TESS_EVAL`，`pan_csf.c` 的三个调用点）。开关不开时补丁拓扑绘制仍被拒绝并限次写原因（对象、拓扑、原因），不会落进 `pan_draw_mode` 的 `UNREACHABLE`。

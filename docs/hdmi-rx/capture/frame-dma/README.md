@@ -5,8 +5,14 @@ paths:
   - hdmirx/hrx_dma.c
   - hdmirx/hrx_conv.c
   - hdmirx/hrx_calc.h
+  - hdmirx/hrx_calc_frame.h
+  - hdmirx/hrx_calc_pin.h
   - hdmirx/hrx_conv.h
   - test/hosttest_hrx.c
+  - test/hrx/hosttest_hrx.h
+  - test/hrx/test_fdma.c
+  - test/hrx/test_conv.c
+  - test/hrx/test_diag.c
 ---
 # 帧写入与缓冲
 
@@ -22,8 +28,8 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 缓冲池 | `HRX-CAP-FDMA-BUF` | 按信号描述计算缓冲大小与平面偏移，分配与释放连续缓冲 | `hdmirx/hrx_calc.h`、`hdmirx/hrx_dma.c` |
-| 帧 DMA 与轮转 | `HRX-CAP-FDMA-DMA` | 存储格式与 DMA 配置、中断、缓冲状态机、时间戳、错误计数、停止 | `hdmirx/hrx_calc.h`、`hdmirx/hrx_dma.c` |
+| 缓冲池 | `HRX-CAP-FDMA-BUF` | 按信号描述计算缓冲大小与平面偏移，分配与释放连续缓冲 | `hdmirx/hrx_calc_frame.h`、`hdmirx/hrx_dma.c` |
+| 帧 DMA 与轮转 | `HRX-CAP-FDMA-DMA` | 存储格式与 DMA 配置、中断、缓冲状态机、时间戳、错误计数、停止 | `hdmirx/hrx_calc_frame.h`、`hdmirx/hrx_calc_pin.h`、`hdmirx/hrx_dma.c` |
 | 缓存维护 | `HRX-CAP-FDMA-CACHE` | 按公共缓冲与 `_CCA` 的规则判定不需要维护（缓冲是不可缓存的映射）；转换耗时的开发板判据 | `hdmirx/hrx_dma.c` |
 | 格式转换 | `HRX-CAP-FDMA-CONV` | 12 种输入与输出的组合、缩放、无信号帧 | `hdmirx/hrx_conv.c`、`hdmirx/hrx_conv.h` |
 
@@ -33,10 +39,10 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `hdmirx/hrx_calc.h` | 纯函数：缓冲大小与平面偏移（`HrxFrameLayoutCompute`）、存储格式与 DMA 配置值、缓冲状态机的转换 |
+| `hdmirx/hrx_calc_frame.h`（经伞头 `hrx_calc.h` 包含） | 纯函数：缓冲大小与平面偏移（`HrxFrameLayoutCompute`）、存储格式与 DMA 配置值、缓冲状态机的转换 |
 | `hdmirx/hrx_dma.c` | DMA 适配器与缓冲池、中断连接、ISR 与 DPC、开始与停止（已实有） |
 | `hdmirx/hrx_conv.h`、`hdmirx/hrx_conv.c` | 格式转换与缩放（已实有；主机单测与驱动共用，C 实现，可另加 NEON 实现） |
-| `test/hosttest_hrx.c` | 本模块的主机单测 |
+| `test/hosttest_hrx.c`、`test/hrx/hosttest_hrx.h`、`test/hrx/test_fdma.c`、`test/hrx/test_conv.c`、`test/hrx/test_diag.c` | 本模块的主机单测：骨架 `test/hosttest_hrx.c` 与共用头 `test/hrx/hosttest_hrx.h` 与另外三个采集模块共用；帧布局、缓冲状态机、寄存器写值、画面判读与 `dma start fence` 在 `test_fdma.c`，格式转换（含 NEON 等价性、分带、分段耗时与排空）在 `test_conv.c`，`FRAME` 诊断的出参布局在 `test_diag.c` |
 
 ## 依赖
 

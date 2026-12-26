@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_buffer_view.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_view.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_texture.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 纹理视图
 
@@ -20,7 +22,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_texture_view.c`、`.h` | 本模块的视图缓存：纹理对象内嵌的视图表，按视图参数查表，没有时经后端建出并插入，销毁纹理时在拆图像之前拆全部视图；视图参数与资源到建视图参数的换算（`d3d12_texture_view_image_params`，四种视图共用）；`pfnCreateRenderTargetView` 与 `pfnCreateDepthStencilView` 两个设备核心表入口，把 56 字节的目标视图载荷写进 RTV、DSV 堆的记录 |
 | mesa 的 `src/panfrost/d3d12/d3d12_buffer_view.c` | SRV 与 UAV 入口的纹理维度：先换算视图参数，经视图缓存取视图，把描述与辅助字节（全 0）写进记录，另写 16 字节视图参数 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_view.c` | 本模块 PanVK 一侧的实现：经设备分发表建拆 `VkImageView`，交出两份 32 字节硬件描述 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | 内部接口的纹理一节：视图参数与描述的结构、两项入口的声明 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_texture.h`） | 内部接口的纹理一节：视图参数与描述的结构、两项入口的声明 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `image_view_create`、`image_view_destroy` |
 
 - 表中路径相对 mesa 源码树的根目录。
 

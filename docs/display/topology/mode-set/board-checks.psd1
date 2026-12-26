@@ -10,6 +10,38 @@
   Title   = 'Mode set: a commit that keeps failing is recovered once, a transient failure is recovered, and the first port desktop goes back to CLUSTER2 after a failed commit'
   Minutes = 5
   Visible = 'none'
+  # 前提：本次开机固件点亮了第一个口（读法、出处与四份逐字相同的脚本见 docs\display\hdmi\
+  # port0-mode-switch\board-checks.psd1 的 takeover 前提注释）。提交失败之后驱动按快照写回第一个口；整板上电时第一个口
+  # 的显示器关着，快照是待机，写回把第一个口放回待机：cfg_done 不自清、cmu_status 0x25a，带出 E 行 'port 0 link:
+  # cmu_status has clock off bits'，klog 判 FAIL（开发板实测：20261225-0934 一批 desk-back 的 inject-klog.txt 快照
+  # vp2 8001000f、esmart2 1920x1080 未使能；20261225-0246 一批是 Pixio 开着开的机，快照 0000000f、写回完成、PASS）。
+  # persistent-fail、transient-fail 与 desk-back 都注入提交失败、都判 klog，写在模块顶层一次护住它们；db-prep 与
+  # prep-transient 只是前两片注入的准备，一并不跑。不满足时各片 INVALID，原因写出那一行与要怎么做。
+  Preflight = @{
+    Steps  = @(
+      @{ Name = 'scan'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 120
+        Args = @('-NoProfile', '-Command', @'
+$L = 'C:\rock5t\gpu\logs\rk3588gpu-kernel.log'
+$read = { param($f, [long]$n) if (-not (Test-Path -LiteralPath $f)) { return '' }; $s = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete'); try { if ($n -gt 0) { [void]$s.Seek([Math]::Max([long]0, $s.Length - $n), 'Begin') }; (New-Object IO.StreamReader($s)).ReadToEnd() } finally { $s.Dispose() } }
+$rx = 'rk3588gpu [0-9.]+ loaded \([^\r\n]*'
+$k = & $read $L 16MB
+$ld = [regex]::Matches($k, $rx)
+if (-not $ld.Count) { $k = & $read $L 0; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { $k = (& $read "$L.1" 0) + "`n" + $k; $ld = [regex]::Matches($k, $rx) }
+if (-not $ld.Count) { 'PORT0-SCAN unknown: no driver load line (rk3588gpu <version> loaded) in ' + $L + ' or ' + $L + '.1'; return }
+$m = $ld[$ld.Count - 1]
+'LOAD ' + $m.Value
+$t = [regex]::new('disp: port 0 takeover scan state: vp2 (is NOT scanning out|is scanning out) [^\r\n]*').Match($k, $m.Index)
+if (-not $t.Success) { 'PORT0-SCAN unknown: no ''disp: port 0 takeover scan state'' line after the last driver load line in ' + $L; return }
+if ($t.Groups[1].Value -ceq 'is scanning out') { 'PORT0-SCAN lit: ' + $t.Value; return }
+'PORT0-SCAN dark: the firmware did not light the first HDMI port at this boot (its display was off at power-on); turn both displays on and reboot the whole board, then run again. Every GPU device restart and failed commit of this boot writes that standby state back to port 0: ' + $t.Value
+'@) }
+    )
+    Checks = @(
+      @{ Id = 'scan.read'; From = 'scan'; Kind = 'match'; Pattern = '^PORT0-SCAN (lit|dark|unknown): ' }
+      @{ Id = 'scan.lit'; From = 'scan'; Kind = 'absent'; Pattern = '^PORT0-SCAN (?!lit: )' }
+    )
+  }
   Slices  = @(
     # 提交失败后的恢复拆成四片，每片换模式不超过 3 次（P0 不闪烁）：
     #   - db-prep：做 testing.md"硬件设不上请求的模式"第 6 条的准备（存一个非固件时序进显示配置数据库，

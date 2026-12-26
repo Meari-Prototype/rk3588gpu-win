@@ -14,8 +14,10 @@
   Paths   = @(
     'mesa/tests/d3d11probe/'
     'src/gallium/drivers/panfrost/pan_csf.c'
+    'src/gallium/drivers/panfrost/pan_csf_wddm.c'
     'src/gallium/drivers/panfrost/pan_device.c'
     'src/gallium/drivers/panfrost/pan_bo.c'
+    'src/gallium/drivers/panfrost/pan_bo_wddm.c'
     'src/gallium/drivers/panfrost/pan_fence.c'
     'src/gallium/targets/d3d10umd/d3d10_panfrost.c'
   )

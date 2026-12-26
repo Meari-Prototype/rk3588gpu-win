@@ -233,7 +233,7 @@ RkgVidIep2IdOk (uint32_t Version)
 }
 
 // ---- 上电、下电与失败回退 --------------------------------------------------------------------------------------------
-// 表按 docs\video\platform\power-clock\design.md 的 IEP2 一节逐值生成，执行器 RkgVidSeqRun 原样复用（video_calc.h）。
+// 表按 docs\video\platform\power-clock\design.md 的 IEP2 一节逐值生成，执行器 RkgVidSeqRun 原样复用（video_seq_calc.h）。
 //   每笔写都是整字直写，写使能只覆盖 bit4～6；bit0、2 属公共段、bit1、5 属低速段，本表不写。选源在门控关闭时写
 //   （与现有各单元同一规则）。不写 PMU、不发空闲请求：设备树的 iep 节点带 rockchip,skip-pmu-idle-request，对
 //   PD_VDPU 发空闲请求会停下同域的其它单元

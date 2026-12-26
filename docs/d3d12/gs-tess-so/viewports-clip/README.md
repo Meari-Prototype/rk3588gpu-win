@@ -6,6 +6,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_draw_rules.h
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_gfx_caps.h
@@ -35,7 +36,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.h` | `D3D12_CMD_DRAW_MAX_VIEWPORTS` 与绘制状态里的 `viewport_limit`、两个定长数组 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c` | 两个设置入口的截断与原因行、有效上限的缓存 |
 | mesa 的 `src/panfrost/d3d12/d3d12_draw_rules.h` | 纯函数 `d3d12_draw_viewport_limit` |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1006 的这一位、三种依据的原因行、摘要串末尾的一项 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`src/panfrost/d3d12/d3d12_caps_options.c` | 开关查询 `d3d12_caps_gs_switch_on`（`d3d12_caps.c`）与 1006 的这一位、三种依据的原因行、摘要串末尾的一项（`d3d12_caps_options.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps_rules.h` | 纯函数 `d3d12_caps_gs_switch_from_text` 与 `d3d12_caps_vp_rt_index_for_adapter` |
 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` | 建设备之后的核对 `d3d12_device_check_vp_rt_index` |
 | mesa 的 `src/panfrost/d3d12/d3d12_gfx_caps.h` | 图形能力的 `multi_viewport`、`max_viewports` 与两项输出位 |

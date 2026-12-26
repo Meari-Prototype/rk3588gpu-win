@@ -4,7 +4,7 @@
 
 ## 命令列表表的三个表项
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_rt.c`，声明在同目录 `d3d12_cmd_rt.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 7、8 与 9。三项都没有返回值：参数不合法写一行原因、忽略（同一原因仅写第一次）；录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报告一次。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_draw_target`。两个清除 DDI 有说明页；`pfnDiscardResource` 在 DDI 说明页里没有页面，参数与语义按 API `ID3D12GraphicsCommandList::DiscardResource` 书写。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_rt.c`，声明在同目录 `d3d12_cmd_rt.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 7、8 与 9。三项都没有返回值：参数不合法写一行原因、忽略（同一原因仅写第一次）；录制中后端缺失与失败进入出错态并经 `pfnSetCommandListErrorCb` 报告一次。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_draw_target`。两个清除 DDI 有说明页；`pfnDiscardResource` 在 DDI 说明页里没有页面，参数与语义按 API `ID3D12GraphicsCommandList::DiscardResource` 书写。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|
@@ -18,7 +18,7 @@
 
 | 接口 | 所在 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_draw_target` | `d3d12_cmd_list.c` | 按转换表核对录制态，交出列表对象与设备、当前命令缓冲（不结束开着的通道） |
+| `d3d12_cmd_list_draw_target` | `d3d12_cmd_list_state.c` | 按转换表核对录制态，交出列表对象与设备、当前命令缓冲（不结束开着的通道） |
 | `d3d12_cmd_list_pass_rw` | 同上 | 通道状态：开着与否、开通道时的附件快照（判断视图是不是当前绘制的附件） |
 | `d3d12_cmd_pass_end` | `d3d12_cmd_pass.c` | 结束开着的通道（[渲染通道推断的参考](../pass-inference/reference.md)） |
 | `d3d12_cmd_pass_defer_clear` | 同上 | 把整视图的清除记进待清表；回假只在待清表分配失败时，入口仍然立即清除 |
@@ -32,7 +32,7 @@
 | `d3d12_draw_clear_color` | `d3d12_draw_rules.h` | 颜色按格式的数值类别换算 |
 | `d3d12_draw_clear_rect_clip` | 同上 | 矩形与该 mip 尺寸求交 |
 | `d3d12_draw_clear_ds_plan` | 同上 | 深度模板清除的面与拒绝标记 |
-| 后端表 `cmd_begin_rendering`、`cmd_end_rendering`、`cmd_clear_attachments` | `d3d12_device.h` 的"绘制"一节 | 开与结束小通道、通道内按矩形清附件（[内部接口的参考](../../backend/internal-api/reference.md)） |
+| 后端表 `cmd_begin_rendering`、`cmd_end_rendering`、`cmd_clear_attachments` | `d3d12_cmd_backend.h` 的"绘制"一节 | 开与结束小通道、通道内按矩形清附件（[内部接口的参考](../../backend/internal-api/reference.md)） |
 
 ## 日志行
 

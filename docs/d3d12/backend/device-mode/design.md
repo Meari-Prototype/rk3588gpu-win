@@ -336,7 +336,7 @@ result = panvk_physical_device_init(device, instance, NULL);
 - 限值 `maxFragmentDualSrcAttachments` 是物理设备的回答（PanVK 报告为颜色附件数），不是要启用的特性。
 - Mesa 的运行时与 PanVK 都不按启用特性核对混合因子，没有启用时也能建出管线；启用这一项是让内部设备的用法符合 Vulkan 的有效用法规则。
 
-- 交集由纯函数 `panvk_d3d12_internal_enabled_features`（`panvk_d3d12_device.c`）计算：输入是物理设备的特性报告（`vk_physical_device` 的 `supported_features`，PanVK 的按架构文件回答），输出是上面的表（`panvk_d3d12.h` 的 `struct panvk_d3d12_enabled_features`）。名单之外的特性（例如 `smoothLines`、`robustBufferAccess2`）不参与交集，即使报告为真也不启用；启用与否不由此模块改动 PanVK 的回答。
+- 交集由纯函数 `panvk_d3d12_internal_enabled_features`（`panvk_d3d12_device.c`）计算：输入是物理设备的特性报告（`vk_physical_device` 的 `supported_features`，PanVK 的按架构文件回答），输出是上面的表（`panvk_d3d12.h` 的子头 `panvk_d3d12_api_device.h` 里的 `struct panvk_d3d12_enabled_features`）。名单之外的特性（例如 `smoothLines`、`robustBufferAccess2`）不参与交集，即使报告为真也不启用；启用与否不由此模块改动 PanVK 的回答。
 - 建设备时经 `VkPhysicalDeviceFeatures2` 链交：基本特性填 `features2.features`，`nullDescriptor` 填链上 `VkPhysicalDeviceRobustness2FeaturesKHR` 的 `nullDescriptor`；`pEnabledFeatures` 保持空（链里已有 `VkPhysicalDeviceFeatures2` 时两者只能给一个）。运行时的 `collect_enabled_features` 把链里的取值逐项并进 `device->vk.enabled_features`——编译路径传的 `&device->vk.enabled_features` 与绘制路径读的 `dev->vk.enabled_features` 从此是同一份。
 - 需要特性结构的扩展按扩展是否报告把结构挂进链；物理设备没有报告扩展时，它的特性在交集之后再收成假。`VK_EXT_shader_viewport_index_layer` 没有特性结构，只按"逻辑设备"一节的条件加入扩展名单。
 - 链上每个扩展结构都要求它的扩展已启用。Vulkan 规范 `fundamentals.adoc` 对 `pNext` 链的规定是："Each structure included in the pname:pNext chain must: be defined at runtime by either: a core version which is supported; an extension which is enabled; a supported device extension in the case of physical-device-level functionality added by the device extension"。`VkDeviceCreateInfo` 是设备一级的调用，第三种情况不适用；robustness2 没有并入任何核心版本，因此 `VkPhysicalDeviceRobustness2FeaturesKHR` 只在 `VK_KHR_robustness2` 启用时挂进链。Mesa 的运行时不拦截不带扩展的结构，这一条由本模块自己遵守。
@@ -406,9 +406,31 @@ result = panvk_physical_device_init(device, instance, NULL);
 
 句柄换算的原因：32 位目标上 `VK_USE_64_BIT_PTR_DEFINES` 为 0，非分派句柄是 `uint64_t` [参考: mesa/src/mesa-26.0.8/include/vulkan/vulkan_core.h:29-58]，而 `void *` 是 4 字节。指针与整数之间的隐式转换在 C 中违反约束，clang 的 `-Wint-conversion` 默认是错误。PanVK 的句柄由对象指针经 `uintptr_t` 转成（`vk_object.h` 的 `VK_DEFINE_NONDISP_HANDLE_CASTS`），换回 `void *` 不丢信息。句柄数组不能整块强转：绑顶点缓冲（`d3d12_panvk_cmd_bind_vertex_buffers`）把前端的 `void *` 数组逐个换算到 32 项的局部 `VkBuffer` 数组（D3D12 的顶点缓冲槽数 `D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT` [SDK: um/d3d12.h:1086]），个数超出时写原因回 `E_FAIL`。
 
+## 后端表的组织
+
+设备后端表分成一张主表与六张按域的子表。主表 `struct d3d12_device_backend` 在 `d3d12_device_backend.h`：它是 `d3d12_device.h` 的分节头，设备头在原位置包含它，它自己不含任何头，也不单独包含（设备头与它互相包含就成了一个两文件的包含环）。子表各有自己的头，头自成一体：包含 `d3d12_device.h` 取参数结构与 `struct d3d12_device`，有自己的包含保护与 `extern "C"`。
+
+| 子表 | 头 | 收哪些项 | 指针可以为空 |
+|---|---|---|---|
+| `cmd`（54 项） | `d3d12_cmd_backend.h` | 命令池与命令缓冲、屏障、拷贝、查询的录制、派发、谓词、强制采样数、变换反馈、绑定一节的两项录制（`cmd_bind_heap_sets`、`cmd_push_root`），以及"绘制"一节的全部录制 | 否 |
+| `shader`（10 项） | `d3d12_shader_backend.h` | 计算着色器与图形各段的编译与销毁、着色器缓存读回的两项摘要、`pipeline_describe`、`gfx_shader_pair_interface`、序列化两项 | 否 |
+| `rt`（17 项） | `d3d12_rt_backend.h` | 加速结构与 OMM 数组的构建大小、构建、拷贝、构建后信息与驱动匹配标识，光追管线的建、取组句柄、取组栈大小与销毁，光追命令（绑管线、设栈大小、TraceRays、两种间接 TraceRays） | 否 |
+| `sparse`（9 项） | `d3d12_sparse_backend.h` | 稀疏一节：稀疏缓冲与图像的建拆、布局、格式支持、特性、块绑定与整段重复映射 | 否 |
+| `present`（5 项） | `d3d12_present_backend.h` | `queue_present_handles`、`present_blt_register`、`cmd_present_order`、`cmd_blit_image`、`display_adapter` | 否 |
+| `video` | `d3d12_video_backend.h` | 视频单元的 32 位地址映射、上下文组与执行器各项（[视频资源的设计](../../../video/d3d12-video/resources/design.md)） | 是：为空表示后端没有视频能力 |
+
+主表留 52 项：设备四步与它们的逆操作、零顶点缓冲、地址预留两项、`gpu_info`、内存与缓冲 11 项、内部绑定布局的建拆两项、`gfx_caps`、`shader_caps`、`adapter_hw`、队列 6 项与 `queue_point_done`、`queue_gpu_wait_queue`、`heap_set_create` 与 `heap_set_destroy`、查询池三项、图像与视图 7 项与 `image_explicit_usable`、`kmod_device_get`、`binding_layouts_get`、`vertex_input_translate`，另有六个子表指针。
+
+- 实例：PanVK 的主表是 `d3d12_device_panvk.c` 的 `d3d12_device_backend_panvk`，五个子表是同一文件里的 `d3d12_panvk_<域>_backend`（不给 `extern`，经主表的指针取，例如 `d3d12_device_backend_panvk.shader->shader_serialize`），`video` 的实例是 `d3d12_video_res_panvk.c` 的 `d3d12_panvk_video_backend`。单测的假表见[单测框架](../../testing/unit-harness/README.md)。
+- 调用写法 `dev->backend->cmd->cmd_draw(…)`。五个子表指针在每一份表里都非空，可以缺的是子表里的表项：调用方照旧只对表项判空（`dev->backend->cmd->cmd_draw != NULL`），不判子表指针。`video` 不同，用之前先判 `dev->backend->video` 是否为空。
+- 调用方只包含自己用到的子表头；`d3d12_device.h`、`d3d12_device_backend.h` 与 `d3d12_panvk_backend.h` 都不包含子表头，装表的 `d3d12_device_panvk.c` 与假表各自显式包含全部五个。
+- 表项只在结构末尾追加。表项挪进子表时名字、签名与注释都没有改；原表里同时说明主表项与子表项的一段注释（绑定一节、命令一节）留在主表，子表在相应位置写一行指回去。
+
+为什么分：各域改各自的子表头，用到它的文件才重编，几路同时改不同域的表项也不会撞同一个文件；主表留设备级对象（查询池、堆集合）、能力查询与队列语义的两项（`queue_point_done`、`queue_gpu_wait_queue`，保留资源也用它们）。
+
 ## 后端表的队列五项
 
-设备后端表末尾有队列五项：`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info` 与 `device_lost`。实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`，前端经这张表调 PanVK 一侧的入口（模块文档 [队列与同步](../../queues/README.md)）。
+设备后端表的主表（`d3d12_device_backend.h`）有队列五项：`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info` 与 `device_lost`。实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`，前端经这张表调 PanVK 一侧的入口（模块文档 [队列与同步](../../queues/README.md)）。
 
 - `queue_create` 先用这条队列的运行时命令队列句柄调 `pan_wddm_xport_d3d12_queue_begin`，再调 `panvk_d3d12_internal_queue_create`，最后调 `_end`。区段让核心层的建上下文回调取得这条队列的句柄：运行时只认经 `pfnCreateContextVirtualCb(hRTCommandQueue, …)` 建的上下文属于哪个队列（见[回调传输](../transport/design.md)）。
 - `queue_destroy(dev, queue, skip_wait)` 调 `panvk_d3d12_internal_queue_destroy`：按 `skip_wait` 与 kmod 设备的移除标志决定要不要 CPU 等到最后一个提交点，再销毁查询池初始化用的命令池（建过时）、拆 GPU 队列与完成时间线；等待那一步的结果交回前端（`S_OK`、`DXGI_ERROR_WAIT_TIMEOUT` 或 `DXGI_ERROR_DEVICE_REMOVED`）。`queue_submit` 连同本批要初始化的时间戳查询池调 `panvk_d3d12_internal_queue_submit`。这两项的返回码按设备后端表的队列一节折算，后两个码说明设备已移除。
@@ -531,10 +553,10 @@ pfnDestroyDevice: device 0x000001D4B2E0C000 unreleased after teardown: allocatio
 
 `D3D12DDIARG_CREATEDEVICE_0109` 的 `pReserveRanges` 是运行时要求驱动预留的 GPU 地址范围，用于 D3D12 按 GPU 地址回放。内部逻辑设备建好之后、零顶点缓冲与四套内部绑定布局之前（步表的第 5 项），`pfnCreateDevice` 把运行时交下的范围按 64 KiB 取整、按地址堆裁剪、排序并合并，再逐条交给 `panvk_d3d12_internal_address_reserve`，由它把这些地址从主地址堆移进预留池。有一条占不住时建设备失败并返回 `E_INVALIDARG`。
 
-- 先合并再预留：运行时交下的范围可能不对齐、可能重叠，也可能落在地址堆之外 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:185]。D3D12 前端用 `d3d12_resource_merge_reserved_ranges` 处理成一组互不重叠、按 64 KiB 对齐、落在地址堆（开发板实测 `[0x102000000, 0x200000000)`）里的范围，再对每条调后端的 `address_reserve`。取整、裁剪与合并的规则见 [GPU 地址](../../memory/gpu-va/design.md)的"取整、裁剪与合并"。
-- 移进预留池：内部逻辑设备的地址分配器有两本账。入口先在 `device->as.heap` 里占住这一段，再把它移进 `device->as.pool` 并登记进 `device->as.replay`。此后 `panvk_as_alloc` 只从主地址堆取（这些范围已不在其中），按给定地址取址的 `panvk_as_alloc_at` 对落在这条范围里的地址从预留池取。设备销毁时两个堆的 `util_vma_heap_finish` 与预留范围表一并丢弃，不逐条释放。
+- 先合并再预留：运行时交下的范围可能不对齐、可能重叠，也可能落在地址堆之外 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:185]。D3D12 前端用 `d3d12_resource_merge_reserved_ranges` 处理成一组互不重叠、按 64 KiB 对齐、落在地址堆（开发板实测 `[0x102000000, 0x200000000)`）里的范围，再对每条调后端的 `address_reserve`。后端能扩数据窗时（后端表的 `address_stats` 回真且 `data_window_size` 非 0）前端不再裁到首窗：按整个 64 位地址空间取整、排序与合并，写一行 `reserve ranges: <n> range(s) are rounded, sorted and merged over the whole GPU address space (data-window mode: …)`，裁剪交给 PanVK 按 4 GiB 窗切段、首窗外按地址开数据窗（[GPU 地址](../../memory/gpu-va/design.md)的"回放：首窗外按地址开数据窗"）。取整、裁剪与合并的规则见 [GPU 地址](../../memory/gpu-va/design.md)的"取整、裁剪与合并"。
+- 移进预留池：内部逻辑设备的地址分配器有两本账。入口先在 `device->as.heap` 里占住这一段（数据窗里的段在按地址开的数据窗 `device->as.data_heap` 里占住），再把它移进 `device->as.pool` 并登记进 `device->as.replay`。此后 `panvk_as_alloc` 只从主地址堆取（这些范围已不在其中），按给定地址取址的 `panvk_as_alloc_at` 对落在这条范围里的地址从预留池取。设备销毁时两个堆的 `util_vma_heap_finish` 与预留范围表一并丢弃，不逐条释放。
 - 建成行写三组条数：`pfnCreateDevice: reserve ranges: <输入条数> requested, <合并后条数> after merging, <预留成功条数> reserved`。丢弃的条数另写一行，第一条丢弃的原因带原范围写一次，此后只计数。
-- 不能预留时写一行原因：裁后为空，或这一段在主地址堆里已被分配。日志写出范围与地址堆区间。
+- 不能预留时写一行原因：裁后为空，或这一段在主地址堆里已被分配。日志写出范围与地址堆区间。数据窗口径下裁后为空与开不了数据窗的段只写一行、丢弃，不让建设备失败；只有占不住与预留范围表扩不出内存才回假。
 - 预留排在内部逻辑设备之后、任何内部分配之前：步表里它在逻辑设备那一步之后，零顶点缓冲与四套内部绑定布局都在它之后（见"建拆次序与所有权"）。地址分配器在逻辑设备建成的同一步就要用它，晚一步这两步就会从分配器取走地址，预留必然撞上。
 - 预留不成即建设备失败，返回 `E_INVALIDARG`：占不住说明这一段在主地址堆里已经被分出去（逻辑设备那一步分配的那些，或地址分配器的账目与内核不符），运行时要求的留空没有生效，照旧建成只会让之后按原地址回放的资源落进这段地址。返回码按"这段地址给不了"的性质取 `E_INVALIDARG`，与建堆取不到地址时同一取法；主机或设备内存不足不在这里（那是 `E_OUTOFMEMORY`）。规范只要求驱动立即预留、没有写预留不成时怎么回答，这一条是按"要求没生效就不报成功"取的。
 - 预留结果只对 PanVK 自己的地址分配器有效。整窗由 GPU 内核驱动向 VidMm 预留，运行时不在整窗里另放分配，因此地址冲突只会发生在 PanVK 的两本账内部。
@@ -543,7 +565,7 @@ pfnDestroyDevice: device 0x000001D4B2E0C000 unreleased after teardown: allocatio
 
 - 内部逻辑设备与内部物理设备共用同一个 kmod 设备：逻辑设备必须先于物理设备销毁（拆除次序见"建拆次序与所有权"），内核报的设备移除对两者同时生效。
 - 预留地址范围只对 PanVK 自己的分配器有效，见“运行时要求预留的 GPU 地址”。
-- 按 GPU 地址回放要求抓帧进程与回放进程选中同一个整窗。整窗按进程里第一个 GPU 设备选定，从 4 GiB 起逐窗试，取第一个预留成功的窗（`pan_wddm_kmod.c` 的 `wddm_va_share_probe_window`）：两个进程里先于目标设备建立的其他 GPU 设备个数相同时选中同一个窗；同一进程里先释放第一台设备再建第二台时复用同一个窗。窗不同时，回放交下的地址不在本设备的地址堆里，建堆或建缓冲写原因回 `E_INVALIDARG`。
+- 应用堆的地址在数据窗里，回放进程按地址重新开这个数据窗（[GPU 地址](../../memory/gpu-va/design.md)的"回放：首窗外按地址开数据窗"）；这个窗在回放进程里已被占用（本进程别的设备的首窗或数据窗、别的驱动、窗口表或本设备的 4 个数据窗已满）时那一段丢弃，按这个地址建的对象回 `E_INVALIDARG`。地址在首窗里的对象（数据窗不可用时退回首窗的应用堆）按 GPU 地址回放仍要求抓帧进程与回放进程选中同一个首窗。首窗按进程里第一个 GPU 设备选定，从 4 GiB 起逐窗试，取第一个预留成功的窗（`pan_wddm_kmod.c` 的 `wddm_va_share_probe_window`）：两个进程里先于目标设备建立的其他 GPU 设备个数相同时选中同一个窗；同一进程里先释放第一台设备再建第二台时复用同一个窗。窗不同时，回放交下的地址不在本设备的地址堆里，建堆或建缓冲写原因回 `E_INVALIDARG`。
 - 内部实例不带应用信息以外的任何东西：没有层、没有实例扩展、没有调试回调。需要 `VK_EXT_debug_utils` 的输出时按 `PANVK_DEBUG` 与 mesa 的日志级别看。
 - 预设路径用不了 `PANVK_DEBUG=no_user_mmap_sync`，见"物理设备的接入点"。
 - 内部实例、内部物理设备与内部逻辑设备都不是 Vulkan 程序可见的对象：它们不在 `vkEnumeratePhysicalDevices` 的答案里，也不进驱动的对象表。
@@ -579,5 +601,5 @@ pfnDestroyDevice: device 0x000001D4B2E0C000 unreleased after teardown: allocatio
 | 适配器枚举钩子 | 实例上为 Windows 注册的 `physical_devices.enumerate`。 |
 | kmod 设备 | `struct pan_kmod_dev`：PanVK 对内核设备的句柄，四个传输之一在它后面。 |
 | 内部逻辑设备 | 不经加载器建出来的 `VkDevice`，不对应应用创建的设备，只启用二十六个既定扩展。 |
-| GPU 地址分配器 | 内部逻辑设备的 `device->as`：一把锁、主地址堆与预留池两个 `util_vma_heap`、一张预留范围表。`panvk_as_alloc` 从主地址堆自选地址，`panvk_as_alloc_at` 按给定地址从对应的账取，`panvk_as_free` 按地址退回取址时的那本账。 |
+| GPU 地址分配器 | 内部逻辑设备的 `device->as`：一把锁、首窗（主地址堆）、数据堆与预留池三个 `util_vma_heap`、一张预留范围表与数据窗表。`panvk_as_alloc` 从首窗自选地址，`panvk_as_alloc_data` 给应用堆从数据窗自选地址（取不到退回首窗），`panvk_as_alloc_at` 按给定地址从对应的账取，`panvk_as_free` 按地址退回取址时的那本账（先判预留范围，再判数据窗，其余首窗）。 |
 | 预留地址范围 | 运行时经 `pReserveRanges` 要求驱动避开的 GPU 地址范围。 |

@@ -14,7 +14,7 @@
 | `d3d10umd_video_caps_test` | `rkvcore` | 解码能力按加密类型判定：没有加密类型与 `DXVA_NoEncrypt` 放行；`GUID_NULL`、`AES128_CTR`、`HW_PROTECTION` 与改了一个字节的 `DXVA_NoEncrypt` 拒绝；放行时 profile 的回答与改前相同 | `d3d10umd_video_caps: all checks passed` |
 | `d3d10umd_uav_policy_test` | `panfrost`、`d3d10umd`、`d3d10umd-d3d11` | `ProtectedContentMiscFlags()` 等于 `0x00051800`，四位都在拒绝的位里 | `UavPolicy_test: all passed` |
 
-可执行文件在构建目录的 `src\panfrost\lib\kmod\`（前三个、第五个）与 `src\rockchip\vcore\`（第四个）。按套件运行用 `meson test -C <构建目录> --suite d3d10umd-d3d9` 与 `--suite rkvcore`。
+可执行文件在构建目录的 `src\gallium\frontends\d3d10umd\hosttest\`（前三个、第五个，登记在 mesa 的 `src/gallium/frontends/d3d10umd/hosttest/meson.build`）与 `src\rockchip\vcore\`（第四个）。按套件运行用 `meson test -C <构建目录> --suite d3d10umd-d3d9` 与 `--suite rkvcore`。
 
 单测的输入除自行设想的值外，还按 SDK 头把“未定”一类的取值各输入一遍：GUID 输入 `GUID_NULL`、`DXVA_NoEncrypt`、`D3D11_CRYPTO_TYPE_AES128_CTR`（与 `D3DCRYPTOTYPE_AES128_CTR` 同值）与 `D3D11_KEY_EXCHANGE_HW_PROTECTION`，另加“没有加密类型”（空指针）；通道类型输入 0、1、2、3、4；证书类型输入 0、1、2、3。
 

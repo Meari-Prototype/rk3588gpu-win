@@ -88,11 +88,12 @@
 // RKG_DDI_LEVEL 回退（单文件编译用）。
 #include "ddilevel.h"
 #include "wddmif.h"
+#include "video.h"            // 视频节点表与运行时电源的查询（RkgVidNodes*、RkgVidRtpm*、RKG_VID_NODE_TABLE、NodeRefused）
 #include "dispout.h"          // 读 Dev->Disp->GpuDisplay 与 PortMask（StartDevice 缓存的开关结果）
 #include "pwrsave.h"          // 段保留标志的组合判定 RkgPsSegPreserve（与主机单测 KMD-HIB-SEGF 组共用一份）
 #include "vopmmu.h"           // 光圈段：就绪位 RkgVopMmuReady 与页表规划里的光圈 IOVA 基址 RkgVopMmuTablePlan
 #include "gputhermal.h"       // ADAPTERPERFDATA 的温度与 ADAPTERPERFDATA_CAPS 的两项温度（单位 0.1 °C）
-#include "hwq.h"              // VID-ENG-NODE：RKG_HWSCH_ON（传给 RkgVidNodeLayoutEng 与 Nodes == 1 诊断行）
+#include "hwq.h"              // VID-ENG-NODE：RKG_HWSCH_ON（RkgVidNodesSet 取 HwSch 传给 video_hw.c 的 RkgVidNodeTableBuild）
 #include "escape_calc.h"      // 日志去重表 RkgLogDedupClaim 与键 RkgQaiLogKey（与主机单测同一份）
 #include "histbuf.h"          // 类型 10 的出参规划：每个节点 4 字节的精度与写出的值（与主机单测同一份）
 #include "dispout_hwfq.h"     // 硬件翻转队列的声明判定（RkgHwfqCalcDeclare）、原因串与开关取值
@@ -135,46 +136,20 @@ C_ASSERT(RKG_DDI_LOCAL_BUDGET_GROUP_IFACE == DXGKDDI_INTERFACE_VERSION_WDDM2_0);
 C_ASSERT(DXGKDDI_INTERFACE_VERSION >= DXGKDDI_INTERFACE_VERSION_WDDM2_0);
 
 // ---- (1) DRIVERCAPS（全部成员逐个过；未列出的 = 0） ---------------------------------------------------------------------
-// VID-ENG-NODE：节点表与节点数（docs\video\engine\nodes）。视频单元按引擎号的固定次序报告成适配器上连续的节点 1、2、3……：
-//   vdec0（VDPU381）、AV1（VDPU981）、编码核 0（VEPU580）、vdec1、编码核 1、VDPU121、rkjpegd、四个 VEPU121 核、RGA3 两核、
-//   IEP2；能收作业的单元依次编成节点，跳过的单元不占号。vdec0 不上电时 AV1 与 vdec1 不进表（电源域挂在 PD_VDPU 下）；
-//   编码核 0 走自己的电源域，与 vdec0、AV1 互不依赖。第二引擎（vdec1、编码核 1、RGA3 核 1）不占节点序，只进主引擎那一项
-//   的引擎集合。判定是 video_calc.h 的纯函数 RkgVidNodeLayoutEng（按引擎号的"能收作业"数组与两项判定）。
-//   StartDevice 在视频与编码的上电链之后调 RkgVidNodesSet 取输入建一次节点表，写进 GPU_VIDEO.NodeTable 与 .NodeCount；
-//   StopDevice 清零。节点数上限 RKG_VID_NODE_COUNT_MAX = 12（含节点 0）；查询只读字段，字段为 0 时（StartDevice 之前）一律
-//   按 1 回答，同一查询在一次 StartDevice 之内结果不变。系统在启动设备返回之后才来取 DRIVERCAPS（开发板实测
-//   "start device: OK" 早于 "type 1 (DRIVERCAPS)"）。
-ULONG
-RkgVidNodes (PGPU_DEVICE Dev)
-{
-  ULONG Nodes = (ULONG)InterlockedCompareExchange(&Dev->Vid.NodeCount, 0, 0);
-
-  return (Nodes != 0) ? Nodes : 1u;                  // StartDevice 定下之前（与 StopDevice 之后）一律按 1 回答
-}
-
-// StartDevice 在 GPU bringup 与视频、编码的上电链之后调一次，建节点表写进 Dev->Vid.NodeTable，再用一次交换发布
-// Dev->Vid.NodeCount；StopDevice 清零，下一次 StartDevice 按当时的开关与上电结果重建。节点表在一次 StartDevice 之内不变
+// StartDevice 在 GPU bringup 与视频、编码的上电链之后调一次（编排）：读两个运行时电源开关、取 HwSch，交 video_hw.c 的
+// RkgVidNodeTableBuild 建节点表（写进 Dev->Vid->NodeTable），建运行时电源的组件表并定显示组件序，再交
+// RkgVidNodeTablePublish 用一次交换发布 Dev->Vid->NodeCount 并写节点数一行、每个视频节点一行与没有起来的单元各自的原因行
+// （每次 StartDevice 一次）。StopDevice 清零，下一次 StartDevice 按当时的开关与上电结果重建。节点表在一次 StartDevice 之内不变
 // （系统在 StartDevice 之后查询 DRIVERCAPS），D0 时视频上电失败由视频节点的建上下文与提交入口按"视频不在运行"拒绝。
-// 节点数一行、每个视频节点一行与没有起来的单元各自的原因行在这里写，每次 StartDevice 一次。
 VOID
 RkgVidNodesSet (PGPU_DEVICE Dev)
 {
   RKG_VID_NODE_TABLE Tab;
   ULONG              Nodes;
-  char               List[RKG_VID_NODE_COUNT_MAX * 24u + 1u];    // 每项不超过 20 字节（", node 10 VEPU121-0"），节点数加一
-  char               RtList[RKG_VID_RTPM_COMP_MAX * 40u + 1u];   // 每项不超过 32 字节（", 15 = node 5 RKJPEGD (F0/F1)"）
-  uint32_t           UpEng[RKG_VID_ENGINE_SLOTS] = { 0u };   // 按引擎号的"已上电"；还没有引擎描述的引擎保持 0
-  uint32_t           Up;
-  uint32_t           Av1;
-  uint32_t           Enc;
+  uint32_t           UpEng[RKG_VID_ENGINE_SLOTS];   // 按引擎号的"已上电"：RkgVidNodeTableBuild 先清 0 再填
   uint32_t           HwSch;
-  uint32_t           Mcdm;
-  uint32_t           Ord;
-  uint32_t           K;
-  uint32_t           Reported;
   uint32_t           DispIndex;
   uint32_t           DispMode;
-  uint32_t           Invalid;
 
   // 运行时电源的开关在这里读一次：组件数与节点表一样在一次启动设备之内不能变，回到 D0 不重读（device.c 的 D0 调
   //   RkgVidSwitchesRead、RkgVidRtpmResume 与 RkgVidRtpmOnDemandArm，不调本函数）。开关为 0 或 2（缺省）时组件不报给系统，
@@ -182,277 +157,19 @@ RkgVidNodesSet (PGPU_DEVICE Dev)
   RkgVidRtpmSwitchRead(Dev);
   // 整个 GPU 的运行时电源开关（Parameters\GpuRtpm）同处读一次：它与 VideoRtpm、DisplayRtpm 共同决定报告数
   RkgGpuRtpmSwitchRead(Dev);
-  // 每个引擎的单元"能不能收作业"：开关要求上电（Enable 为 1）且没有标为失效。**不看是否已经上电**——单元按需上电，
-  //   建节点表的时候一个单元都还没上电；节点与能力因此与电源状态无关，上电失败的单元在标为失效之后的下一次启动设备
-  //   不再报它的节点与能力（原因行在本函数末尾写）
-  Up = ((Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable != 0u) &&
-        (Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  // AV1 与编码核 0 同理：各自的开关与失效状态决定它占不占节点号
-  Av1 = ((Dev->Vid.Unit[RKG_VID_UNIT_AV1].Enable != 0u) &&
-         (Dev->Vid.Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  Enc = ((Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable != 0u) &&
-         (Dev->Vid.Unit[RKG_VID_UNIT_VENC0].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
   // 硬件调度开关（用于透传给 RkgVidNodeLayoutEng 及 Nodes == 1 诊断行）。WDDM 混合调度下节点 0 走硬件队列，
   //   视频节点在 GetNodeMetadata 中报 ContextSchedulingSupported = 0 仍走软件调度，HwSch = 1 不再抑制视频节点与按需上电
   HwSch = (Dev->Eng != NULL && Dev->Eng->HwSch == RKG_HWSCH_ON) ? 1u : 0u;
-#if defined(RKG_MCDM) && RKG_MCDM
-  Mcdm = 1u;
-#else
-  Mcdm = 0u;
-#endif
-  UpEng[RKG_VID_ENGINE_VDEC0] = Up;
-  UpEng[RKG_VID_ENGINE_AV1] = Av1;
-  UpEng[RKG_VID_ENGINE_VENC0] = Enc;
-  // vdec1 是节点 1 的第二引擎，不占节点序：它能不能收作业只进节点 1 的引擎集合（video_calc.h 的 RkgVidNodeLayoutEng
-  //   按主引擎编号，vdec0 的开关为 0 时它的这一项不进任何集合）
-  UpEng[RKG_VID_ENGINE_VDEC1] = ((Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable != 0u) &&
-                                 (Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  // 编码核 1 是单独的电源单元，同样是编码节点的第二引擎，不占节点序（主引擎编码核 0 不占节点时它不属于任何集合）
-  UpEng[RKG_VID_ENGINE_VENC1] = ((Dev->Vid.Unit[RKG_VID_UNIT_VENC1].Enable != 0u) &&
-                                 (Dev->Vid.Unit[RKG_VID_UNIT_VENC1].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  // VDPU121 与 rkjpegd 是各自的主引擎，接在编码节点之后
-  UpEng[RKG_VID_ENGINE_VDPU121] = ((Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Enable != 0u) &&
-                                   (Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  UpEng[RKG_VID_ENGINE_JPEGD] = ((Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Enable != 0u) &&
-                                 (Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  // VEPU121 四核与 RGA3 两核：RkgVidSwitchesRead 已按共用开关与核掩码（VideoJpegeCores / VideoRgaCores）为每核填好
-  //   Enable，这里统一按每核 Enable 与失效状态建表；RGA3 核 1 是第二引擎，主引擎核 0 未进表时不报 "RGA3" 节点
-  for (K = 0u; K < RKG_VID_JPEGE_CORES; K++) {
-    UpEng[RKG_VID_ENGINE_JPEGE0 + K] = ((Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + K].Enable != 0u) &&
-                                        (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + K].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  }
-  for (K = 0u; K < RKG_VID_RGA3_CORES; K++) {
-    UpEng[RKG_VID_ENGINE_RGA3_0 + K] = ((Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0 + K].Enable != 0u) &&
-                                        (Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0 + K].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  }
-  // IEP2 是主引擎，接在 RGA3 节点之后
-  UpEng[RKG_VID_ENGINE_IEP2] = ((Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Enable != 0u) &&
-                                (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].State != RKG_VID_ST_BROKEN)) ? 1u : 0u;
-  Nodes = (ULONG)RkgVidNodeLayoutEng(UpEng, HwSch, Mcdm, &Tab);
-  Dev->Vid.NodeTable = Tab;
-  // 运行时电源的组件表与节点表在同一处同一次建立：组件 0 是节点 0（只有 F0），其后每个视频节点一个组件（F0、F1）。
-  //   开关为 0 或 2 时表照建、不报告（0 由 RkgVidRtpmModeEffective 映射为驱动自管）；没有视频节点时一个组件都不建，
-  //   GpuRtpm 为 1 时另补组件 0。
-  //   显示控制器组件（开关 Parameters\DisplayRtpm = 1 时）接在视频的组件之后，由 RkgRtpmCompBuildAll 合表；显示开关
-  //   取显示上下文里已读的原值（Disp 为空或 GpuDisplay 为 0 时按 0），只有 1 生效，其它取值按 0 并写一行 W。
-  //   表在发布节点数之前建好：读到节点数非 0 的调用者一定读到已经建好的组件表
-  Reported = 0u;
-  DispIndex = RKG_RTPM_INDEX_NONE;
-  Invalid = 0u;
-  DispMode = ((Dev->Disp != NULL) && (Dev->Disp->GpuDisplay != 0)) ? Dev->Disp->Rtpm : RKG_RTPM_DISPLAY_OFF;
-  Dev->Vid.Rtpm.Count = RkgRtpmCompBuildAll(RkgVidRtpmModeEffective(Dev->Vid.Rtpm.Mode), DispMode, &Tab, &Reported,
-                                            &DispIndex, &Invalid, Dev->Vid.Rtpm.Comp);
-  // GpuRtpm = 1 时组件 0 要向系统报两个 F 状态：合表的报告数为 0 时置 1（组件数至少为 1，表为空时补建组件 0 的表项）。
-  //   组件 0 的表项不改（StateCount 1、Flags 0），对系统的应答由 RkgQaiPowerComponentInfo 按 RkgGpuRtpmComp0 另行给出
-  {
-    uint32_t Count = Dev->Vid.Rtpm.Count;
-
-    RkgGpuRtpmCompMerge(Dev->GpuRtpm.Mode, &Count, &Reported, Dev->Vid.Rtpm.Comp);
-    Dev->Vid.Rtpm.Count = Count;
-  }
-  Dev->Vid.Rtpm.Reported = Reported;
-  Dev->Vid.RtpmDispComp = DispIndex;
+  Nodes = RkgVidNodeTableBuild(Dev, HwSch, &Tab, UpEng);   // 建表并写 Dev->Vid->NodeTable（video_hw.c）
+  // 运行时电源的组件表与节点表在同一处同一次建立（rtpm_hub.c 的 RkgRtpmHubBuild：合表、显示组件序与三行启动日志）。
+  //   显示开关取显示上下文里已读的原值（Disp 为空或 GpuDisplay 为 0 时按 0）。表在发布节点数之前建好：读到节点数非 0 的
+  //   调用者一定读到已经建好的组件表
+  DispMode = ((Dev->Disp != NULL) && (Dev->Disp->GpuDisplay != 0)) ? Dev->Disp->Pwr.Rtpm : RKG_RTPM_DISPLAY_OFF;
+  DispIndex = RkgRtpmHubBuild(Dev, &Tab, DispMode);
   if (Dev->Disp != NULL) {
-    Dev->Disp->PwrComp = DispIndex;
+    Dev->Disp->Pwr.PwrComp = DispIndex;
   }
-  if (Invalid != 0u) {
-    GpuLog('W', "disp.pwr: device %p: Parameters\\DisplayRtpm value %lu is not 0 or 1: treated as 0, no display "
-           "controller component is reported (VideoRtpm %lu, %lu component(s))", Dev, (ULONG)DispMode,
-           (ULONG)Dev->Vid.Rtpm.Mode, (ULONG)Dev->Vid.Rtpm.Count);
-  }
-  InterlockedExchange(&Dev->Vid.NodeCount, (LONG)Nodes);   // 发布：节点表与组件表都已经在前面写好（完全的屏障）
-  // 一次启动设备写一行模式与组件清单：开关为 0 时不写（与没有运行时电源时的启动日志相同）
-  if (Dev->Vid.Rtpm.Count != 0u) {
-    RtList[0] = '\0';
-    for (K = 0u; K < Dev->Vid.Rtpm.Count; K++) {
-      const RKG_VID_RTPM_COMP *C = &Dev->Vid.Rtpm.Comp[K];
-      char                     Part[48];
-
-      if (C->Kind == RKG_RTPM_KIND_DISPLAY) {
-        (VOID)RtlStringCchPrintfA(Part, ARRAYSIZE(Part), "%s%lu = display %s (F0%s)", (K == 0u) ? "" : ", ", (ULONG)K,
-                                  RkgVidRtpmCompText(C->Name), (C->StateCount > 1u) ? "/F1" : "");
-      } else {
-        (VOID)RtlStringCchPrintfA(Part, ARRAYSIZE(Part), "%s%lu = node %lu %s (F0%s)", (K == 0u) ? "" : ", ",
-                                  (ULONG)K, (ULONG)C->Node, RkgVidRtpmCompText(C->Name),
-                                  (C->StateCount > 1u) ? "/F1" : "");
-      }
-      (VOID)RtlStringCchCatA(RtList, ARRAYSIZE(RtList), Part);
-    }
-    GpuLog('I', "video: rtpm: mode %lu (Parameters\\VideoRtpm), %lu component(s): %s; reported %lu",
-           (ULONG)Dev->Vid.Rtpm.Mode, (ULONG)Dev->Vid.Rtpm.Count, RtList, (ULONG)Dev->Vid.Rtpm.Reported);
-  }
-  // 整个 GPU 的运行时电源一行：开关为 0 时不写（与没有本模块时的启动日志相同）
-  if (Dev->GpuRtpm.Mode != RKG_GPU_RTPM_MODE_OFF) {
-    GpuLog('I', "gpu rtpm: start: mode %lu (GpuRtpm %lu), component 0 %s, idle %lu ms", (ULONG)Dev->GpuRtpm.Mode,
-           (ULONG)Dev->GpuRtpm.RawValue,
-           (Dev->GpuRtpm.Mode == RKG_GPU_RTPM_MODE_WDDM) ? "reported with 2 F states" : "reports F0 only",
-           (Dev->GpuRtpm.Mode == RKG_GPU_RTPM_MODE_DRIVER) ? (ULONG)RKG_GPU_RTPM_IDLE_MS : 0ul);
-  }
-  // 显示控制器组件一行：报在第几个组件，或没有报；带显示开关与视频开关的取值和表里的组件数
-  if (DispIndex != RKG_RTPM_INDEX_NONE) {
-    GpuLog('I', "disp.pwr: display power component reported as component %lu (DisplayRtpm %lu, VideoRtpm %lu, "
-           "components %lu)", (ULONG)DispIndex, (ULONG)DispMode, (ULONG)Dev->Vid.Rtpm.Mode,
-           (ULONG)Dev->Vid.Rtpm.Count);
-  } else {
-    GpuLog('I', "disp.pwr: display power component not reported (DisplayRtpm %lu, VideoRtpm %lu, components %lu)",
-           (ULONG)DispMode, (ULONG)Dev->Vid.Rtpm.Mode, (ULONG)Dev->Vid.Rtpm.Count);
-  }
-  // 没有报出的单元各自一行原因（每次启动设备一次）。按需上电之后一个单元在第一次被用到时才上电，所以这里的原因只有两类：
-  //   开关没有要求上电（正常配置，写 I），或单元在上一次用到时上电失败、已经标为失效（写 W，步骤与读数在那一次的
-  //   结论行里，见 video_hw.c 的 RkgVidUnitReadyLog）。第二引擎的开关要求上电而主引擎不占节点时另写一行：它不报节点、
-  //   不收作业
-  if (Up == 0u) {
-    if (Mcdm != 0u) {
-      GpuLog('I', "vdec: node 1 not reported: compute-only variant (RKG_MCDM), it has no 3D or present DDI either");
-    } else if (Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN) {
-      GpuLog('W', "vdec: VDPU381 not reported: the unit is marked broken since its last power-on failure "
-             "(Parameters\\VideoEnable -> VideoEnable=%lu, State=%lu); the encoder node is reported without it",
-             Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable, Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State);
-    }
-  }
-  if (Av1 == 0u && Up != 0u) {
-    // vdec0 在表里、AV1 没有：开关显式写 0 是正常配置（值不存在时按缺省 1，走不到这一支），写 I；单元被标为失效写 W。编码节点也在表里时这一行
-    //   点名单元而不写节点序（"node 2 not reported" 会指错单元）
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].Enable == 0u) {
-      if (Enc != 0u) {
-        GpuLog('I', "vdec: VDPU981 not reported: Parameters\\VideoAv1 is off (Av1Enable=0, Av1State=%lu), the AV1 unit "
-               "is powered up on first use only when the switch is on", Dev->Vid.Unit[RKG_VID_UNIT_AV1].State);
-      } else {
-        GpuLog('I', "vdec: node 2 not reported: Parameters\\VideoAv1 is off (Av1Enable=0, Av1State=%lu)",
-               Dev->Vid.Unit[RKG_VID_UNIT_AV1].State);
-      }
-    } else {
-      if (Enc != 0u) {
-        GpuLog('W', "vdec: VDPU981 not reported: the unit is marked broken since its last power-on failure "
-               "(Parameters\\VideoAv1 -> Av1Enable=%lu, Av1State=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_AV1].Enable,
-               Dev->Vid.Unit[RKG_VID_UNIT_AV1].State);
-      } else {
-        GpuLog('W', "vdec: node 2 not reported: the unit is marked broken since its last power-on failure "
-               "(Parameters\\VideoAv1 -> Av1Enable=%lu, Av1State=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_AV1].Enable,
-               Dev->Vid.Unit[RKG_VID_UNIT_AV1].State);
-      }
-    }
-  }
-  if (Enc == 0u && Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable != 0u) {
-    GpuLog('W', "vdec: VEPU580 not reported: the unit is marked broken since its last power-on failure "
-           "(Parameters\\VideoEnc -> EncEnable=%lu, EncState=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VENC0].State);
-  }
-  if (UpEng[RKG_VID_ENGINE_VDPU121] == 0u && Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Enable != 0u) {
-    GpuLog('W', "vdec: VDPU121 not reported: the unit is marked broken since its last power-on failure "
-           "(Parameters\\VideoLegacy -> LegacyEnable=%lu, LegacyState=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].State);
-  }
-  if (UpEng[RKG_VID_ENGINE_JPEGD] == 0u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Enable != 0u) {
-    GpuLog('W', "vdec: RKJPEGD not reported: the unit is marked broken since its last power-on failure "
-           "(Parameters\\VideoJpeg -> JpegEnable=%lu, JpegState=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].State);
-  }
-  // VEPU121 四核：共用开关（VideoJpege -> JpegeEnable）为 1 而某一核没有报出，每核各一行（每次启动设备一次）。核不在
-  //   VideoJpegeCores 掩码里是正常配置（写 I 写出掩码与核号）；被选中而单元被标为失效写 W；共用开关为 0 不写行
-  for (K = 0u; K < RKG_VID_JPEGE_CORES; K++) {
-    if (UpEng[RKG_VID_ENGINE_JPEGE0 + K] != 0u || Dev->Vid.JpegeEnable == 0u || Mcdm != 0u) {
-      continue;                          // 这一核的节点已报出，或共用开关为 0，或只计算变体不报视频节点
-    }
-    if ((Dev->Vid.JpegeCores & (1u << K)) == 0u) {
-      GpuLog('I', "vdec: VEPU121-%lu not reported: Parameters\\VideoJpegeCores 0x%lx does not select core %lu "
-             "(JpegeEnable=%lu)", K, Dev->Vid.JpegeCores, K, Dev->Vid.JpegeEnable);
-    } else {
-      GpuLog('W', "vdec: VEPU121-%lu not reported: the unit is marked broken since its last power-on failure "
-             "(Parameters\\VideoJpege -> JpegeEnable=%lu, JpeState=%lu)", K, Dev->Vid.JpegeEnable,
-             Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + K].State);
-    }
-  }
-  // vdec1 是节点 1 的第二引擎，不占节点序，两个没有接入的原因各写一行（每次启动设备一次）：开关要求上电而节点 1 不
-  //   存在（VideoEnable 为 0 或被标为失效）——它上电、不报节点、不收作业；单元被标为失效——节点 1 只有 vdec0 一个引擎
-  if (UpEng[RKG_VID_ENGINE_VDEC1] != 0u && Up == 0u && Mcdm == 0u) {
-    GpuLog('W', "vdec: vdec1 is enabled but node 1 does not exist (VideoEnable=%lu, State=%lu): the second decode core "
-           "takes no jobs and is not reported", Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State);
-  }
-  if (UpEng[RKG_VID_ENGINE_VDEC1] == 0u && Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable != 0u) {
-    GpuLog('W', "vdec: vdec1 not joined to node 1: the unit is marked broken since its last power-on failure "
-           "(Parameters\\VideoDec1 -> Dec1Enable=%lu, Dec1State=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].State);
-  }
-  // 编码核 1 是编码节点的第二引擎，同样不占节点序，两个没有接入的原因各写一行（每次启动设备一次）
-  if (UpEng[RKG_VID_ENGINE_VENC1] != 0u && Enc == 0u && Mcdm == 0u) {
-    GpuLog('W', "vdec: venc1 is enabled but the encoder node does not exist (VideoEnc=%lu, EncState=%lu): the second "
-           "encode core takes no jobs and is not reported", Dev->Vid.Unit[RKG_VID_UNIT_VENC0].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VENC0].State);
-  }
-  if (UpEng[RKG_VID_ENGINE_VENC1] == 0u && Dev->Vid.Unit[RKG_VID_UNIT_VENC1].Enable != 0u) {
-    GpuLog('W', "vdec: venc1 not joined to the encoder node: the unit is marked broken since its last power-on "
-           "failure (Parameters\\VideoEnc1 -> Enc1Enable=%lu, Enc1State=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_VENC1].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_VENC1].State);
-  }
-  // RGA3：共用开关（VideoRga -> RgaEnable）为 0 时一个原因行都不写。核 0 是 "RGA3" 节点的主引擎：VideoRgaCores 只选核 1
-  //   （不含核 0）时不报 "RGA3" 节点、核 1 单独不收作业；核 0 被选中而标为失效同样不报节点；核 1 被选中而标为失效时节点仍报出，
-  //   但引擎集合只有核 0 一位
-  if (Dev->Vid.RgaEnable != 0u && Mcdm == 0u) {
-    if (UpEng[RKG_VID_ENGINE_RGA3_0] == 0u) {
-      if ((Dev->Vid.RgaCores & 0x1ul) == 0ul) {
-        GpuLog('W', "vdec: RGA3 not reported: Parameters\\VideoRgaCores 0x%lx does not select core 0 (the node's "
-               "master engine); core 1 alone does not report the RGA3 node or take jobs (RgaEnable=%lu)",
-               Dev->Vid.RgaCores, Dev->Vid.RgaEnable);
-      } else {
-        GpuLog('W', "vdec: RGA3 not reported: the unit is marked broken since its last power-on failure "
-               "(Parameters\\VideoRga -> RgaEnable=%lu, Parameters\\VideoRgaCores 0x%lx selects core 0: 1, "
-               "Rga0State=%lu)", Dev->Vid.RgaEnable, Dev->Vid.RgaCores, Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].State);
-      }
-    }
-    if (UpEng[RKG_VID_ENGINE_RGA3_1] == 0u && (Dev->Vid.RgaCores & 0x2ul) != 0ul && UpEng[RKG_VID_ENGINE_RGA3_0] != 0u) {
-      GpuLog('W', "vdec: rga3 core 1 not joined to the RGA3 node: VideoRgaCores selects core 1 but the unit is marked "
-             "broken since its last power-on failure (Rga1State=%lu); the node has one engine",
-             Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].State);
-    }
-  }
-  if (UpEng[RKG_VID_ENGINE_IEP2] == 0u && Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Enable != 0u) {
-    GpuLog('W', "vdec: IEP2 not reported: the unit is marked broken since its last power-on failure "
-           "(Parameters\\VideoIep -> IepEnable=%lu, IepState=%lu)", Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Enable,
-           Dev->Vid.Unit[RKG_VID_UNIT_IEP2].State);
-  }
-  // 节点数一行，后面每个视频节点一行（两引擎节点再加一行引擎集合）。
-  //   节点清单按节点表生成：报 2、3 个节点时的文字与并入编码之前逐字相同
-  if (Nodes == 1u) {
-    GpuLog('I', "vdec: nodes 1 (video not available): unit not running (VideoEnable=%lu, HwSch=%lu, compute-only=%u)",
-           Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable, (Dev->Eng != NULL) ? Dev->Eng->HwSch : 0ul, Mcdm);
-  } else {
-    List[0] = '\0';
-    for (Ord = RKG_VID_NODE_DECODE; Ord < (uint32_t)Nodes; Ord++) {
-      char Part[48];
-
-      (VOID)RtlStringCchPrintfA(Part, ARRAYSIZE(Part), "%snode %u %s", (Ord == RKG_VID_NODE_DECODE) ? "" : ", ", Ord,
-                                RkgVidNodeNameText(Tab.Node[Ord].Name));
-      (VOID)RtlStringCchCatA(List, ARRAYSIZE(List), Part);
-    }
-    GpuLog('I', "vdec: nodes %lu (%s)", Nodes, List);
-    for (Ord = RKG_VID_NODE_DECODE; Ord < (uint32_t)Nodes; Ord++) {
-      uint32_t Set = RkgVidNodeEngines(&Tab, Ord);
-      uint32_t Second;
-
-      GpuLog('I', "vdec: node %u = %s (engine %u, unit %u)", Ord, RkgVidNodeNameText(Tab.Node[Ord].Name),
-             Tab.Node[Ord].EngIx, Tab.Node[Ord].Unit);
-      // 两引擎节点另写一行引擎集合（位掩码与两个引擎）。单引擎节点不写：上一行逐字保持原样，按原文找行的诊断工具、
-      //   回归脚本与历史记录不受影响。第二引擎的单元号取 RkgVidJobUnitOfEngine（换成主引擎查节点表），与它在
-      //   vdec.c 引擎描述里的单元号相同（vdec1 与编码核 1 的提交私有数据各用主引擎的单元号）
-      if (RkgVidMcSetPair(Set, Tab.Node[Ord].EngIx, &Second) == 2u) {
-        GpuLog('I', "vdec: node %u engine set 0x%x: engine %u (primary, unit %u), engine %u (second, unit %u)", Ord, Set,
-               Tab.Node[Ord].EngIx, Tab.Node[Ord].Unit, Second, RkgVidJobUnitOfEngine(&Tab, Second));
-      }
-    }
-  }
-}
-
-// 节点表（GPU_VIDEO 的 NodeTable）：NodeCount 写好之后才对外可见，读它先做一次完全的屏障，拿到的表一定是写者填好的
-//   那一份。StartDevice 还没建表（或 StopDevice 已清零）时返回 NULL：调用者按"只有节点 0 存在"处理，视频节点一笔寄存器都不读。
-const RKG_VID_NODE_TABLE *
-RkgVidNodeTableGet (PGPU_DEVICE Dev)
-{
-  if (InterlockedCompareExchange(&Dev->Vid.NodeCount, 0, 0) == 0) {
-    return NULL;
-  }
-  return &Dev->Vid.NodeTable;
+  RkgVidNodeTablePublish(Dev, Nodes, UpEng, &Tab);         // 发布 NodeCount，写原因行与节点行（video_hw.c）
 }
 
 // 光圈段与能力位共用的就绪判据：就绪位已置、页表已建、光圈基址装得下 1 GiB，三者都成立时
@@ -563,7 +280,7 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
   // 运行时电源（VID-PLAT-RTPM）：报告的组件数非 0 时为真。开关 Parameters\VideoRtpm 为 0 或 2（缺省）、或没有视频节点时
   //   为假，NUMPOWERCOMPONENTS 返回 0，两种查询的回答与能力位与没有运行时电源时相同；为真时系统按组件查
   //   POWERCOMPONENTINFO 并请求 F 状态切换（两个 DDI 无条件登记，能力位为假时系统不会调用）
-  C->SupportRuntimePowerManagement = RkgVidRtpmCapsOn((uint32_t)Dev->Vid.Rtpm.Reported) ? TRUE : FALSE;
+  C->SupportRuntimePowerManagement = RkgVidRtpmCapsOn((uint32_t)Dev->RtpmHub.Tab.Reported) ? TRUE : FALSE;
   C->InternalGpuVirtualAddressRangeStart = RKG_QAI_INTERNAL_VA_START;
   C->InternalGpuVirtualAddressRangeEnd = RKG_QAI_INTERNAL_VA_END;
 #if defined(RKG_MCDM) && RKG_MCDM
@@ -625,7 +342,7 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
     // HwCursor = 1 且光标图层已绑上（RkgDispStart 在 StartDevice 里绑，DRIVERCAPS 在那之后才问）时报硬件光标：
     // 64×64，单色、彩色、带掩码彩色三种 [SDK: shared/d3dkmddi.h DXGK_DRIVERCAPS]。没报时系统不走硬件光标，两个指针
     // DDI 返回成功不做动作。绑不上（缓冲取不到、布局被拒）也不报：报了而图层不在，光标就看不见。
-    if (Dev->Disp->HwCursor != 0 && Dev->Disp->CursorLayer[RKG_DISP_PORT0].Bound != 0) {
+    if (Dev->Disp->HwCursor != 0 && Dev->Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound != 0) {
       C->MaxPointerWidth = RKG_DISP_CURSOR_SIZE;
       C->MaxPointerHeight = RKG_DISP_CURSOR_SIZE;
       C->PointerCaps.Value = RKG_DISP_CPTR_CAPS;
@@ -648,15 +365,15 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
 
       // ColorTransform = 1 且至少一个口有 3D 表缓冲时加 Transform_3x4Matrix（0x4）。WideColor（0x8）与
       // HighColor（0x10）不报：VOP2 不能扫描广色域与高色深主表面，报这两位会让系统换主表面格式。
-      if (Dev->Disp->Ctm.Enable != 0u &&
+      if (Dev->Disp->Color.Ctm.Enable != 0u &&
           (RkgDispCtmAvailable(Dev->Disp, RKG_DISP_PORT0) != 0u ||
            RkgDispCtmAvailable(Dev->Disp, RKG_DISP_PORT1) != 0u)) {
         Caps |= RKG_DISP_COLOR_TRANSFORM_CAPS_3X4;
       }
       C->GammaRampCaps.Value = Caps;
-      if (Dev->Disp->Ctm.Enable != 0u) {
+      if (Dev->Disp->Color.Ctm.Enable != 0u) {
         GpuLog('I', "qai: color transform caps 0x%x: ColorTransform %lu, port 0 3D LUT %lu, port 1 3D LUT %lu", Caps,
-               Dev->Disp->Ctm.Enable, RkgDispCtmAvailable(Dev->Disp, RKG_DISP_PORT0),
+               Dev->Disp->Color.Ctm.Enable, RkgDispCtmAvailable(Dev->Disp, RKG_DISP_PORT0),
                RkgDispCtmAvailable(Dev->Disp, RKG_DISP_PORT1));
       }
     }
@@ -671,16 +388,16 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
       ULONG                MpoP1 = RkgDispMpoPoolPlanes(Dev->Disp, RKG_DISP_PORT1);
       RKG_DISP_MPO_DRVCAPS MpoCaps;
 
-      if (RkgDispCalcMpoDriverCaps((uint32_t)RKG_DDI_LEVEL, (uint32_t)Dev->Disp->Mpo, (uint32_t)MpoP0, (uint32_t)MpoP1,
+      if (RkgDispCalcMpoDriverCaps((uint32_t)RKG_DDI_LEVEL, (uint32_t)Dev->Disp->Plane.Mpo, (uint32_t)MpoP0, (uint32_t)MpoP1,
                                    &MpoCaps) != 0u) {
         C->SupportMultiPlaneOverlay = TRUE;
         C->MaxOverlayPlanes = MpoCaps.MaxPlanes;
         // 报了这一位，dwm 的呈现就带多平面标志，系统只认带 PresentId 的完成上报：DPC 据此改报类型（RkgDispCalcVsyncKind）。
-        InterlockedExchange(&Dev->Disp->MpoCapsOn, 1);
+        InterlockedExchange(&Dev->Disp->Plane.MpoCapsOn, 1);
       }
-      if (Dev->Disp->Mpo != 0 || MpoCaps.Support != 0u) {
+      if (Dev->Disp->Plane.Mpo != 0 || MpoCaps.Support != 0u) {
         GpuLog('I', "qai: multi-plane overlay support %u, max %lu plane(s) incl. the primary (Mpo %lu, port 0 pool %lu, "
-               "port 1 pool %lu)%s", (ULONG)C->SupportMultiPlaneOverlay, (ULONG)C->MaxOverlayPlanes, Dev->Disp->Mpo,
+               "port 1 pool %lu)%s", (ULONG)C->SupportMultiPlaneOverlay, (ULONG)C->MaxOverlayPlanes, Dev->Disp->Plane.Mpo,
                MpoP0, MpoP1,
                (MpoCaps.Reason == RKG_DISP_MPO_DC_PRIMARY)
                    ? "; primary plane only: from WDDM 3.2 the desktop is presented through the multi-plane entry" : "");
@@ -717,7 +434,7 @@ RkgQaiDriverCaps (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOID Out, _
     HwfqSwitchOn = (Switch != FALSE && SwitchValue == 1u) ? 1u : 0u;
     HwfqHwSchActive = (Dev->Eng != NULL && Dev->Eng->HwSchActive != 0) ? 1u : 0u;
     HwfqOsAllows = (Dev->Hwfq.OsAllows != 0) ? 1u : 0u;
-    HwfqMpoCaps = (Dev->Disp != NULL && Dev->Disp->MpoCapsOn != 0) ? 1u : 0u;
+    HwfqMpoCaps = (Dev->Disp != NULL && Dev->Disp->Plane.MpoCapsOn != 0) ? 1u : 0u;
     HwfqHaveDisp = (Dev->Disp != NULL) ? 1u : 0u;
     HwfqDeclared = RkgHwfqCalcDeclare((uint32_t)RKG_DDI_LEVEL, HwfqSwitchOn, HwfqHwSchActive, HwfqOsAllows, HwfqMpoCaps,
                                       HwfqHaveDisp, (uint32_t)RKG_HWFQ_READY, &HwfqReason);
@@ -802,7 +519,7 @@ RkgQaiDisplayDriverCapsExtension (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSi
     return STATUS_BUFFER_TOO_SMALL;
   }
   RtlZeroMemory(C, sizeof(*C));
-  Bits = RkgDispCalcHdrCaps((uint32_t)RKG_DDI_LEVEL, (uint32_t)Dev->Disp->HdrCaps);
+  Bits = RkgDispCalcHdrCaps((uint32_t)RKG_DDI_LEVEL, (uint32_t)Dev->Disp->Output.HdrCaps);
   if ((Bits & RKG_DISP_HDR_CAP_ARGB10) != 0u) {
     C->HdrARGB10ScanoutSupport = 1;
   }
@@ -999,18 +716,18 @@ RkgQaiColorimetryOverrides (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const
                                                                                    : RKG_DISP_EDID_MAX_MODES;
       RtlCopyMemory(Modes, Disp->Tgt[Target].EdidModes, Q.ModeCount * sizeof(Modes[0]));
     }
-    if (Target == 0u && Disp->Port0AppliedValid != 0) {
-      Q.PixelKhz = Disp->Port0Applied.ClockKhz;
-      Q.Vic      = Disp->Port0Applied.Vic;
+    if (Target == 0u && Disp->Port0.Port0AppliedValid != 0) {
+      Q.PixelKhz = Disp->Port0.Port0Applied.ClockKhz;
+      Q.Vic      = Disp->Port0.Port0Applied.Vic;
     }
-    if (Target == 1u && Disp->Port1AppliedValid != 0) {
-      Q.PixelKhz = Disp->Port1Applied.ClockKhz;
-      Q.Vic      = Disp->Port1Applied.Vic;
+    if (Target == 1u && Disp->Port1.Port1AppliedValid != 0) {
+      Q.PixelKhz = Disp->Port1.Port1Applied.ClockKhz;
+      Q.Vic      = Disp->Port1.Port1Applied.Vic;
     }
     if (Target == RKG_DISP_TGT_DP) {
-      DpWire.Lanes      = (uint32_t)Disp->Dp.MaxLanes;
-      DpWire.MaxRateKhz = (uint32_t)Disp->Dp.MaxRate;
-      DpWire.VscOk      = (uint32_t)Disp->Dp.VscOk;
+      DpWire.Lanes      = (uint32_t)Disp->DpTgt.Dp.MaxLanes;
+      DpWire.MaxRateKhz = (uint32_t)Disp->DpTgt.Dp.MaxRate;
+      DpWire.VscOk      = (uint32_t)Disp->DpTgt.Dp.VscOk;
     }
     RkgLockRelease(&Disp->Lock);
   }
@@ -1021,13 +738,13 @@ RkgQaiColorimetryOverrides (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const
   Q.Target          = Target;
   Q.TargetCount     = RkgDispTargetValid(Disp, Target) ? RKG_DISP_TGT_COUNT : 0u;
   Q.DeepColor       = Disp->DeepColor;
-  Q.WireFormat      = Disp->WireFormat;
+  Q.WireFormat      = Disp->Output.WireFormat;
   Q.SetTimings      = SetTimings;
   Q.Info            = &Info;
   Q.Modes           = Modes;
   if (Target == RKG_DISP_TGT_DP) {
     DpWire.DeepColor   = Disp->DeepColor;
-    DpWire.WireFormat  = Disp->WireFormat;
+    DpWire.WireFormat  = Disp->Output.WireFormat;
     DpWire.SetTimings  = SetTimings;
     Q.WireFormatModeFn = RkgQaiDpWireFormat;            // 与目标 2 的目标模式集同一份：走 RkgDispCalcDpWireFormat
     Q.WireFormatCtx    = &DpWire;
@@ -1071,7 +788,7 @@ RkgQaiColorimetryOverrides (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const
 // ---- (11) QUERYSEGMENT4 -------------------------------------------------------------------------------------
 // 退役连续块之后驱动只报光圈段（段号 1）一个。首趟只写 NbSegment，不访问其它成员；第二趟按 Stride 写描述符：
 // 段的大小与集合未变，标志带两个保留位（0x180），其余字段与起点相同。
-// 段号常量在 vopmmu.h（RKG_SEG_APERTURE = 1 光圈段）；段集合的位号 = 段号 - 1。
+// 段号常量在 rk_seg.h（RKG_SEG_APERTURE = 1 光圈段）；段集合的位号 = 段号 - 1。
 // 只有光圈段带 Aperture 标志，三类上下文的 DMA 缓冲段集合都按 1 << (RKG_SEG_APERTURE - 1) 指向它（ddi.c 的 C_ASSERT）。
 
 // 两个段都要带待机与休眠保留标志（1/1/0）。组合由纯函数 RkgPsSegPreserve 定：缺待机位时补上，两个休眠位
@@ -1313,7 +1030,7 @@ RkgQaiNumPowerComponents (_In_ PGPU_DEVICE Dev, _Out_writes_bytes_(OutSize) PVOI
     return STATUS_BUFFER_TOO_SMALL;
   }
   // 节点表没建（启动设备之前、停止设备之后）时没有组件：返回 0，能力位也是假
-  *(UINT *)Out = (RkgVidNodeTableGet(Dev) != NULL) ? (UINT)Dev->Vid.Rtpm.Reported : 0u;
+  *(UINT *)Out = (RkgVidNodeTableGet(Dev) != NULL) ? (UINT)Dev->RtpmHub.Tab.Reported : 0u;
   return STATUS_SUCCESS;
 }
 
@@ -1356,16 +1073,16 @@ RkgQaiPowerComponentInfo (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const V
   LONG                          Nth;
   ULONG                         Bit;
 
-  Count = (ULONG)Dev->Vid.Rtpm.Reported;
+  Count = (ULONG)Dev->RtpmHub.Tab.Reported;
   Index = 0xFFFFFFFFu;                                   // 入参不足 4 字节时没有组件序
   if (In != NULL && InSize >= RKG_VID_RTPM_PC_IN_SIZE) {
     Index = (uint32_t)*(const UINT *)In;
   }
   Why = RkgVidRtpmPcCheck((In != NULL) ? InSize : 0u, Index, Count);
   if (Why != RKG_VID_RTPM_PC_OK) {
-    Nth = InterlockedIncrement(&Dev->Vid.RtpmPcRefused);
+    Nth = InterlockedIncrement(&Dev->RtpmHub.PcRefused);
     Bit = (Why == RKG_VID_RTPM_PC_BAD_INPUT) ? 1u : 2u;
-    if ((InterlockedOr(&Dev->Vid.RtpmPcShown, (LONG)Bit) & (LONG)Bit) == 0) {
+    if ((InterlockedOr(&Dev->RtpmHub.PcShown, (LONG)Bit) & (LONG)Bit) == 0) {
       if (Why == RKG_VID_RTPM_PC_BAD_INPUT) {
         GpuLog('W', "qai: POWERCOMPONENTINFO on device %p: input %u bytes is too short (needs %lu): no component index "
                "(the adapter reports %lu component(s)) -> STATUS_INVALID_PARAMETER; the same reason is only counted "
@@ -1381,7 +1098,7 @@ RkgQaiPowerComponentInfo (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const V
   if (OutSize < sizeof(*C)) {
     return STATUS_BUFFER_TOO_SMALL;
   }
-  K = &Dev->Vid.Rtpm.Comp[Index];
+  K = &Dev->RtpmHub.Tab.Comp[Index];
   RtlZeroMemory(C, sizeof(*C));
   C->StateCount = K->StateCount;
   Flags = K->Flags;
@@ -1503,7 +1220,7 @@ C_ASSERT(sizeof(DXGK_NODE_PERFDATA) == 44 && sizeof(DXGK_ADAPTER_PERFDATA) == 53
 static NTSTATUS
 RkgQaiNodeRefuse (_In_ PGPU_DEVICE Dev, _In_ ULONG Node, _In_ ULONG Nodes, _In_opt_ const VOID *In, _In_ ULONG InSize)
 {
-  LONG N = InterlockedIncrement(&Dev->Vid.NodeRefused);
+  LONG N = InterlockedIncrement(&Dev->Vid->NodeRefused);
 
   if (N == 1) {
     GpuLog('W', "qai: NODEPERFDATA on device %p: node %u refused: the adapter reports %lu node(s), so only the nodes "
@@ -1819,17 +1536,17 @@ RkgQaiUmdPrivate (_In_ PGPU_DEVICE Dev, _In_reads_bytes_(InSize) const VOID *In,
       // 答案与上一次不同才写一行（防重复）；载荷空间不足 168 时 hw 不出缓冲，答案照算（窗口记录与载荷空间无关）。
       if (Dev->Started && Dev->Disp != NULL) {
         uint32_t BadPort = 0;
-        uint32_t Scanout = RkgDispCalcAfbcScanout((uint32_t)Dev->Disp->DeskWin[RKG_DISP_PORT0],
-                                                  (uint32_t)Dev->Disp->DeskWin[RKG_DISP_PORT1], &BadPort);
+        uint32_t Scanout = RkgDispCalcAfbcScanout((uint32_t)Dev->Disp->Desk.DeskWin[RKG_DISP_PORT0],
+                                                  (uint32_t)Dev->Disp->Desk.DeskWin[RKG_DISP_PORT1], &BadPort);
 
         V.hw.flags |= RKGPU_ADAPTER_HW_F_AFBC_KNOWN;
         if (Scanout != 0u) {
           V.hw.flags |= RKGPU_ADAPTER_HW_F_AFBC_SCANOUT;
-          RkgQaiAfbcScanoutLog(1u, RKG_DISP_PORT0, (uint32_t)Dev->Disp->DeskWin[RKG_DISP_PORT0]);
+          RkgQaiAfbcScanoutLog(1u, RKG_DISP_PORT0, (uint32_t)Dev->Disp->Desk.DeskWin[RKG_DISP_PORT0]);
         } else {
           RkgQaiAfbcScanoutLog(0u, BadPort,
-                               (BadPort == RKG_DISP_PORT1) ? (uint32_t)Dev->Disp->DeskWin[RKG_DISP_PORT1]
-                                                           : (uint32_t)Dev->Disp->DeskWin[RKG_DISP_PORT0]);
+                               (BadPort == RKG_DISP_PORT1) ? (uint32_t)Dev->Disp->Desk.DeskWin[RKG_DISP_PORT1]
+                                                           : (uint32_t)Dev->Disp->Desk.DeskWin[RKG_DISP_PORT0]);
         }
       }
       // 应用可显示缓冲的一位：每个有叠加池的口，池的第一层叠加窗口都是 Cluster 窗口。池按"目标 2 不在已提交拓扑"的
@@ -2188,7 +1905,7 @@ NTSTATUS APIENTRY RkgDxgkQueryAdapterInfo(IN_CONST_HANDLE hAdapter, IN_CONST_PDX
     case DXGKQAITYPE_POWERCOMPONENTINFO:
         // 报告的组件数为 0（开关为 0、开关为 2、没有视频节点）时与没有运行时电源时逐笔相同：落到未知类型的
         //   返回值、Diag 未知表的计数与日志都与未知类型分支一致
-        if (Dev->Vid.Rtpm.Reported == 0u) {
+        if (Dev->RtpmHub.Tab.Reported == 0u) {
             RkgDiagNoteUnknownQai(Dev, Type);
             St = STATUS_NOT_SUPPORTED;
         } else {
@@ -2215,7 +1932,7 @@ NTSTATUS APIENTRY RkgDxgkQueryAdapterInfo(IN_CONST_HANDLE hAdapter, IN_CONST_PDX
         if (A != NULL) {
             St = RkgQaiNewType(Type, A, InSize, Out, OutSize);
         } else if ((Type == DXGKQAITYPE_QUERYCOLORIMETRYOVERRIDES) && (Dev->Disp != NULL) &&
-                   (Dev->Disp->GpuDisplay != 0) && (Dev->Disp->HdrCaps == 1)) {
+                   (Dev->Disp->GpuDisplay != 0) && (Dev->Disp->Output.HdrCaps == 1)) {
             /* 开关 HdrCaps 恰为 1 时才应答类型 19。开关不设（含 2 等其它值）或没有显示上下文时
                落到下面的未知类型分支：返回值、Diag 未知表的计数与日志都与不应答这一类型时相同。 */
             St = RkgQaiColorimetryOverrides(Dev, In, InSize, Out, OutSize);

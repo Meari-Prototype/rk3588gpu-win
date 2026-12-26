@@ -3,15 +3,18 @@ id: KMD-PWR-RTPM
 title: 运行时电源组件
 paths:
   - driver/gpu_rtpm_calc.h
+  - driver/rtpm_common.h
   - driver/gpu_rtpm.c
   - driver/device.c
   - driver/engine.c
   - driver/escape.c
   - driver/qai.c
+  - driver/rtpm_hub.c
   - driver/video_rtpm.c
   - driver/submit.c
   - driver/hwq.c
-  - driver/ddi.c
+  - driver/ddi_tdr.c
+  - driver/ddi_misc.c
   - driver/pwrsave.h
   - driver/pwrsave_calc.c
   - driver/rk3588gpu.h
@@ -47,10 +50,10 @@ paths:
 |---|---|---|---|---|
 | 纯判定与取值 | `KMD-PWR-RTPM-CALC` | 开关的模式；F 状态的取值；组件 0 的应答；报告数的调整；请求入参；一次切换的动作判定；空闲判定；入口放行判定 | `RkgGpuRtpmFState`、`RkgGpuRtpmComp0`、`RkgGpuRtpmReport`、`RkgGpuRtpmCompMerge`、`RkgGpuRtpmRequestPlan`、`RkgGpuRtpmPlan`、`RkgGpuRtpmPlanName`、`RkgGpuRtpmIdleArm`、`RkgGpuRtpmEntryGate`、`RkgGpuRtpmEntryWaitSwitch` | `driver/gpu_rtpm_calc.h` |
 | 整卡运行时下电与上电 | `KMD-PWR-RTPM-EXEC` | 经温断电与温重启下电、上电；失败处理；引擎挂起与恢复的"运行时电源"一支 | `GpuRtpmPowerOffLocked`、`GpuRtpmPowerOnLocked`；`RkgEngineSuspend`、`RkgEngineResume` 里的一支、`RkgEngineRtpmRundownOpen` | `driver/device.c`、`driver/engine.c` |
-| 组件 0 的报告与系统请求 | `KMD-PWR-RTPM-FST` | 开关读取；报告数与组件 0 的应答；F 状态 DDI 的分派；切换工作项与完成协议；生命周期 | `RkgGpuRtpmSwitchRead`、`RkgGpuRtpmSysRequest`、`RkgGpuRtpmKick`、`RkgGpuRtpmInit`、`RkgGpuRtpmSuspend`、`RkgGpuRtpmResume`、`RkgGpuRtpmStopComplete`、`RkgGpuRtpmFree`；`RkgVidNodesSet`、`RkgQaiPowerComponentInfo`、`RkgDxgkSetPowerComponentFState` 里的组件 0 一支 | `driver/gpu_rtpm.c`、`driver/qai.c`、`driver/video_rtpm.c` |
+| 组件 0 的报告与系统请求 | `KMD-PWR-RTPM-FST` | 开关读取；报告数与组件 0 的应答；F 状态 DDI 的分派；切换工作项与完成协议；生命周期 | `RkgGpuRtpmSwitchRead`、`RkgGpuRtpmSysRequest`、`RkgGpuRtpmKick`、`RkgGpuRtpmInit`、`RkgGpuRtpmSuspend`、`RkgGpuRtpmResume`、`RkgGpuRtpmStopComplete`、`RkgGpuRtpmFree`；`RkgVidNodesSet` 的开关读取、`RkgRtpmHubBuild`、`RkgQaiPowerComponentInfo`、`RkgDxgkSetPowerComponentFState` 里的组件 0 一支 | `driver/gpu_rtpm.c`、`driver/qai.c`、`driver/rtpm_hub.c` |
 | 活跃引用 | `KMD-PWR-RTPM-REF` | 驱动的入口要硬件时取放引用 | `RkgGpuRtpmHwRef`、`RkgGpuRtpmHwUnref` | `driver/gpu_rtpm.c` |
 | 驱动自管的空闲下电 | `KMD-PWR-RTPM-IDLE` | 空闲计时器、空闲边沿与取消；F1 期间到达的提交 | `RkgGpuRtpmIdleEdge`、`RkgGpuRtpmIdleCancel`、`RkgGpuRtpmWantOn`、`RkgGpuRtpmSubmitInF1` | `driver/gpu_rtpm.c`、`driver/submit.c`、`driver/hwq.c` |
-| 断电期间的入口与互斥 | `KMD-PWR-RTPM-GATE` | 入口的归类与放行；乙类入口取引用与复核；整卡复位与切换的互斥；F1 期间的整卡复位 | `RkgGpuRtpmHwEnter`、`RkgGpuRtpmHwLeave`、`RkgGpuRtpmEntryRefuse`、`RkgGpuRtpmTdrWait`、`RkgGpuRtpmTdrInF1` | `driver/gpu_rtpm.c`、`driver/engine.c`、`driver/escape.c`、`driver/qai.c`、`driver/ddi.c` |
+| 断电期间的入口与互斥 | `KMD-PWR-RTPM-GATE` | 入口的归类与放行；乙类入口取引用与复核；整卡复位与切换的互斥；F1 期间的整卡复位 | `RkgGpuRtpmHwEnter`、`RkgGpuRtpmHwLeave`、`RkgGpuRtpmEntryRefuse`、`RkgGpuRtpmTdrWait`、`RkgRtpmHubTdrQuiesce`、`RkgGpuRtpmTdrInF1` | `driver/gpu_rtpm.c`、`driver/rtpm_hub.c`、`driver/engine.c`、`driver/escape.c`、`driver/qai.c`、`driver/ddi_tdr.c`、`driver/ddi_misc.c` |
 
 组件 0 的诊断读数与板上负载见 [design.md](design.md)"诊断"一节。
 
@@ -61,16 +64,18 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/gpu_rtpm_calc.h` | 纯逻辑：模式、F 状态的取值、组件 0 的应答、报告数的调整、请求入参、九种动作与判定、空闲判定、入口放行判定、状态结构 `RKG_GPU_RTPM`。只计算、不访问硬件、不取锁，主机单测直接包含 |
-| `driver/gpu_rtpm.c` | 开关读取、"忙"的判据、切换工作项与完成协议、系统请求、生命周期、活跃引用、空闲计时器、乙类入口的取引用与复核、入口拒绝行、整卡复位一侧的等待与 F1 期间的处置 |
-| `driver/device.c` | 执行体 `GpuRtpmPowerOffLocked`、`GpuRtpmPowerOnLocked`；启动设备、D3、D0、停止设备、电源循环测试与拆除里的生命周期调用 |
+| `driver/rtpm_common.h` | 与视频无关的运行时电源公共部分：模式 `RKG_RTPM_MODE_*`、状态序、组件标志 `RKG_RTPM_ENGINE_FLAGS`、组件项 `RKG_RTPM_COMP`、组件表 `RKG_RTPM_TAB` 与 F 状态的结构 `RKG_RTPM_FSTATE`；`gpu_rtpm_calc.h` 只依赖它与 `vid_ids.h` |
+| `driver/gpu_rtpm.c` | 开关读取、"忙"的判据、切换工作项与完成协议、系统请求、生命周期、活跃引用、空闲计时器、乙类入口的取引用与复核、入口拒绝行、整卡复位一侧的等待与 F1 期间的处置；下电、上电的执行体经 `RKG_CORE_HOOKS` 的 `GpuPowerOff`/`GpuPowerOn` 调 |
+| `driver/device.c` | 执行体 `GpuRtpmPowerOffLocked`、`GpuRtpmPowerOnLocked`；启动设备、D3、D0、停止设备、电源循环测试与拆除里的生命周期调用；AddDevice 登记三个域的执行端表（`RkgRtpmHubInit`）与 `RKG_CORE_HOOKS`（执行体交给 `gpu_rtpm.c` 的入口） |
 | `driver/engine.c` | `RkgEngineSuspend`、`RkgEngineResume` 在 `Eng->RtpmOff` 为 1 时的一支；下电完成后重开 rundown；`RkgEngineQueryInfo` 的放行判定 |
 | `driver/escape.c` | `RkgEscEngineEnter` 的放行判定与切换中的重判；Escape 的时间戳查询与 `ENGINE_CTL` 取引用 |
-| `driver/qai.c` | `RkgVidNodesSet` 里读开关、调整报告数、写启动行；`RkgQaiPowerComponentInfo` 的组件 0 应答；QAI 的时间戳查询取引用 |
-| `driver/video_rtpm.c` | `RkgDxgkSetPowerComponentFState` 开头的组件 0 分派；诊断出参运行时电源段的段 0（`RkgVidRtpmStateFill`） |
+| `driver/qai.c` | `RkgVidNodesSet` 里读开关（调整报告数与启动行在 `RkgRtpmHubBuild`）；`RkgQaiPowerComponentInfo` 的组件 0 应答；QAI 的时间戳查询取引用 |
+| `driver/rtpm_hub.c` | `RkgDxgkSetPowerComponentFState` 开头的组件 0 分派（经登记表 `RKG_RTPM_SINKS` 调 `RkgGpuRtpmSysRequest`）；`RkgRtpmHubBuild` 里调整报告数、写启动行；控制请求记下的电源管理状态 `RtpmHub.PmState`；整卡复位的静默期 `RkgRtpmHubTdrQuiesce`（组件 0 一段经登记表调 `RkgGpuRtpmTdrWait`） |
+| `driver/video_rtpm.c` | 诊断出参运行时电源段的段 0（`RkgVidRtpmStateFill`） |
 | `driver/submit.c`、`driver/hwq.c` | 两条提交路径的取消空闲与 F1 期间唤醒；调度线程退役推进之后的空闲边沿 |
-| `driver/ddi.c` | 整卡复位一侧的等待、F1 期间的整卡复位、`RestartFromTimeout` 末尾再排；`CalibrateGpuClock` 在断电期间的唤醒与拒绝行 |
+| `driver/ddi_tdr.c`、`driver/ddi_misc.c` | 整卡复位在取 `HwGate` 独占之前调 `RkgRtpmHubTdrQuiesce`、F1 期间的整卡复位、`RestartFromTimeout` 末尾再排（`ddi_tdr.c`）；`CalibrateGpuClock` 在断电期间的唤醒与拒绝行（`ddi_misc.c`） |
 | `driver/pwrsave.h`、`driver/pwrsave_calc.c` | 放行结果码 `RKG_PS_GATE_OK_RTPM_OFF` 与名字 |
-| `driver/rk3588gpu.h` | `GPU_DEVICE` 的 `GpuRtpm`（状态与计数）与 `GpuRtpmK`（锁、工作项、"在 F0"事件、空闲计时器）；本模块的函数原型 |
+| `driver/rk3588gpu.h` | `GPU_DEVICE` 的 `GpuRtpm`（状态与计数）与 `GpuRtpmK`（锁、工作项、"在 F0"事件、空闲计时器）；`RtpmHub`（组件表、两个 DDI 的计数、控制请求的状态、整卡复位的两个静默事件）与执行端登记表 `RKG_RTPM_SINKS`；"切换中"的写入 `RkgRtpmSwitchingSet` 与按事件的等待 `GpuWaitZeroEventUntil`；本模块的函数原型 |
 | `driver/render.h` | 引擎结构的 `RtpmOff` |
 | `tools/gpudiag.ps1` | `gpudiag state` 运行时电源段的组件 0 一行 |
 | `tools/kmtsmoke.c` | `-idlegap <ms> [-Rounds <N>]` |

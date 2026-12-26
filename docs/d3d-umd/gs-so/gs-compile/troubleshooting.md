@@ -8,7 +8,7 @@
 
 | 现象 | 原因 | 检查方法 | 处理 |
 |---|---|---|---|
-| `RK_GS=1` 时 `-gs` 各项全部读回清屏色，日志里没有 `GS draw`，`geometry shader #N compiled` 正常 | 丢弃判定使用了带顶点描述符的函数。新批次里顶点描述符要到后面才发出，取批次时值是 0，整条链在第一步返回 | 日志有建成行、没有派发行；`-gs` 的结果与"几何着色器完全没执行"一致 | 只判光栅化丢弃与裁剪全部命中；不写流输出时整条链不执行。代码在 `pan_cmdstream.c` 的 `panfrost_gs_single_draw`。 |
+| `RK_GS=1` 时 `-gs` 各项全部读回清屏色，日志里没有 `GS draw`，`geometry shader #N compiled` 正常 | 丢弃判定使用了带顶点描述符的函数。新批次里顶点描述符要到后面才发出，取批次时值是 0，整条链在第一步返回 | 日志有建成行、没有派发行；`-gs` 的结果与"几何着色器完全没执行"一致 | 只判光栅化丢弃与裁剪全部命中；不写流输出时整条链不执行。代码在 `pan_cmdstream_gs.c` 的 `panfrost_gs_single_draw`。 |
 | 非索引绘制触发 GPU 页错误，故障地址 0（`AS3`），有索引的绘制正常 | 软件变体在"读索引"与"用线程号"之间用选择指令取值时两边都会求值，非索引绘制的索引缓冲地址是 0，读 0 的请求照样发出 | 故障地址为 0；日志里这次绘制是 `Draw` 而不是 `DrawIndexed` | 读索引放在"索引宽度非 0"的分支里（poly 的 `poly_nir_load_vertex_id`，`panfrost_gs_vs_sw_nir` 经 `poly_nir_lower_sw_vs` 调用） |
 | 几何着色器收到的输入全是 0，输出都落在原点，日志有 `vertex shader #N: software variant … empty (VS has no outputs)` | 这次绘制绑定的顶点着色器一个输出也不写（设备初始化时创建的空着色器），软件变体的编译结果是空二进制，不派发。几何着色器读到安全页上的 0 | 日志里的 `empty (VS has no outputs)`；确认这次绘制绑定的顶点着色器有没有输出 | 这是正常行为。若应用本应有输出，检查它的顶点着色器是否创建失败。代码在 `pan_gs.c` 的 `panfrost_gs_compile_vs_sw` |
 | 日志 `vertex shader #N: software variant for a following geometry shader NOT compiled`，有几何着色器的绘制整次跳过 | 软件变体编译失败，链上没有第一级 | 同一次运行的 `shader create failed …` 行给出的原因 | 按顶点着色器的失败原因处理；原因无法解决时这次绘制不支持 |

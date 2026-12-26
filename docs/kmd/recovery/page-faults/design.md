@@ -11,18 +11,20 @@
 5. 整卡 TDR 进行中（`Tdr.Active`）时这一批故障位作废：`ResetFromTimeout` 已复位 GPU 并收回全部 AS。
 6. 有内部复位原因时先复位，这一批故障位作废。
 7. 引擎已判死时不处理用户 AS 的页错误，等 TDR 接管；AS0 的故障仍处理，只关掉它的中断屏蔽位（见第 2 节）。
-8. 其余情况调 `RkgVmHandleFaults`，再报页错误，最后推进退役表。
+8. 其余情况调 `driver/group.c` 的 `RkgSchedHandleMmuFaults`（处置次序见第 2 节），再报页错误，最后推进退役表。
 
 ## 2. 判定与关 AS
 
-- `RkgVmHandleFaults` 判定故障 AS、形成现场并关闭该 AS，细节见[进程地址空间 › 页错误](../../memory/process-vm/design.md#KMD-MEM-VM-FAULT%20页错误)。
+- 处置次序在 `driver/group.c` 的 `RkgSchedHandleMmuFaults`：取 `HwGate` 共享 → 引擎在运行且硬件可访问（`RkgVmFaultHwOk`），否则放门返回 → 现场扫描第 1 步（`RkgVmFaultScanVms` 取 VM 引用，`RkgVmPfScanClaim` 登记序号、读出错地址，`RkgGroupPfSceneLog` 写子队列现场；开关关时只清两个数组）→ 读现场、关 AS（`RkgVmFaultsTake`，`AsLock` 循环）→ 放 `HwGate` → 逐个故障 VM：归属行与现场扫描（`RkgVmFaultDiag`）→ 硬件队列归属（`RkgHwqFaultPlanFor`）→ 杀组（`RkgGroupKillVm`）→ 放 VM 引用 → 放现场扫描取的引用。
+- `driver/vm.c` 只读寄存器、填现场、关 AS、写归属行与扫描行，不调 `group.c`、`submit.c`；这几个分段入口与处置入口的原型、锁与 IRQL 前提在 `driver/vmfault.h`。`RkgVmFaultsTake` 判定故障 AS、形成现场、把出错地址记在 VM 上并关闭该 AS，细节见[进程地址空间 › 页错误](../../memory/process-vm/design.md#KMD-MEM-VM-FAULT%20页错误)。
+- AS0 的复位请求与 `RkgCpuEvPost` 留在 `RkgVmFaultsTake` 的 `AsLock` 循环里，不随处置次序上移：`RkgResetRequest` 只记第一次判死的原因，同一批里 AS0 的复位请求要排在别的 AS 停用超时（`GpuDevAsSendCmd` 的 `AS_TIMEOUT`）之前，`FaultReason` 才是 `MCU_FAULT`；CPU 事件的置位点要同时拿到 VM 与进程指针（见[内核态 CPU 事件](../../uapi/cpu-event/design.md)）。
 - AS0 的故障表示 MCU 故障：关掉 MMU 中断屏蔽的 AS0 位，再排整机复位（原因 6），不进上报队列；AS0 位由慢复位⑧、TDR 重启⑧、`START`、硬件调度的引擎复位、温恢复与固件启动重新打开。
 - 现场字段：AS、状态、地址、VM、进程句柄（`RKG_FAULT_INFO`）。进程的虚拟机归属与页错误计数也在这一步取好，上报在锁外，指针活不到那时。
 - `UnhandledFault` 只置位和清除，当前没有读取方。
 
 ## 3. 肇事作业与终止任务组
 
-- 归属在杀组之前取：杀组把在飞作业全部退役，杀完再扫在飞表就是空的。`RkgVmHandleFaults` 先调 `RkgHwqFaultPlanFor`，再调 `RkgGroupKillVm`；两处都经 `RkgSchedFaultCulpritLocked` 取同一个肇事作业。
+- 归属在杀组之前取：杀组把在飞作业全部退役，杀完再扫在飞表就是空的。`RkgSchedHandleMmuFaults` 先调 `RkgHwqFaultPlanFor`，再调 `RkgGroupKillVm`；两处都经 `RkgSchedFaultCulpritLocked` 取同一个肇事作业。
 - 候选只来自同 VM、在槽、`ACTIVE` 的组，每个队列一项。持 `HwGate` 且硬件可用时，先收这些槽的 CS 事件（`RkgCsgFaultEventsLocked`），再取候选。这与 panthor 在 VM 有未处理故障时先处理 CSG 中断相同 [参考: linux/panthor/panthor_sched.c:2135-2144]。
 - 一个队列里的候选按以下次序取：
   1. `CS_FAULT` 事件已标错的作业。事件处理按"作业的环区间覆盖该 CS 的取出点"标错 [参考: linux/panthor/panthor_sched.c:1521-1555]。
@@ -110,11 +112,11 @@
 
 - 锁序：`HwGate` 先于 `SchedLock` 与 `AsLock`；`AsLock` 先于 `FlushLock`；`RetireLock` 是最低层。见[进程地址空间 › 锁与并发](../../memory/process-vm/design.md#锁与并发)。
 - 持 `HwGate` 共享时，复位与引擎停止都不能同时收回 AS。
-- `RkgVmHandleFaults` 返回时已放掉 `AsLock` 与 `HwGate`，杀组不嵌套在它们里面。
+- `RkgVmFaultsTake` 返回时已放掉 `AsLock`，`RkgSchedHandleMmuFaults` 随即放掉 `HwGate`，之后才杀组，杀组不嵌套在它们里面。
 - 持 `SchedLock` 时不得再拿 `HwGate`。杀组在获得 `SchedLock` 之前先拿 `HwGate` 共享。
 - 上报期间会进同步例程的 DIRQL 回调。调用方只持 `RetireLock`，不持其它驱动锁。
 - 页错误处理与复位并发时，`Tdr.Active`、`Faulted`、引擎状态三道门决定用户 AS 的页错误做不做。AS0 的故障不受 `Faulted` 这一道拦：引擎已判死之后到达的 AS0 故障照样处理，关掉 MMU 中断屏蔽的 AS0 位（第 2 节），否则固件继续访问出错的地址会反复进中断。整卡 TDR 进行中与引擎挂起时 AS0 的故障也不做：前者的屏蔽位在复位时已写回，后者由温恢复重新打开。
-- `HistLock` 是只保护映射变更表的自旋锁，持它时不取别的锁、不写日志。归属行在 `RkgVmHandleFaults` 放掉 `AsLock` 与 `HwGate` 之后读表，不与 `AsLock` 嵌套。`AsLock` 是 `KMUTEX`（`RKG_LOCK`），即使嵌套，在它之内取自旋锁也合法，但这里不需要。
+- `HistLock` 是只保护映射变更表的自旋锁，持它时不取别的锁、不写日志。归属行（`RkgVmFaultDiag`）在 `RkgSchedHandleMmuFaults` 放掉 `AsLock` 与 `HwGate` 之后读表，不与 `AsLock` 嵌套。`AsLock` 是 `KMUTEX`（`RKG_LOCK`），即使嵌套，在它之内取自旋锁也合法，但这里不需要。
 - 命令流转储的 `MmCopyMemory` 只在 PASSIVE、不持任何驱动锁时调用。提交前快照同样如此：它在 `RkgWddmSubmit` 取 `HwGate` 与 `SchedLock` 之前读内存。
 - `PfPreLock` 是只保护提交前快照表的自旋锁，持它时只拷内存，不取别的锁、不写日志，因此不与任何锁嵌套。它与引擎的其它锁一起在 `engine.c` 的 `RkgEngineInit` 中以 `KeInitializeSpinLock` 初始化。
 
@@ -130,6 +132,9 @@
 无参考：panthor 的页错误处理只打印故障状态与地址（`panthor_mmu_irq_handler`），不记映射历史。本驱动的页表归 VidMm，出错地址属于哪个分配、何时映射与解除，只能由驱动在执行叶级页表更新时自己记下。
 
 - 每个进程 VM 一张环形表（`RKG_VM_X.Hist`，`driver/pfscene.h` 的 `RKG_PFS_HIST`），256 条，满了覆盖最旧的。VM 建立时随对象清零，随 VM 释放。
+- 另有一张只收解除的环形表（`RKG_VM_X.Unmaps`，`RKG_PFS_UNMAPS`），1024 条。同一条记录、同一把 `HistLock`，解除时两张表各写一条；归属行的"最近一次解除"只查这张。
+  - 原因：增删频繁的进程里 256 条只覆盖几百毫秒。12-26 文明 6 的那次页错误，出错地址 0.75 s 前已解除，期间该进程 682 次叶级解除、399 次映射，256 条只覆盖 184 ms，旧的归属行写成 `never unmapped in the recorded window`。1024 条解除在那次的频度下约覆盖 1.1 s。
+  - 每个 VM 多占约 40 KiB 非分页内存（每条 40 字节）。
 - 记录时机：叶级（Level 0）`UPDATE_PAGE_TABLE` 执行时写完表之后（`RkgPgExecUpdate` 调 `RkgVmMapHistNote`），不是生成时。记录路径在执行时才写页表，生成早于执行。
 - 每条记：
   - 区间：`FirstPteVirtualAddress` 起，项数 × 4 KiB，右开。
@@ -139,7 +144,7 @@
   - 执行时节点 0 最后上报完成的 fence（`LastCompletedFenceId`）。
 - 分页记录头保持 64 字节：`AllocSeq` 与 `DriverProtection` 合占原来一个 64 位字段，`DriverProtection` 只用 `RKG_PROT_*` 的低 3 位。写栅栏记录（`hwq.h` 的 `RKG_HWQ_FENCE_HDR_BYTES`）与提交路径的遍历都按 64 字节的头算。
 - 写入不记日志：开发板上每次测量都有数十条映射变更，逐条写行会淹没日志。表只在页错误时读出。
-- 归属行：`RkgVmHandleFaults` 写完 `E vm: unhandled page fault` 行、放掉 `AsLock` 与 `HwGate` 之后，对每个故障的用户 AS 的 VM（持 VM 引用）查表，写一行 `W vm: fault va …`。查表是纯函数 `RkgPfsHistFind`：从最新一条往前，取覆盖出错地址的最新一条（现状）与覆盖它的最近一次解除。格式见 [reference.md](reference.md#2.%20日志行)。
+- 归属行：`RkgVmFaultsTake` 写完 `E vm: unhandled page fault` 行，`RkgSchedHandleMmuFaults` 放掉 `AsLock` 与 `HwGate` 之后，对每个故障的用户 AS 的 VM（持 VM 引用）调 `RkgVmFaultDiag` 查表，写一行 `W vm: fault va …`。查表是纯函数 `RkgPfsHistFind`：从最新一条往前，取覆盖出错地址的最新一条（现状）与覆盖它的最近一次解除。格式见 [reference.md](reference.md#2.%20日志行)。
 - 每次设备启动的前 16 次页错误写这一行（注册表 `PfFirst` 不为 0 时取它的值）；之后只计数，每 64 次写一行 `D`，行尾的 `#<n>` 是计数。计数在引擎对象里，重启 GPU 设备之后从 1 重新计。
 - 归属行不改故障处理的结果：杀组、`FATAL_FAULT`、上报与 AS 关闭的次序与取值不变。
 
@@ -161,7 +166,7 @@
   - 同步对象数组与它之后的一行：上下文的第一个字是用户态同步对象数组的地址，读数组的前 48 字节写三个子队列的序号与状态（`user syncobjs <va> (iter_sb …)`），再读 `<va> + 0x40` 起的一行（`RkgPfsFragDiagVa`、`RkgPfsFragDiagDecode`，偏移 `RKG_PFS_SYNC_FRAG_DIAG` 与 PanVK 的 `PANVK_FRAG_DIAG_OFFSET` 是同一个值），写 `user syncobjs <va> +40: vt passes …, fragment pass … (… with tiling), wait point …, vt seqno …`；读不到时写 `+40: not mapped`。这一行是 PanVK 片元一侧的诊断记录 `frag_diag`（mesa 树 `src/panfrost/vulkan/csf/panvk_frag_diag.h`），字段见 [reference.md §2.2](reference.md#2.2%20命令流转储pfdump)。放在同步对象数组之后而不放在子队列上下文里，原因是转储只有报 `CS_FATAL` 的那一条子队列：片元作业出错时报 `CS_FATAL` 的可以是计算子队列（开发板实测，六次都是 `CS 2`），它的上下文没有哪条流写；三条子队列的上下文第一个字相同，数组在队列建好时分配 192 字节（每个子队列 64 字节），三个同步对象只占前 48 字节，这一行在已有的分配之内，不论转储的是哪一条子队列都读得到。只在判别实验 `frag_sync_log` 打开时由 GPU 写入，关时都是 0（建队列时清零）。这一行只读，不改调度。
   - 时间戳链：从上下文取 `render.ts_chain`（`+0x60`）与 `render.ts_done_chain`（`+0x70`）的 `{head, tail}`（`RkgPfsCtxChains`）；`head` 不为 0 的链从 `head` 起顺 `next`（节点 `+0x00`）读最多 4 个节点，每个节点 24 字节（`next`、`reports`、`avail`，PanVK 的 `struct panvk_cs_timestamp_query`）。遇到读不到的节点、不按 8 字节对齐的 `next` 或已读过的地址（防环）就停（`RkgPfsChainWalk`）。
   - 节点邻近的行：对顺链读到的每个节点，读"节点首字节所在 64 字节行的前一行"到"节点末字节所在行"，两条链合并去重，每次转储最多 16 行（`RkgPfsNodeLines`）。目的：时间戳节点 24 字节可能跨两行，出错时 `next` 已被命令流改写，看它所在的行与前后行在出错时被什么内容占着，与提交前快照（第 11 节）逐行对照。
-  - 一遍渲染的平铺器上下文（`submit.c` 的 `RkgPfdTilerLog`，纯函数 `RkgPfsTilerSrcReg`、`RkgPfsMov48RegTargets`、`RkgPfsFbdVa`、`RkgPfsTilerCtxDecode`）：片元作业的多边形列表读取器（请求者 `plr`）经帧缓冲描述符找到平铺器上下文，再按其中的 Polygon List 读分块指针表。报 `CS_FATAL` 的常是同组的另一条子队列（开发板实测都是计算子队列 `CS 2`），所以请求时（`RkgPfDumpRequestLocked`）另把同组顶点与分块子队列（`CS 0`）、片元子队列（`CS 1`）此刻的取出点、插入点、在飞作业数与覆盖取出点的作业拷进请求（`RKG_PF_DUMP_REQ.Peer`，报 `CS_FATAL` 的那一条不重复）。转储时每条写一行 `peer cs<k>`；有覆盖作业时读它的流（至多 32768 字节，开发板实测顶点与分块流 20176 字节），找目的寄存器是 r40 的 `MOVE48`：`CS 0` 的 r40 是 IDVS 的 `TILER_CTX`，立即数就是平铺器上下文；`CS 1` 的 r40 是 FRAGMENT 的 `FBD_POINTER`，去掉低 6 位标志是帧缓冲描述符，其第一行第 8 个 64 位字（32 位字 14～15，`Tiler`）是平铺器上下文。每个上下文读第一行（32 位字 0～13 按 mesa 树 `src/panfrost/genxml/v10.xml` 的 `Tiler Context` 解码），再读 Polygon List 的低 48 位之下 2 行与它起 2 行，逐字分类，并在本遍的块里找出错地址的来源（`polygon list <va> source` 一行，纯函数 `RkgPfsPassChunks`、`RkgPfsPlistSrcAdd`；出错地址由 `RkgVmHandleFaults` 记在 VM 上，请求时拷进 `RKG_PF_DUMP_REQ.FaultVa`）。报 `CS_FATAL` 的若本身是 `CS 0` 或 `CS 1`，从它已读的 4096 字节流里同样找。每条流至多跟 4 个不同的上下文，多出的写一行计数。只在命令缓冲不带 `SIMULTANEOUS_USE` 时有 `MOVE48`（带时上下文从描述符环装入）；zink 录命令缓冲不带它。r40 的寄存器号与 CS 号对子队列的对应是 PanVK 与 v10 的取证读法，常量在 `driver/pfscene.h`。不取 CS 寄存器的现值：固件接口没有读命令流寄存器的请求，本机参考里查不到。
+  - 一遍渲染的平铺器上下文（`submit.c` 的 `RkgPfdTilerLog`，纯函数 `RkgPfsTilerSrcReg`、`RkgPfsMov48RegTargets`、`RkgPfsFbdVa`、`RkgPfsTilerCtxDecode`）：片元作业的多边形列表读取器（请求者 `plr`）经帧缓冲描述符找到平铺器上下文，再按其中的 Polygon List 读分块指针表。报 `CS_FATAL` 的常是同组的另一条子队列（开发板实测都是计算子队列 `CS 2`），所以请求时（`RkgPfDumpRequestLocked`）另把同组顶点与分块子队列（`CS 0`）、片元子队列（`CS 1`）此刻的取出点、插入点、在飞作业数与覆盖取出点的作业拷进请求（`RKG_PF_DUMP_REQ.Peer`，报 `CS_FATAL` 的那一条不重复）。转储时每条写一行 `peer cs<k>`；有覆盖作业时读它的流（至多 32768 字节，开发板实测顶点与分块流 20176 字节），找目的寄存器是 r40 的 `MOVE48`：`CS 0` 的 r40 是 IDVS 的 `TILER_CTX`，立即数就是平铺器上下文；`CS 1` 的 r40 是 FRAGMENT 的 `FBD_POINTER`，去掉低 6 位标志是帧缓冲描述符，其第一行第 8 个 64 位字（32 位字 14～15，`Tiler`）是平铺器上下文。每个上下文读第一行（32 位字 0～13 按 mesa 树 `src/panfrost/genxml/v10.xml` 的 `Tiler Context` 解码），再读 Polygon List 的低 48 位之下 2 行与它起 2 行，逐字分类，并在本遍的块里找出错地址的来源（`polygon list <va> source` 一行，纯函数 `RkgPfsPassChunks`、`RkgPfsPlistSrcAdd`；出错地址由 `vm.c` 的 `RkgVmFaultsTake` 记在 VM 上，请求时拷进 `RKG_PF_DUMP_REQ.FaultVa`）。报 `CS_FATAL` 的若本身是 `CS 0` 或 `CS 1`，从它已读的 4096 字节流里同样找。每条流至多跟 4 个不同的上下文，多出的写一行计数。只在命令缓冲不带 `SIMULTANEOUS_USE` 时有 `MOVE48`（带时上下文从描述符环装入）；zink 录命令缓冲不带它。r40 的寄存器号与 CS 号对子队列的对应是 PanVK 与 v10 的取证读法，常量在 `driver/pfscene.h`。不取 CS 寄存器的现值：固件接口没有读命令流寄存器的请求，本机参考里查不到。
 - 这些偏移与布局是对 PanVK 当前结构的取证读法，常量集中在 `driver/pfscene.h`；PanVK 的结构变了要同步改。驱动不解码别的结构。
 - 出错时的指令地址（未取）：`CS_FATAL` 行里的 `cmd_ptr` 是 CS 输出区 `status_cmd_ptr` 的快照，固件在致命错误时是否刷新它、`CS_FATAL_INFO` 对 `CS_BUS_FAULT` 的含义，本机参考里都查不到。因此不另取，也不在杀组之前发状态请求（那会改变杀组的次序）。查过的位置与词：`ref/linux/panthor/`（`panthor_fw.h` 的 `status_cmd_ptr`、`panthor_sched.c` 的 `cs_slot_process_fatal_event_locked` 只打印 `fatal_info`）、`ref/rockchip-kbase/`（只有 `SOURCE.txt` 与中断文件）、mesa 树 `src/panfrost/genxml/v10.xml`（没有 `CMD_PTR`）、`docs/external/`；搜索词 `status_cmd_ptr`、`STATUS_CMD_PTR`、`CMD_PTR`、`fatal_info`。
 - 每次设备启动的前 4 次 `CS_FATAL` 做转储（注册表 `PfFirst` 不为 0 时取它的值），之后只计数：在 `CS_FATAL` 行之后写一行 `I`，同一原因只写第一次，之后每 64 次一行。`CS_FAULT` 不转储（可恢复，不杀组）。
@@ -173,7 +178,7 @@
 无参考：panthor 没有这类诊断。出错时节点的 `next` 已被命令流自己写成 0，单看出错时的内容，分不出"用户态驱动经写合并映射写的 `next = 0` 在提交时尚未到达内存"与"提交之后这一行被别的内容整行写盖"。快照取写门铃寄存器之前物理内存里的同一行，供逐字对照。
 
 - 开关：服务键 `Parameters` 下 `PfPreRead`（`REG_DWORD`），缺省 0 = 关，非 0 = 开；`StartDevice` 读一次（`driver/device.c`，存进 `RKG_ENGINE.PfPreRead`）。关时提交路径只多一次判断，不读内存、不写日志。第一次做快照时写一行 `I pfdump pre-read: on`。
-- 位置：`RkgWddmSubmit` 建好作业之后、取 `HwGate` 与 `SchedLock` 之前。此时作业尚未入队，门铃寄存器尚未写入。IRQL 是 PASSIVE：调用链是 `DxgkDdiSubmitCommandVirtual`（`_IRQL_requires_(PASSIVE_LEVEL)` [SDK: shared/d3dkmddi.h:5236-5245]）→ `ddi.c` 的 `RkgSubmitUser`（走到这里的分支不持驱动锁）→ `RkgWddmSubmit`。函数内另查一次 IRQL，不是 PASSIVE 时不做快照、写原因行。
+- 位置：`RkgWddmSubmit` 建好作业之后、取 `HwGate` 与 `SchedLock` 之前。此时作业尚未入队，门铃寄存器尚未写入。IRQL 是 PASSIVE：调用链是 `DxgkDdiSubmitCommandVirtual`（`_IRQL_requires_(PASSIVE_LEVEL)` [SDK: shared/d3dkmddi.h:5236-5245]）→ `ddi_submit.c` 的 `RkgSubmitUser`（走到这里的分支不持驱动锁）→ `RkgWddmSubmit`。函数内另查一次 IRQL，不是 PASSIVE 时不做快照、写原因行。
 - 内容：对这次提交的每个非空子队列流，读流（最多 4096 字节）→ 取 `MOVE48` 目标（`RkgPfsMov48Targets`，最多 32 个）→ 读每个目标所在的 64 字节行与后一行（`RkgPfsTargetLines`，最多 64 行），读法与命令流转储相同（按进程页表、`MmCopyMemory`）。快照不清 GPU 缓存：要看的正是 GPU 读之前内存里的内容。读不到的行只记"没有映射"。
 - 存放：引擎里一张 8 格的表（`RKG_ENGINE.PfPre`），键是（组的日志编号、队列号），每个队列只留最近一次提交；格满时覆盖写入最早的一格。表放在引擎里、不放进每个 `RKG_QUEUE`：每格约 4.6 KiB，每个队列一份要给每个组多占数十 KiB 非分页内存，而开关缺省是关的。整张表由 `PfPreLock` 保护。
 - 对照：命令流转储写完节点邻近的行之后，按出错作业的（组、队列）取快照。快照的 fence 与出错作业相同时，对节点邻近的每一行写一行 `pre`；不同时写一行说明快照是哪个 fence 的；表里没有这个队列（被别的队列挤出）时写一行说明。节点邻近的行里"节点首字节所在行的前一行"不一定在快照里（快照按目标取所在行与后一行），这样的行写 `not in the snapshot`。
@@ -187,13 +192,13 @@
 
 现场扫描无参考：panthor 与厂商驱动都没有这类诊断。目的是在不依赖任何假说的前提下回答两个问题：出错地址这个值存在哪一块内存的哪个偏移；出错时哪个子队列持有哪种端点。
 
-- 开关：注册表 `PfScan`（缺省 0 = 关）与 `PfFirst`（次数上限，0 = 内建值），`StartDevice` 读一次。`PfScan` 关时 `RkgVmHandleFaults` 不取队列现场、不扫内存，只在前几次页错误写堆现场（见本节"堆现场"一条）。
-- 子队列现场（`RkgGroupPfSceneLog`）：在停用地址空间之前调用，只持 `HwGate` 共享。`RkgVmHandleFaults` 先在 `AsLock` 下取出错的 VM 并加引用，放掉 `AsLock`，再调本函数；函数内取 `SchedLock`。这样做是因为锁序里 `SchedLock` 在 `AsLock` 之外。只读固件接口页与环接口页，不发请求。
+- 开关：注册表 `PfScan`（`REG_DWORD`，缺省 0 = 关；非 0 按 1）与 `PfFirst`（次数上限，缺省 0 = 内建值），`StartDevice` 读一次，改动后重启 GPU 设备生效；两者都是保留在代码里的诊断开关，只供上板取证。`PfScan` 打开时每次设备启动前 4 次页错误（`PfFirst` 可调）各写一组 `pfscan` 现场扫描行并做内存扫描（内存扫描见下一条），关时 `RkgSchedHandleMmuFaults` 不取队列现场、不扫内存，只在每次设备启动前 4 次页错误写 `pfheap` 堆现场（见本节"堆现场"一条）；打开时堆行随扫描写成 `pfscan #<n> heap`，不重复写 `pfheap`。`PfFirst` 非 0 时归属行、命令流转储、`pfscan` 与 `pfheap` 四项的次数上限都取这个值，最大 1024；0 时归属行前 16 次，其余三项各前 4 次。
+- 子队列现场（`RkgGroupPfSceneLog`）：在停用地址空间之前调用，只持 `HwGate` 共享。`RkgSchedHandleMmuFaults` 先经 `RkgVmFaultScanVms` 在 `AsLock` 下取出错的 VM 并加引用（放掉 `AsLock` 之后返回），经 `RkgVmPfScanClaim` 登记序号、读出错地址，再调本函数；函数内取 `SchedLock`。这样做是因为锁序里 `SchedLock` 在 `AsLock` 之外。只读固件接口页与环接口页，不发请求。
 - 内存扫描（`RkgVmPfScan`）：在停用地址空间、放开 `AsLock` 与 `HwGate` 之后、杀组之前做，持 VM 引用。不在停用之前做的理由：扫描要遍历整个进程的四级页表并逐页读物理内存，至多读 1 GiB，耗时可达数百毫秒，不能持着 `AsLock` 与 `HwGate` 做；停用地址空间时已清过 GPU 缓存，物理内存里的内容比停用之前更完整；物理读不依赖地址空间是否启用。
 - 读法：`RkgPagingGpuScan` 按进程根表遍历有效的叶项，逐页经 `MmCopyMemory` 读出，交给回调；回调用纯函数 `RkgPfsScanWords` 找低 48 位落在出错地址 ±0x80 里的字（高 16 位不比：开发板上出错地址在内存里出现时高位带着别的位，见 [reference.md §2.2](reference.md#2.2%20命令流转储pfdump) 末条）。页数有上限，到上限时停并在 `hits` 行注明。
 - 归属：命中的地址在内核对象预留区里时，先查分块堆的块表（`RkgHeapPfFind`），再查预留区的内核映射；在预留区之外时查映射变更表（用户分配的序号与区间）。
-- 输出量：每次扫描最多 16 处命中，每处 4 行；每个堆最多 16 个块头。次数上限与命令流转储相同（每次设备启动前 4 次，`PfFirst` 可调）。
-- 堆现场在开关关时缺省也写（`vm.c` 的 `RkgVmPfHeapLog`）：每次设备启动的前 4 次页错误（`RKG_PF_HEAP_FIRST`，`PfFirst` 可调）在归属行之后、杀组之前各写一组 `pfheap #<n>` 行，内容与 `pfscan #<n> heap` 相同（`heap.c` 的 `RkgHeapPfLog`：每个堆一行上下文、每块一行块头），不扫内存、不取 `SchedLock`；之后只在第一次超出时写一行 `I`，其余只计数。取 4 次是与命令流转储的缺省次数相同，同一次页错误的 `pfdump` 与堆行都在；一组只有"每个堆一行上下文加每块一行块头"，开发板实测 3 块的堆是 4 行。开关开时堆行随扫描写成 `pfscan #<n> heap`，不重复写。块头按块表的次序写：初始块挂表尾、增长出的块也挂表尾，所以表头是最早分出的块。
+- 输出量：每次扫描最多 16 处命中，每处 4 行；每个堆最多 16 个块头（`PfHeapAll` 打开时 64 个，见 [testing.md §2.5](testing.md#2.5%20增量渲染页错误的探针开关)）。`pfscan` 的次数上限与命令流转储相同（每次设备启动前 4 次，`PfFirst` 可调）。
+- 堆现场在开关关时缺省也写（`vm.c` 的 `RkgVmPfHeapLog`）：每次设备启动的前 4 次页错误（`RKG_PF_HEAP_FIRST`，`PfFirst` 可调）在归属行之后、杀组之前各写一组 `pfheap #<n>` 行，内容与 `pfscan #<n> heap` 相同（`heap.c` 的 `RkgHeapPfLog`：每个堆一行上下文、每块一行块头；`PfHeapAll` 打开时每堆写到 64 块，关时 16 块），不扫内存、不取 `SchedLock`；之后只在第一次超出时写一行 `I`，其余只计数。取 4 次是与命令流转储的缺省次数相同，同一次页错误的 `pfdump` 与堆行都在；一组只有"每个堆一行上下文加每块一行块头"，开发板实测 3 块的堆是 4 行。开关开时堆行随扫描写成 `pfscan #<n> heap`，不重复写。块头按块表的次序写：初始块挂表尾、增长出的块也挂表尾，所以表头是最早分出的块。
 - 扫描不改故障处理：杀组、`FATAL_FAULT`、上报与地址空间停用的次序与取值不变，只是杀组之前多了读内存的时间。
 - 中断服务例程里读故障寄存器与清中断位的次序没有改成 panthor 的次序：那是中断路径上不带开关的改动。`E mmu`（DPC 读）与 `E vm`（调度线程读）两行各带一份解码，两次读数不同可以从日志看出。
 

@@ -8,12 +8,12 @@
 
 | 现有定义 | 位置 | 内容 |
 |---|---|---|
-| `RKG_VID_MMU_FAULT` | `driver/video_calc.h` | `Kind`（`RKG_VID_MMU_FLT_*`）、`Write`、`Iova`、`Clear`（写给 `INT_CLEAR` 的值） |
+| `RKG_VID_MMU_FAULT` | `driver/rk_iommu_v2.h` | `Kind`（`RKG_VID_MMU_FLT_*`）、`Write`、`Iova`、`Clear`（写给 `INT_CLEAR` 的值） |
 | `RkgVidMmuFault(IntStatus, Status, PageFault, RKG_VID_MMU_FAULT *Out)` | 同上 | 出参返回；`Kind` 取 `INT_STATUS` 低两位，`Write` 取 `STATUS` 的 bit5，`Clear` 取 `INT_STATUS` 原值 |
 
-`RkgVidMmuFault` 的调用点是 `driver/vdec.c` 的引擎描述里的故障解码（引擎 0 与引擎 2），由 `vidJobDpcRun` 调用：ISR 已把三组的读数并进待处理位，DPC 逐组解码。引擎 1 的 VSI 故障用 `RkgVidVsiFault`（`driver/video_vsi_calc.h`）：`Kind` 取 `0x384` 的低 3 位，`Iova` 取 `0x380` 的读数，`Write` 恒 0（三个状态位不区分读写）。
+`RkgVidMmuFault` 的调用点是引擎描述里的故障解码（引擎 0 的在 `driver/vdec.c`，引擎 2 的在 `driver/video_venc_hw.c`），由 `vidJobDpcRun` 调用：ISR 已把三组的读数并进待处理位，DPC 逐组解码。引擎 1 的 VSI 故障用 `RkgVidVsiFault`（`driver/video_vsi_calc.h`）：`Kind` 取 `0x384` 的低 3 位，`Iova` 取 `0x380` 的读数，`Write` 恒 0（三个状态位不区分读写）。
 
-本模块新增的函数，放在 `driver/video_calc.h`，主机单测直接包含：
+本模块新增的函数，放在 `driver/video_rst_calc.h`（经伞头 `driver/video_calc.h` 包含），主机单测直接包含：
 
 ```c
 /* DPC 里一次故障读数的动作（三个引擎共用；WaitEnd：0 = 上报后立刻复位，1 = 等硬件看门狗或软件超时） */
@@ -38,7 +38,7 @@ uint32_t RkgVidPfShouldMap(uint64_t Iova, uint64_t ResvStart, uint64_t ResvSize)
 - `RkgVidPfFence` 的三行结果：肇事栅栏号高于最后上报值 → 原样报、`Raised` = 0；相等 → 原样报、`Raised` = 0；低于 → 改报最后上报值、`Raised` = 1。高低按 32 位栅栏号的回绕比较（`(int32_t)(A - B)`）；最后上报值为 0（这个节点还没有报过完成）时一律原样报。
 - `RkgVidPfShouldMap` 与影子页表用的是同一组范围判定（`RkgVidShadAllow`）：三条都成立返回 1。两种结果都按页错误上报，差别只在日志（影子页表被改写之后没有同步，还是用户态给了越界的地址）。
 
-读回诊断的解码也放在 `driver/video_calc.h`：引擎 0 用 `RkgVidPfWalkDecode` 与 `RkgVidPfWalkJudge`（第 2 版的两级表），引擎 1 用 `RkgVidPfWalkDecodeVsi` 与 `RkgVidPfWalkJudgeVsi`（VSI 的 PTA → 目录 → 页表，页表项高 8 位在 `[11:4]`，没有可读位）。
+读回诊断的解码也放在 `driver/video_rst_calc.h`：引擎 0 用 `RkgVidPfWalkDecode` 与 `RkgVidPfWalkJudge`（第 2 版的两级表），引擎 1 用 `RkgVidPfWalkDecodeVsi` 与 `RkgVidPfWalkJudgeVsi`（VSI 的 PTA → 目录 → 页表，页表项高 8 位在 `[11:4]`，没有可读位）。
 
 ## 2. 上报字段
 

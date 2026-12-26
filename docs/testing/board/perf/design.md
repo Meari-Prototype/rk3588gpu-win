@@ -248,7 +248,7 @@ Vulkan 程序排除驱动名为 Dozen 的兼容包映射层设备，优先驱动
 - 预热的结果：轮数、用时、起止频率、取样序列与停止原因。
 - 全部组运行完后一行 `stable power: disabled`（打开过时）。
 - 每组的命令行与次数，`[PASS]` 或 `[FAIL]` 一行结论；程序的输出逐行加 `    | ` 前缀，标准错误加 `    ! ` 前缀。
-- 内核日志段的判定：通过时一行 `  [PASS] klog — …`，失败时每项一行 `  [FAIL] klog …`；新写的一段本身存 `klog-segment.txt`。
+- 内核日志段的判定：通过时一行 `  [PASS] klog - …`，失败时每项一行 `  [FAIL] klog …`；新写的一段本身存 `klog-segment.txt`。
 - 末行 `PERF-BENCH: done groups=<n> pass=<n> fail=<n> workdir=<目录>`。
 
 ### 其它文件

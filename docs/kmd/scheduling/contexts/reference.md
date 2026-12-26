@@ -59,9 +59,9 @@
 | `Caps.DriverManagesResidency` | 1 | 0 | 0 |
 | `PagingCompanionNodeId` | 0 | 0 | 0 |
 
-依据：三种上下文与视频上下文的公共部分由 `RkgContextPublish` 回填（`driver/ddi.c`），各类型只给 DMA 缓冲大小、私有数据大小、分配表长度与驻留一项。视频上下文的私有数据大小是 `sizeof(RKG_VID_SUB_PRIV)`，驻留为 0。
+依据：三种上下文与视频上下文的公共部分由 `RkgContextPublish` 回填（`driver/ddi_ctx.c`），各类型只给 DMA 缓冲大小、私有数据大小、分配表长度与驻留一项。视频上下文的私有数据大小是 `sizeof(RKG_VID_SUB_PRIV)`，驻留为 0。
 
-- 段集合的位号是"段号 − 1"。四种上下文都用光圈段 1 的位 `0x1`：`1u << (RKG_SEG_APERTURE - 1u)`（段号常量在 `driver/vopmmu.h`），三个常量各有一条 `C_ASSERT` 钉住。
+- 段集合的位号是"段号 − 1"。四种上下文都用光圈段 1 的位 `0x1`：`1u << (RKG_SEG_APERTURE - 1u)`（段号常量在 `driver/rk_seg.h`），三个常量各有一条 `C_ASSERT` 钉住。
 - `VidMmInitDmaPool` 要求段集合指向带 Aperture 标志的段；本适配器只有光圈段带该标志，其他段都不是光圈段。系统上下文一旦建 DMA 池，指向非光圈段就不合格，所以系统上下文同样用 `0x1`。
 - `Caps.Value` 为 `0x1` 表示只置 `NoPatchingRequired`；`0x3` 表示再置 `DriverManagesResidency`。
 

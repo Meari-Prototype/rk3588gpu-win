@@ -125,7 +125,7 @@
 `wsi_win32_create_composition_swapchain` 建合成交换链。
 
 1. 把 `VkCompositeAlphaFlagBitsKHR` 映射成 `DXGI_ALPHA_MODE`：`OPAQUE` 到 `IGNORE`、`PRE_MULTIPLIED` 到 `PREMULTIPLIED`、`POST_MULTIPLIED` 到 `STRAIGHT`，其余到 `UNSPECIFIED`。
-2. 填 `DXGI_SWAP_CHAIN_DESC1`：格式取格式表里这一行（行 0、1 是 `DXGI_FORMAT_B8G8R8A8_UNORM`，10 位是 `R10G10B10A2_UNORM`，FP16 是 `R16G16B16A16_FLOAT`），用途 `DXGI_USAGE_RENDER_TARGET_OUTPUT`，缓冲数是 `MAX2(minImageCount, 2)`，交换效果 `FLIP_SEQUENTIAL`。`Flags` 通常是 0；这条链启用呈现等待时带 `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT`，见[呈现标识与等待](../present-wait/design.md)。
+2. 填 `DXGI_SWAP_CHAIN_DESC1`：格式取格式表里这一行（行 0、1 是 `DXGI_FORMAT_B8G8R8A8_UNORM`，10 位是 `R10G10B10A2_UNORM`，FP16 是 `R16G16B16A16_FLOAT`），用途 `DXGI_USAGE_RENDER_TARGET_OUTPUT`，缓冲数是 `MAX2(minImageCount, 2)`，交换效果 `FLIP_SEQUENTIAL`。`Flags` 恒带 `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT`，与是否启用呈现等待无关：带这个标志的链每帧在取即时上下文的锁之前限流，`Present1` 在锁里不再阻塞。带标志建链、取 `IDXGISwapChain2`、设最大延迟或取句柄任一步失败时，退回 0 重建；0 也建不成时与不带标志建链失败相同，调用方退回软件路线。见[呈现标识与等待](../present-wait/design.md)。
 3. 以 D3D11 设备为 `IUnknown` 调 `CreateSwapChainForComposition`，把结果查询成 `IDXGISwapChain3` 存进 `chain->dxgi11`。
 4. 行 3、4 的格式再设置色彩空间：`CheckColorSpaceSupport` 只记日志，`SetColorSpace1` 失败时这两步建链失败。做法见 [HDR 与 10 位交换链](../hdr/design.md)。
 
@@ -204,17 +204,17 @@
 1. 被接管的退休窗口链没有 DXGI 交换链：图像置空闲，按链状态返回（状态不是错误时返回 `VK_ERROR_OUT_OF_DATE_KHR`），不访问 DXGI。
 2. 在 CPU 上等这张图像的 Vulkan 栅栏。拷贝之前必须确认 Vulkan 侧已经写完这张图像；等不到返回 `VK_ERROR_DEVICE_LOST`。
 3. 再调一次 `wsi_win32_wait_copy_done`，不限时（截止时刻传 `OS_TIMEOUT_INFINITE`）。取图像时已经等过一次，这是第二次保护；查询已完成时立即返回。设备已移除时把 `VK_ERROR_DEVICE_LOST` 记进链的状态、置图像空闲并返回。
-4. 这条链的来源是 `LATENCY` 时限速：等到未完成的帧少于最大延迟。限速在取后备缓冲之前，见[呈现标识与等待](../present-wait/design.md)。
+4. 这条链带帧延迟等待对象（所有建成的合成链，建链退回不带标志的除外）时限速：等到未完成的帧少于最大延迟。限速在取后备缓冲之前，也就是两次取即时上下文的锁之前，见[呈现标识与等待](../present-wait/design.md)。
 5. 链是窗口交换链时判一次独占：没有取得、或已被别人抢走时不调 `Present1`，图像放回空闲，这一帧返回 `VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT`。判定见[全屏独占](../fullscreen-exclusive/design.md)。
 6. 用 `GetCurrentBackBufferIndex` 与 `GetBuffer` 取交换链的当前后备缓冲。失败时写一行原因、把链的状态记成 `VK_ERROR_OUT_OF_DATE_KHR` 并返回，此后取图像也返回这个状态。
 7. 取即时上下文的锁，用 `CopyResource` 把这张图像的共享纹理拷进后备缓冲，随后放掉后备缓冲的引用。
 8. 仍在同一次持锁里为这次拷贝插一个事件标记：每张图像在建链时建一个 `D3D11_QUERY_EVENT`，这里调 `End` 并把 `copy_pending` 置真，然后释放锁。
 9. 视觉的当前内容不是这条链时，调 `SetContent` 与 `Commit` 换过去。新链建好之后第一次呈现时做这一步，避免窗口闪白。
-10. 按呈现模式定同步间隔与撕裂标志。来源是 `LATENCY` 时在呈现之前取这一帧的键；没有未完成帧时记下最近进展的时刻，停滞判定从这一帧入列开始算。
+10. 按呈现模式定同步间隔与撕裂标志。限流的链在呈现之前取这一帧的键；没有未完成帧时记下最近进展的时刻，停滞判定从这一帧入列开始算。
 11. 再取一次即时上下文的锁：应用给了新的 HDR 元数据时先转交，再调 `Present1`；来源是 `FRAME_STATS` 时在同一次持锁里取这一帧的 `GetLastPresentCount`。转交见 [HDR 与 10 位交换链](../hdr/design.md)。
 12. `Present1` 返回 `DXGI_ERROR_INVALID_CALL` 而链是窗口交换链时，再查一次全屏状态：为假则按丢失处理，并在私有上下文上 `ClearState` 加 `Flush`。
 13. 把 `Present1` 的返回值转成 `VkResult`；是其它失败时写一行原因。
-14. 链启用呈现等待时入列与记账：成功的帧把标识、键与入列时刻压进呈现环，失败的帧退回键；`LATENCY` 链在同一次持锁里退回一次呈现环，`FRAME_STATS` 链把未完成的帧按已完成处理；广播条件变量。这一帧没有键时不入列并写一行。
+14. 链启用呈现等待或限流时入列与记账：成功的帧把标识、键与入列时刻压进呈现环，失败的帧退回键；限流的链在同一次持锁里退回一次呈现环，启用呈现等待、不限流的 `FRAME_STATS` 链把未完成的帧按已完成处理；广播条件变量。没开呈现等待的限流链只记账、不入列，呈现环一直为空。启用呈现等待的链这一帧没有键时不入列并写一行。
 15. 转换结果是成功时，再查窗口客户区与链的尺寸，见[VK-WSI-HWP-SYNC](#VK-WSI-HWP-SYNC%20呈现模式与尺寸返回码)。
 16. 硬错误（既不是成功也不是 `VK_SUBOPTIMAL_KHR` 或全屏独占丢失）记进链的状态，后两者只作为这一帧的结果返回。
 17. 置这张图像空闲。
@@ -289,7 +289,7 @@
 | 序 | 调用 | 位置 | 持锁范围 |
 |---|---|---|---|
 | 1 | `CreateSwapChainForComposition` | `wsi_win32_create_composition_swapchain_once` | 单次调用 |
-| 2 | 放带等待对象标志的合成交换链（退回不带标志时重建） | `wsi_win32_create_composition_swapchain` | 单次调用 |
+| 2 | 放带等待对象标志的合成交换链（退回不带标志时重建；带标志建链本身失败、已取到接口时也先放掉再重建） | `wsi_win32_create_composition_swapchain` | 单次调用 |
 | 3 | `GetData` | `wsi_win32_wait_copy_done` | 每轮单次调用，轮询之间的让出与睡眠在锁外 |
 | 4 | `GetFrameStatistics` | `wsi_win32_stats_read` | 单次调用；用 `mtx_trylock`，取不到时按没有新计数 |
 | 5 | `CopyResource`、放后备缓冲、`End` | `wsi_win32_queue_present_d3d11` | 三个调用一次持锁 |
@@ -298,7 +298,7 @@
 | 8 | 放共享纹理 | `wsi_win32_image_release_texture` | 单次调用 |
 | 9 | 放事件查询 | `wsi_win32_image_finish` | 单次调用 |
 
-- 不在锁里等待拷贝完成。唯一可能在锁里停留较久的是 `Present1`：呈现队列已满时它一直等到有空位，FIFO 下约一个垂直同步周期，其间其它链的拷贝与查询跟着等。`Present1` 不能移出锁外，否则会与其它链并发使用即时上下文。
+- 不在锁里等待拷贝完成。合成链都带帧延迟等待对象，每帧在取锁之前由 `wsi_win32_latency_throttle` 限住排队深度，`Present1` 在锁里只做一次不阻塞的入列。只有建链退回不带标志的链（等待对象建不出时）仍可能在锁里停留较久：呈现队列已满时 `Present1` 一直等到有空位，FIFO 下约一个垂直同步周期，其间其它链的拷贝与查询跟着等。`Present1` 不能移出锁外，否则会与其它链并发使用即时上下文。同进程两窗口的锁等待由开发板切片 `VK-WSI-HWP:twowin-lock` 量，见 [testing.md](testing.md)。
 - `GetData` 不带 `D3D11_ASYNC_GETDATA_DONOTFLUSH`，即时上下文里积压的命令由它在锁里提交。
 - `ClearState` 与 `Flush` 在窗口交换链释放、退休、取得、放掉全屏时调用。`Present1` 返回 `DXGI_ERROR_INVALID_CALL` 且复判为假时也调用（`wsi_win32_queue_present_d3d11`），这一次在 `ctx` 锁内。
 - 释放窗口交换链时，放 DXGI 交换链在 `ctx` 锁内（`wsi_win32_swapchain_destroy`），其后的 `ClearState` 不取锁。取得（`wsi_AcquireFullScreenExclusiveModeEXT`）、放掉（`wsi_ReleaseFullScreenExclusiveModeEXT`）与退休（`wsi_win32_fse_retire_window_chain`）的 `ClearState` 同样不取这把锁，私有上下文靠 `ID3D11Multithread` 串行化。见[全屏独占](../fullscreen-exclusive/design.md)。
@@ -327,7 +327,7 @@
 
 `FIFO_LATEST_READY` 的语义见 `[参考: ext-src/vulkan-docs/chapters/VK_KHR_surface/wsi.adoc:4472]`；间隔 0 的丢弃行为见`[参考: ext-src/ms-dxgi-swapchain/nf-dxgi-idxgiswapchain-present.md:70]`（"Cancel the remaining time on the previously presented frame and discard this frame if a newer frame is queued"）。两者的差别只在"就绪"：DXGI 不看请求是否就绪，所以交帧之前等本帧的 D3D11 拷贝完成。等待与 `MESA_VK_WSI_DEBUG=copysync` 的诊断开关共用同一个等待点（`wsi_win32_queue_present_d3d11`），在即时上下文的锁外；代价是这一模式每帧多一次 CPU 等待（拷贝很短）。无上游后端实现：mesa 上游的 Win32 后端没有 `FIFO_LATEST_READY`，vkd3d-proton 把它看作 FIFO 与 MAILBOX 的混合且不在垂直同步边界阻塞（`[参考: ext-src/vkd3d-proton/libs/vkd3d/swapchain.c:56]`）。
 
-撕裂要两处同时打开：建链时置 `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` 标志，呈现时传 `DXGI_PRESENT_ALLOW_TEARING` 标志。只在呈现这一处设置时 `Present1` 返回 `DXGI_ERROR_INVALID_CALL` `[SDK: dxgi.h:289、:1791]`。本项目的合成交换链建链时 `Flags` 是 0，因此调用点传"不允许撕裂"，呈现标志永远是 0。
+撕裂要两处同时打开：建链时置 `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING` 标志，呈现时传 `DXGI_PRESENT_ALLOW_TEARING` 标志。只在呈现这一处设置时 `Present1` 返回 `DXGI_ERROR_INVALID_CALL` `[SDK: dxgi.h:289、:1791]`。本项目的合成交换链建链时 `Flags` 不带 `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING`（至多带帧延迟等待对象标志），因此调用点传"不允许撕裂"，呈现标志永远是 0。
 
 呈现模式取自 `chain->base.present_mode`，也就是建链时 `VkSwapchainCreateInfoKHR::presentMode` 的值；调用点不另加条件。
 

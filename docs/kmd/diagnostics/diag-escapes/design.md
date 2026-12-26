@@ -77,7 +77,7 @@
 - 分发层用 `RkgDeviceLookup` 在本适配器的 `DevList` 里按句柄指针认一次设备，不解引用调用方给的句柄；认出的设备放进 `RKG_REQ.Device` 交给处理函数，处理函数不再另核句柄。
 - 管理员位在 `CreateDevice` 时查一次调用进程的主令牌并缓存在设备上（`RKG_DEVICE.IsAdmin`），分发层读认出的设备上的这一位。
 - 管理级码另在 Escape 现场复核一次：设备上的管理员位成立时，分发层取调用线程的有效令牌（有模拟时是模拟令牌，`SeQuerySubjectContextToken` 的语义），按与建设备时相同的判法（`SeTokenIsAdmin` 且 `TokenElevation`）判它是不是已提升的管理员；不是就以 `admin rights (calling thread)` 拒绝。管理员设备上的虚拟机进程调用另以 `admin rights (VM process)` 拒绝。判定与次序写在 `driver/escape_calc.h` 的 `RkgEscAdmit`（纯函数，主机单测同一份）：设备位 → 设备的管理员位 → 调用线程的有效令牌 → 虚拟机进程 → 物理地址读写开关。虚拟机进程的设备管理员位恒为 0，所以它的拒绝原因仍是 `admin rights`，与加这一条之前相同。
-- 0x811 `READ_PHYS` 与 0x812 `WRITE_PHYS` 是唯一加开关的管理级码：启动设备时读一次作初始值，此后每一笔 0x811、0x812 在判定之前重读 `Parameters\DiagPhysAccess`（`driver/device.c` 的 `GpuDiagPhysAccessRefresh`，读法与其他开关相同），只有读到 `REG_DWORD` 1 才受理；没有这个值、类型不对、取值不是 1 都拒绝，返回 `STATUS_ACCESS_DENIED`。改值不必重启 GPU 设备，下一次调用即按新值；读到的结果存进适配器（`GPU_DEVICE.DiagPhysAccess`）并写进这一笔的拒绝行。理由：这两个码能按物理地址读、写任意常开窗口的寄存器，普通的管理级复核只证明调用者是管理员；关掉它们不影响其余诊断码，发行版的两份 INF 不写这个值。
+- 0x811 `READ_PHYS` 与 0x812 `WRITE_PHYS` 是唯一加开关的管理级码：启动设备时读一次作初始值，此后每一笔 0x811、0x812 在判定之前重读 `Parameters\DiagPhysAccess`（`driver/core_state.c` 的 `GpuDiagPhysAccessRefresh`，读法与其他开关相同），只有读到 `REG_DWORD` 1 才受理；没有这个值、类型不对、取值不是 1 都拒绝，返回 `STATUS_ACCESS_DENIED`。改值不必重启 GPU 设备，下一次调用即按新值；读到的结果存进适配器（`GPU_DEVICE.DiagPhysAccess`）并写进这一笔的拒绝行。理由：这两个码能按物理地址读、写任意常开窗口的寄存器，普通的管理级复核只证明调用者是管理员；关掉它们不影响其余诊断码，发行版的两份 INF 不写这个值。
 - 0xE03 对所有进程开放，因为虚拟显示器驱动要读连接状态，而它不建设备。它的出参按调用方分两级：扫描地址与末尾的追加块只给管理员，其余调用方读到扫描地址 0、只得到 200 字节的固定头。扫描地址在开机接管与停机交回期间是固件帧缓冲的物理地址；追加块要读 VOP2 寄存器，低权限进程不能借它反复读硬件。诊断工具发 0xE03 也不带 `hDevice`，只看设备上的管理员位会把它判成非管理员；没有带管理员设备时，处理函数在 Escape 现场查调用进程的主令牌（`RkgCallerIsElevatedAdmin`）。Escape 在调用者进程的上下文、`PASSIVE_LEVEL` 执行，见 [外部组件 › dxgkrnl › Escape](../../../external/dxgkrnl/other.md#Escape)。
 - Level 2 码都访问硬件。带 `NoAdapterSynchronization` 的 Escape 是否与 `DxgkDdiSetPowerState` 互斥，文档没有写：微软文档只写它用来不把设备从 D3 唤醒 [参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/signaling-cpu-event-from-kmd.md:72]。这时适配器可能不在 D0。Level 2 码带这一位一律拒绝（步骤 `no adapter synchronization`，原因行写出码与 `Flags` 取值）；公开级的 0xE03 带这一位时仍然回答，但不读 SYS_GRF 的 HPD 电平，末尾各块也不读 VOP2 寄存器，第一次写一行 `W`；同样不读的还有适配器不在 D0 的查询（判据 `RkgEscDispHwReadable`，VOP2 另要求窗口已映射，`RkgEscDispRegsReadable`）。本项目的用户态程序都不置这一位。dxgkrnl 10.0.26100.9444 的 `DxgkEscape`：驱动私有 Escape 不带 `HardwareAccess` 时取 `COREADAPTERACCESS` 的共享访问；带 `NoAdapterSynchronization` 且适配器报的 DDI 版本不低于 WDDM 2.0 时跳过它，只取 `DXGADAPTERSTOPRESETLOCKSHARED` 并核适配器状态。停止复位锁与 `SetPowerState` 的关系没有核到，互斥关系仍未查清，拒绝保留。
 - 同一个码可以同时是管理级与 Level 2（0x802、0x803、0x808、0x80D～0x817、0xE04、0xE05、0xE06）：两项要求分别核，先核管理级。
@@ -186,7 +186,7 @@ WDDM 段共 18 个码（0xE00～0xE11），本节写其中 5 个的取数方式�
 | 0xE06 GPU 时钟切换 | 只做入口与权限：入参给目标档，出参回结果、实际档、读回的 `CLKSEL_CON158` 与先写哪一半；切换体在 `driver/hw.c` 的 `GpuClockSetRuntime`，选档规则见[调频与调压的设计](../../power/dvfs/design.md#运行中切换频率) |
 
 - 0xE01 的 ABI 5 出参 1064 字节，ABI 4 请求返回 1048 字节；最小出参按调用方版本核对（`RkgpuEscOutMin`、`RkgpuEscDiagCountersOutSize`）。
-- 0xE02 走表前先核对每一级的物理地址落在 Windows 管的物理内存里（`RkgEscPaIsRam`），再读 `RkgEscReadPhys64`；PTE 单位判错时表描述符里的地址可能落在 MMIO 或固件保留区，读这些地址会外部中止。走的是创建该 `hDevice` 的进程的地址空间。
+- 0xE02 走表前先核对每一级的物理地址落在 Windows 管的物理内存里（`driver/vm.c` 的 `RkgVmPaIsRam`），再读 `RkgVmReadPhys64`；PTE 单位判错时表描述符里的地址可能落在 MMIO 或固件保留区，读这些地址会外部中止。走的是创建该 `hDevice` 的进程的地址空间。
 - 0xE03 前 200 字节的字段与顺序固定；出参容量允许时按顺序追加 `RKG_DISP_MPO_STATE`（240 字节）、`RKG_DISP_DESK_STATE`（96 字节）、`RKG_DISP_MPO_DDI_STATE`（104 字节）。前 200 字节与没有追加块时逐字节相同。字段与取值来源见[显示输出](../../../display/README.md)。
 
 ## KMD-DIAG-DESC-DISP 显示链路与 HDCP

@@ -36,7 +36,7 @@
  * 预期一个解码 profile 都不报时（-expect-video off，或期望表为空），GetDecoderDeviceGuids 的失败与 0 个
  * 同样接受：D3D9 运行时在驱动报 0 个时自己返回 E_FAIL（Vpd9GuidsJudge）。
  *
- * 不单独编译。纯逻辑一段（VPD9_PURE 之前的部分）另由 vdecprobe_test.c 定义
+ * 不单独编译。纯逻辑一段（VPD9_PURE 之前的部分）另由 vdecprobe_test_probe.c 定义
  * VDECPROBE_D3D9_PURE 后单独包含，做期望 GUID 表、AV1 期望、GetDecoderDeviceGuids 的判定与读回几何的
  * 逐项单测。
  */

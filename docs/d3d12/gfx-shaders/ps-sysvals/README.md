@@ -7,6 +7,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_gfx_shader_key.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_dxil_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c
 ---
@@ -39,7 +40,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxil.h` | 图形翻译入口 `d3d12_shader_dxil_translate_gfx`（双源与采样数两个参数）与系统值表的测试入口 |
 | mesa 的 `src/panfrost/d3d12/d3d12_gfx_shader_key.h` | 变体键的 `dual_source_blending` 与 `sample_count` 字段与比较函数 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 图形两段的编译入口：模板输出的编译口径、按采样执行、片元段五项摘要的填写 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | `struct panvk_d3d12_gfx_shader_info` 的片元段五项摘要字段与编译入口的调用规则 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | `struct panvk_d3d12_gfx_shader_info` 的片元段五项摘要字段与编译入口的调用规则 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_dxil_test.c` | 系统值与三个选项的单测（套件 `d3d12`，名称 `D12-DXIL-NIR`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c` | 片元段五项摘要的单测（套件 `d3d12`，名称 `D12-GSH-COMP`） |
 | mesa 的 `src/panfrost/d3d12/tests/dxil/` | 系统值语料的 HLSL（`gfx_ps_depth*`、`gfx_ps_coverage*`、`gfx_ps_sampleindex`、`gfx_ps_stencilref`、`gfx_ps_earlydepth`、`gfx_ps_dualsrc`、`gfx_ps_discard`、`gfx_ps_rtai`、`gfx_ps_vai`）与生成脚本 |

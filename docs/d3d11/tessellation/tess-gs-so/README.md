@@ -6,6 +6,8 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_tess_chain_test.c
   - mesa:src/gallium/drivers/panfrost/pan_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
   - mesa:src/gallium/drivers/panfrost/pan_tess_params.h
   - mesa:src/gallium/drivers/panfrost/pan_tess_params_test.c
   - mesa:src/gallium/drivers/panfrost/pan_tess.c
@@ -20,7 +22,7 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_so_stats.h
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_so_stats_test.c
-  - mesa:src/gallium/frontends/d3d10umd/TessShaderPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/TessShaderPolicy_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
 ---
@@ -46,17 +48,17 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 输入图元与几何着色器的声明是否相符 | mesa `pan_tess_chain.h` 的 `pan_tess_gs_input_matches`（单测 `pan_tess_chain_test.c`），拒绝在 `pan_gs.c` 的 `panfrost_gs_tess_input_agrees`：`pan_cmdstream.c` 的 `panfrost_tess_draw_vbo` 调一次，`pan_gs.c` 的 `panfrost_gs_plan_init` 再调一次 |
+| 输入图元与几何着色器的声明是否相符 | mesa `pan_tess_chain.h` 的 `pan_tess_gs_input_matches`（单测 `pan_tess_chain_test.c`），拒绝在 `pan_gs.c` 的 `panfrost_gs_tess_input_agrees`：`pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo` 调一次，`pan_gs.c` 的 `panfrost_gs_plan_init` 再调一次 |
 | 细分输出的绕向 | mesa `pan_tess_params.h` 的 `pan_tess_fill_static_params`（单测 `pan_tess_params_test.c`），取值在 `pan_tess.c` 的 `panfrost_tess_chain_vs_hull` 的 `decl.ccw` |
-| 一笔补丁绘制的接线（细分链接 rast 段或几何链、直接与间接） | mesa `pan_cmdstream.c` 的 `panfrost_tess_draw_vbo` 与 `panfrost_tess_single_draw` |
+| 一笔补丁绘制的接线（细分链接 rast 段或几何链、直接与间接） | mesa `pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo` 与 `panfrost_tess_single_draw` |
 | 几何链的计划（数量在 GPU 内存里时的 `dynamic`）与参数上传 | mesa `pan_gs.c` 的 `panfrost_gs_plan_init`、`panfrost_gs_plan_upload`，声明在 `pan_context.h` |
-| 几何链的 setup 内核与动态网格的派发 | mesa `pan_csf.c` 的 `csf_gs_setup`、`csf_launch_gs_compute`（`grid_addr`）；派发本体 `pan_cmdstream.c` 的 `panfrost_gs_dispatch_chain` |
+| 几何链的 setup 内核与动态网格的派发 | mesa `pan_csf.c` 的 `csf_gs_setup`、`csf_launch_gs_compute`（`grid_addr`）；派发本体 `pan_cmdstream_gs.c` 的 `panfrost_gs_dispatch_chain` |
 | 间接补丁绘制的 setup 内核与动态网格 | mesa `pan_tess.c` 的 `panfrost_tess_chain_vs_hull`（`indirect_draw`），`pan_csf.c` 的 `csf_launch_tess_vs_hull`、`csf_launch_tess_tessellator`、`csf_patch_sw_vs_draw_params`，`pan_precomp.c` 的动态网格一支 |
 | 域着色器字节码建的流输出对象：内部直通几何着色器的生成与按图元缓存 | mesa `pan_gs.h` 的 `panfrost_gs_passthrough_nir`（共用生成器 `src/panfrost/compiler/pan_nir_poly.c` 的 `pan_nir_passthrough_gs`），`pan_gs.c` 的 `panfrost_gs_tess_passthrough`、`pan_gs_passthrough_get`，单测 `pan_gs_tess_so_test.c` |
 | 画面全被剪掉时的跳过判据 | mesa `pan_tess_cull.h` 的 `pan_tess_cull_written_so_slots`、`pan_tess_cull_decide`，单测 `pan_tess_cull_test.c` |
 | 流输出统计与溢出谓词的换算，`DrawAuto` 的顶点数 | mesa `pan_so_stats.h`，查询快照在 `pan_context.c` 的 `panfrost_query_gpu_snapshot`，`DrawAuto` 的命令在 `pan_csf.c` 的 `csf_emit_drawauto_args`，单测 `pan_so_stats_test.c` |
-| 间接绘制的唯一回退 | mesa `pan_cmdstream.c` 的 `panfrost_draw_indirect_fallback` |
-| 空字节码建的只做流输出对象在绘制时的来源（域或顶点着色器）与"域 + 流输出"几何状态 | mesa `d3d10umd/TessShaderPolicy.h` 的 `SoPassthroughFeed`（单测 `TessShaderPolicy_test.cpp` 第 9 组），`Shader.cpp` 的 `ShaderResolveStreamOutVs` 与 `CreateStreamOutVariant`，缓存字段在 `State.h` 的 `Shader::so_ds_handle` 与 `Device::so_gs_bound` |
+| 间接绘制的唯一回退 | mesa `pan_cmdstream_gs.c` 的 `panfrost_draw_indirect_fallback` |
+| 空字节码建的只做流输出对象在绘制时的来源（域或顶点着色器）与"域 + 流输出"几何状态 | mesa `d3d10umd/d3d11/TessShaderPolicy.h` 的 `SoPassthroughFeed`（单测 `TessShaderPolicy_test.cpp` 第 9 组），`Shader.cpp` 的 `ShaderResolveStreamOutVs` 与 `CreateStreamOutVariant`，缓存字段在 `State.h` 的 `Shader::so_ds_handle` 与 `Device::so_gs_bound` |
 
 ## 文档
 

@@ -42,7 +42,7 @@
  *
  * 纯逻辑段只依赖 C 标准头、<windows.h>、<dxva.h>、vdecprobe_vp8_vectors.h、vdecprobe_av1.h 的 MD5 与
  * vdecprobe_conf.h 的对照口径（VDC_HASH、VDC_VERDICT、VDC_EXPECT）；
- * vdecprobe_test.c 定义 VDECPROBE_VP8_PURE 后只包含它做单测。设备段是 vdecprobe.c 的一部分：在
+ * vdecprobe_test_conf_priv.h 定义 VDECPROBE_VP8_PURE 后只包含它做单测。设备段是 vdecprobe.c 的一部分：在
  * vdecprobe_vlunit.h 之后包含。
  */
 #ifndef VDECPROBE_VP8_H

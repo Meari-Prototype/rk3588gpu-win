@@ -5,6 +5,8 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_viewport_array.h
   - mesa:src/panfrost/vulkan/panvk_viewport_array.c
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/panvk_cmd_draw.h
@@ -12,6 +14,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_shader.h
   - mesa:src/panfrost/vulkan/tests/panvk_viewport_array_test.c
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/vulkan/tests/meson.build
 ---
 # 多视口与裁剪数组
 
@@ -56,7 +59,7 @@ paths:
 | `src/panfrost/vulkan/panvk_shader.h` | 图形 sysval 里的 `viewport_array` 与 `fs_viewport_scissor` |
 | `src/panfrost/vulkan/tests/panvk_viewport_array_test.c` | 离线单测，直接在 NIR 上运行同一个后处理 |
 
-单测由 `src/panfrost/vulkan/meson.build` 注册为 `panvk_viewport_array`，只在 x86_64 主机、开了单测时编。
+单测由 `src/panfrost/vulkan/tests/meson.build` 注册为 `panvk_viewport_array`，只在 x86_64 主机、开了单测时编。
 
 ## 限制
 

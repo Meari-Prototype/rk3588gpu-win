@@ -4,6 +4,7 @@ title: 动态状态
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
   - mesa:src/panfrost/d3d12/d3d12_rasterizer_vk.c
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c

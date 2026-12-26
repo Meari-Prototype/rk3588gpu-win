@@ -60,8 +60,8 @@ f16 与 16 位整数在两端都只是 16 个位，读出的值与写入的值�
 调用位置：
 
 - 顶点着色器的软件变体：`panvk_nir_lower_vs_sw_outputs`，在 `poly_nir_lower_vs_before_gs` 之前。
-- 外壳着色器：`panvk_vX_shader.c` 的外壳一支，在 `poly_nir_lower_tcs` 之前。
-- 域着色器：`panvk_vX_shader.c` 的域一支，每个变体在 `poly_nir_lower_tes` 之前。
+- 外壳着色器：`panvk_vX_shader_variants.c` 的 `compile_variants_tcs`，在 `poly_nir_lower_tcs` 之前。
+- 域着色器：`panvk_vX_shader_variants.c` 的 `compile_variants_tes`，每个变体在 `poly_nir_lower_tes` 之前。
 - 几何着色器：`panvk_nir_lower_gs.c` 的 `panvk_nir_lower_gs`，在 `poly_nir_lower_gs` 之前。
 
 ### 几何着色器 rast 段的收窄
@@ -93,13 +93,13 @@ rast 段从输出临时变量选出各槽，再写硬件 varying。片元着色�
 
 四处之间没有别的换算：varying 缓冲的槽号与起始字节只由 `panvk_varying_byte_offset` 与编译器的 `bi_varying_base_bytes` 决定，两者是同一个算式（固定槽数 + location），与位宽无关。位宽只要不一致，片元着色器就从分量 1 起读到错位的半字；四处取值一致时，片元着色器读到的位图案与没有几何着色器时相同。
 
-单测覆盖的范围（`src/panfrost/vulkan/tests/`）：顶点着色器硬件变体的表 → 掩码（`panvk_nir_lower_poly_test.c` 的 `test_io16_slots`，输入真实 SPIR-V）；绘制时掩码的整条链（同文件的 `test_io16_variant_table` 传入开发板实测的那张表形状，`test_io16_internal_gs_mask` 把真实顶点着色器变体按驱动次序编一遍、取编译后的 varying 输出表算掩码，交给两种生成器走到 rast 段，逐槽核对位宽与编译后的 varying 表，两种键的哈希对上开发板实测的 `0xcf48e479` 与 `0x61b3be61`）；两种生成器的读写位宽（`panvk_passthrough_gs_test.c` 与 `panvk_polygon_mode_gs_test.c` 的 `test_io16`）；rast 段收窄后的位宽与分量类型（`run_io16_gs_case`）；`VAR0` 一个槽上 rast 段写的字节数与片元着色器读的字节数相等（`test_io16_fs_layout`；掩码取自 `io16_vs_f16vec4_spv` 的 varying 输出表，不是自设的值，片元一侧的表按它自己声明的 `f16vec4` 输入算）。
+单测覆盖的范围（`src/panfrost/vulkan/tests/`）：顶点着色器硬件变体的表 → 掩码（`panvk_nir_lower_poly_test_io16.c` 的 `test_io16_slots`，输入真实 SPIR-V）；绘制时掩码的整条链（同文件的 `test_io16_variant_table` 传入开发板实测的那张表形状，`test_io16_internal_gs_mask` 把真实顶点着色器变体按驱动次序编一遍、取编译后的 varying 输出表算掩码，交给两种生成器走到 rast 段，逐槽核对位宽与编译后的 varying 表，两种键的哈希对上开发板实测的 `0xcf48e479` 与 `0x61b3be61`）；两种生成器的读写位宽（`panvk_passthrough_gs_test.c` 与 `panvk_polygon_mode_gs_test.c` 的 `test_io16`）；rast 段收窄后的位宽与分量类型（`run_io16_gs_case`）；`VAR0` 一个槽上 rast 段写的字节数与片元着色器读的字节数相等（`test_io16_fs_layout`；掩码取自 `io16_vs_f16vec4_spv` 的 varying 输出表，不是自设的值，片元一侧的表按它自己声明的 `f16vec4` 输入算）。
 
 驱动侧两侧一致，单测只能到 ISA 这一层，剩下的是硬件是否按同一 16 位布局解释：varying 段写 F16 的 `STORE`（`bifrost_compile.c` 的 `bi_emit_store_vary`）与片元着色器取 varying 的 `LD_VAR_BUF`（或 table 61 的属性描述符，`bi_emit_load_vary`）按代码用同一个 16 位布局，槽号与起始字节也出自同一个算式。`vkgfx` 的 `io16poly`、`io16store` 两项失败时打印第一个不符像素的坐标、期望、实际与哪几路分量不符，用于在下一次上板时按分量组合定位。分量组合要先与掩码、rast 段收窄、两边的 varying 表逐处核对，未定位的差别不一律归给硬件。
 
 ### 16 位槽掩码的绘制时诊断
 
-掩码只在绘制时才能确定（读顶点或域着色器硬件变体编译后的 varying 输出表），诊断因此写在取掩码处，受既有的 `RK_VK_TESS_DIAG` 控制（与细分诊断同一个开关，不另加环境变量）：`RK_VK_TESS_DIAG=1` 或 `2` 时，每笔绑了内部几何着色器的绘制写一行 `panvk: io16 slots diag:`，前 16 次与之后每 1024 次各一行（`csf/panvk_vX_cmd_gs.c` 的 `io16_slots_diag`）。缺省不写。
+掩码只在绘制时才能确定（读顶点或域着色器硬件变体编译后的 varying 输出表），诊断因此写在取掩码处，受既有的 `RK_VK_TESS_DIAG` 控制（与细分诊断同一个开关，不另加环境变量）：`RK_VK_TESS_DIAG=1` 或 `2` 时，每笔绑了内部几何着色器的绘制写一行 `panvk: io16 slots diag:`，前 16 次与之后每 1024 次各一行（`csf/panvk_vX_cmd_gs_bind.c` 的 `io16_slots_diag`）。缺省不写。
 
 ```
 panvk: io16 slots diag: command buffer 0x…, passthrough geometry shader (key hash 0x…)
@@ -129,7 +129,7 @@ written by that variant; M colour attachment(s) bound in this draw; … (#1)
 
 - 打包产物之间 `panvk_io16.h`、两种生成器、`panvk_nir_lower_poly.c`、`panvk_nir_lower_gs.c` 与三个单测逐字节相同；`csf/panvk_vX_cmd_gs.c` 除诊断行之外相同，那一行只在 `RK_VK_TESS_DIAG` 下写，不改掩码与收窄。换新包不会改变现象。
 - `testing.md` 的验证记录里，含这段代码的自编驱动（未打包，经 `VK_DRIVER_FILES` 加载）得到同样的读数。
-- 主机单测通过不构成反证：`panvk_passthrough_gs_test.c` 的 `varyings[]` 是手写表，`panvk_nir_lower_poly_test.c` 的 `run_io16_gs_case` 传入固定掩码，掩码为空时它们同样通过。另有一条主机限制（已解除）：对自建 NIR 直接调 `pan_shader_compile`，得到的 `info.varyings` 曾是空表。原因是 harness 与驱动次序不一致，三处都要照驱动做：`outputs_written` 要在输出变量还在时收（`nir_shader_gather_info`，管线的 `panvk_lower_nir` 在 `nir_lower_io` 之前收）；poly 新建的 rast 编译前要先 `pan_preprocess_nir` 再 `panvk_nir_postprocess`（后者的常量除法降低把 rast 里的 `udiv`/`umod` 降掉，后端不收 `umul_high`）；sysval 与 push 常量要替身（驱动在 `panvk_compile_nir` 里换成 FAU 与 sysval）。`test_io16_internal_gs_mask` 按这个次序取编译后的表，主机与板上的表形状逐项一致（见下）。
+- 主机单测通过不构成反证：`panvk_passthrough_gs_test.c` 的 `varyings[]` 是手写表，`panvk_nir_lower_poly_test_io16.c` 的 `run_io16_gs_case` 传入固定掩码，掩码为空时它们同样通过。另有一条主机限制（已解除）：对自建 NIR 直接调 `pan_shader_compile`，得到的 `info.varyings` 曾是空表。原因是 harness 与驱动次序不一致，三处都要照驱动做：`outputs_written` 要在输出变量还在时收（`nir_shader_gather_info`，管线的 `panvk_lower_nir` 在 `nir_lower_io` 之前收）；poly 新建的 rast 编译前要先 `pan_preprocess_nir` 再 `panvk_nir_postprocess`（后者的常量除法降低把 rast 里的 `udiv`/`umod` 降掉，后端不收 `umul_high`）；sysval 与 push 常量要替身（驱动在 `panvk_compile_nir` 里换成 FAU 与 sysval）。`test_io16_internal_gs_mask` 按这个次序取编译后的表，主机与板上的表形状逐项一致（见下）。
 
 分开这两种可能要取两条读数：
 
@@ -199,7 +199,7 @@ written by that variant; M colour attachment(s) bound in this draw; … (#1)
 | 绑了几何着色器：应用的几何着色器、内部直通几何着色器或多边形模式几何着色器 | 顶点着色器的软件变体（派发链第一步，单独一张）、几何着色器四段（共用一张，rast 段是硬件顶点阶段）、片元着色器 |
 | 有细分 | 顶点着色器的软件变体、外壳着色器、域着色器的硬件变体与软件变体、片元着色器；接几何着色器时另加几何着色器四段 |
 
-没有应用的几何着色器时，驱动在以下情形绑定内部直通几何着色器（`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_passthrough`）：
+没有应用的几何着色器时，驱动在以下情形绑定内部直通几何着色器（`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_passthrough`）：
 
 - 顶点着色器写内存，且应用打开了 `vertexPipelineStoresAndAtomics`。多视图渲染通道里同样绑定，绘制每个视图发一遍（见[几何着色器模拟的多视图渲染通道](../../gs-tess-so/geometry/design.md#多视图渲染通道)）。
 - 顶点着色器带流输出。
@@ -329,9 +329,9 @@ written by that variant; M colour attachment(s) bound in this draw; … (#1)
 
 - 每个平铺器描述符管 8 层（`MAX_LAYERS_PER_TILER_DESC`），通道有 `DIV_ROUND_UP(layerCount, 8)` 个；256 层是 32 个。
 - `get_tiler_desc` 建描述符时把多边形列表与两个完成块指针写成 0（"Reset the polygon list"），上游同名函数相同 [参考: ext-src/mesa-main/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:1591-1592]。之后驱动不再写多边形列表，描述符交给 `RUN_IDVS` 分块。
-- 硬件在一个描述符第一次分块时从堆里分配多边形列表、把地址写回描述符，多边形列表为 0 即这个描述符还没有分块 [推断]。genxml 的 Tiler Context 只有字段定义，没有写这一行为 [参考: ext-src/mesa-main/src/panfrost/genxml/v10.xml:2040-2056]，上游代码也没有说明。推断的依据：本树与上游都在建描述符时把多边形列表写 0，并在处理程序 `FINISH_FRAGMENT` 之后把它清零，再让分块接着进行 [参考: ext-src/mesa-main/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c:306-309]；驱动不给它填地址，分块却要用它。
+- 硬件在一个描述符第一次分块时从堆里分配多边形列表、把地址写回描述符，多边形列表为 0 即这个描述符还没有分块 [推断]。genxml 的 Tiler Context 只有字段定义，没有写这一行为 [参考: ext-src/mesa-main/src/panfrost/genxml/v10.xml:2040-2056]，上游代码也没有说明。推断的依据：本树与上游都在建描述符时把多边形列表写 0，并在处理程序交还块时把它清零（上游在 `FINISH_FRAGMENT` 之后，本树在之前，见本小节末条），再让分块接着进行 [参考: ext-src/mesa-main/src/panfrost/vulkan/csf/panvk_vX_exception_handler.c:306-309]；驱动不给它填地址，分块却要用它。
 - 每次绘制按描述符依次重放一次 `RUN_IDVS`（`emit_idvs_run`）。
-- 处理程序对全部层各发一次片元作业，再对每个描述符 `FINISH_FRAGMENT`（交还完成的块）并把多边形列表与两个完成块指针清成 0。按上一条的推断，清零之后的描述符在下一次分块时重新分配 [推断]。
+- 处理程序对全部层各发一次片元作业，再对每个描述符先把两个完成块指针装进寄存器并等装载落地，然后把多边形列表与两个完成块指针清成 0、等存储写完、失效其它缓存并等它做完，最后才 `FINISH_FRAGMENT`（交还完成的块，用的是清零之前装进寄存器的首尾指针；装载与清零写的是同一个描述符，LS 单元对同一地址先读后写是否保序没有资料，所以显式等）；循环之后的失效之前同样等存储。按上一条的推断，清零之后的描述符在下一次分块时重新分配 [推断]。这个次序是增量渲染页错误的修复：先交还块、后清零且清零与失效之间不等存储时，开发板上偶有一次清零没有生效，描述符仍指向已被交还又被新的一段取回的旧头块，块链出现自环，片元作业读到数据字当指针用（plr 读页错误）。修复之前的次序与上游 eaf68f744b 的次序留作开发板对照（`PAN_WDDM_COHERENCY_DIAG` 的 `oom_order_old`、`oom_order_a`，诊断用开关、缺省关，见 [设备内存 › design.md › 一致性诊断开关](../../../umd-common/kmod-win/device-memory/design.md#一致性诊断开关)），三种次序各自防什么写在 `cs_emit_tiler_oom_handler` 交接循环上方的注释里。
 
 ### 不变式
 
@@ -344,14 +344,16 @@ written by that variant; M colour attachment(s) bound in this draw; … (#1)
 
 `PANVK_DEBUG=tiler_oom_diag` 打开时，处理程序把每一次处理看到的各平铺器描述符的状态记进一块缓冲，拆队列时写进日志。用途：堆用满之后固件反复调用处理程序时，判断处理程序交还的块是不是平铺器用过的全部块、分块有没有向后面的描述符推进。布局与汇总在 `csf/panvk_tiler_oom_diag.h`，驱动与单测共用。
 
-- 缓冲：片元子队列一块（`init_subqueue_tiler_oom_diag`），GPU 一侧按不经缓存映射，CPU 读到的就是 GPU 写的内容。放 40 轮（`PANVK_TILER_OOM_DIAG_ROUNDS`），每轮 1296 字节，末尾另有 512 字节的丢弃区。
-- 处理程序多出的两段指令：
-  1. 入口（片元作业之前）：写当次处理的记录头（进入时的增量渲染次数 `counter`、描述符个数、第一个描述符的地址），再对每个描述符写完成块首尾指针与多边形列表。
-  2. 交还之前：每个描述符 `FINISH_FRAGMENT` 用的完成块首尾指针（片元作业之后重新读到的值）写进当次处理记录的第二段。
-- 40 轮写满之后入口不再记录，第二段改写进丢弃区；处理程序的其余部分不变。
-- 两段只读描述符、只写诊断缓冲与上下文里的四个诊断字段，不改变处理程序对描述符、帧缓冲描述符与寄存器的处理；多用的寄存器仍然由函数首尾保存、复原。
-- 开关关闭时处理程序没有这两段指令，缓冲不分配。带诊断的变体最长 976 字节，放得进一格 2048 字节。
-- 日志（`log_subqueue_tiler_oom_diag`，拆队列时）：每轮一行汇总，前 4 轮与最后一轮另写每个有内容的描述符一行。行形与读法见[测试](testing.md)的"增量渲染的取证"，开发板上的读数与结论见[排障](troubleshooting.md)第 1 节的"已查明的事实"。
+- 缓冲：片元子队列一块（`init_subqueue_tiler_oom_diag`），GPU 一侧按不经缓存映射，CPU 读到的就是 GPU 写的内容。放 64 轮（`PANVK_TILER_OOM_DIAG_ROUNDS`，每轮至多 `PANVK_TILER_OOM_DIAG_MAX_TDS` = 32 个平铺器描述符），每轮 1344 字节：记录头 64 字节（`counter`、`td_count`、`td_base`、`seq`、`pad` 与 `t_entry`、`t_ir_issue`、`t_ir_done`、`t_release`、`reserved`），`entry[32]` 每项 24 字节共 768 字节，`release[32]` 每项 16 字节共 512 字节；64 轮共 86016 字节。轮之后是通道末尾的小环（`PANVK_TILER_OOM_DIAG_LAST_SLOTS` = 64 格）：头 `panvk_tiler_oom_diag_last_hdr` 32 字节，后接 64 个 `panvk_tiler_oom_diag_last` 各 32 字节，共 2080 字节；整个缓冲 `PANVK_TILER_OOM_DIAG_SIZE` = 86016 + 2080 = 88096 字节。
+- 处理程序多出的指令：
+  1. 入口（片元作业之前）：写本轮记录头（进入时的增量渲染次数 `counter`、描述符个数 `td_count`、第一个描述符的地址 `td_base`、轮序号 `seq`），再对每个描述符写完成块首尾指针与多边形列表，记 `t_entry`。
+  2. 每层的 `RUN_FRAGMENT` 发出之后（不等）记 `t_ir_issue`，等完本层的片元作业之后记 `t_ir_done`（多层通道留最后一层的值）。
+  3. 交还之前：每个描述符 `FINISH_FRAGMENT` 用的完成块首尾指针（片元作业之后重新读到的值）写进本轮记录的第二段，交还完记 `t_release`。
+- 通道末尾（`panvk_vX_cmd_draw.c` 的 `issue_fragment_jobs`，发生过增量渲染的通道最后一遍片元作业前后）：在最后一遍 `RUN_FRAGMENT` 之前记 `t_last_issue`、本层片元作业做完时记 `t_last_done`，带最近一轮的轮序号，写进缓冲末尾的小环（64 格，写满之后回绕覆盖旧的）。
+- 64 轮写满之后回绕覆盖最旧的一轮；轮序号 `seq` 从 1 起单调递增（本条片元子队列的增量渲染总次数），拆队列时按轮序号从旧到新写日志。处理程序的其余部分不变。
+- 这些记录只读描述符、只写诊断缓冲与上下文里的诊断字段，不改变处理程序对描述符、帧缓冲描述符与寄存器的处理；多用的寄存器仍然由函数首尾保存、复原。
+- 开关关闭时处理程序与发片元作业的命令流没有这些指令，缓冲不分配。带诊断的变体最长 1040 字节，放得进一格 2048 字节。
+- 日志（`log_subqueue_tiler_oom_diag`，拆队列时）：按轮序号从旧到新每轮一行汇总，前 4 轮与最新一轮另写每个有内容的描述符一行；每轮另写一行四个 GPU 时间戳，通道末尾小环每格一行，最后一行 `min_ir_wait_us`。行形与读法见[测试](testing.md)的"增量渲染的取证"，开发板上的读数与结论见[排障](troubleshooting.md)第 1 节的"已查明的事实"。
 
 ### 与上游的不同
 

@@ -19,6 +19,10 @@ paths:
   - mesa:src/rockchip/vcodec/vcodec_av1_fg_data.c
   - mesa:src/rockchip/vcodec/vcodec_av1.c
   - mesa:src/rockchip/vcodec/vcodec_av1_test.c
+  - mesa:src/rockchip/vcodec/vcodec_av1_test.h
+  - mesa:src/rockchip/vcodec/vcodec_av1_state_test.c
+  - mesa:src/rockchip/vcodec/vcodec_av1_frame_test.c
+  - mesa:src/rockchip/vcodec/vcodec_av1_gm_test.c
   - mesa:src/rockchip/vcodec/vcodec_wtab_test.c
   - mesa:src/rockchip/vcodec/vcodec_av1_cdf_test.c
   - mesa:src/rockchip/vcodec/vcodec_av1_fg_test.c
@@ -66,7 +70,7 @@ VDPU981 寄存器、每参考帧的 CDF、胶片颗粒、后处理器输出。�
 | 全局运动段：`GlobalModel` 的缓冲布局、shear 与运动方式 | `src/rockchip/vcodec/vcodec_av1.h`、`vcodec_av1_gm.c` |
 | 胶片颗粒段：高斯序列、随机数、颗粒块、自回归滤波、scaling LUT、缓冲打包与颗粒寄存器 | `src/rockchip/vcodec/vcodec_av1.h`、`vcodec_av1_fg.c`、`vcodec_av1_fg_data.c`（导入） |
 | 入口：写表、地址标志、超时与本地核对 | `src/rockchip/vcodec/vcodec_av1.h`、`vcodec_av1.c` |
-| 主机单测 | `src/rockchip/vcodec/vcodec_av1_test.c`、`vcodec_wtab_test.c`、`vcodec_av1_cdf_test.c`、`vcodec_av1_fg_test.c`、`vcodec_av1_vectors_test.c` |
+| 主机单测 | `src/rockchip/vcodec/vcodec_av1_test.c`、`vcodec_av1_state_test.c`、`vcodec_av1_frame_test.c`、`vcodec_av1_gm_test.c`（四个程序共用 `vcodec_av1_test.h`）、`vcodec_wtab_test.c`、`vcodec_av1_cdf_test.c`、`vcodec_av1_fg_test.c`、`vcodec_av1_vectors_test.c` |
 
 ## 本目录的文件
 

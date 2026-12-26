@@ -16,4 +16,4 @@
 | 蓝屏 `0x3B`，栈在 `dxgmms2!AddDmaBufferToPool` | 普通上下文的 `DmaBufferSegmentSet` 为 0，VA 上下文建 DMA 池时取得空分配 | 查 `ddi: context ... ContextInfo ... segset 0x0` | 段集合应为 `0x1`；换用段集合为 `0x1` 的驱动包 |
 | `submit: fence N on wddm group M: group cannot take work any more (state 3 ...)` | TDR 置 `DEAD`；引擎停止置 `TERMINATED`（日志里是 state 2） | 看之前的 `pre-reset group` 或 `engine stop` 行 | 程序销毁并重建上下文或设备；这是设备丢失后的预期行为 |
 | `ddi: null context ... rejected` | 空上下文收到非 0 节点，或带 `HwQueueSupported` 而硬件调度没生效 | 看日志里的 `node` 与 `flags` | 核对 dxgkrnl 调用参数与 `HwSch` 开关 |
-| `prio map: ... -> HIGH` 缺失，dwm 仍按 MEDIUM 档运行 | `PriorityProcesses` 没读到，或映像名不是 `dwm.exe` | 看 `StartDevice` 的注册表参数日志和进程映像名（`driver/device.c`、`driver/ddi.c`） | 检查服务键 `Parameters\PriorityProcesses`；文件名比较不分大小写 |
+| `prio map: ... -> HIGH` 缺失，dwm 仍按 MEDIUM 档运行 | `PriorityProcesses` 没读到，或映像名不是 `dwm.exe` | 看 `StartDevice` 的注册表参数日志和进程映像名（`driver/device.c`、`driver/ddi_ctx.c`） | 检查服务键 `Parameters\PriorityProcesses`；文件名比较不分大小写 |

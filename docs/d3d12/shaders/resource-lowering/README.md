@@ -4,6 +4,7 @@ title: 资源访问降低（计算）
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/d3d12_dxil_bindings.h
   - mesa:src/panfrost/d3d12/d3d12_shader_dxil.c
   - mesa:src/panfrost/d3d12/tests/d3d12_dxil_bindings_test.c
@@ -33,7 +34,7 @@ D3D12 的计算着色器经翻译库把资源访问统一改成描述符堆里�
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_shader.c` | 四套布局的建拆入口与支持核对、辅助数组的布局、第 3 套静态采样器集合的布局 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | "着色器"一节：`struct panvk_d3d12_binding_layouts` 与两个原型，编译入口的布局参数 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | "着色器"一节：`struct panvk_d3d12_binding_layouts` 与两个原型，编译入口的布局参数 |
 | mesa 的 `src/panfrost/d3d12/d3d12_dxil_bindings.h` | 资源到翻译库绑定的映射规则（纯函数）：三类根参数、堆里的描述符类型、辅助数组的偏移与计数器绑定、拒绝原因；辅助数组的字节位置与选项取值 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxil.c` | 四个重映射回调（调用映射规则）、三个辅助数组选项、推常量两个设置入口与拒绝日志 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_dxil_bindings_test.c` | 单测：各类别与种类、空间 0 与 1、寄存器边界、无界范围、拒绝、与根签名两个序号查询的对齐、辅助数组的绑定与字节位置 |

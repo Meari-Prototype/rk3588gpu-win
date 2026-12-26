@@ -44,7 +44,7 @@ pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_disp
 
 设 `DisplayRtpm` 为 1 且 `VideoRtpm` 为 1（缺省 `VideoRtpm = 2` 驱动自管时 `RkgRtpmCompBuildAll` 保留视频按需上电表、不挂显示组件），重启 GPU 设备：
 
-1. 启动行 `disp.pwr: display power component reported as component <k> (…)`；`components` 是 `Dev->Vid.Rtpm.Count`：`VideoRtpm` 为 1 时等于视频节点数加 2，否则为 2。
+1. 启动行 `disp.pwr: display power component reported as component <k> (…)`；`components` 是 `Dev->RtpmHub.Tab.Count`：`VideoRtpm` 为 1 时等于视频节点数加 2，否则为 2。
 2. 运行 `tools\board\monitor-power.ps1` 关闭显示器，等 60 s。最后一个口关停时有 `disp.pwr: port <n> power off: cluster power domains 0x<位> off before the standby in <us> us (…)`：按本板缺省归属，第一个口最后关停时位是 `0x0c`，行里的 `SYS_STATUS0 & 0x0C00` = `0x0C00`；第二个口最后关停时位是 `0x02`。另有 `cluster 0 is left on: the cluster window is attached to another video port …`（`vp0`）一行属正常。出现 `did not switch off within 50000 us` 的 `W` 行时记下整行（含 `OVL_PORT_SEL`）。日志应有 `disp.pwr: display controller idle (…)`；系统下发 F1 时有 `disp.pwr: F0 -> F1 done: only some cluster power domains are off (…), nothing is written`（Cluster0 开着）。F1 里没有 `SYS_STATUS0 bit … did not become` 的 `E` 行。
 3. 唤醒显示器：没有蓝屏；日志有 `disp.pwr: active (…) waited <ms> ms` 与 `disp.pwr: F1 -> F0 done …`；两个口都按原模式点亮，Linkr 截图是桌面。适配器在关闭期间经过 D3 时，回 D0 的那一次有 `disp.pwr: active (power D0): not called in the adapter power irp …`（或 `PwrLock is held by another thread …`），随后有任一来由的 `disp.pwr: active (…) waited <ms> ms`：工作项自己取引用时来由是 `power D0`；显示器的子设备 D0 先取到引用时来由是 `port power on`，工作项随后判"已持有"，不再写 `waited` 行。`E` 行为 0。关闭与唤醒做两次。
 4. 两个口都关着（Cluster 域已关）期间只取内核日志与 `SYS_PD_CTRL`、`SYS_STATUS0` 两个值（`disp.pwr` 行里已经写了），不运行会读窗口块的 `gpudiag` 子命令：读关着的 Cluster 块会使整机停止响应。

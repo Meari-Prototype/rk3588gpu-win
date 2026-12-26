@@ -102,8 +102,8 @@
 
 | 计数器 | 含义 |
 |---|---|
-| `Disp->ResetSeq` | 复位尝试的次数，含拒绝 |
-| `Disp->ResetRefused[4]` | 前四支拒绝原因各一个去重计数；第一行写全原因，之后只加 |
+| `Disp->Reset.ResetSeq` | 复位尝试的次数，含拒绝 |
+| `Disp->Reset.ResetRefused[4]` | 前四支拒绝原因各一个去重计数；第一行写全原因，之后只加 |
 | 文件级去重计数 | 连 `Dev` 或 `Disp` 都没有时的拒绝次数（没有 `Disp` 可记） |
 | `RkgEscDispResetRefusals` | `0xE0D` 因开关拒绝的次数 |
 

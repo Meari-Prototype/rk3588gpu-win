@@ -118,5 +118,5 @@
 
 - 本项目原创的代码与文档按 MIT 许可证发布，见 [LICENSE](LICENSE)。
 - 新增代码文件请在文件头添加 `SPDX-License-Identifier` 标识。
-- 如引入或参考任何第三方代码、数据表或头文件，须保留原权利人与许可声明，确认许可与本项目兼容，并同步更新 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 与 `LICENSES/`。
+- 如引入或参考任何第三方代码、数据表或头文件，须保留原权利人与许可声明，确认许可与本项目兼容，并同步更新 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)、它的英文版 [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md) 与 `LICENSES/`。
 - 提交记录不要求 `Signed-off-by`。

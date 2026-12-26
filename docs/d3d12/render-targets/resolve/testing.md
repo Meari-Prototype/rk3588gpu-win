@@ -4,7 +4,7 @@
 
 ## 电脑上的检查
 
-三组单测都只在 x64 构建目录里编译与运行（`src/panfrost/d3d12/meson.build` 的测试块只在 x86_64 主机上生效）。
+三组单测都只在 x64 构建目录里编译与运行（`src/panfrost/d3d12/tests/meson.build` 的测试块只在 x86_64 主机上生效）。
 
 1. 编译三个测试目标（在主仓库工作树下运行；`<mesa 工作树>` 是 mesa 源码树，`<构建目录>` 是 x64 构建目录）：
 
@@ -15,21 +15,21 @@
 2. 运行规则单测：
 
    ```
-   & "<构建目录>\src\panfrost\d3d12\d3d12_resolve_rules_test.exe"
+   & "<构建目录>\src\panfrost\d3d12\tests\d3d12_resolve_rules_test.exe"
    ```
 
    结果：末行 `d3d12_resolve_rules_test: PASS (0 checks failed)`，退出码 0。
 3. 运行入口单测：
 
    ```
-   & "<构建目录>\src\panfrost\d3d12\d3d12_cmd_resolve_test.exe"
+   & "<构建目录>\src\panfrost\d3d12\tests\d3d12_cmd_resolve_test.exe"
    ```
 
    结果：末行 `d3d12_cmd_resolve_test: PASS (0 checks failed)`，退出码 0。
 4. 运行 PanVK 一侧与后端表的单测：
 
    ```
-   & "<构建目录>\src\panfrost\d3d12\d3d12_panvk_device_test.exe"
+   & "<构建目录>\src\panfrost\d3d12\tests\d3d12_panvk_device_test.exe"
    ```
 
    结果：输出里有 `-- D12-RT-RSLV resolve image (PanVK side) --`、`-- D12-RT-RSLV backend table (panvk) --` 与 `-- D12-RT-RSLV backend table (fake) --` 三段，末行 `RESULT PASS`，退出码 0。

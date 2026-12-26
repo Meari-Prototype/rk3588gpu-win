@@ -6,13 +6,13 @@
 
 ## 主机单测
 
-`pwsh -NoProfile -File test\run-hrx.ps1`：MSVC x64、`/W4 /WX` 编译 `test\hosttest_hrx.c` 并运行，0 警告，逐条 `ok`，最后一行 `RESULT: PASS`。本模块的单测组与输入：
+`pwsh -NoProfile -File test\run-hrx.ps1`：MSVC x64、`/W4 /WX` 编译骨架 `test\hosttest_hrx.c` 与 `test\hrx\test_*.c` 并运行，0 警告，逐条 `ok`，最后一行 `RESULT: PASS`。本模块的单测组与输入：
 
 | 组 | 内容与输入 |
 |---|---|
 | `HRX-CAP-AVS-DRV` | 资源解析 `HrxParseResources` 与自映射块表。输入：`HRX0` 的 `_CRS` 的真实顺序（[controller/design.md](../controller/design.md)"HRX-CAP-CTRL-ACPI ACPI 节点"一节：内存 `0xFDEE0000`+`0x6000`、中断 GSIV 211、`GpioInt` 脚 15 带 `CM_RESOURCE_INTERRUPT_SECONDARY_INTERRUPT` 标志），另加设想组：内存长度不足、起点不符、多一块内存、没有内存、没有中断、第二个中断缺失或不带标志、未知描述符、窗口长于最小值 |
 | `HRX-CAP-AVS-PROP` | 诊断结构的布局：`HRX_DIAG_STATE`、`HRX_DIAG_LOG`、`HRX_DIAG_POWER`、`HRX_DIAG_PROBE`、`HRX_DIAG_EDID`、`HRX_DIAG_HPD`、`HRX_DIAG_FIVEV`、`HRX_DIAG_DDC` 的版本、大小与逐字段偏移，属性号（`EDID` 4、`HPD` 5、`FIVEV` 6、`EDID_WRITE` 7、`DDC` 10）、只读探测的 11 个偏移与 `DDC` 的两张偏移表（4 个引脚寄存器与 10 个接收控制器寄存器的顺序，读出表不含 `GLOBAL_TIMER_REF_BASE`、`CORE_CONFIG` 与 `DMA_STATUS14`）（[controller/platform.md](../controller/platform.md) 的"只读探测的 11 个偏移"表），`hrxdiag` 按同一套偏移解码；`STATE` 为版本 6、128 个原因槽、9200 字节，大小等于 `HRX_DIAG_STATE_SIZE`（336 + 槽数 × 68 + 160）；另有五组：拒绝路径的出参（`diag reject`：POWER、EDID 写、HPD、FIVEV、PROBE 的 `Result` 与第二个字段按开发板实测的 `0xC00000A3` `STATUS_DEVICE_NOT_READY`、`0xC000009C` `STATUS_DEVICE_DATA_ERROR` 填写，写成字节后按 `hrxdiag` 读的偏移取回，断言 `Result` 不是 0；成功时同一偏移读到 0），去重键总数（`diag reject keys`：扫描 `hdmirx/` 的 `.c` 与 `.h`，跳过注释与预处理行，按转发表 `gHrxKeyFns` 取 `HrxLogRejectOnce`、`HrxHwLogNotReady`、`HrxDiagSwitchBusy` 与三个守卫的键参数，字面量各算一个键、条件表达式的两个分支各算一个；现有 120 个不同的键，核对不超过 `HRX_DIAG_REJECT_SLOTS`；非字面量的键参数必须出自转发表里的函数；另有一段合成源码核对扫描器本身：注释与宏里的调用不算，跨行与相邻字面量拼接算一个键，不在转发表内的转发函数报为未知），快照比较（`diag reject`：两份 `snapshot regs`，只差 `SYS_GRF 0x384` 与 `GPIO2 0x070`，排除后相同、不排除时不同，排除下标由 `HrxDiagSnapCompareSkip` 指向这两项），专属输入（`diag input`）与标准属性（`std props`：`PROPSETID_VIDCAP_VIDEODECODER` 三个出参（`CAPS` 40、`STATUS` 32、`STATUS2` 36 字节，`KSPROPERTY` 头 24 加字段）与 `KSPROPERTY_DROPPEDFRAMES_CURRENT` 出参（48 字节）的大小，`SignalLocked` 的判定——已锁定且受支持（[design.md](design.md) 的"标准属性"；判定规则在 `hrx_filter.c` 的处理函数里，本节按同一规则复核）——真实输入是开发板实测的 1080p 读数解码出的信号描述：判 1，同一描述未锁定判 0，宽 4098（超过能力上限）判 0） |
-| `HRX-CAP-CTRL-HPD` | 5V 去抖 `HrxFiveVDebounce`（`hdmirx/hrx_calc.h`）：恰 7 次低判"有 5V"、6 次低判无的边界与全低、全高、乱序 7 次低；[controller/platform.md](../controller/platform.md) 的 Windows 实测电平（`GPIO2 0x070` = `0xFF1137CB`）作为真实输入 |
+| `HRX-CAP-CTRL-HPD` | 5V 去抖 `HrxFiveVDebounce`（`hdmirx/hrx_calc_pwr.h`）：恰 7 次低判"有 5V"、6 次低判无的边界与全低、全高、乱序 7 次低；[controller/platform.md](../controller/platform.md) 的 Windows 实测电平（`GPIO2 0x070` = `0xFF1137CB`）作为真实输入 |
 
 主机 `avs pin` 组核对 DMA 整数凭据：第二个过滤器实例不能抢占、非所有者的 `STOP` 不解除占用、停止失败仍拒绝新采集、设备资源释放后旧凭据不能停止新引脚、序列跳过 0。释放中状态与旧 `STOP` 清 owner 交错时，新凭据仍不能提前领取；释放后仅新 token 能登记，旧 token 与重复 `STOP` 不影响新 owner。时间戳用例使用开发板实测帧导出的 `isr time` 基值 `14,543,978,310` 按 `166,667` 递增（首帧帧龄 `20,000`、锚点流时间 `1,000,000`、中途丢弃 `k = 2`），核对交出序列为 `980,000`、`1,146,667`、`1,480,001`、`1,646,668`、`1,813,335` 且丢帧后的首帧带数据不连续标志；另用黑帧在 `k = 1` 之后 `10,000` 写出再收到 `k = 1` 的场景核对倒退样本与间隔小于半帧（`83,333`）的样本均被时间戳守护丢弃并计入 `ts_guard`；同一守护落在稳定期换黑帧上时只记 `stabilize_black`，落在纯节拍黑帧上时不计丢帧。锚点按"流时间与精确中断时间的同一时刻对"建立：首帧帧龄 `120,000` 大于锚点流时间 `50,000` 时首帧钳为 0、锚点流时间平移 `70,000`，第 2、3 帧为 `166,667`、`333,334`；首帧帧龄 `200,000` 大于"锚点流时间 `10,000` + 半帧 `83,333`"时（不平移则第 2 帧为 `-23,333`，被守护丢弃并计真实丢帧），`k = 0`～`5` 全部交出为 `0`、`166,667`、`333,334`、`500,001`、`666,668`、`833,335`，`ts_guard` 与 `dropped` 为 0。信号已连续锁定 300 秒开流时首帧即交输入画面且 `dropped` 为 0；开流前 0.5 秒锁定时前 30 帧交黑帧并计入 `stabilize_black`、满 1 秒后切入输入画面且 `dropped` 保持 0。100、200、300 µs 的转换耗时样本与 400、600、800 µs 的缓存维护耗时样本分别核对平均值与最大值。纯函数与驱动使用同一实现，不新增测试脚本。
 
@@ -61,8 +61,8 @@
 本表列出本模块的源码范围与验证项：`源码` 行标明覆盖的代码路径，`L2` 项在电脑上直接运行表中命令并核对末行，`切片` 项在开发板上经 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module HRX-CAP-AVS:edge` 运行（用法见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)）。
 
 - `acpi/gpu0-ssdt.asl` 里的 `Device (HRX0)` 归 [ACPI 表](../../../install/acpi/README.md)（`INS-ACPI`），这个文件还含其它设备的节点，不写进源码行。
-- 接收控制器的 `hdmirx/hrx_regs.h`、`hdmirx/hrx_calc.h`、`hdmirx/hrx_hw.c` 写在[接收控制器的表](../controller/testing.md#判据汇总)里，本表不重复，免得那边一提交本模块的读数就变旧。
-- 主机单测 `test/hosttest_hrx.c`、`test/run-hrx.ps1` 与四个采集模块共用；`tools/build.ps1`、`tools/install-resident.ps1` 是全仓的构建与安装脚本。这四份不写进源码行，`L2` 一项运行主机单测。
+- 接收控制器的 `hdmirx/hrx_regs.h`、`hdmirx/hrx_calc.h`（伞头）及 `hrx_calc_pwr.h`/`_phy.h`/`_sig.h`/`_sigfsm.h`、`hdmirx/hrx_hw.c` 写在[接收控制器的表](../controller/testing.md#判据汇总)里，本表不重复，免得那边一提交本模块的读数就变旧。
+- 主机单测（骨架 `test/hosttest_hrx.c`、共用头 `test/hrx/hosttest_hrx.h`、`test/hrx/` 下各组的 `test_*.c`）与 `test/run-hrx.ps1` 由四个采集模块共用；`tools/build.ps1`、`tools/install-resident.ps1` 是全仓的构建与安装脚本。这些文件不写进源码行，`L2` 一项运行主机单测。
 - `hdmirx/hrx_diag.c`、`hdmirx/hrx_diag.h` 的私有诊断属性集入口与 `hrxdiag` 按设计归本模块（[README.md](README.md) 的"代码位置"表），写进源码行；接收控制器不重复这两份。
 
 | 项 | 类 | 内容 | 通过 |

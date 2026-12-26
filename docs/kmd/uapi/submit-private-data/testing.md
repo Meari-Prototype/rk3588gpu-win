@@ -48,7 +48,7 @@
    结果：`RESULT PASS`；`QueueCount` 超过本板 CS 槽数时预期被拒，工具记 INFO 不记 FAIL。
 
 - 第 1、2、3 步由回归脚本 `tools/run-stage2-t4b.ps1` 依次执行。
-- 内核日志侧的核对点：建上下文出现 `sched: wddm group ... built`，提交出现 `ddi: submit fence ... queue submission(s)`。
+- 内核日志侧的核对点：建上下文出现 `sched: wddm group ... built`，提交出现 `ddi: submit fence ... queue submission(s)`（每个上下文前 32 次逐次都有，之后每 1024 次一行）。
 - 呈现记录入队后，摘要行的后缀是 ` (present blt)`；停设备时 `present blt submit counts` 行的 `record` 是入队次数、`null` 是 Present 空包数、`bad` 应为 0。
 - `RKG_SUB_QUEUE` 的 `FenceGpuVa`、`FenceValue` 只在用户态误填时才出现 `W` 行；正常路径没有这一行。
 

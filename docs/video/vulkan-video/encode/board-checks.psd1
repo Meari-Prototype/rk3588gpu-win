@@ -21,6 +21,7 @@
               'src/panfrost/vulkan/panvk_video_enc_h265.c', 'src/panfrost/vulkan/panvk_video_physical.c',
               'src/panfrost/vulkan/panvk_video_facts.cpp', 'src/panfrost/vulkan/panvk_video_rules.h',
               'src/panfrost/vulkan/panvk_video_queue.c', 'src/panfrost/vulkan/panvk_video_queue.h',
+              'src/rockchip/vcore/vcore_encode.h', 'src/rockchip/vcore/vcore_encode.c',
               'mesa/tests/vkvenc/vkvenc.c')
   # 前提（Preflight）：GPU 设备正常；VideoEnable、VideoEnc 为缺省（absent 或 1），VideoEncodeH264、VideoEncodeHevc 为 1。
   Preflight = @{

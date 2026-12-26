@@ -33,7 +33,7 @@
 #define RKG_STD_GDI_XA               7u   // D3DKMDT_GDISURFACE_TEXTURE_CROSSADAPTER
 #define RKG_STD_GDI_XA_CPUVISIBLE    8u   // D3DKMDT_GDISURFACE_TEXTURE_CPUVISIBLE_CROSSADAPTER（系统保留）
 
-#define RKG_STD_PITCH_ALIGN          256u     // 普通标准表面的行距对齐（与用户态驱动的共享表面一致，是 128 的整数倍）
+#define RKG_STD_PITCH_ALIGN          RKG_SURF_PITCH_ALIGN   // 普通标准表面的行距对齐 = 契约头的创建口径（是 128 的整数倍）
 #define RKG_STD_MAX_DIM              16384u   // 普通标准表面与跨适配器表面的宽高上限
 #define RKG_STD_XA_PITCH_ALIGN       128u     // D3DKMT_CROSS_ADAPTER_RESOURCE_PITCH_ALIGNMENT
 #define RKG_STD_XA_HEIGHT_ALIGN      4u       // D3DKMT_CROSS_ADAPTER_RESOURCE_HEIGHT_ALIGNMENT

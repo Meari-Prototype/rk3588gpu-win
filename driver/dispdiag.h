@@ -103,7 +103,7 @@ typedef struct _RKG_DISP_DIAG_SNAP {
   // HDMI 一侧的链路训练结果。本驱动只实施 TMDS，这两项取 0；FRL 实施之后由训练路径填。
   uint32_t FrlTrained;        // 1 = FRL 链路训练完成
   uint32_t FrlOk;             // 1 = FRL 训练通过（通道全部就绪）
-  // DP 一侧的缓存（Disp->Dp）
+  // DP 一侧的缓存（Disp->DpTgt.Dp）
   uint32_t DpCapsValid;       // 1 = DPCD 能力已读到并解析成功
   uint32_t DpDownstreamPort;  // DPCD 0x005 的 bit0（DOWNSTREAMPORT_PRESENT）：1 = 下游是转换器
   uint32_t DpTrained;         // 1 = 当前链路训练完成
@@ -116,7 +116,7 @@ typedef struct _RKG_DISP_DIAG_SNAP {
   // 模式设置与口状态
   uint32_t SetTimingValid;    // Tgt[t].SetTimingValid
   uint32_t SetTimingActive;   // Tgt[t].SetTimingActive
-  uint32_t PortPowerOff;      // Disp->PortPowerOff[口]（目标 2 为 0）
+  uint32_t PortPowerOff;      // Disp->Mon.PortPowerOff[口]（目标 2 为 0）
   uint32_t VpLit;             // 1 = 视频口在出图（0xE04 的 Lit 判据：RkgDispVpLit）
   uint32_t EnabledLayers;     // 本口使能的图层数；0 = 只有背景色
   uint32_t IntRaw;            // VP 的 INT_RAW 原值（bit4 = POST_BUF_EMPTY）

@@ -5,7 +5,8 @@
 # Copyright (c) 2026 Meari
 #
 # 四条前提：驱动包已安装；控制台会话已登录；第一个口的桌面上是 1920x1080@60 的单屏；窗口在会话 1 里呈现。
-# path、concurrency 与 resize 三个切片的窗口都用 vkswap 的深灰底加一个 48x48 灰块，按慢速画面记；resize 的窗口中途缩小一次。
+# path、concurrency、twowin-lock 与 resize 四个切片的窗口都用 vkswap 的深灰底加一个 48x48 灰块，按慢速画面记；
+# resize 的窗口中途缩小一次；twowin-lock 是同一进程里并排的两个窗口。
 # cts-wsi 的 CTS 交换链用例整组在 paint-screen.ps1 的静止深灰（202020）全屏置顶盖板下运行，屏上只有盖板出现与撤去，
 # 按慢速画面记，无人值守运行。
 @{
@@ -16,12 +17,14 @@
   # 各个切片自己的画面写在切片里；interop 不建窗口。
   Visible = 'none'
   # 同目录 README.md 的“代码位置”表：本模块自己的三个文件，另加公共层的 wsi_common.c（它建交换链图像、
-  # 调导入回调，改动时同样要重跑）。d3d10umd 的合成交换链交帧归 D3D 用户态驱动几个模块，不在这里列。
+  # 调导入回调，改动时同样要重跑），以及呈现等待的纯函数头 wsi_common_win32_pwait.h（它定合成链的限流，
+  # 改它会改变每帧路径在取锁之前的限速）。d3d10umd 的合成交换链交帧归 D3D 用户态驱动几个模块，不在这里列。
   # 另加 cts-wsi 的盖板脚本 paint-screen.ps1（出包时放进驱动包根目录，切片取 {pkg} 里的一份）。
   Paths   = @(
     'mesa/src/vulkan/wsi/wsi_common.h'
     'mesa/src/vulkan/wsi/wsi_common_private.h'
     'mesa/src/vulkan/wsi/wsi_common_win32.cpp'
+    'mesa/src/vulkan/wsi/wsi_common_win32_pwait.h'
     'mesa/src/vulkan/wsi/wsi_common.c'
     'mesa/src/panfrost/vulkan/panvk_wsi.c'
     'tools/board/paint-screen.ps1'
@@ -173,6 +176,58 @@
         @{ Id = 'a.pending'; From = 'two'; Kind = 'info'; Pattern = '^a-PENDING yes$' }
         @{ Id = 'b.pending'; From = 'two'; Kind = 'info'; Pattern = '^b-PENDING yes$' }
         @{ Id = 'klog'; From = 'two:klog'; Kind = 'klog-clean' }
+      )
+    }
+    # testing.md“开发板测试”第 8 步的同进程一半：一个进程两个窗口、两条线程各自呈现，量共用即时上下文的锁等待。
+    # - 为什么用 vkswap -twowin：同一进程的两条合成链共用设备级那一份即时上下文与它的锁（wsi_win32_d3d11_ctx）；
+    #   concurrency 切片起的是两个进程，各有自己的 D3D11 设备，不共用这把锁，量不出锁里的等待。
+    # - 为什么 -images 4：取图像先等这张图像上一次的拷贝完成，图像数不超过 3 时节奏先卡在取图像上，DXGI 的
+    #   缺省最大帧延迟 3 不一定填满；图像数为 4 时应用能领先 4 帧，先碰到 DXGI 的 3 帧上限，不限流的链 Present1
+    #   会在锁里阻塞。合成链都带帧延迟等待对象、在取锁之前限流之后，锁里只剩不阻塞的单次调用。
+    # - 为什么读 lock 段：每帧两次取锁（拷贝那一次与 Present1 那一次）的等待都记在 MESA_VK_WSI_DEBUG=t450 的
+    #   lock 一段；每条链销毁时各打一行 X-T450 pres=lock at=destroy，两条链共两行（Min = 2）。直方图每格 50 us、
+    #   覆盖 0～16 ms，落进溢出格时 p99 报实测最大值。
+    # - 画面同 concurrency：两个并排的深灰窗口各有一个 48x48 慢速平移灰块，整轮不消失，按 docs/testing/display-safety.md
+    #   记慢速画面，不新增任何换色或闪动。
+    @{
+      Name    = 'twowin-lock'
+      Minutes = 2
+      Seconds = 100
+      Why     = 'estimate before the first board run: about 30 s to start vkswap and build the two swapchains (each vkswap process in VK-WSI-SWAP:latest-ready takes about 30 s), 1800 frames per thread at 60 Hz is 30 s, the session 1 hand-off about 7 s and the kernel log read about 7 s; replace with the measured time after the first run'
+      Visible = 'slow'
+      Screen  = 'Two dark grey windows side by side, each with a 48x48 grey block panning left and right.'
+      Needs   = @(
+        @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (vkswap shows both windows in session 1)' }
+      )
+      # 两条链各一行销毁时的 lock 分布；two.lock 对每一行判 p99。
+      Extract = @(
+        @{ Name = 'lock'; From = 'two'; Min = 2
+          Pattern = '^X-T450 pres=lock at=destroy avg_us=(?<avg>[0-9.]+) p50_us=(?<p50>[0-9]+) p99_us=(?<p99>[0-9]+) max_us=(?<max>[0-9]+) ' }
+      )
+      Steps   = @(
+        @{ Name = 'two'; Session = 'console'; Exe = '{pkg}\vulkan\vkswap.exe'
+          Args = @('-twowin', '-images', '4', '-frames', '1800'); Env = @{ MESA_VK_WSI_DEBUG = 't450' }
+          TimeoutSec = 300; KernelLog = $true }
+      )
+      Checks  = @(
+        @{ Id = 'two.result'; From = 'two'; Kind = 'match'
+          Pattern = '^RESULT twowin windows=2 threads=2 frames=1800 failures=0 exit=0$' }
+        @{ Id = 'two.route'; From = 'two'; Kind = 'match'; Count = 1
+          Pattern = '^wsi: device: present path d3d11, reason: none, step result 0x00000000, session 1 ' }
+        @{ Id = 'two.nosoftware'; From = 'two'; Kind = 'absent'; Pattern = '^wsi: swapchain: present path software, ' }
+        # 两条链都带着帧延迟等待对象建成（没有退回不带标志的链），限流也没有因 2 s 没有进展而放行。
+        @{ Id = 'two.waitable'; From = 'two'; Kind = 'absent'
+          Pattern = 'rebuilding the composition swapchain without the frame latency waitable object' }
+        @{ Id = 'two.nothrottlestall'; From = 'two'; Kind = 'absent'
+          Pattern = 'the throttle released frames after 2 s without progress' }
+        # 锁等待的门槛：每条链 lock 段的 p99 不超过 2000 us。暂定值，第一次上板的改前、改后两组读数回来后重定。
+        @{ Id = 'two.lock'; Kind = 'value'; ForEach = 'lock'; Value = '{p99}'; Max = '2000'
+          Source = 'provisional: 2 ms is one eighth of a 16.7 ms refresh at 60 Hz; before the throttle covered these chains, Present1 could block in the lock for about one refresh, so the other window''s lock wait p99 is expected near 16 ms (the histogram''s overflow bucket reports the measured maximum); after it, the lock only covers single non-blocking calls (CopyResource, Signal, Present1, GetData). Re-derive from the before and after readings of the first board run' }
+        @{ Id = 'two.lockinfo'; From = 'two'; Kind = 'info'; Pattern = '^X-T450 pres=lock at=destroy ' }
+        @{ Id = 'two.present1'; From = 'two'; Kind = 'info'; Pattern = '^X-T450 pres=present1 at=destroy ' }
+        @{ Id = 'two.log'; From = 'two'; Kind = 'absent'
+          Pattern = '(Assertion failed|D3DKMTMapGpuVirtualAddress failed|D3DKMTFreeGpuVirtualAddress failed)' }
+        @{ Id = 'two.klog'; From = 'two:klog'; Kind = 'klog-clean' }
       )
     }
     # 会话 1 的 WSI 一致性测试。注册表写整体审查改了 WSI 呈现的锁之后要重跑它；注册表的中模块文档把它写成

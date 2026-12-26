@@ -8,6 +8,8 @@ paths:
   - driver/dispout_color.c
   - driver/dispout_mode.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
 ---
 # 量化范围与 AVI 颜色字段
 
@@ -47,7 +49,9 @@ paths:
 | `driver/dispout_hdmiqp.h`、`.c` | `RkgDispHdmiQpAviFrame` 造 17 字节帧；控制器配置写 AVI 与 `avi quant` 日志；`RkgDispHdmiQpAviRewrite` 在 EDID 读到后只重写 AVI |
 | `driver/dispout_color.c` | `RkgDispColorRange` 维护压缩状态；装表时逐项压缩；缺省斜坡的压缩表 |
 | `driver/dispout_mode.c` | 读 `RgbRange`；按 EDID 与模式填 AVI 参数；启动时记录第一个口的固件 AVI；整组写回后按快照的 Q 同步压缩状态 |
-| `driver/dispout.h` | 开关名与缺省值、AVI 计划结构与常量、压缩状态字段 |
+| `driver/dispout.h` | 开关名与缺省值（`RgbRange`） |
+| `driver/dispout_state.h` | 压缩状态字段（`RKG_DISP` 的 `InfoFrame.QuantCompress` 等）；只经 `driver/dispout.h` 包含；AVI 计划结构与常量在 `driver/dispout_calc.h` |
+| `driver/dispout_mode_k.h` | `RkgDispColorRange` 的原型；只经 `driver/dispout.h` 包含 |
 
 ## 依赖
 

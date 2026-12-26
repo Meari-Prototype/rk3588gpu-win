@@ -11,7 +11,7 @@
 | 入口 | 两个清除入口按视图类别分派：`UAV_TEXTURE` 走纹理一支，原始、结构化与类型化视图走缓冲一支 | `src/panfrost/d3d12/d3d12_cmd_clear.c` 的 `d3d12_cmd_clear_run` |
 | 规则头 | 由视图参数与四个值给出清除值：整数清除按格式逐分量截断再解码，浮点清除收 `FLOAT`、`UNORM`、`SNORM` 格式 | `src/panfrost/d3d12/d3d12_uav_clear_rules.h` 的 `d3d12_uav_clear_texture_value` |
 | 前端 | 核对视图的 mip 与层范围、按分支录命令；整张清除经后端表，带矩形时开小通道 | `d3d12_cmd_clear.c` 的 `d3d12_cmd_clear_texture` |
-| 后端表与转接 | 整张清除一项：四个 32 位值与子资源范围换成 `VkClearColorValue` 与 `VkImageSubresourceRange`，布局写 `GENERAL` | `d3d12_device.h` 的"绘制"一节与 `d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_clear_color_image` |
+| 后端表与转接 | 整张清除一项：四个 32 位值与子资源范围换成 `VkClearColorValue` 与 `VkImageSubresourceRange`，布局写 `GENERAL` | `d3d12_cmd_backend.h` 的"绘制"一节与 `d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_clear_color_image` |
 | PanVK 一侧 | 核对布局与 aspect 后经设备分发表录 `CmdClearColorImage` | `src/panfrost/vulkan/panvk_d3d12_draw.c` 的 `panvk_d3d12_internal_cmd_clear_color_image` |
 
 前端不读写 PanVK 对象的字段，也不引 Vulkan 头；PanVK 一侧不改写前端算好的清除值与范围。

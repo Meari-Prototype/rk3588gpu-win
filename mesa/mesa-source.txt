@@ -11,6 +11,6 @@
 #   dir     放在 mesa\src\ 下的目录名
 url=https://github.com/Meari-Prototype/rk3588gpu-mesa.git
 branch=public/gpu-win
-commit=aef9be9afdaaa9cf6a87d028c2c183049fc47aa1
-tree=74ebe7afc23e3814e86478615dc61e5d78e3e744
+commit=4000951310913f8ba134845ff1b4fca72c2355a8
+tree=b0e48796ff971b86b2c2d6645e4bc42a4811ecda
 dir=mesa-26.0.8

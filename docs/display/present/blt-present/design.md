@@ -11,7 +11,7 @@
 1. 空上下文（开机画面与 GDI 路径）：`RkgDispBltPresent` 只校验并记录，把要做的拷贝或填充写进 `pDmaBufferPrivateData`，再往 `pDmaBuffer` 写 16 字节标记并前移指针。这个 Present 的 DMA 随后在空上下文的提交里按序执行，`RkgSubmitNull` 用 CPU 完成像素复制。
 2. 普通上下文：上下文经 Escape 登记过拷贝模板时，`RkgDispPBltPresent` 在 Present 里为每个子矩形写一块参数与四条指令（参数块在前），模板流（用户态编好的拷贝程序）在应用自己的队列上执行。没有登记时返回 `STATUS_NOT_SUPPORTED`。
 
-两条路线共用分配布局探测、打开句柄查询与矩形核对。记录、参数块与提交私有数据都是定长结构，布局在 `driver/dispout.h` 与 `driver/rk3588gpu_wddm.h` 中定义，编译期断言保证与用户态契约同值。
+两条路线共用分配布局探测、打开句柄查询与矩形核对。记录、参数块与提交私有数据都是定长结构，布局在 `driver/dispout_scan_k.h`（经 `driver/dispout.h` 包含）与 `driver/rk3588gpu_wddm.h` 中定义，编译期断言保证与用户态契约同值。
 
 ## DSP-PRES-BLT-REC 呈现校验与记录
 

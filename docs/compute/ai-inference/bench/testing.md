@@ -283,7 +283,7 @@ pan_nir_replay: total=20 match=20 mismatch=0 rejected=0 crashed=0
 | 有问题的旁注三份：SPIR-V 文件不存在、不影响计算着色器编译的特性名、没有 `name` 行 | 退出码 1，标准错误各有一行原因，`pipelines.txt` 仍是三行 |
 | `--device-info` | 退出码 0，输出里有 `gpu_id 0xa8670005`、`property subgroupSize 16` 与 `VK_KHR_shader_float16_int8` 一行 |
 
-样本写在构建目录的 `src\panfrost\vulkan\panvk_spv_to_pnir_samples\`，每次运行先删掉上一次的转储。
+样本写在构建目录的 `src\panfrost\vulkan\tests\panvk_spv_to_pnir_samples\`，每次运行先删掉上一次的转储。
 
 寄存器分配之前几步的单测在同一个套件里，用 C 编写，用 `bi_builder` 直接造中间表示，不经过 NIR。各步的规则见[计算性能修复的设计](../perf-fixes/design.md)的"出 SSA 时 phi 的块内替换""预溢出之后的衔接""出 SSA 时目的在线程栈里的 phi""出 SSA 时 phi 只占一个寄存器""压力调度的访存依赖""循环计数调度与只移计数的做法""走进逐次溢出的着色器按几种做法各编一遍"与"编译结果与调试构建无关"：
 

@@ -7,7 +7,7 @@
 | 接口 | 谁提供 | 调用条件 | 本项目的使用 |
 |---|---|---|---|
 | `DxgkCbAcquirePostDisplayOwnership` | 系统（dxgkrnl） | 只在 StartDevice 或 D0 电源状态可调；其他状态下返回值没有约定 [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/dispmprt/nc-dispmprt-dxgkcb_acquire_post_display_ownership] | `RkgDispPostAcquire`（`driver/dispout_post.c`）在 `RkgDispStart` 里调一次 |
-| `RkgDispPostAcquire` | 本驱动 | PASSIVE；`RkgDispStart` 完成开关与端口检查之后、读第一个口之前 | 把回执原样存进 `Disp->AcquireInfo`，返回码存进 `Disp->AcquireStatus` |
+| `RkgDispPostAcquire` | 本驱动 | PASSIVE；`RkgDispStart` 完成开关与端口检查之后、读第一个口之前 | 把回执原样存进 `Disp->Post.AcquireInfo`，返回码存进 `Disp->Post.AcquireStatus` |
 | `RkgDispPostTakeoverMode` | 本驱动 | PASSIVE；`FwScanPa` 与 `Timing` 都已填好、接管判为可用之后 | 选源 0 的初始模式：回执可用时取回执，否则取回退 |
 
 ## 回执的字段

@@ -504,21 +504,21 @@ rast 段的内存写还有一层位置段守卫：不写 shader output 的内存
    - 片元着色器声明为平直（`Flat`）的输出在换出的每个顶点上都取三角形 provoking 顶点的值，见下面的"平直输出"；
    - 最后三个顶点的记录往前挪一格。
    应用的 `end_primitive` 改为把条带计数清零。
-3. 朝向算式、剔除（含剔除距离）、深度偏移与输出写法与内部多边形模式几何着色器是同一份代码（`triangle_facing`、`tri_cull_distance_culled`、`store_cull_inside_ones`、`biased_positions`、`store_polygon_mode_vertex`），读同一组图形 sysval（`panvk_vX_device.c` 的 `polygon_mode_gs_layout`）。
+3. 朝向算式、剔除（含剔除距离）、深度偏移与输出写法与内部多边形模式几何着色器是同一份代码（`triangle_facing`、`tri_cull_distance_culled`、`store_cull_inside_ones`、`biased_positions`、`store_polygon_mode_vertex`），读同一组图形 sysval（`panvk_vX_shader_variants.c` 的 `polygon_mode_gs_layout`）。
 4. 换出的几何着色器输出线带、线段列表或点，最多输出顶点数是原来的三角形数乘每个三角形的输出顶点数（`panvk_polygon_mode_app_gs_vertices_out`），实例化时 poly 再乘调用数。不带流输出时剔除在运行时，poly 拆出的形状总是动态索引；带流输出时每个三角形都发出（见下面的"带流输出"），每次调用发出的数量是常数时形状可以是静态的。线带每个三角形恰好一条 4 个顶点的条带，拆段时告诉 poly 每条带不少于 4 个顶点（`poly_gs_debug::min_strip_vertices`，取值 `panvk_polygon_mode_app_gs_strip_vertices`），每个三角形的索引槽是 4 个索引加 1 个重启，而不是按"每条带 2 个顶点"的最坏情形留 6 个。
 
 无参考：Asahi 的硬件有填充模式，多边形模式直接写进光栅状态 [参考: src/asahi/vulkan/hk_cmd_draw.c:1931-1942、:2413]，没有这条路径；poly 也没有对应的换法。上面的做法按规范原文与 PanVK 的内部多边形模式几何着色器推出。
 
 编译与挂载：
 
-- 应用打开 `fillModeNonSolid`、多边形模式可能不是 FILL（Vulkan 恒为真，D3D12 按管线状态）、几何着色器输出三角形带、只写 0 号流时（带不带流输出都一样），编几何着色器的同时编 LINE 与 POINT 两份变体（`panvk_polygon_mode_app_gs_variants_needed`；`panvk_vX_shader.c` 的 `compile_polygon_mode_gs_variant`）。多边形模式是绘制时的动态状态，编译时不知道，因此两份都编。
+- 应用打开 `fillModeNonSolid`、多边形模式可能不是 FILL（Vulkan 恒为真，D3D12 按管线状态）、几何着色器输出三角形带、只写 0 号流时（带不带流输出都一样），编几何着色器的同时编 LINE 与 POINT 两份变体（`panvk_polygon_mode_app_gs_variants_needed`；`panvk_vX_shader_variants.c` 的 `compile_polygon_mode_gs_variant`）。多边形模式是绘制时的动态状态，编译时不知道，因此两份都编。
 - 驱动内部的直通几何着色器与多边形模式几何着色器不编变体（按 NIR 名字 `PANVK_PASSTHROUGH_GS_NAME`、`PANVK_POLYGON_MODE_GS_NAME` 认）：绑它们时多边形模式已由内部多边形模式几何着色器处理或按填充画，变体永远用不到。
 - 变体是一个几何着色器对象，挂在应用几何着色器的 `polygon_mode_variants` 上，随它上传与销毁。变体的 `is_polygon_mode` 为真、`is_passthrough` 为假，`polygon_mode_parent` 指回应用几何着色器：资源表、推常量与几何统计照应用的几何着色器算；关硬件剔除、关硬件深度偏移、片元着色器的朝向开关与线模式的扩展位置 FIFO 与内部多边形模式几何着色器相同。
 - 变体只编自己的 rast 与主 GS 两段。count 与 pre-GS 两段数的是换法之前的三角形，与应用几何着色器的那两段逐位相同，不另编、不另存：`panvk_shader_gs_variant` 对变体取这两段时返回应用几何着色器的那两段，推常量打包、资源表的集合掩码与 sysval 的读者判断都经它取；count 缓冲的布局也取应用几何着色器的。几何统计的几何图元数、裁剪统计与图元生成查询因此数的是换法之前的三角形，与规范的"多边形模式在剔除之后生效"一致；变体自己拆出的 count 与 pre-GS 丢掉。
 - 序列化：几何着色器的二进制在四个变体之后多一个字节的有无掩码，随后按位序每份变体写自己的 `poly_gs_info` 与 rast、主 GS 两段；阶段号、编译环境、距离个数与 count、pre-GS 两段不重复写，读回时从应用几何着色器取（`panvk_vX_shader.c` 的 `deserialize_polygon_mode_variant`）。格式变化时递增 `PANVK_SHADER_BINARY_FORMAT_VERSION`。
 - 换法并不进去时不挂变体，编译时写一行 `gets no polygon mode … variant: the polygon mode lowering refused it, <原因> (output slot <槽号>, value <取值>)`，原因是没写位置、某条 `store_output` 的槽偏移不是常量、写了 32 位以外的输出（取值是位宽）、槽号不小于 64，或用了 0 号以外的流（`enum panvk_polygon_mode_app_gs_lower`）。换法并进去了而 poly 拆不开时写 `poly_nir_lower_gs failed on the lowered shader`，带每次调用的输出顶点数与调用数。
 
-绘制时的选路（`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_polygon_mode`，结论是纯函数 `panvk_polygon_mode_route`）：
+绘制时的选路（`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_polygon_mode`，结论是纯函数 `panvk_polygon_mode_route`）：
 
 | 应用几何着色器 | 多边形模式是 LINE 或 POINT 时 |
 |---|---|
@@ -560,7 +560,7 @@ rast 段的内存写还有一层位置段守卫：不写 shader output 的内存
 
 - 键（`panvk_polygon_mode_gs_key`）在模式、图元、输出位、距离个数之后带流输出各缓冲的步长与流输出信息，随输出个数变长（`panvk_polygon_mode_gs_key_set_xfb`，取顶点或域着色器上存的那一份，同直通几何着色器）。没有流输出时哈希与比较只算到输入图元为止，键的字节与改前相同；存放按 `panvk_polygon_mode_gs_key_alloc_size` 分配。
 - 生成器（`panvk_nir_polygon_mode_gs`）把流输出信息拷进着色器；每个三角形都发出，被剔除的位置 w 写 NaN；捕获位置、点模式下的点大小与其余单槽输出的项改指原值槽，另写原值（同上第 5 条）；三个顶点按读到的输入次序发出。读到的次序就是流输出的次序：三角形带的奇数号三角形 poly 已按规范的分解次序换过，与直通几何着色器捕获的次序相同。线带因此不换回应用顶点序，带的奇数号三角形三条边的方向与不带流输出时相反；开发板实测两种顶点序画出的图像相同。线段列表的对照做法不用（同第 4 条）。
-- 拆段时编译入口按编译入参的种类认出它（`panvk_vX_device.c` 的 `get_polygon_mode_gs` 经 `panvk_per_arch(compile_internal_gs)` 传 `PANVK_INTERNAL_GS_POLYGON_MODE`，直通几何着色器传 `PANVK_INTERNAL_GS_PASSTHROUGH`；不按着色器名字认，应用的着色器可以起同样的名字），设 `panvk_gs_lower_debug::polygon_mode_gs`，带流输出时给 poly 同样的 `xfb_polygon_mode_triangles` 与 `xfb_only_outputs`。它的 count、pre-GS 与 rast 由同一次拆段得到，计数布局取它自己的；每次调用恰好发出 1 个三角形，数量是常数，形状可以是静态的。
+- 拆段时编译入口按编译入参的种类认出它（`panvk_vX_internal_gs.c` 的 `get_polygon_mode_gs` 经 `panvk_per_arch(compile_internal_gs)` 传 `PANVK_INTERNAL_GS_POLYGON_MODE`，直通几何着色器传 `PANVK_INTERNAL_GS_PASSTHROUGH`；不按着色器名字认，应用的着色器可以起同样的名字），设 `panvk_gs_lower_debug::polygon_mode_gs`，带流输出时给 poly 同样的 `xfb_polygon_mode_triangles` 与 `xfb_only_outputs`。它的 count、pre-GS 与 rast 由同一次拆段得到，计数布局取它自己的；每次调用恰好发出 1 个三角形，数量是常数，形状可以是静态的。
 - 绘制时 `cmd_gs_bind_polygon_mode` 的选路不再看流输出：顶点与域着色器两支都由 `bind_polygon_mode_gs_from` 建键、编译与绑定。
 
 离线单测 `panvk_polygon_mode_gs_test` 的 `test_vs_xfb` 核对键、生成出的顶点次序与原值槽、被剔除三角形的 NaN、被捕获与没被捕获的平直槽的取值（被捕获的平直槽光栅化取 provoking 顶点、原值槽取各顶点自己的值），`test_xfb_shadow_shortage` 核对 7 个被捕获的平直槽只有前 6 个分到原值槽、第 7 个退回不按平直取值，以及拆段后每次调用记 1 个三角形（不给 `polygon_mode_gs` 时 poly 记 3 条线段）；`vkgeom -gs` 的 `gs-polymode-vsxfb` 在板上核对捕获与图像。

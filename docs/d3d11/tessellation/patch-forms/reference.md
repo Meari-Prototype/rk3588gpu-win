@@ -63,7 +63,7 @@ DrawInstancedIndirect #1: args buffer unusable - offset=6 buffer=64 B, the byte 
 | 实例数的展开（计划） | `src/gallium/drivers/panfrost/pan_tess_plan.h` 的 `pan_tess_plan_draw`（`patches_per_instance`、`patch_count`、`vs_grid`、`hull_grid`） |
 | 逐实例数据的取数偏移 | `src/gallium/drivers/panfrost/pan_cmdstream.c` 的 `panfrost_set_base_instance`、`panfrost_emit_vertex_data`；`pan_csf.c` 的 `csf_launch_tess_vs_hull`（间接） |
 | rast 段的实例数与起始实例 | `src/gallium/drivers/panfrost/pan_csf.c` 的 `GENX(csf_launch_tess_rast)` |
-| 间接参数缓冲的判定（纯逻辑，前端单测） | `src/gallium/frontends/d3d10umd/IndirectDrawPolicy.h` 的 `CheckArgsRange` |
+| 间接参数缓冲的判定（纯逻辑，前端单测） | `src/gallium/frontends/d3d10umd/d3d11/IndirectDrawPolicy.h` 的 `CheckArgsRange` |
 | 间接绘制的入口 | `src/gallium/frontends/d3d10umd/Draw.cpp` 的 `DrawIndirectArgs` |
-| 驱动侧对带补丁拓扑的间接绘制的拒绝 | `pan_cmdstream.c` 的 `panfrost_tess_draw_vbo` 与 `pan_tess_draw_skip`（`PAN_TESS_DRAW_SKIP_INDIRECT`） |
+| 驱动侧对带补丁拓扑的间接绘制的拒绝 | `pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo` 与 `pan_tess_draw_skip`（`PAN_TESS_DRAW_SKIP_INDIRECT`） |
 | 单元测试 | `pan_tess_chain_test.c`（索引的取法与加法）、`pan_tess_plan_test.c`（实例维）、`IndirectDrawPolicy_test.cpp`（对齐与范围） |

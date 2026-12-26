@@ -5,9 +5,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
-// 纯函数头：不包含内核头，主机单测 test/hosttest_hrx.c 直接包含本文件，并另编译
-// driver/dispout_edid.c，用 RkgDispEdidParseEx 解析生成的 EDID 做核对（该文件只
-// 编译、不修改）；内核侧的写入与回读经 hrx.h 在内核头之后包含。
+// 纯函数头：不包含内核头，主机单测的共用头 test/hrx/hosttest_hrx.h 直接包含本文件，test/run-hrx.ps1
+// 另编译 driver/dispout_edid.c，test/hrx/test_edid.c 用 RkgDispEdidParseEx 解析生成的 EDID 做核对
+// （该文件只编译、不修改）；内核侧的写入与回读经 hrx.h 在内核头之后包含。
 // 定宽整数照 hdmirx/hrx_regs.h 的准备（用户态 <stdint.h>、内核态编译器内建
 // typedef），本文件开头包含它。
 // 内容按 [HRX-CAP-CTRL] 的内容表逐项生成：制造商 RKP、名称 ROCK 5T HDMI、EDID 1.3
@@ -164,7 +164,7 @@ static __inline void HrxEdidFillBlock0(const HRX_EDID_PROFILE_SPEC *P, uint8_t *
     B[127] = HrxEdidChecksum(B);
 }
 
-// CTA-861 扩展块（第 1 块）。数据块的顺序与偏移固定，hosttest_hrx.c 的"edid"节
+// CTA-861 扩展块（第 1 块）。数据块的顺序与偏移固定，test/hrx/test_edid.c 的"edid"节
 // 按这里的偏移核对；解析器（driver/dispout_edid.c 与信号源）要求 HDMI 论坛块的
 // 载荷不少于 7 字节，两块厂商数据的载荷都取 7 字节。
 static __inline void HrxEdidFillBlock1(const HRX_EDID_PROFILE_SPEC *P, uint8_t *B)

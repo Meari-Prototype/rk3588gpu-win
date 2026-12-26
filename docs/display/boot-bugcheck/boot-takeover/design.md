@@ -75,11 +75,11 @@
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->AcquireStatus` | 回调的返回码 | `RkgDispPostAcquire` 写；`RkgDispPostTakeoverMode` 与停机交回读 |
-| `Disp->AcquireInfo` | 回执原样；回退时改写为回退值 | 两个函数写；VidPn 与停机交回读 |
+| `Disp->Post.AcquireStatus` | 回调的返回码 | `RkgDispPostAcquire` 写；`RkgDispPostTakeoverMode` 与停机交回读 |
+| `Disp->Post.AcquireInfo` | 回执原样；回退时改写为回退值 | 两个函数写；VidPn 与停机交回读 |
 | `Disp->Src[0].Mode` | 源 0 的初始模式 | 本模块写；`CommitVidPn` 之后改写 |
-| `Disp->FwScanPa` | 接管读回的扫描地址 | 接管写；本模块只读 |
-| `Disp->Timing` | VP2 时序寄存器原文 | 接管写；本模块只读 |
+| `Disp->Post.FwScanPa` | 接管读回的扫描地址 | 接管写；本模块只读 |
+| `Disp->Post.Timing` | VP2 时序寄存器原文 | 接管写；本模块只读 |
 
 ## 前置条件与被依赖
 

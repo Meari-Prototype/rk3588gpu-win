@@ -10,13 +10,15 @@
 #   开发板的 ssh 主机名或别名不内置：--board-host 给 Windows 一侧，缺省取环境变量 RK3588GPU_BOARD_HOST，两者都没有时
 #   报 ERROR、退出码 3；--linux-host 给同一块板的 Armbian 一侧，缺省取环境变量 RK3588GPU_BOARD_LINUX_HOST，没有时
 #   wait 不探测 Armbian。子命令：
-#   tools/board/reboot-wait.sh reboot        记下当前开机时刻与发出时刻，按 rock5t-boot 设 BootNext 并重启
+#   tools/board/reboot-wait.sh reboot        记下当前开机时刻与发出时刻，按 rock5t-boot 设 BootNext 并重启；SD 卡上的
+#                                            测试系统（tools/board/sdwin，没有 rock5t-boot.ps1）改用 fwboot.ps1 sd-next
 #   tools/board/reboot-wait.sh wait [秒]      等到本次开机、会话 1 已登录且 GPU 与显示驱动问题码 0 为止，缺省最多 600 秒
 #   tools/board/reboot-wait.sh now           只打印当前开机时刻
 #   tools/board/reboot-wait.sh mark          只记下当前开机时刻与发出时刻，不重启。之后开发板不应答时用 wait 等它：
 #                                            开机时刻晚于记录的发出时刻说明开发板自己重启过（蓝屏或掉电）
 # 退出码：0 本次开机、会话 1 已登录且 GPU/显示驱动问题码 0；1 超时；2 进了 Armbian；3 连不上、参数或记录文件不对；
-#         4 重启命令没有确认发出（rock5t-boot.ps1 的回答里没有 BootNext 行）；130 被 INT、TERM、HUP 结束。
+#         4 重启命令没有确认发出（rock5t-boot.ps1 或 SD 卡系统上 fwboot.ps1 的回答里没有 BootNext 行）；130 被 INT、TERM、
+#         HUP 结束。
 #
 # wait 返回 0 只有一种结局：读到的开机时刻晚于记录里的发出时刻、会话 1 已登录，且 GPU（ACPI\RKCP3005\0）与在场显示驱动
 # 问题码为 0（只计算形态没有显示类设备时 disp=none 放行）。其余结局都在最后一行写
@@ -101,6 +103,30 @@ rw_query() {
   return 1
 }
 
+# SD 卡上的测试系统（tools/board/sdwin，只插 SD 卡时就是它）没有 rock5t-boot.ps1。rock5t-boot.ps1 的回答里没有
+# BootNext 行时再问一次：系统盘在 SD 卡上、板上又没有 rock5t-boot.ps1 时，用 fwboot.ps1 sd-next 把一次性的 BootNext
+# 设成 SD 卡的启动项，再 shutdown /r /t 5（留 5 秒把回答传回来）。不是这种系统时只答一行 SDWIN no，什么也不做，所以
+# rock5t-boot.ps1 已经发出重启、只是回答丢了的情形不会再重启一次。经 -EncodedCommand 传，命令里的引号不经 ssh 拆。
+read -r -d '' SD_CMD <<'PS'
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+try {
+  if (Test-Path -LiteralPath 'C:\rock5t\tools\rock5t-boot.ps1') { 'SDWIN no: C:\rock5t\tools\rock5t-boot.ps1 is on this system'; exit 0 }
+  $fw = 'C:\rock5t\sdwin\fwboot.ps1'
+  $bus = [string](Get-Partition -DriveLetter $env:SystemDrive.Substring(0, 1) | Get-Disk).BusType
+  if ($bus -ne 'SD') { "SDWIN no: the system disk is on $bus, not on the SD card"; exit 0 }
+  if (-not (Test-Path -LiteralPath $fw)) { "SDWIN FAIL: the system disk is on the SD card but $fw is missing"; exit 1 }
+  'SDWIN yes: the system disk is on the SD card and there is no rock5t-boot.ps1'
+  $o = @(& pwsh -NoProfile -File $fw -Mode sd-next 2>&1 | ForEach-Object { [string]$_ })
+  $o
+  $m = [regex]::Match(($o -join "`n"), '(?m)^OK sd-next BootNext (Boot[0-9A-F]{4})')
+  if (-not $m.Success) { 'SDWIN FAIL: fwboot.ps1 -Mode sd-next did not set BootNext'; exit 1 }
+  & shutdown.exe /r /t 5
+  if ($LASTEXITCODE) { "SDWIN FAIL: shutdown /r /t 5 exit $LASTEXITCODE"; exit 1 }
+  'BootNext: ' + $m.Groups[1].Value + ' (SD card system, fwboot.ps1 -Mode sd-next)'
+  'Reboot: shutdown /r /t 5'
+} catch { 'SDWIN FAIL: ' + $_.Exception.Message; exit 1 }
+PS
+
 # rw_clock：电脑本地时刻（秒）放进 RW_SEC，wait 的时限与 t+<秒> 按它算。printf 的 %(%s)T 是 bash 内建，不起 date。
 # 与 sleep 一起由 GPUWIN_RW_STUB 换成虚拟时钟时，wait 走过的秒数只取决于轮数，与查询本身用了多久无关。
 rw_clock() { printf -v RW_SEC '%(%s)T' -1; }
@@ -155,6 +181,22 @@ case "${1:-}" in
     # 只认 BootNext 行：ssh 连不上、rock5t-boot.ps1 出错或 90 秒超时时都得不到这一行，重启命令没有确认发出。
     if printf '%s\n' "$out" | grep -a -q '^BootNext:'; then
       exit 0
+    fi
+    sd_out=''
+    sd_rc=0
+    if sd_enc=$(printf '%s' "$SD_CMD" | iconv -f UTF-8 -t UTF-16LE | base64 -w 0); then
+      sd_out=$(timeout 90 ssh "${SSH_OPT[@]}" "$BOARD" "pwsh -NoProfile -EncodedCommand $sd_enc" 2>&1)
+      sd_rc=$?
+      sd_out=${sd_out//$'\r'/}
+    fi
+    if printf '%s\n' "$sd_out" | grep -a -q -E '^SDWIN (yes|FAIL)'; then
+      printf '%s\n' "$sd_out" | sed '/^[[:space:]]*$/d' | tail -n 4
+      if printf '%s\n' "$sd_out" | grep -a -q '^BootNext:'; then
+        exit 0
+      fi
+      sd_last=$(printf '%s\n' "$sd_out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+      echo "REBOOT NOT CONFIRMED: no 'BootNext:' line in the answer of fwboot.ps1 sd-next on the SD card system (ssh exit $sd_rc, last line: '${sd_last}')"
+      exit 4
     fi
     echo "REBOOT NOT CONFIRMED: no 'BootNext:' line in the answer of rock5t-boot.ps1 (ssh exit $rc, last line: '${last}')"
     exit 4

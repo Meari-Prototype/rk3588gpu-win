@@ -27,7 +27,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Fxc = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe'
 $CorpusDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'sm5corpus'
-$Dest = Join-Path $Src 'src\gallium\frontends\d3d10umd\ShaderSM5_corpus.h'
+$Dest = Join-Path $Src 'src\gallium\frontends\d3d10umd\d3d11\ShaderSM5_corpus.h'
 
 # 失败一律写一行英文 error 再退出：脚本可能被别的脚本调用，输出要能直接判读。
 function Fail([string] $Message) {
@@ -164,6 +164,12 @@ try {
   }
 
   $lines = New-Object System.Collections.Generic.List[string]
+  # 生成的头带许可头（与本项目新增源码同一写法），重新生成时不丢。
+  $lines.Add('/*')
+  $lines.Add(' * Copyright © 2026 Meari')
+  $lines.Add(' * SPDX-License-Identifier: MIT')
+  $lines.Add(' */')
+  $lines.Add('')
   $lines.Add('/*')
   $lines.Add(' * ShaderSM5_corpus.h -- SM5 语料编出的字节码，由 gen-sm5corpus.ps1 生成。')
   $lines.Add(' *')
@@ -217,8 +223,9 @@ try {
     if (-not (Test-Path -LiteralPath $Dest -PathType Leaf)) {
       Fail "header not found: $Dest (run without -Check to generate it)"
     }
-    $oldBytes = [IO.File]::ReadAllBytes($Dest)
-    if ([Convert]::ToBase64String($oldBytes) -ne [Convert]::ToBase64String($newBytes)) {
+    # 工作树里的头可能是 CRLF（mesa 树按 text=auto 检出），按 LF 比较。
+    $oldText = [IO.File]::ReadAllText($Dest, [System.Text.UTF8Encoding]::new($false)) -replace "`r`n", "`n"
+    if ($oldText -cne $content) {
       Fail "header is out of date: $Dest (rerun without -Check)"
     }
     Write-Host ("gen-sm5corpus: header is up to date ({0} files, {1} words)" -f $entries.Count, $totalWords)

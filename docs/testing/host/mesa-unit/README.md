@@ -5,14 +5,19 @@ paths:
   - mesa/build.ps1
   - mesa:src/panfrost/lib/kmod/meson.build
   - mesa:src/panfrost/d3d12/meson.build
-  - mesa:src/panfrost/lib/kmod/pan_compute_caps_test.c
-  - mesa:src/panfrost/lib/kmod/pan_resource_offer_test.c
-  - mesa:src/gallium/frontends/d3d10umd/RotateIdentity_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/SharedSync_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/PresentKitNir_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/panfrost/d3d12/tests/meson.build
+  - mesa:src/gallium/drivers/panfrost/pan_compute_caps_test.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_offer_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/RotateIdentity_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedSync_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyPresent_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyResource_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/PresentKitNir_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa:src/gallium/drivers/panfrost/pan_bo_cache_test.c
   - mesa:src/gallium/drivers/panfrost/pan_device_id_test.c
   - mesa:src/gallium/drivers/panfrost/pan_resource_ext_mem_win32_test.c
@@ -24,6 +29,7 @@ paths:
   - mesa:src/panfrost/lib/meson.build
   - mesa:src/panfrost/genxml/meson.build
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/vulkan/tests/meson.build
   - mesa/tests/mesa-unit-tests.json
   - mesa/tests/tools/gen-unit-tests.py
   - mesa/tests/package-tests.ps1
@@ -52,11 +58,11 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `mesa/build.ps1` | 构建与运行测试：`-Arch x64` 或 `x86`、`-Test`、`-Suites` |
-| `mesa/src/mesa-26.0.8/src/panfrost/lib/kmod/meson.build` | 本项目 kmod、D3D 用户态驱动与 gallium panfrost 各测试的注册，注册条件与 suite 都在这里；D3D12 用户态驱动的单测注册在 `src/panfrost/d3d12/meson.build` |
+| `mesa/src/mesa-26.0.8/src/panfrost/lib/kmod/meson.build` | 本项目 kmod、D3D 用户态驱动与 gallium panfrost 各测试的注册，注册条件与 suite 都在这里；D3D12 用户态驱动的单测注册在 `src/panfrost/d3d12/tests/meson.build`（由父级 `src/panfrost/d3d12/meson.build` `subdir('tests')` 引入） |
 | `mesa/src/mesa-26.0.8/src/panfrost/lib/kmod/` | 13 个测试源文件：`pan_wddm_*_test.c`、`pan_compute_caps_test.c`、`pan_resource_offer_test.c` |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` | 测试源文件 `*_test.cpp`（例如 `RotateIdentity_test.cpp`、`SharedSync_test.cpp`、`UmdPolicy_test.cpp`）与 `PresentKitNir_test.c`；`ShaderTGSI_test.c` 与 `ShaderSM5_test.c` 只在带 panfrost 的测试档运行 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/` | 测试源文件 `*_test.cpp`（例如 `RotateIdentity_test.cpp`、`SharedSync_test.cpp`、`UmdPolicy_test.cpp` 及拆分后的 `UmdPolicyCaps_test.cpp`、`UmdPolicyPresent_test.cpp`、`UmdPolicyResource_test.cpp` 和私有头 `UmdPolicy_test_priv.h`）与 `PresentKitNir_test.c`；`ShaderTGSI_test.c` 与 `ShaderSM5_test.c` 只在带 panfrost 的测试档运行 |
 | `mesa/src/mesa-26.0.8/src/gallium/drivers/panfrost/` | 4 个测试源文件：`pan_bo_cache_test.c`、`pan_device_id_test.c`、`pan_resource_ext_mem_win32_test.c`、`pan_subgroup_caps_test.c` |
-| `mesa/src/mesa-26.0.8/src/util/meson.build`、`src/compiler/nir/meson.build`、`src/compiler/spirv/meson.build`、`src/panfrost/shared/meson.build`、`src/panfrost/lib/meson.build`、`src/panfrost/genxml/meson.build`、`src/panfrost/vulkan/meson.build` | 上游与本项目测试的注册 |
+| `mesa/src/mesa-26.0.8/src/util/meson.build`、`src/compiler/nir/meson.build`、`src/compiler/spirv/meson.build`、`src/panfrost/shared/meson.build`、`src/panfrost/lib/meson.build`、`src/panfrost/genxml/meson.build`、`src/panfrost/vulkan/meson.build`、`src/panfrost/vulkan/tests/meson.build` | 上游与本项目测试的注册（PanVK 的主机单测与离线着色器编译登记在 `src/panfrost/vulkan/tests/meson.build`，父级只留 `panvk symbols check`） |
 | `mesa/tests/mesa-unit-tests.json`、`mesa/tests/tools/gen-unit-tests.py`、`mesa/tests/package-tests.ps1`、`tools/run-mesa-tests.ps1` | 开发板上运行单元测试的清单与脚本，不在生成驱动包的流程里 |
 
 - 源码树 `mesa/src/mesa-26.0.8/` 不在主仓库里。本项目对测试的改动在派生仓库 rk3588gpu-mesa 里，`mesa\fetch-mesa.ps1` 按 `mesa\mesa-source.txt` 记的提交号把它检出到这个目录。

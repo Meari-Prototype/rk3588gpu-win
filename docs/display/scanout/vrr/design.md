@@ -129,7 +129,7 @@
 | 最长帧夹到 8191 | `dsp_vtotal` 是 13 位字段 | 按链路最低频率计算出的值直接写 | `[参考: ext-src/rk3588-trm/text/part2-ch07-vop.txt:13310-13330]` |
 | 连读两次、差不超过 1 才认，最多 10 次 | 与瑞芯微内核的 `vop2_read_vcnt` 相同；两次之间落到下一行是正常情形 | 读一次就用 | `[参考: ext-src/rockchip-kernel-vop2/rockchip_drm_vop2.c:1935-1956]` |
 | 时序写组期间"过期"，一组写完再记名义时序 | 写组正在改写总行数，引擎按旧时序插一笔会让新时序带着旧的总行数生效 | 写组期间仍按旧值写 | `driver/dispout_vop2.c` 的时序写组 |
-| 超时恢复保留时序，只写回名义值 | 显示时序不随 GPU 复位 | 与停设备一样置"过期" | `driver/ddi.c` 的超时恢复 |
+| 超时恢复保留时序，只写回名义值 | 显示时序不随 GPU 复位 | 与停设备一样置"过期" | `driver/dispout_core.c` 的超时恢复门面（`RkgDispTdrReset` / `RkgDispTdrRestart`） |
 | 名义时序不可用时置"过期"并写一次原因 | 写组成功却给不出可用的时序时，按旧值写会让画面错乱 | 沿用上一组时序 | `driver/dispout_vrr.c` 的 `RkgDispVrrNoteTiming` |
 
 ## DSP-SCAN-VRR-FLIP 不撕裂立即翻页与退出

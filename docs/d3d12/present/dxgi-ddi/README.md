@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_dxgi.h
   - mesa:src/panfrost/d3d12/d3d12_present_rules.h
   - mesa:src/panfrost/d3d12/tests/d3d12_dxgi_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_present.h
+  - mesa:src/panfrost/d3d12/d3d12_present_backend.h
 ---
 # DXGI 函数表
 
@@ -34,6 +36,8 @@ D3D12 的 DXGI 表各项：Gamma 能力、显示模式、资源优先级、让�
 | mesa 的 `src/panfrost/d3d12/d3d12_dxgi.h` | 上述入口的声明，以及单测换 gdi32 多平面入口用的结构 |
 | mesa 的 `src/panfrost/d3d12/d3d12_present_rules.h` | 伽马能力的取值、呈现时长的回答、修剪标志的换算、显示模式与驻留的判定、让出的标志与参数换算、收回结果的换算、多平面能力的折算与格式表、不支持入口的理由（纯函数，header-only） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_dxgi_test.c` | 本模块的单测（`D12-PRES-DXGI`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_present.h` | 内部接口的"呈现"与"Blt 类呈现的拷贝程序"两节（子头，只经伞头 `panvk_d3d12.h` 包含） |
+| mesa 的 `src/panfrost/d3d12/d3d12_present_backend.h` | 设备后端表的 present 子表 `struct d3d12_present_backend`：本模块的 `cmd_blit_image` |
 
 ## 依赖
 

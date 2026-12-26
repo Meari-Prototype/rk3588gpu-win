@@ -3,16 +3,25 @@ id: KMD-HWS-SUB
 title: 硬件队列提交与进度栅栏
 paths:
   - driver/hwq.c
+  - driver/hwq_exec.c
+  - driver/sched_int.h
   - driver/submit.c
   - driver/hwq.h
   - driver/hwq_calc.c
   - driver/ddi.c
+  - driver/ddi_submit.c
+  - driver/report.c
   - driver/paging.c
-  - driver/vm.c
+  - driver/group.c
+  - driver/host_gdi.h
   - driver/render.h
   - driver/rk3588gpu.h
   - test/hosttest_core.c
   - test/hosttest_sched.c
+  - test/sched/hosttest_sched.h
+  - test/sched/test_susp.c
+  - test/sched/test_hwqsub.c
+  - test/sched/test_reset.c
   - test/run-sched.ps1
 ---
 # 硬件队列提交与进度栅栏
@@ -33,16 +42,16 @@ paths:
 - 拆除：拆硬件队列或硬件上下文之前，先把这个队列里没有交给调度线程的提交作废。
 - 计数：`SubmitCommandToHwQueue` 与 `SignalMonitoredFence` 各占 `Dev->Diag.HwDdi[]` 的一项，进 `stop device: ddi counts` 汇总行。
 
-三种中断都经 `RkgNotifyInterrupt` 发出（`driver/ddi.c`）。它先经 `DxgkCbSynchronizeExecution` 进与 ISR 互斥的同步例程，再调 `DxgkCbNotifyInterrupt` 与 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`。驱动不在 DPC 或任意线程里直接调 `NotifyInterrupt`。
+三种中断都经 `RkgNotifyInterrupt` 发出（`driver/report.c`）。它先经 `DxgkCbSynchronizeExecution` 进与 ISR 互斥的同步例程，再调 `DxgkCbNotifyInterrupt` 与 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`。驱动不在 DPC 或任意线程里直接调 `NotifyInterrupt`。
 
 ## 组成
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 提交入队与作业交接 | `KMD-HWS-SUB-STAGE` | 入参判定、自旋锁待发表、叫醒调度线程、按提交顺序交给待发链、组不能收活时当场作废、拆队列前的作废；写环前的环空间判定（软件调度的作业用同一个判定） | `driver/hwq.c` 的 `RkgDxgkSubmitCommandToHwQueue`、`RkgHwqOwnerGroup`、`RkgHwQFromHandle`；`driver/hwq_calc.c` 的 `RkgHwqSubmitPlan`、`RkgHwqSubReasonName`、`RkgHwqSubmitRoute`、`RkgHwqRingPlan`、`RkgHwqRingJobStart`、`RkgHwqRingPlanName`；`driver/submit.c` 的 `RkgHwqSubmitToQueue`、`RkgHwqDrainSubmitLocked`、`RkgHwqDrainQueue`、`RkgRingAdmitLocked`、`RkgRingLimitNoteLocked` |
-| 无组队列的执行 | `KMD-HWS-SUB-SYS` | 系统上下文的分页命令表、GDI 空上下文的 blt/fill 记录、写地址二选一、按 IRQL 分内联与暂存、`SysRunLock` 串行化 | `driver/submit.c` 的 `RkgHwqSubmitToSystemQueue`、`RkgHwqSubmitToGdiQueue`、`RkgHwqRunSystemQueue`、`RkgHwqRunGdiQueue`、`RkgHwqRunSystemSubmits`、`RkgHwqSysFenceResolve`、`RkgHwqRaise64`；`driver/ddi.c` 的 `RkgHwqExecGdiRecord`；`driver/dispout_blt.c` 的 `RkgDispBltPresent` 里的登记调用；`driver/hwq.c` 的 `RkgHwqGdiRecRegister`、`RkgHwqGdiRecClaim`；`driver/hwq_calc.c` 的 `RkgHwqSysSubmitRoute`、`RkgHwqSysSubmitPlanVa`、`RkgHwqGdiRecordPlan`、`RkgHwqGdiSealPut`、`RkgHwqGdiSealClaim` |
+| 提交入队与作业交接 | `KMD-HWS-SUB-STAGE` | 入参判定、自旋锁待发表、叫醒调度线程、按提交顺序交给待发链、组不能收活时当场作废、拆队列前的作废；写环前的环空间判定（软件调度的作业用同一个判定） | `driver/hwq.c` 的 `RkgDxgkSubmitCommandToHwQueue`、`RkgHwqOwnerGroup`、`RkgHwQFromHandle`；`driver/hwq_calc.c` 的 `RkgHwqSubmitPlan`、`RkgHwqSubReasonName`、`RkgHwqSubmitRoute`、`RkgHwqRingPlan`、`RkgHwqRingJobStart`、`RkgHwqRingPlanName`；`driver/hwq_exec.c` 的 `RkgHwqSubmitToQueue`、`RkgHwqDrainSubmitLocked`、`RkgHwqDrainQueue`；`driver/submit.c` 的 `RkgRingAdmitLocked`、`RkgRingLimitNoteLocked` |
+| 无组队列的执行 | `KMD-HWS-SUB-SYS` | 系统上下文的分页命令表、GDI 空上下文的 blt/fill 记录、写地址二选一、按 IRQL 分内联与暂存、`SysRunLock` 串行化 | `driver/hwq_exec.c` 的 `RkgHwqSubmitToSystemQueue`、`RkgHwqSubmitToGdiQueue`、`RkgHwqRunSystemQueue`、`RkgHwqRunGdiQueue`、`RkgHwqRunSystemSubmits`、`RkgHwqSysFenceResolve`、`RkgHwqExecGdiRecord`；`driver/sched_int.h` 的 `RkgHwqRaise64`；`driver/dispout_blt.c` 的 `RkgDispBltPresent` 里的登记调用；`driver/hwq.c` 的 `RkgHwqGdiRecRegister`、`RkgHwqGdiRecClaim`，与给显示文件的窄入口 `RkgGpuGdiRecRegister`、`RkgGpuCsParamRegs`（声明在 `driver/host_gdi.h`，前者转调 `RkgHwqGdiRecRegister`）；`driver/hwq_calc.c` 的 `RkgHwqSysSubmitRoute`、`RkgHwqSysSubmitPlanVa`、`RkgHwqGdiRecordPlan`、`RkgHwqGdiSealPut`、`RkgHwqGdiSealClaim` |
 | 进度栅栏与故障上报 | `KMD-HWS-SUB-FENCE` | 64 位值按序写、完成中断、页错误归属、看门狗超时的判定与上报；引擎复位收尾受害组时进度栅栏的暂扣、丢弃与补写 | `driver/hwq.c` 的 `RkgHwqProgressSignal`、`RkgHwqReportPageFaulted`、`RkgHwqReportEngineTimeout`、`RkgHwqHoldArmGroup`、`RkgHwqHoldJob`、`RkgHwqHoldSettle`；`driver/hwq_calc.c` 的 `RkgHwqProgressAdvance`、`RkgHwqFaultPlan`、`RkgHwqFaultAttribute`、`RkgFaultCulpritPick`、`RkgHwqTimeoutPlan`、`RkgHwqHoldArmPlan`、`RkgHwqHoldRetire`、`RkgHwqHoldTake`、`RkgHwqHoldSettlePlan`；`driver/submit.c` 的 `RkgSchedFaultCulpritLocked`、`RkgHwqFaultPlanFor` 与退役路径上的写值调用；`driver/group.c` 的 `RkgSchedTerminateVictimsLocked` 里的暂扣标记 |
-| 内核提交的栅栏 | `KMD-HWS-SUB-KFEN` | `SignalMonitoredFence` 追加写栅栏记录与 DMA 令牌、记录序号、登记表；执行端的解码、查表与写值 | `driver/hwq.c` 的 `RkgDxgkSignalMonitoredFence`、`RkgHwqFenceNextIndex`、`RkgHwqFenceRegister`、`RkgHwqFenceRecExecute`、`RkgHwqFenceRaise`；`driver/hwq_calc.c` 的 `RkgHwqFencePlan`、`RkgHwqFenceRecEncode`、`RkgHwqFenceRecDecode`、`RkgHwqProgressAdvance`（写值判定，与进度栅栏共用）、`RkgHwqFenceRaiseWith`（比较交换循环，读写经回调，与进度栅栏共用）、`RkgHwqFenceRecNextIndex`、`RkgHwqFenceReasonName`、`RkgHwqFenceSlotPut`、`RkgHwqFenceSlotClaim`、`RkgHwqFenceClaimName`；调用执行端的两处：`driver/paging.c` 的 `RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支、`driver/ddi.c` 的 `RkgHwqExecGdiFences` |
+| 内核提交的栅栏 | `KMD-HWS-SUB-KFEN` | `SignalMonitoredFence` 追加写栅栏记录与 DMA 令牌、记录序号、登记表；执行端的解码、查表与写值 | `driver/hwq.c` 的 `RkgDxgkSignalMonitoredFence`、`RkgHwqFenceNextIndex`、`RkgHwqFenceRegister`、`RkgHwqFenceRecExecute`、`RkgHwqFenceRaise`；`driver/hwq_calc.c` 的 `RkgHwqFencePlan`、`RkgHwqFenceRecEncode`、`RkgHwqFenceRecDecode`、`RkgHwqProgressAdvance`（写值判定，与进度栅栏共用）、`RkgHwqFenceRaiseWith`（比较交换循环，读写经回调，与进度栅栏共用）、`RkgHwqFenceRecNextIndex`、`RkgHwqFenceReasonName`、`RkgHwqFenceSlotPut`、`RkgHwqFenceSlotClaim`、`RkgHwqFenceClaimName`；调用执行端的两处：`driver/paging.c` 的 `RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支、`driver/hwq_exec.c` 的 `RkgHwqExecGdiFences` |
 
 ## 边界
 
@@ -59,26 +68,32 @@ paths:
 
 | 文件 | 本模块用到的部分 |
 |---|---|
-| `driver/hwq.c` | `RkgDxgkSubmitCommandToHwQueue`（核句柄、计数、交 `submit.c`）、`RkgHwqProgressSignal`（比较交换写值并上报一次完成中断）、`RkgHwqReportPageFaulted`、`RkgHwqReportEngineTimeout`、`RkgDxgkSignalMonitoredFence`、拆队列与拆上下文前的作废调用 |
+| `driver/hwq.c` | `RkgDxgkSubmitCommandToHwQueue`（核句柄、计数、交 `hwq_exec.c`）、`RkgHwqProgressSignal`（比较交换写值并上报一次完成中断）、`RkgHwqReportPageFaulted`、`RkgHwqReportEngineTimeout`、`RkgDxgkSignalMonitoredFence`、拆队列与拆上下文前的作废调用 |
 | `driver/hwq.h` | `RKG_HWQ` 的 `Queue`、`SubLock`、`Subs`、`Staged`、`FenceMapVa`、`FenceMdl`、`FencePending`；`RKG_HWQ_SUB_*`、`RKG_HWQ_FAULT_*`、`RKG_HWQ_FENCE_*` 常量与纯函数原型 |
 | `driver/hwq_calc.c` | 纯判定（不带状态）：`RkgHwqSubmitPlan`、`RkgHwqSubmitRoute`、`RkgHwqRingPlan` 与 `RkgHwqRingJobStart`（写环前的环空间判定，两条调度路径共用）、`RkgHwqSysSubmitRoute`、`RkgHwqSysSubmitPlanVa`、`RkgHwqGdiRecordPlan`、`RkgHwqProgressAdvance`、`RkgHwqFaultPlan`、`RkgHwqFaultAttribute`（归属来源的优先级：肇事的硬件队列作业 → 组的硬件上下文）、`RkgFaultCulpritPick`（肇事作业的挑法）、`RkgHwqTimeoutPlan`、`RkgHwqFencePlan`、`RkgHwqFenceRecEncode/Decode/Same/NextIndex`、原因名 |
-| `driver/submit.c` | 有组与无组队列的提交入口、调度线程的摘取与执行、写环前的环空间判定与排队行（`RkgRingAdmitLocked`，软件调度的作业同样经过它）、写环后的到上限行（`RkgRingLimitNoteLocked`）、写地址补建、拆队列前作废、作业退役时的写值与上报、页错误归属（`RkgSchedFaultCulpritLocked`、`RkgHwqFaultPlanFor`）、看门狗超时上报；记账值的抬升（`RkgHwqRaise64`） |
-| `driver/ddi.c` | `RkgHwqExecGdiRecord`：GDI 队列一笔提交的执行（与 `RkgSubmitNull` 同一条判定与清 magic）；`HwSch` 为 1 时挂两个 DDI |
+| `driver/hwq_exec.c` | 有组与无组队列的提交入口、调度线程的摘取与无组队列的执行、写地址补建、拆队列前作废、`ResetHwEngine` 的栅栏现场；`RkgHwqExecGdiRecord`：GDI 队列一笔提交的执行（与 `RkgSubmitNull` 同一条判定与清 magic） |
+| `driver/sched_int.h` | 作业外壳 `RKG_JOB_X`、作业链表的成对操作、环取址与记账值的抬升（`RkgHwqRaise64`），`submit.c`、`group.c`、`hwq_exec.c`、`jtdiag.c` 共用 |
+| `driver/submit.c` | 写环前的环空间判定与排队行（`RkgRingAdmitLocked`，软件调度的作业同样经过它）、写环后的到上限行（`RkgRingLimitNoteLocked`）、作业退役时的写值与上报（`RkgJobRetire`）、页错误归属（`RkgSchedFaultCulpritLocked`、`RkgHwqFaultPlanFor`）、看门狗超时上报 |
+| `driver/ddi.c`、`driver/ddi_submit.c` | `ddi_submit.c` 的 `RkgSubmitNull` 调 GDI 执行端；`ddi.c` 在 `HwSch` 为 1 时挂两个 DDI |
 | `driver/paging.c` | `RkgPagingExecute` 的 `SIGNAL_MONITORED_FENCE` 分支：交 `RkgHwqFenceRecExecute`，拒绝时计 `RKG_PGC_BAD` |
-| `driver/vm.c` | 页错误现场之后核对硬件队列的肇事作业（只记日志，上报在 `submit.c`） |
+| `driver/group.c` | 页错误的处置入口 `RkgSchedHandleMmuFaults` 在杀组之前调 `RkgHwqFaultPlanFor` 取硬件队列肇事作业的归属（上报在 `submit.c`）；复位核心收尾受害组时 `RkgSchedTerminateVictimsLocked` 里的暂扣标记 |
+| `driver/host_gdi.h` | 给显示文件的宿主窄头：`RkgGpuGdiRecRegister`（转调 `RkgHwqGdiRecRegister`）、`RkgGpuCsParamRegs` 与 `RKG_GPU_CS_PARAM_REGS` 的声明，实现在 `driver/hwq.c`；`driver/dispout_blt.c`、`driver/dispout_pblt.c` 只包含它，不包含 `hwq.h` |
 | `driver/render.h` | `RKG_HWQ` 的原型声明；组的 `HwQList` 与作业链 |
 | `driver/rk3588gpu.h` | `Diag.HwDdi[]` 的 14 槽 |
 | `test/hosttest_core.c` | KMD-HWS-SUB：入参判定的各档取值、入队路由、乱序完成的写值顺序、计数名；KMD-HWS-SUB：页错误归属与看门狗超时的判定；KMD-HWS-SUB：写栅栏记录的编码解码往返、追加判定、写值顺序与序号回绕；H51：系统上下文与 GDI 上下文的归属、两个建队列地址都为 0 时的提交完成、写地址三选一与映射延后 |
-| `test/hosttest_sched.c` | 写环前的环空间判定（`RkgHwqRingPlan`、`RkgHwqRingJobStart`）：开发板排队行逐行回放、取出点在作业中间、跨环尾、不合格输入，以及软件调度在环未接近满时的逐值对照；写栅栏记录与 `'DBLT'` 记录的两张登记表（驱动生成的记录与伪造的记录）；引擎复位收尾受害组时进度栅栏的暂扣与结算（作废成功、失败与没有结果）；由 `test/run-sched.ps1` 编译运行 |
+| `test/hosttest_sched.c`、`test/sched/hosttest_sched.h` | `hosttest_sched` 的骨架（`Check`、`Section` 与 `main`）与共用头（用例原型与 `SUSP_SIM`）；由 `test/run-sched.ps1` 编译运行 |
+| `test/sched/test_susp.c` | 写环前的环空间判定（`RkgHwqRingPlan`、`RkgHwqRingJobStart`）：开发板排队行逐行回放、取出点在作业中间、跨环尾、不合格输入，以及软件调度在环未接近满时的逐值对照 |
+| `test/sched/test_hwqsub.c` | 写栅栏记录与 `'DBLT'` 记录的两张登记表（驱动生成的记录与伪造的记录） |
+| `test/sched/test_reset.c` | 引擎复位收尾受害组时进度栅栏的暂扣与结算（作废成功、失败与没有结果） |
 
 ## 日志行
 
 | 行 | 级别 | 含义 |
 |---|---|---|
-| `hwq: submit to hw queue <p> (group <u> cs <u>): progress fence <llu> dma <llx>+<u> flags 0x<x> flush <x>; <n> staged (submit #<n>)` | `I`（前 32 次），之后 `D` | 提交收下并挂进待发表；`flags` 是入参 `Flags.Value` |
+| `hwq: submit to hw queue <p> (group <u> cs <u>): progress fence <llu> dma <llx>+<u> flags 0x<x> flush <x>; <n> staged (submit #<n>)` | `I`（前 32 次），之后每 1024 次一行 `D`，行尾 `#n` 是累计数（限频见[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”） | 提交收下并挂进待发表；`flags` 是入参 `Flags.Value` |
 | `hwq: submit to hw queue <p>: … -> STATUS_INVALID_PARAMETER: <原因>` | `W`，每种原因只写第一次 | 入参不合格；行里有 DMA 地址与长度、`Flags.Value`、私有数据长度与字段、栅栏号与映射 |
 | `hwq: same submission rejection, total <n>: <短原因>` | `W`，每 64 次 | 同一原因之后的重报 |
-| `hwq: progress fence <llu> -> group <u> CSG <l> CS <u>: seqno <llu> ring [<llx>, <llx>) stream <llx>+<u> doorbell <u> (push #<n>)` | `I`（前 32 次），之后 `D` | 作业写进环、写队列门铃寄存器 |
+| `hwq: progress fence <llu> -> group <u> CSG <l> CS <u>: seqno <llu> ring [<llx>, <llx>) stream <llx>+<u> doorbell <u> (push #<n>)` | `I`（前 32 次），之后每 1024 次一行 `D`，行尾 `#n` 是累计数（限频见[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”） | 作业写进环、写队列门铃寄存器 |
 | `hwq: progress fence <llu> on group <u> CSG <l> CS <u> stays queued: insert <llx> extract <llx>, the job holding the extract starts at <llx>; insert - job start = <llu> of <u> ring bytes (insert - extract = <llu>), … (ring full #<n>)` | `I`（前 32 次），之后 `D`；每个作业只写一次 | 再写这个作业，"插入点 − 取出点所在作业的起点"就会达到环长：作业留在待发链上，取出点前进后再写。软件调度的作业写同样的一行，开头是 `sched: fence <u>` |
 | `hwq: progress fence <llu> -> group <u> CSG <l> CS <u> fills the ring to its limit: insert <llx> extract <llx>, the job holding the extract starts at <llx>; insert - job start = <llu> of <u> ring bytes, … (ring limit #<n>)` | `I`（前 32 次），之后 `D` | 写环之后环已到上限，下一个作业要等取出点前进；软件调度的作业开头是 `sched: fence <u>`。出现 `CS_FATAL` 而没有排队行时，按出错前这一行核对写环时的插入点与取出点 |
 | `hwq: progress fence <llu> on group <u> CSG <l> CS <u> not written to the ring: ring size <u>, insert <llx>, extract <llx>, job <u> bytes: <原因> (ring check #<n> for this reason)` | `W`，每种原因只写第一次，之后每 64 次一行 `D` | 环空间判定的输入不合格（取出点大于插入点、插入点 − 取出点超过环长、环长不是 2 的幂、插入点不是作业长度的倍数），作业不写环；软件调度的作业开头是 `sched: fence <u>` |
@@ -87,7 +102,7 @@ paths:
 | `hwq: <来源>: group <u> cs <u> progress fence at <p>: value <llu> held, not written …`；`… held value <llu> (<n> job(s), fence memory <llu> when held, <llu> before settling) <discarded\|written back\|dropped\|kept>: <原因>` | `W` | 暂扣一条队列的栅栏（来源 `reset hw engine`、`group killed by the driver`、`submission to a group killed by the driver`），`ResetHwEngine` 拿到作废结果之后结算；拆队列补写、整卡复位丢弃与不暂扣的原因行见 [design.md](design.md#要作废硬件上下文的组的进度栅栏) |
 | `hwq: submission (progress fence <llu>) on group <u> cs <u> dropped: group can accept <0\|1>, queue alive <0\|1> …` | `W`（前 8 次），之后 `D` | 组不能收活或队列号已拆，当场作废 |
 | `hwq: hw queue <p> (group <u> cs <u>) torn down: <n> staged submission(s) cancelled` | `I` | 拆队列前作废的待发提交数 |
-| `hwq: submit to system context hw queue <p>: …` | `I`（前 32 次），之后 `D` | 系统上下文队列的提交收下；`executed inline` 或 `command table copied … staged` |
+| `hwq: submit to system context hw queue <p>: … (system submit #<n>)` | `I`（前 32 次），之后每 1024 次一行 `D`，行尾 `#n` 是累计数（限频见[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”）；内联与暂存两种共用一个计数 | 系统上下文队列的提交收下；`executed inline` 或 `command table copied … staged` |
 | `hwq: system context hw queue <p>: progress fence gpu va <llx> mapped by the driver's page tables (page pa <llx>) to <p>` | `I` | 建队列时延后的驱动映射在完成路径补建成，写地址就绪 |
 | `hwq: system context hw queue <p>: progress fence gpu va <llx> still not mapped: <原因> (retry #<n>)` | `W`（前 8 次），之后 `D` | 补建仍失败：这笔提交的栅栏不写，系统等不到该值 |
 | `hwq: submit to gdi context hw queue <p>: progress fence <llu> dma <llx>+<u> private <u> head <x>: blt record executed\|nothing to execute on the GDI queue … (gdi submit #<n>)` | `I`（前 32 次），之后 `D` | GDI 空上下文队列的提交收下并执行完（`PASSIVE` 内联）；更高 IRQL 另写 `copied (<n> bytes), <n> staged` |
@@ -105,7 +120,7 @@ paths:
 | `hwq: signal monitored fence on grouped hw queue <p>: context <p> type <u>, fence gpu va <llx> value <llu>, private data <p>+<u> (magic … stream <llx>+<u>), DMA <p>+<u> (gpu va <llx>), cs regs <u>/<u>: <原因> -> 0x<状态码>` | `W`，每种原因只写第一次，之后每 64 次一行计数 | 有组队列上不能追加写值指令；`<原因>` 是 `RkgHwqFenceGpuReasonName` 的英文句子，`<状态码>` 是这次返回的值：DMA 余量不够时 `c01e0001`（`STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER`），其余 `c00000bb`（`STATUS_NOT_SUPPORTED`） |
 | `hwq: signal monitored fence: context <p> type <u>, fence gpu va <llx> cpu va <p> value <llu>, private data <p>+<u>, DMA <p>+<u>: <原因> -> 0x<状态码>` | `W`，每种原因只写第一次，之后每 64 次一行计数 | 拒绝；`<原因>` 是纯函数给的英文句子，`<状态码>` 是这次返回的值：私有数据或 DMA 余量不够时 `c01e0001`（`STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER`），其余 `c000000d`（`STATUS_INVALID_PARAMETER`） |
 | `hwq: kernel fence #<n> on context <p>: registry slot <u> still held a record that was never executed (overwritten #<n>; 256 slots); …` | `W`（前 8 次），之后每 64 次 | 登记覆盖了一条未执行的旧登记；旧记录之后到达会被拒绝，它的栅栏不推进 |
-| `hwq: signal_monitored_fence #<n> from <来源> <p> submission <llu>: <llu> written at <llx> (was <llu>, gpu va <llx>)`；`… value <llu> not written, the fence is already <llu> (<llx>)`；`… already executed, value <llu> not written again` | `D` | 执行到写栅栏记录：写了；栅栏已到位不写；重放不写。`<来源>` 是 `paging command table`（提交号为 0）、`null context` 或 `gdi hw queue` |
+| `hwq: signal_monitored_fence #<n> from <来源> <p> submission <llu>: <llu> written at <llx> (was <llu>, gpu va <llx>)`；`… value <llu> not written, the fence is already <llu> (<llx>)`；`… already executed, value <llu> not written again` | `D`；写了的那一行首次与每 1024 次一行，行尾另有 ` (write #<n>)` 累计数（行首的 `#<n>` 是登记槽号）；不写与重放两行照常每次写 | 执行到写栅栏记录：写了；栅栏已到位不写；重放不写。`<来源>` 是 `paging command table`（提交号为 0）、`null context` 或 `gdi hw queue` |
 | `hwq: signal_monitored_fence record from <来源> <p> submission <llu>: field Index <u> GpuVa <llx> CpuVa <llx> Value <llu> <原因> (slot <u> holds state <u> owner <llx> index <u> gpu va <llx> cpu va <llx> value <llu>) -> not executed, nothing written` | `W`，每种原因只写第一次，之后每 64 次一行计数 | 记录不是本驱动登记的（`not registered by SignalMonitoredFence`）或与登记不一致（`differs from the registered record`）；括号里是槽里的登记 |
 | `hwq: signal_monitored_fence record from <来源> <p> submission <llu>: payload <u> bytes: <原因> -> not executed` | `W`，只写第一次，之后计数 | 载荷解码不合格（长度、保留位、CPU 地址） |
 

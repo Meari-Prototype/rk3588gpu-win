@@ -6,8 +6,11 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_view_index.h
   - mesa:src/panfrost/vulkan/panvk_tess.h
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_shader.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/tests/panvk_vs_sidefx_test.c
 ---
@@ -39,9 +42,9 @@ v10 的硬件顶点着色会为无效索引投机执行。顶点着色器或域�
 | `src/panfrost/vulkan/panvk_vs_sidefx.h` | 纯判断：写内存一项（`panvk_vs_sidefx_sw_variant_needed`）、子组一项（`panvk_vs_lane_ops_sw_variant_needed`）与两者取"或"的 `panvk_vs_compute_route_needed`；子组运算的 NIR 判断 `panvk_nir_uses_lane_dependent_subgroup_ops`。编译与绘制、两个阶段共用 |
 | `src/panfrost/vulkan/panvk_view_index.h` | 多视图渲染通道里的几个纯函数：绘制拆成哪几遍、每一遍的视图掩码与视图号、哪个变体做按视图的循环；软件变体的 `gl_ViewIndex` 换成读 sysval |
 | `src/panfrost/vulkan/panvk_tess.h` | `panvk_tes_sw_variant_needed`：域着色器多编软件变体的四个理由 |
-| `src/panfrost/vulkan/panvk_vX_shader.c` | `writes_memory` 与 `uses_lane_ops` 的收集与保存（顶点与域两个分支）；软件变体的编译条件；多视图降低只对硬件变体做，以及它的断言的条件 |
+| `src/panfrost/vulkan/panvk_vX_shader_variants.c` | `writes_memory` 与 `uses_lane_ops` 的收集与保存（`compile_variants_vs`、`compile_variants_tes`）；软件变体的编译条件；多视图降低只对硬件变体做，以及它的断言的条件 |
 | `src/panfrost/vulkan/panvk_shader.h` | 着色器上的 `writes_memory` 与 `uses_lane_ops` 两位 |
-| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c` | 选路 `cmd_gs_bind_passthrough`（顶点与域两个分支） |
+| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c` | 选路 `cmd_gs_bind_passthrough`（顶点与域两个分支） |
 | `src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c` | `draw_per_view`：多视图渲染通道里绑了几何着色器的绘制每个视图发一遍 |
 | `src/panfrost/vulkan/tests/panvk_vs_sidefx_test.c` | 离线单测，见 [testing.md](testing.md) |
 

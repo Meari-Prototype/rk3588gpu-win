@@ -14,7 +14,7 @@
 //   {编码核 0, 编码核 1}，核 1 不占节点序，核 0 不在时它不进任何集合）；作业笔序（两核共用 RkgVidJobVenc，逐笔与核 0
 //   相同、只有窗口由引擎描述给）；0x304 的可写性（用户写表不接受它，固定段第 8 笔写 0、两核相同）；结果读回按执行核
 //   （RkgVidVencCoreOfOrd 选核 0 或核 1，结果环仍按用户序号取）。
-//   vdec.c 的引擎描述（窗口 Venc1、Venc1Mmu 与复位的 RkgVidVenc1Reset）与 vidEngVencResultPut 的选核分支不链接进主机
+//   video_venc_hw.c 的引擎描述（窗口 Venc1、Venc1Mmu 与复位的 RkgVidVenc1Reset）与 vidEngVencResultPut 的选核分支不链接进主机
 //   单测：纯判定 RkgVidVencCoreOfOrd 在这里测，描述数据与真实读数由单文件编译与开发板判据第 4 步核对。
 //   真实输入：编码核还没有在开发板上跑过作业——0x02C 按 0、0xFFFFFFFF 与 0x00000201，0x4000 按 0x00006A2C，
 //   0x402C 按 0x004BF001（与 VID-ENG-JOB encresult 一节同一来源）。
@@ -2011,7 +2011,7 @@ TestVidJobJpege (void)
 // =====================================================================================================================
 // VID-ENG-JOB encresult（编码作业的结果读回与 Escape 0xE0A，header-only rk3588gpu_wddm.h）。
 //   结果环的写入、覆盖、按用户序号查找、"填一项"、"按出参容量交给调用方"与 Escape 的定位链都是共享头里的纯函数：驱动
-//   （vdec.c 的 RkgVidEncResPut/Get/Purge、video_venc_hw.c 的 RkgVidVencResultSnap、escape.c 的 RkgEscVideoEncResult）
+//   （vid_resring.c 的 RkgVidEncResPut/Get/Purge、video_venc_hw.c 的 RkgVidVencResultSnap、escape.c 的 RkgEscVideoEncResult）
 //   与这里走同一份。环本身（槽位、游标、锁）在驱动里；本组用例用两个环模拟两个编码上下文，销毁那个上下文就是清掉它的
 //   槽——与进程销毁的清队列（RkgVidEncResPurge）对槽做的同一件事。
 //   真实输入：编码核在开发板上跑过作业——状态段的九个读数取开发板实测的一帧（176×144 的 H.264 IDR、CQP 30：0x02C
@@ -3109,7 +3109,7 @@ TestVidIepResult (void)
         RkgpuVidIsIepUnit(RKG_VID_SUB_UNIT_VDPU381) == 0u && RkgpuVidIsIepUnit(RKG_VID_SUB_UNIT_RGA3) == 0u,
         "only unit 8 is an IEP2 unit");
 
-  // 7. 引擎描述的两项（UserSeqOff 与 ResultPut，镜像）：vidEngDesc 在 vdec.c 里，主机单测不链接；这里按共享头的偏移
+  // 7. 引擎描述的两项（UserSeqOff 与 ResultPut，镜像）：引擎描述在各单元文件与 vdec.c 里，主机单测不链接；这里按共享头的偏移
   //    核数值——单元 8 与编码共用 RKG_VID_SUB_ENC_PRIV，用户序号在 16400
   Check(offsetof(RKG_VID_SUB_ENC_PRIV, UserSeq) == 16400u && RKG_VID_SUB_ENC_PRIV_SIZE == 16408u,
         "the IEP2 description mirrors UserSeqOff = FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq) = %u with a non-NULL "

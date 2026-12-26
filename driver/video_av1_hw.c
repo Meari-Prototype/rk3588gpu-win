@@ -17,14 +17,16 @@
 //   探测单元 2 的探测体夹在 video_hw.c 公共段的 vdec0 上电与下电之间：AV1 接在 vdec0 的上电之后、下电之前（PD_AV1 挂在
 //   PD_VDPU 下，见 docs\video\platform\platform.md 的访问规则）。寄存器只在"能否访问 AV1"判定通过之后读，只读 Linux 在
 //   同一状态下读过的寄存器（读数表见 video_av1_calc.h 的 RkgVidAv1ProbeReadOff）。日志行见
-//   docs\video\platform\diagnostics\reference.md。AV1 的复位入口（RkgVidAv1Reset）的调用点是 vdec.c 的复位体
+//   docs\video\platform\diagnostics\reference.md。AV1 的复位入口（RkgVidAv1Reset）的调用点是 vid_reset.c 的复位体
 //   vidRecoverRun（经引擎 1 的描述）与探测的模式 2。
-// 文档：VID-PLAT-PWR
+//   文件末尾是本单元的引擎适配段（从 vdec.c 迁来）：作业路径上按引擎不同的读数、日志行与引擎描述 RkgVidEngDescAv1。
+// 文档：VID-PLAT-PWR、VID-MMU-VSI
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
 #include "video.h"
-#include "render.h"          // RkgEng / RkgTablePageAllocBelow4G：设备级空 VSI 目录借表页缓存的 4 GiB 以下入口
+#include "video_eng.h"     // 引擎描述 RKG_VID_ENG_DESC、作业结构与日志表的类型，vdec 一族给适配函数的入口（文件末尾的适配段用）
+#include "host_tblpage.h"    // RkgTablePageAllocBelow4G / RkgTablePageFree：设备级空 VSI 目录借表页缓存的 4 GiB 以下入口
 #include "video_av1_calc.h"  // AV1 的判定、三张步骤表、链的失败阶段、中断位与探测的读数表（video_vsi_calc.h 由它带入）
 #include "video_vsi_calc.h"  // RKG_VID_SP_VSI：VSI 窗口的执行器 Space、四张步骤表与它的寄存器偏移
 
@@ -84,6 +86,7 @@ const RKG_VID_UNIT_DESC RkgVidUnitDescAv1 = {
   .CanPowerOn = vidAv1CanPowerOn, .CanAccess = vidAv1CanAccess,
   .SeqPowerOn = vidAv1SeqUp, .SeqPowerOff = vidAv1SeqDown,
   .ChainUp = vidAv1ChainUp, .ChainDown = vidAv1ChainDown,
+  .Isr = RkgVidAv1Isr, .Dpc = RkgVidAv1Dpc, .LifeDown = RkgVidAv1LifeDown, .ReadCores = NULL,
   .SwName = RKG_VID_SW_AV1_REG_NAME, .SwNameA = "VideoAv1", .SwUnit = "the av1 unit",
   // VideoAv1 为 1 不代表这次一定上电：AV1 接在 vdec0 的上电链之后，链没有执行或失败时 AV1 不上电
   .SwOnWhen = "when the node is first used, after the vdec0 power-on chain", .SwDefaultOn = 1u,
@@ -122,15 +125,15 @@ vidAv1MmuDir (struct _GPU_DEVICE *Dev, uint32_t *Pta)
   uint32_t Val;
 
   *Pta = 0u;
-  if (Dev->Vid.Av1PtaCpu != NULL) {
-    *Pta = (uint32_t)Dev->Vid.Av1PtaPa;            // 已建立：给同一个 PTA 页（页建好之后不再改写）
+  if (Dev->Vid->Av1PtaCpu != NULL) {
+    *Pta = (uint32_t)Dev->Vid->Av1PtaPa;            // 已建立：给同一个 PTA 页（页建好之后不再改写）
     return STATUS_SUCCESS;
   }
   // 先目录后 PTA：PTA[0] 要写目录的物理地址。任何一步失败把已分配的页还回缓存，AV1 不上电
-  St = RkgTablePageAllocBelow4G(RkgEng(Dev), &DirCpu, &DirPa);
+  St = RkgTablePageAllocBelow4G(Dev->Eng, &DirCpu, &DirPa);
   if (!NT_SUCCESS(St)) {
-    Dev->Vid.Av1DirRefused++;
-    if (Dev->Vid.Av1DirRefused == 1u) {            // 同一原因只在第一次写行，之后只计数
+    Dev->Vid->Av1DirRefused++;
+    if (Dev->Vid->Av1DirRefused == 1u) {            // 同一原因只在第一次写行，之后只计数
       GpuLog('W', "video: av1 empty vsi directory refused: table page allocation failed 0x%08x", St);
     }
     return St;
@@ -138,34 +141,34 @@ vidAv1MmuDir (struct _GPU_DEVICE *Dev, uint32_t *Pta)
   Bad = RkgVidMmuDirEmpty((const uint32_t *)DirCpu);
   if (Bad != 0u) {                                 // 没有清零的目录不发给硬件：非 0 项会被当成有效目录项
     Val = ((const uint32_t *)DirCpu)[Bad - 1u];
-    RkgTablePageFree(RkgEng(Dev), DirCpu, DirPa);
+    RkgTablePageFree(Dev->Eng, DirCpu, DirPa);
     GpuLog('E', "video: av1 empty vsi directory: entry %lu of the directory page is 0x%08x, not zero; "
            "paging not opened", (ULONG)Bad, Val);
     return STATUS_UNSUCCESSFUL;
   }
-  St = RkgTablePageAllocBelow4G(RkgEng(Dev), &PtaCpu, &PtaPa);
+  St = RkgTablePageAllocBelow4G(Dev->Eng, &PtaCpu, &PtaPa);
   if (!NT_SUCCESS(St)) {
-    Dev->Vid.Av1DirRefused++;
-    if (Dev->Vid.Av1DirRefused == 1u) {
+    Dev->Vid->Av1DirRefused++;
+    if (Dev->Vid->Av1DirRefused == 1u) {
       GpuLog('W', "video: av1 empty vsi directory refused: table page allocation failed 0x%08x", St);
     }
-    RkgTablePageFree(RkgEng(Dev), DirCpu, DirPa);
+    RkgTablePageFree(Dev->Eng, DirCpu, DirPa);
     return St;
   }
   if (RkgVidVsiPta(DirPa, &Ent) == 0u) {
     // 目录不在 4 GiB 以下（分配器的上限保证不会发生）：两页都还回，AV1 不上电
-    RkgTablePageFree(RkgEng(Dev), PtaCpu, PtaPa);
-    RkgTablePageFree(RkgEng(Dev), DirCpu, DirPa);
+    RkgTablePageFree(Dev->Eng, PtaCpu, PtaPa);
+    RkgTablePageFree(Dev->Eng, DirCpu, DirPa);
     GpuLog('E', "video: av1 empty vsi directory: the directory page at %016llx is not below 4 GiB; paging not opened",
            (unsigned long long)DirPa);
     return STATUS_UNSUCCESSFUL;
   }
   ((volatile uint32_t *)PtaCpu)[0] = Ent;          // WC 页的对齐 4 字节写：PTA[0] = 目录的编码地址
   GpuBarrier();                                    // dsb sy：目录的清零与 PTA[0] 先于 0x38C 的写可见
-  Dev->Vid.Av1DirCpu = DirCpu;
-  Dev->Vid.Av1DirPa = DirPa;
-  Dev->Vid.Av1PtaCpu = PtaCpu;
-  Dev->Vid.Av1PtaPa = PtaPa;
+  Dev->Vid->Av1DirCpu = DirCpu;
+  Dev->Vid->Av1DirPa = DirPa;
+  Dev->Vid->Av1PtaCpu = PtaCpu;
+  Dev->Vid->Av1PtaPa = PtaPa;
   GpuLog('I', "video: av1 empty vsi directory: pta at %016llx, directory at %016llx: 1024 entries, all invalid",
          (unsigned long long)PtaPa, (unsigned long long)DirPa);
   *Pta = (uint32_t)PtaPa;
@@ -198,26 +201,26 @@ RkgVidAv1LifeUp (struct _GPU_DEVICE *Dev)
   NTSTATUS         St;
 
   RtlZeroMemory(&Roll, sizeof(Roll));
-  if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].Enable == 0u) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].Enable == 0u) {
     return;                                        // 开关为 0（缺省开，没有这个值时已按 1）：不为 AV1 上电
   }
-  if (Dev->Vid.Av1On) {
+  if (Dev->Vid->Av1On) {
     return;                                        // AV1 已在上电状态：重复的 D0 由 vdec0 的"已在运行"挡住，不会到这里
   }
-  if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].State == RKG_VID_ST_BROKEN) {
-    Dev->Vid.Unit[RKG_VID_UNIT_AV1].BrokenRefused++;
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].BrokenRefused == 1u) {         // 同一原因只在第一次写行，之后只计数
+  if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].State == RKG_VID_ST_BROKEN) {
+    Dev->Vid->Unit[RKG_VID_UNIT_AV1].BrokenRefused++;
+    if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].BrokenRefused == 1u) {         // 同一原因只在第一次写行，之后只计数
       GpuLog('W', "video: av1 power-on chain skipped: state is broken since the last failed sequence");
     }
     return;
   }
-  if (Dev->Vid.HaveAv1 == FALSE || Dev->Vid.HaveAv1Mmu == FALSE) {
+  if (Dev->Vid->HaveAv1 == FALSE || Dev->Vid->HaveAv1Mmu == FALSE) {
     // 两块窗口没有映射齐（旧表或映射失败）：第 3 步起都要访问窗口，不为一次必然失败的链上电。
     //   原因行只在第一次写，之后计数（与 vidWinOk 的原因行同一记法）
-    Dev->Vid.Unit[RKG_VID_UNIT_AV1].WinRefused++;
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].WinRefused == 1u) {
+    Dev->Vid->Unit[RKG_VID_UNIT_AV1].WinRefused++;
+    if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].WinRefused == 1u) {
       GpuLog('W', "video: av1 window is not mapped (decoder %p, vsi %p); the av1 power-on chain is skipped",
-             Dev->Vid.Av1, Dev->Vid.Av1Mmu);
+             Dev->Vid->Av1, Dev->Vid->Av1Mmu);
     }
     return;
   }
@@ -244,7 +247,7 @@ RkgVidAv1LifeUp (struct _GPU_DEVICE *Dev)
     goto Unwind;
   }
   // 3：读 swreg0 核对不为 0 与 0xFFFFFFFF（与探测模式 1 的读数判定同一判据，开发板判据第 2 步用同一期望）
-  HwId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 +
+  HwId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 +
                            RkgVidAv1ProbeReadOff[RKG_VID_AV1_PROBE_READ_HWID].Off));
   if (HwId == 0u || HwId == 0xFFFFFFFFu) {
     RkgVidChkFail(&Chk, 1u, RKG_VID_SP_AV1DEC,
@@ -256,17 +259,13 @@ RkgVidAv1LifeUp (struct _GPU_DEVICE *Dev)
   }
   // 4：swreg1 ← 0（启动与中断状态清零：上电后的残留不可知，厂商的 ISR 也在读它之后写 0 清源）。写之前写一行 D：
   //    读视频寄存器出错时整机可能停止响应（D 行进内存日志环是排障线索）。运行时电源触发的第 2 次起的切换不写这一行
-  //    （这条 D 行不经过执行器的 Quiet）；D 行后是否同步写穿磁盘按 RkgVidSeqSyncPersist：运行期按需切换（含第 1 次）
-  //    只叫醒落盘线程，冷启动、探针、失败回退与复位照常同步写穿
+  //    （这条 D 行不经过执行器的 Quiet）；D 行后的落盘走 RkgVidPersistForSeq（判据 RkgVidSeqSyncPersist）：运行期
+  //    按需切换（含第 1 次）只叫醒落盘线程，冷启动、探针、失败回退与复位照常同步写穿
   if (RkgVidSeqQuiet(Dev) == 0u) {
     GpuLog('D', "video: av1-power-on av1dec 0x%03x <= 0x%08x", (ULONG)RKG_VID_AV1_SW1, 0u);
-    if (RkgVidSeqSyncPersist(Dev) != 0u) {
-      GpuLogPersist();
-    } else {
-      (VOID)GpuLogPersistAsync();                  // 运行期按需切换（含第 1 次）：保留 D 行，只叫醒落盘线程
-    }
+    RkgVidPersistForSeq(Dev);                    // 运行期按需切换（含第 1 次）：保留 D 行，只叫醒落盘线程
   }
-  WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 + RKG_VID_AV1_SW1), 0u);
+  WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 + RKG_VID_AV1_SW1), 0u);
   // 5：VSI 打开分页，指向设备级空目录（目录建立失败时写原因，AV1 不上电）
   St = vidAv1MmuDir(Dev, &Pta);
   if (!NT_SUCCESS(St)) {
@@ -288,15 +287,15 @@ RkgVidAv1LifeUp (struct _GPU_DEVICE *Dev)
   //    的窗口（其间到来的中断不被认领，电平线保持，标志置位后的第一次 ISR 认领并清源）到此关闭，先后见
   //    interrupts/design.md 的 AV1 一节与 video_av1_calc.h 的 RkgVidAv1IrqOrderStep
   RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_AV1, TRUE);
-  Dev->Vid.Av1On = TRUE;                           // 电源状态：下电链据此先关 AV1（ISR 的门控不用它）
+  Dev->Vid->Av1On = TRUE;                           // 电源状态：下电链据此先关 AV1（ISR 的门控不用它）
   // VID-ENG-RST：引擎 1 的超时定时器、DPC 与复位工作项在这里建立（AV1 单独下电节点 2 时不牵连仍在运行的 vdec0
   //   的设施）。这两个
   //   函数不写寄存器，移动不改变写序。必须在"AV1 在运行"之后：工作项与 DPC 只在标志为真时动硬件
   RkgVidRstInit(Dev, (ULONG)RKG_VID_ENGINE_AV1);
-  Dev->Vid.Unit[RKG_VID_UNIT_AV1].UpCount++;
-  Dev->Vid.Unit[RKG_VID_UNIT_AV1].CheckRefused = 0u;                   // 判定拒绝与读数无效共用的原因段在这里结束
+  Dev->Vid->Unit[RKG_VID_UNIT_AV1].UpCount++;
+  Dev->Vid->Unit[RKG_VID_UNIT_AV1].CheckRefused = 0u;                   // 判定拒绝与读数无效共用的原因段在这里结束
   GpuLog('I', "video: av1 power-on chain done: hwid 0x%08x (chains up %lu, down %lu)",
-         HwId, Dev->Vid.Unit[RKG_VID_UNIT_AV1].UpCount, Dev->Vid.Unit[RKG_VID_UNIT_AV1].DownCount);
+         HwId, Dev->Vid->Unit[RKG_VID_UNIT_AV1].UpCount, Dev->Vid->Unit[RKG_VID_UNIT_AV1].DownCount);
   return;
 
 Unwind:
@@ -323,7 +322,7 @@ Unwind:
 }
 
 // AV1 的下电链：清引擎 1 的队列（等"正在写寄存器的那一次启动"归 0，被中止的作业按失败上报；清掉了已经启动的队首
-//   或引擎 1 还有扣留时先复位 AV1，vdec.c 的 RkgVidEngPowerDownStop）→ 清"AV1 在运行"（经同步例程）→ 关闭 VSI 分页 →
+//   或引擎 1 还有扣留时先复位 AV1，vid_reset.c 的 RkgVidEngPowerDownStop）→ 清"AV1 在运行"（经同步例程）→ 关闭 VSI 分页 →
 //   还引擎 1 的扣留 → AV1 的下电表 → 放公共段 → 计下电次数并写完成行。完成行与计数只在公共段也放好之后才成立：放引用
 //   失败时引用位已清而 PD_VDPU 可能仍上着电，写一行 E 并把 AV1 标为失效，不让下一次上电在电源状态不明时执行。
 //   失败只标 AV1 自己失效，vdec0 的下电链仍然执行。复位失败时不关分页、不下电。Av1On 为假
@@ -340,14 +339,14 @@ RkgVidAv1LifeDown (struct _GPU_DEVICE *Dev)
   // VID-ENG-RST：引擎 1 的超时定时器与复位工作项由本链停（单独下电节点 2 时不牵连仍在运行
   //   的 vdec0 的设施）。RkgVidLifeDown 在它的函数开头已经停过，以"停止中"为判据跳过第二次。停在"AV1 是否已
   //   上电"的分支之前：上一次上电留下的工作项可能还排着
-  if (InterlockedCompareExchange(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidRstStopping, 0, 0) == 0) {
+  if (InterlockedCompareExchange(&Dev->Vid->Eng[RKG_VID_ENGINE_AV1].VidRstStopping, 0, 0) == 0) {
     RkgVidRstDone(Dev, (ULONG)RKG_VID_ENGINE_AV1);
   }
-  if (Dev->Vid.Av1On == FALSE || Dev->Vid.HaveAv1 == FALSE || Dev->Vid.HaveAv1Mmu == FALSE) {
-    Dev->Vid.Av1On = FALSE;                        // 实际是否仍上电由下一次"能否为 AV1 上电"的判定核对
+  if (Dev->Vid->Av1On == FALSE || Dev->Vid->HaveAv1 == FALSE || Dev->Vid->HaveAv1Mmu == FALSE) {
+    Dev->Vid->Av1On = FALSE;                        // 实际是否仍上电由下一次"能否为 AV1 上电"的判定核对
     return;
   }
-  Dev->Vid.Av1On = FALSE;                          // 电源状态先清：之后的失败不再重入
+  Dev->Vid->Av1On = FALSE;                          // 电源状态先清：之后的失败不再重入
   // 节点 2 的作业先清掉，再清"AV1 在运行"：清队列等"正在写寄存器的那一次启动"归 0（VidJobStartRef），被中止的
   //   作业按失败上报完成。顺序不能反：先关分页再清队列时，队首可能还在按 VSI 的 PTA 访存，而清队列要等的那一次
   //   启动可能正在写 0x38C。清掉的若是已经启动的队首，单元可能还在执行它：先复位 AV1（复位入口进入时标志为真，
@@ -357,7 +356,7 @@ RkgVidAv1LifeDown (struct _GPU_DEVICE *Dev)
     // 原因行已写。复位入口的"能否访问 AV1"判定拒绝时一笔不写、标志与状态都不动（不标失效）：单元仍带电、分页仍开，
     //   Av1On 却已清掉。在这里补标失效，下电完成的回答随之为否；不补时节点回答已下电，此后的下电链见 Av1On 为假也
     //   不再进入
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN) {
+    if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN) {
       RkgVidUnitBroken(Dev, RKG_VID_UNIT_AV1);
     }
     return;
@@ -388,23 +387,23 @@ RkgVidAv1LifeDown (struct _GPU_DEVICE *Dev)
     GpuLog('E', "video: av1 power-off chain: releasing the common segment failed (result %lu); the vdpu reference "
            "bit is cleared while the common segment may still be powered and the av1 unit is marked broken until "
            "the device restarts", (unsigned long)Res);
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN) {
+    if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN) {
       RkgVidUnitBroken(Dev, RKG_VID_UNIT_AV1);
     }
     return;
   }
   // 下电表与公共段都放好之后才计下电次数并写完成行：完成行与 down 计数只在这时成立，失败的那几支写到 E 行为止
-  Dev->Vid.Unit[RKG_VID_UNIT_AV1].DownCount++;
+  Dev->Vid->Unit[RKG_VID_UNIT_AV1].DownCount++;
   // I 行带中断的各计数（对照 vdec0 下电链的同一做法）：isr 与 dpc 是 ISR 认领与 DPC 处理 AV1 中断的次数，
   //   swreg1 的八个数按 video_av1_calc.h 的 RkgVidAv1StBitNo 的顺序（原始中断、完成、总线错、缓冲空、ASO 错、
   //   码流错、slice、超时），vsi 的三个数按 0x384 的 bit0～bit2
   GpuLog('I', "video: av1 power-off chain done (chains up %lu, down %lu; irq isr %lu dpc %lu; swreg1 %lu %lu %lu %lu "
          "%lu %lu %lu %lu; vsi %lu %lu %lu)",
-         Dev->Vid.Unit[RKG_VID_UNIT_AV1].UpCount, Dev->Vid.Unit[RKG_VID_UNIT_AV1].DownCount, Dev->Vid.IrqAv1IsrCount,
-         Dev->Vid.IrqAv1DpcCount,
-         Dev->Vid.IrqAv1Count[0], Dev->Vid.IrqAv1Count[1], Dev->Vid.IrqAv1Count[2], Dev->Vid.IrqAv1Count[3],
-         Dev->Vid.IrqAv1Count[4], Dev->Vid.IrqAv1Count[5], Dev->Vid.IrqAv1Count[6], Dev->Vid.IrqAv1Count[7],
-         Dev->Vid.IrqAv1MmuCount[0], Dev->Vid.IrqAv1MmuCount[1], Dev->Vid.IrqAv1MmuCount[2]);
+         Dev->Vid->Unit[RKG_VID_UNIT_AV1].UpCount, Dev->Vid->Unit[RKG_VID_UNIT_AV1].DownCount, Dev->Vid->IrqAv1IsrCount,
+         Dev->Vid->IrqAv1DpcCount,
+         Dev->Vid->IrqAv1Count[0], Dev->Vid->IrqAv1Count[1], Dev->Vid->IrqAv1Count[2], Dev->Vid->IrqAv1Count[3],
+         Dev->Vid->IrqAv1Count[4], Dev->Vid->IrqAv1Count[5], Dev->Vid->IrqAv1Count[6], Dev->Vid->IrqAv1Count[7],
+         Dev->Vid->IrqAv1MmuCount[0], Dev->Vid->IrqAv1MmuCount[1], Dev->Vid->IrqAv1MmuCount[2]);
 }
 
 // 单元描述里的两条链（运行时的节点 2 上电与下电）：调用整条链并按单元的实际状态回答。上电完成 = Av1On 为真；下电
@@ -413,14 +412,14 @@ static BOOLEAN
 vidAv1ChainUp (PGPU_DEVICE Dev)
 {
   RkgVidAv1LifeUp(Dev);
-  return (Dev->Vid.Av1On != FALSE) ? TRUE : FALSE;
+  return (Dev->Vid->Av1On != FALSE) ? TRUE : FALSE;
 }
 
 static BOOLEAN
 vidAv1ChainDown (PGPU_DEVICE Dev)
 {
   RkgVidAv1LifeDown(Dev);
-  return ((Dev->Vid.Av1On == FALSE) && (Dev->Vid.Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
+  return ((Dev->Vid->Av1On == FALSE) && (Dev->Vid->Unit[RKG_VID_UNIT_AV1].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
 }
 
 // ---- AV1 的复位（VID-PLAT-RST，docs\video\platform\reset\design.md 的 AV1 一节）----------------------------------------
@@ -436,7 +435,7 @@ vidAv1ChainDown (PGPU_DEVICE Dev)
 //   不受影响。复位失败不反序下电：对状态不明的单元少写为妙，电源状态由下一次"能否为 AV1 上电"的判定核对（与
 //   探测的口径相同）。设备级空 VSI 目录的表页分配失败不标失效：那是主机的资源问题，不是单元的故障（对照 vdec0
 //   的硬复位，vidMmuDir 失败只返回分配状态）；此时分页已关闭、标志为假，下一次复位或上电重试。
-//   调用点：vdec.c 的复位体 vidRecoverRun 在清完引擎 1 的队列之后经引擎 1 的描述调用——节点 2 的单引擎复位、作业
+//   调用点：vid_reset.c 的复位体 vidRecoverRun 在清完引擎 1 的队列之后经引擎 1 的描述调用——节点 2 的单引擎复位、作业
 //   超时与页错误持 CtlLock，整卡复位那一支不持 CtlLock、独占由整卡复位的 HwGate 保证；探测单元 2 的模式 2（持 CtlLock，进入时标志为假，全程不置标志）。进入时"AV1 在运行"
 //   为假（探测）则全程不置标志。PASSIVE_LEVEL。出参 Fail 填复位表或 VSI 打开分页的失败步、Chk 填"能否访问 AV1"
 //   判定的拒绝项（探测把失败点填进 Escape 出参），都可为 NULL。返回值：
@@ -468,12 +467,12 @@ RkgVidAv1Reset (struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Ch
   if (Chk != NULL) {
     RtlZeroMemory(Chk, sizeof(*Chk));
   }
-  if (Dev->Vid.Av1 == NULL || Dev->Vid.Av1Mmu == NULL ||
-      Dev->Vid.HaveAv1 == FALSE || Dev->Vid.HaveAv1Mmu == FALSE) {
-    Dev->Vid.Unit[RKG_VID_UNIT_AV1].WinRefused++;
-    if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].WinRefused == 1u) {   // 同一原因只在第一次写行，之后只计数（与上电链的跳过共用计数）
+  if (Dev->Vid->Av1 == NULL || Dev->Vid->Av1Mmu == NULL ||
+      Dev->Vid->HaveAv1 == FALSE || Dev->Vid->HaveAv1Mmu == FALSE) {
+    Dev->Vid->Unit[RKG_VID_UNIT_AV1].WinRefused++;
+    if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].WinRefused == 1u) {   // 同一原因只在第一次写行，之后只计数（与上电链的跳过共用计数）
       GpuLog('W', "video: av1 reset refused: the av1 window is not mapped (decoder %p, vsi %p)",
-             Dev->Vid.Av1, Dev->Vid.Av1Mmu);
+             Dev->Vid->Av1, Dev->Vid->Av1Mmu);
     }
     return STATUS_DEVICE_NOT_READY;
   }
@@ -484,7 +483,7 @@ RkgVidAv1Reset (struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Ch
     }
     return STATUS_DEVICE_NOT_READY;
   }
-  WasRunning = Dev->Vid.Unit[RKG_VID_UNIT_AV1].Running;
+  WasRunning = Dev->Vid->Unit[RKG_VID_UNIT_AV1].Running;
   if (WasRunning) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_AV1, FALSE);             // 经同步例程清：在途的 ISR 读完之后才动寄存器
   }
@@ -504,7 +503,7 @@ RkgVidAv1Reset (struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Ch
     return STATUS_IO_DEVICE_ERROR;
   }
   // 读 swreg0 核对（与上电链第 3 步、探测模式 1 的读数判定同一判据）：复位没有把单元带回可编程状态按失败处理
-  HwId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 +
+  HwId = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 +
                            RkgVidAv1ProbeReadOff[RKG_VID_AV1_PROBE_READ_HWID].Off));
   if (HwId == 0u || HwId == 0xFFFFFFFFu) {
     RkgVidChkFail(&ChkLoc, 1u, RKG_VID_SP_AV1DEC,
@@ -526,7 +525,7 @@ RkgVidAv1Reset (struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Ch
   // swreg1 ← 0（启动与中断状态清零）。写之前落盘，与上电链第 4 步同一格式
   GpuLog('D', "video: %s av1dec 0x%03x <= 0x%08x", Ctx.Seq, (ULONG)RKG_VID_AV1_SW1, 0u);
   GpuLogPersist();
-  WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 + RKG_VID_AV1_SW1), 0u);
+  WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 + RKG_VID_AV1_SW1), 0u);
   // VSI 关闭再打开分页（设备级空目录）：复位线覆盖整个单元的总线接口，VSI 的分页状态随之作废。关闭是一笔写、
   //   没有读回核对，不会失败
   (VOID)RkgVidVsiOff(&RkgVidSeqCb, &Ctx, &FailRst);
@@ -553,14 +552,15 @@ RkgVidAv1Reset (struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Ch
   if (WasRunning) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_AV1, TRUE);              // 经同步例程置回：此后 ISR 才恢复读两块窗口
   }
-  Dev->Vid.Av1RstCount++;
+  Dev->Vid->Av1RstCount++;
   GpuLog('I', "video: av1 reset done: hwid 0x%08x", HwId);
   return STATUS_SUCCESS;
 }
 
 // ---- 中断分派（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 AV1 一节）------------------------------------
-// AV1 的两路电平中断（VDPU981 的 SPI 108 与 VSI 的 SPI 109）进 GPU 的同一个 ISR：hw.c 在 vdec0 的分支
-//   （RkgVidIsr）之后调用 RkgVidAv1Isr，在 DPC 里调用 RkgVidAv1Dpc（各一行调用）。ISR 只在"AV1 在运行"为真时
+// AV1 的两路电平中断（VDPU981 的 SPI 108 与 VSI 的 SPI 109）进 GPU 的同一个 ISR：由 video_hw.c 的 RkgVidIsrAll 按
+//   RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidAv1Isr，排在 vdec0 的分支（RkgVidIsr）之后；RkgVidDpcAll 按
+//   RkgVidDpcOrder 经 Dpc 槽调用 RkgVidAv1Dpc，排在 RkgVidDpc 之后。ISR 只在"AV1 在运行"为真时
 //   读寄存器：读解码器窗口的 swreg1（RKG_VID_AV1_SW1），认领位（bit8 或 bit12～bit18，RkgVidAv1IrqClaim）非 0
 //   时写 swreg1 ← 0 清源（厂商的 ISR 读 0x004 后写 0，主线写 swreg1 ← 0）；读 VSI 的 0x384，低 3 位非 0 时读
 //   0x380 记故障 IOVA、写 0x384 ← 0 清源（判读与 RkgVidVsiFault 同一口径）。VSI 没有屏蔽寄存器，中断的开关只有
@@ -576,28 +576,28 @@ RkgVidAv1Isr (PGPU_DEVICE Dev)
   uint32_t Ist;
   uint32_t Claimed = 0u;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_AV1].Running == FALSE || Dev->Vid.Av1 == NULL || Dev->Vid.Av1Mmu == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_AV1].Running == FALSE || Dev->Vid->Av1 == NULL || Dev->Vid->Av1Mmu == NULL) {
     return FALSE;                                  // AV1 没有上电、正在下电，或窗口没有映射：一笔寄存器都不读
   }
-  Sw1 = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 + RKG_VID_AV1_SW1));
+  Sw1 = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 + RKG_VID_AV1_SW1));
   if (RkgVidAv1IrqClaim(Sw1) != 0u) {
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 + RKG_VID_AV1_SW1), 0u);   // 清源：撤掉电平线
-    InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendAv1, (LONG)Sw1);
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 + RKG_VID_AV1_SW1), 0u);   // 清源：撤掉电平线
+    InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendAv1, (LONG)Sw1);
     Claimed = 1u;
   }
-  Ist = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1Mmu + RKG_VID_VSI_STATUS));
+  Ist = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1Mmu + RKG_VID_VSI_STATUS));
   if ((Ist & RKG_VID_VSI_IRQ_MASK) != 0u) {
     // IrqAv1Iova 是 ISR 直接写的一格：两次中断交错时 DPC 可能把 A 次的 0x384 读数与 B 次的地址配在一起。这个数
     //   只用于日志与计数，配对错位不影响清源（对照 vdec0 的 IrqIova）
-    Dev->Vid.IrqAv1Iova = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1Mmu + RKG_VID_VSI_EXC));
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1Mmu + RKG_VID_VSI_STATUS), 0u);
-    InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendAv1Mmu, (LONG)Ist);
+    Dev->Vid->IrqAv1Iova = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1Mmu + RKG_VID_VSI_EXC));
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1Mmu + RKG_VID_VSI_STATUS), 0u);
+    InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendAv1Mmu, (LONG)Ist);
     Claimed = 1u;
   }
   if (Claimed == 0u) {
     return FALSE;                                  // 两处都是 0：不是 AV1 的中断，交给后面的 GPU 三路判断
   }
-  InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqAv1IsrCount);
+  InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqAv1IsrCount);
   (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
   return TRUE;
 }
@@ -616,13 +616,13 @@ RkgVidAv1Dpc (PGPU_DEVICE Dev)
   LONG              Sw1;
   LONG              Ist;
 
-  Sw1 = InterlockedExchange((volatile LONG *)&Dev->Vid.IrqPendAv1, 0);
+  Sw1 = InterlockedExchange((volatile LONG *)&Dev->Vid->IrqPendAv1, 0);
   if (Sw1 != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqAv1DpcCount);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqAv1DpcCount);
     N = RkgVidAv1StBits((uint32_t)Sw1, Idx);
     for (I = 0u; I < N; I++) {
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqAv1Count[Idx[I]]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqAv1Shown[Idx[I]], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqAv1Count[Idx[I]]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqAv1Shown[Idx[I]], 1, 0) == 0) {
         // 名称与级别取 video_av1_calc.h 的表：正常完成也会置起的两项（原始中断位与完成位）走 D 级，六个错误位走 E 级
         GpuLog(RkgVidAv1StLevel(Idx[I]),
                "video: av1 status bit %lu (%s) set, swreg1 = 0x%08x (first time; later ones are only counted)",
@@ -630,16 +630,16 @@ RkgVidAv1Dpc (PGPU_DEVICE Dev)
       }
     }
   }
-  Ist = InterlockedExchange((volatile LONG *)&Dev->Vid.IrqPendAv1Mmu, 0);
+  Ist = InterlockedExchange((volatile LONG *)&Dev->Vid->IrqPendAv1Mmu, 0);
   if (Ist != 0) {
-    InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqAv1DpcCount);
-    RkgVidVsiFault((uint32_t)Ist, Dev->Vid.IrqAv1Iova, &F);
+    InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqAv1DpcCount);
+    RkgVidVsiFault((uint32_t)Ist, Dev->Vid->IrqAv1Iova, &F);
     for (I = 0u; I < RKG_VID_AV1_MMU_KINDS; I++) {
       if (((F.Kind >> I) & 1u) == 0u) {
         continue;
       }
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqAv1MmuCount[I]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqAv1MmuShown[I], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqAv1MmuCount[I]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqAv1MmuShown[I], 1, 0) == 0) {
         GpuLog('E', "video: av1 vsi status bit %lu set at iova 0x%08x (0x384 = 0x%08x; first time, later ones are "
                "only counted)", (ULONG)I, F.Iova, F.Status);
       }
@@ -673,8 +673,8 @@ vidAv1ReadRegs (PGPU_DEVICE Dev, uint32_t *Vals)
 
   for (I = 0u; I < RKG_VID_AV1_PROBE_READ_COUNT; I++) {
     Vals[I] = (RkgVidAv1ProbeReadOff[I].Win == RKG_VID_SP_AV1DEC)
-              ? READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1 + RkgVidAv1ProbeReadOff[I].Off))
-              : READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Av1Mmu + RkgVidAv1ProbeReadOff[I].Off));
+              ? READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1 + RkgVidAv1ProbeReadOff[I].Off))
+              : READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1Mmu + RkgVidAv1ProbeReadOff[I].Off));
   }
 }
 
@@ -682,7 +682,7 @@ vidAv1ReadRegs (PGPU_DEVICE Dev, uint32_t *Vals)
 static BOOLEAN
 vidAv1ProbeHaveWin (PGPU_DEVICE Dev)
 {
-  return (Dev->Vid.HaveAv1 != FALSE && Dev->Vid.HaveAv1Mmu != FALSE) ? TRUE : FALSE;
+  return (Dev->Vid->HaveAv1 != FALSE && Dev->Vid->HaveAv1Mmu != FALSE) ? TRUE : FALSE;
 }
 
 // 模式 2 的复位：RkgVidAv1Reset 内部先重读快照做"能否访问 AV1"判定，不通过时一笔寄存器都不写。失败阶段：判定拒绝为 11
@@ -807,3 +807,231 @@ vidAv1ProbeAfter (PGPU_DEVICE Dev, rkgpu_esc_video_probe_out *Out)
   RkgVidUnitSnapRead(Dev, RKG_VID_UNIT_AV1, &ASnap);
   RkgVidAv1SnapFlatten(&ASnap.Av1, &Out->SnapAv1[RKGPU_VID_PROBE_SNAP_AFTER][0]);
 }
+
+// ---- 引擎适配（VID-ENG-JOB）：AV1（引擎 1）在作业路径上按引擎不同的部分 ----
+//   窗口、切换页目录、单元复位、页错误的状态与故障解码、结果锁存、日志行与本单元的引擎描述对象（video_eng.h 声明，
+//   vdec.c 的指针表按引擎号排）。公共的判定与动作在 vdec 一族（vdec.c、vid_reset.c），这里只放读数、行文与描述；
+//   行文逐字沿用，探针与开发板判据按行首找行
+
+static VOID
+vidEngAv1Fault (PGPU_DEVICE Dev, uint32_t Ist, uint32_t Group, RKG_VID_MMU_FAULT *F)
+{
+  RKG_VID_VSI_FAULT Vf;
+
+  UNREFERENCED_PARAMETER(Group);
+  RtlZeroMemory(&Vf, sizeof(Vf));
+  RkgVidVsiFault(Ist, Dev->Vid->IrqAv1Iova, &Vf);
+  F->Kind = Vf.Kind;
+  F->Iova = Vf.Iova;
+  F->Write = 0u;
+  F->Clear = Vf.Clear;
+}
+
+// AV1 的窗口：解码器窗口（0xFDC70000）。"在运行"为假时窗口可能已经断电：启动作业的第一道判定因此先看它
+static volatile UCHAR *
+vidEngAv1Window (PGPU_DEVICE Dev)
+{
+  return Dev->Vid->Av1;
+}
+
+// AV1 的切换页目录：VSI 没有停顿与命令寄存器，PTA 只在分页由关到开时生效，因此先关闭分页（0x388 ← 0），写本进程的
+//   PTA 页地址进 0x38C，再按打开分页的整张表重新打开、刷 TLB（整表清除），读回 0x388 的 bit0 确认分页已打开。DirPa 是提交时记下的影子 PTA 页物理地址（P->VidShadVsiPta）；
+//   PtaOut 给调用者的日志用（写进 0x38C 的值）。Out 只有 Seq 与 Why 有意义：VSI 没有按组的概念，Group、PagingOff
+//   与 FaultAck 保持 0。PTA 页地址为 0、超出 32 位或 VSI 窗口没有映射时按第 1 步失败返回，一笔寄存器都不写，
+//   Why 写清是哪一种（原因行据此写真实原因，而不是 expected 0 / last 0）
+static uint32_t
+vidEngAv1Switch (PGPU_DEVICE Dev, uint64_t DirPa, uint32_t *PtaOut, RKG_VID_MMU_SW_RUN *Out)
+{
+  RKG_VID_SEQ_CTX Sc;
+  RKG_VID_SEQ_FAIL Fail;
+  uint32_t         Pta = (uint32_t)DirPa;
+
+  if (PtaOut != NULL) {
+    *PtaOut = Pta;
+  }
+  RtlZeroMemory(Out, sizeof(*Out));
+  RtlZeroMemory(&Fail, sizeof(Fail));
+  if (DirPa == 0ull) {
+    Out->Why = RKG_VID_AV1_VSI_WHY_PTA_ZERO;
+  } else if (DirPa > 0xFFFFFFFFull) {
+    Out->Why = RKG_VID_AV1_VSI_WHY_PTA_HIGH;
+  } else if (Dev->Vid->Av1Mmu == NULL) {
+    Out->Why = RKG_VID_AV1_VSI_WHY_NO_WIN;
+  }
+  if (Out->Why != RKG_VID_AV1_VSI_WHY_NONE) {
+    Out->Seq.Step = 1u;
+    Out->Seq.Space = RKG_VID_SP_VSI;
+    Out->Seq.Off = RKG_VID_VSI_PTA;
+    Out->Seq.Expect = 0u;
+    Out->Seq.Last = 0u;
+    return 0u;
+  }
+  vidSwCtx(&Sc, Dev, RKG_VID_UNIT_AV1, 0u);
+  if (RkgVidVsiSwitch(&RkgVidSeqCb, &Sc, Pta, &Fail) == 0u) {
+    Out->Seq = Fail;
+    return 0u;
+  }
+  return 1u;
+}
+
+// AV1 的单元复位：复位表、swreg0 核对、swreg1 ← 0、VSI 分页关闭再打开（设备级空目录）。失败时 RkgVidAv1Reset 按它自己
+//   的规则标失效（复位表、swreg0 核对与 VSI 打开分页失败；表页分配失败与"能否访问"判定不通过不标）
+static NTSTATUS
+vidEngAv1UnitReset (PGPU_DEVICE Dev, RKG_VID_JOB_ENG *E)
+{
+  NTSTATUS St = RkgVidAv1Reset(Dev, NULL, NULL);
+
+  if (NT_SUCCESS(St)) {
+    InterlockedIncrement(&E->VidRecoverHard);
+  }
+  return St;
+}
+
+static uint32_t
+vidEngAv1PfStatus (PGPU_DEVICE Dev, uint32_t Group, const RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(Group);
+  return F->Kind;
+}
+
+// 读回诊断的目录现场，VSI（AV1）：写进 0x38C 的 PTA 页地址与它此刻的读回；VSI 没有第二组
+static VOID
+vidPfDirVsi (PGPU_DEVICE Dev, const RKG_VID_ENG_DESC *D, ULONG64 ShadPa, RKG_VID_JOB_ENG *E)
+{
+  UNREFERENCED_PARAMETER(D);
+  E->VidPfDte = (ULONG)ShadPa;
+  E->VidPfDteRd[0] = (Dev->Vid->Av1Mmu != NULL) ? READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Av1Mmu + RKG_VID_VSI_PTA))
+                                               : 0ul;
+  E->VidPfDteRd[1] = 0ul;
+  E->VidPfGroups = 1ul;
+}
+
+// ---- AV1（引擎 1）的日志行：VSI 的 PTA 代替两组的 DTE_ADDR，故障是 VSI 的三个状态位（不区分种类与读写） ----
+static VOID
+vidLogAv1Start (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  /* 记下写进 0x38C 的影子 PTA 页地址与第二段的笔数（VSI 的读数在切换失败与成功两行里） */
+  GpuLog('D', "vdec: job %u start: pid %p, %u entry(ies), pta 0x%08x, %u step(s)", J->FenceId,
+         (PVOID)(ULONG_PTR)J->Pid, J->Count, (uint32_t)J->ShadPa, Steps);
+}
+
+static VOID
+vidLogAv1SwFail (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  if (Sw->Why != RKG_VID_AV1_VSI_WHY_NONE) {
+    /* 写寄存器之前就失败（PTA 为 0、超过 32 位或 VSI 窗口没有映射）：没有步号、寄存器与读数可写 */
+    GpuLog('E', "vdec: job %u failed (vsi page directory switch): pid %p, pta 0x%llx: %s; the start bit is not "
+           "written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, RkgVidAv1VsiWhyName(Sw->Why), Fails);
+    return;
+  }
+  GpuLog('E', "vdec: job %u failed (vsi page directory switch): pid %p, pta 0x%08x: step %u (%s) reg 0x%03x "
+         "expected 0x%08x last 0x%08x after %u read(s); the start bit is not written (n=%ld)", J->FenceId,
+         (PVOID)(ULONG_PTR)J->Pid, Dte, Sw->Seq.Step, RkgVidAv1VsiStepName(Sw->Seq.Step), Sw->Seq.Off,
+         Sw->Seq.Expect, Sw->Seq.Last, Sw->Seq.Polls, Fails);
+}
+
+static VOID
+vidLogAv1Switched (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(Sw);
+  /* VSI 的读回只有一个点：0x388 的 bit0 为 1 说明分页在切换之后仍然打开（关闭时这一次启动已经失败） */
+  GpuLog('D', "vdec: job %u vsi page directory switched: pta 0x%08x, paging is on", J->FenceId, Dte);
+}
+
+// 失败行只写 swreg1：0x380、两组 IOMMU 与解码核的出错状态字都只属于 vdec0
+static VOID
+vidLogAv1Fail (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status, uint32_t FailBits,
+               const RKG_VID_DEC_ERR *Err)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(Err);
+  GpuLog('E', "vdec: job %u failed (%s): pid %p, swreg1 = 0x%08x, fail bits 0x%08x; the video engine is reset "
+         "before the next job", S->FenceId, RkgVidJobVerdictName(Verdict), (PVOID)(ULONG_PTR)S->Pid, Status,
+         FailBits);
+}
+
+static VOID
+vidLogAv1PfHit (PGPU_DEVICE Dev, uint32_t EngIx, const VID_JOB_SEEN *S, uint32_t Status, uint32_t Fault)
+{
+  UNREFERENCED_PARAMETER(Fault);
+  GpuLog('E', "vdec: job %u hit an AV1 fault (swreg1 = 0x%08x, vsi fault): the job stays at the head of the "
+         "queue; node %u stalls until the engine is reset", S->FenceId, Status, (ULONG)vidJobNodeOf(Dev, EngIx));
+}
+
+static VOID
+vidLogAv1PfNoJob (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Group);
+  GpuLog('W', "vdec: engine %lu (node %u): vsi fault status 0x%08x addr 0x%08x with no job in flight: counted, "
+         "not reported (there is no fence to attribute it to)", (ULONG)EngIx, (ULONG)vidJobNodeOf(Dev, EngIx), F->Kind,
+         F->Iova);
+}
+
+static VOID
+vidLogAv1PfRange (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, ULONG64 ResvStart, ULONG64 ResvSize)
+{
+  GpuLog('W', "vdec: engine %lu (node %u): vsi fault addr 0x%08x is outside the shadow range (4 GiB, the "
+         "kernel reservation [0x%llx, 0x%llx) or above 0xFFE00000): reported as a page fault, the write table "
+         "gave the address", (ULONG)EngIx, (ULONG)vidJobNodeOf(Dev, EngIx), F->Iova, ResvStart, ResvStart + ResvSize);
+}
+
+// 故障地址取 0x380 的读数；进程与上下文按值写进这一行
+static VOID
+vidLogAv1PfScene (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, const RKG_VID_MMU_FAULT *F, uint32_t Group,
+                  uint32_t Status, uint32_t PfStatus)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(Group);
+  UNREFERENCED_PARAMETER(Status);
+  UNREFERENCED_PARAMETER(PfStatus);
+  GpuLog('E', "vdec: job %u AV1 page fault: vsi status 0x%08x addr 0x%08x, pid %p ctx %p fence %u, reported after "
+         "the completion", S->FenceId, F->Kind, F->Iova, (PVOID)(ULONG_PTR)S->Pid, S->Ctx, S->FenceId);
+}
+
+static VOID
+vidLogAv1PfInReset (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Group);
+  GpuLog('D', "vdec: engine %lu (node %u): vsi fault status 0x%08x addr 0x%08x while the engine is being reset: "
+         "counted, not reported", (ULONG)EngIx, (ULONG)vidJobNodeOf(Dev, EngIx), F->Kind, F->Iova);
+}
+
+static VOID
+vidLogAv1PfReport (const VID_PF_SEEN *P, uint32_t EngIx, BOOLEAN Sent)
+{
+  if (Sent == FALSE) {
+    GpuLog('E', "vdec: engine %lu (node %u): AV1 page fault addr 0x%08x (vsi status 0x%08x, fence %u) not reported: "
+           "the synchronize routine is not available", (ULONG)EngIx, P->Node, P->Iova, P->Kind, P->Fence);
+    return;
+  }
+  GpuLog('I', "vdec: engine %lu (node %u): AV1 page fault reported: vsi status 0x%08x addr 0x%08x, fence %u process "
+         "%p (reported %ld)", (ULONG)EngIx, P->Node, P->Kind, P->Iova, P->Fence, P->Process, P->Reported);
+}
+
+static const VID_ENG_LOG vidLogAv1 = {
+  .ShadWord = "pta 0x", .Start = vidLogAv1Start, .SwFail = vidLogAv1SwFail, .Switched = vidLogAv1Switched,
+  .Fail = vidLogAv1Fail, .PfHit = vidLogAv1PfHit, .PfNoJob = vidLogAv1PfNoJob, .PfRange = vidLogAv1PfRange,
+  .PfScene = vidLogAv1PfScene, .PfInReset = vidLogAv1PfInReset, .PfEnd = NULL, .PfReport = vidLogAv1PfReport,
+  .QueueReady = vidLogEngQueueReady, .RstFlag = vidLogEngRstFlag, .RstWorkFail = vidLogEngRstWorkFail,
+  .RstWorkKept = vidLogEngRstWorkKept,
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescAv1 = {
+  .Unit = RKG_VID_SUB_UNIT_VDPU981, .PwrUnit = RKG_VID_UNIT_AV1, .Window = vidEngAv1Window,
+  .Job = &RkgVidJobAv1, .SwitchDir = vidEngAv1Switch, .UnitReset = vidEngAv1UnitReset,
+  .MaskOn = NULL, .MmuSnap = NULL, .RstLine = "vdec: engine 1 (node 2): engine reset", .RstWhyName = RkgVidRstWhyName,
+  .RstPurgeWhy = vidRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqAv1IsrCount), .MmuCountOff = 0ul,
+  .MmuGroups = 0u,
+  .ShadFmt = RKG_VID_HELD_FMT_VSI, .PfWalk = vidPfWalkVsi, .LogWho = "vdec:", .FaultDecode = vidEngAv1Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_DEC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = FALSE,
+  .PfWaitEnd = FALSE, .NoWindow = NULL,
+  .DecErrSnap = NULL, .JobSoftReset = NULL, .ResultPut = vidEngDecResultPut, .PfStatus = vidEngAv1PfStatus,
+  .PfDirRead = vidPfDirVsi,
+  .Log = &vidLogAv1, .Sys = &RkgVidEngSysAv1, .NodeEarly = RKG_VID_NODE_AV1,
+  .Rcb = NULL,                                 // AV1 的节点没有 SRAM：行缓冲全部留在系统内存
+};

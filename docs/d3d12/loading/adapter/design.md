@@ -31,7 +31,7 @@ D3D12 运行时装载用户态驱动后，先调用导出 `OpenAdapter12`，取�
 | `pfnCloseAdapter` | 减 1 |
 | `pfnDestroyDevice` | 在 `d3d12_device_destroy` 之后减 1；适配器指针在销毁之前从设备对象里取出 |
 
-- 减到 0 的一方写一行释放行并释放对象。计数用 `InterlockedIncrement` 与 `InterlockedDecrement`：设备可能在别的线程上销毁。
+- 减到 0 的一方：进程里存活设备数为 0 时先写计数汇总，再写一行释放行并释放对象（汇总的时机见下文 `CloseAdapter` 一节）。计数用 `InterlockedIncrement` 与 `InterlockedDecrement`：设备可能在别的线程上销毁。
 - 减到 0 的一方在释放对象之前注销分配日志的 provider（见"分配日志的注册与注销"）。对象此后不再被访问。
 - 加 1 发生在 `pfnCreateDevice` 之内，运行时那时还持有自己的引用，计数不会先减到 0。
 - 引用由适配器函数管：直接调用 `d3d12_device_create` 与 `d3d12_device_destroy` 的单测不经过适配器函数，不增减计数。
@@ -93,7 +93,7 @@ D3D12 运行时装载用户态驱动后，先调用导出 `OpenAdapter12`，取�
 |---|---|---|
 | `pfnCalcPrivateDeviceSize` | [设备创建与销毁](../device/README.md) | 转交 `d3d12_device_calc_private_size` |
 | `pfnCreateDevice` | 设备创建与销毁 | 把 0003 签名的参数指针转成 0109 版，转交 `d3d12_device_create`；成功时适配器对象加一个引用 |
-| `pfnCloseAdapter` | 本模块 | 写计数汇总与关闭行，放掉运行时的引用 |
+| `pfnCloseAdapter` | 本模块 | 写关闭行，放掉运行时的引用（最后一个引用、且没有存活设备时先写计数汇总） |
 | `pfnGetSupportedVersions` | 本模块（[版本协商](../versions/README.md)） | 两次调用约定与报告的版本 |
 | `pfnGetCaps` | [能力回答](../caps/README.md) | 句柄为空时写错误行，转交 `d3d12_caps_get` |
 | `pfnGetOptionalDDITables` | [函数表与未实现项](../ddi-tables/README.md) | 转交 `d3d12_ddi_tables_get_optional` |
@@ -106,9 +106,13 @@ D3D12 运行时装载用户态驱动后，先调用导出 `OpenAdapter12`，取�
 
 ## `CloseAdapter`
 
-1. 写计数汇总（日志模块的 `d3d12_log_summary`；一行装不下时拆成续行）。
-2. 写一行关闭行：适配器地址、进程内存活的设备数（`live=`）与持有本适配器的设备数（`device references=`）。
-3. 放掉运行时的引用，返回 `S_OK`。这是最后一个引用时写释放行并释放对象；否则对象留到最后一台设备销毁时释放。
+1. 写一行关闭行：适配器地址、进程内存活的设备数（`live=`）与持有本适配器的设备数（`device references=`）。
+2. 放掉运行时的引用，返回 `S_OK`。这是最后一个引用时写释放行并释放对象（进程里没有存活设备时先写计数汇总，见下）；否则对象留到最后一台设备销毁时释放。
+
+- 计数汇总（日志模块的 `d3d12_log_summary`；一行装不下时拆成续行）由放掉适配器最后一个引用的一方写，条件是进程里已没有存活设备（`d3d12_device_live_count() == 0`），写在释放行之前。存活设备数在 `d3d12_device_destroy` 里先减，`pfnDestroyDevice` 之后才放适配器引用，设备一侧放最后一个引用时读到的已是减过的数。判定按适配器对象：同一进程开着几个适配器、都没有存活设备时，每个适配器放掉最后一个引用时各写一份全量汇总。
+- 两种关闭次序都覆盖：先拆设备再关适配器时，汇总在 `CloseAdapter` 里写；设备存活时运行时先关适配器（上文"适配器对象的生存期"）时，汇总在最后一台设备拆完、`pfnDestroyDevice` 放掉最后一个引用时写，计数包含整段运行。
+- 行首一律是 `summary CloseAdapter:`：`CloseAdapter` 是汇总的名字，不是写出的位置。原因：二十多份模块文档与开发板判据（`D12-LOAD-DDI` 的 `device.summary`）都按这个名字读适配器汇总，改名的代价远大于收益。
+- 不在每次 `CloseAdapter` 都写的原因：游戏进程里运行时每建拆一台临时设备就关一次适配器，以前每次都把整张登记表重写一遍。文明 6 一局 20 次、条目从 17 涨到 206，共约 130 KB，占 1 MiB 缺省上限的八分之一。现在这一局只在头两次（还没有长期存活的设备）写；主设备一直不拆、它的适配器也不关时，后面没有汇总，读数靠 `d3d12_log_first_n` 的计数行（见[日志](../logging/README.md)）。
 
 - 句柄为空时写一行错误行，返回 `E_INVALIDARG`。
 - 存活设备数由[设备创建与销毁](../device/design.md#存活设备数)维护。关闭行里的两个数用于核对建拆是否配平。

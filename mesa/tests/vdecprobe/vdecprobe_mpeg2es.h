@@ -1,6 +1,6 @@
 /*
  * vdecprobe_mpeg2es.h：-d3d11mf 与 -d3d9mf 的 MPEG-2 项（系统 MPEG-2 解码器）内置码流，
- * 以及两路输出逐帧比较用的 PSNR（纯函数，vdecprobe_test.c 直接包含本头单测它）。
+ * 以及两路输出逐帧比较用的 PSNR（纯函数，vdecprobe_test_legacy.c 直接包含本头单测它）。
  *
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Meari

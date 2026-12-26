@@ -33,7 +33,7 @@ WDDM 1.3 一档的设备函数表怎么填、建设备怎么分派、9 个新槽
 
 ## 9 个新槽
 
-能力类型 136（平铺资源）在平铺档上报 Tier 1（见下面的"能力类型 136、137"）。9 个新槽里 7 个平铺入口都已接上平铺实现（含各自的拒绝路径），两个标记入口是不做事的空实现。标记入口的作用是保险：被调到时不崩溃、日志写出类型与标志、不改变资源状态 `[参考: mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp 文件头]`。
+能力类型 136（平铺资源）在平铺档上报 Tier 1（见下面的"能力类型 136、137"）。9 个新槽里 7 个平铺入口都已接上平铺实现（含各自的拒绝路径），两个标记入口是不做事的空实现。标记入口的作用是保险：被调到时不崩溃、日志写出类型与标志、不改变资源状态 `[参考: mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp 文件头]`。
 
 | 槽 | 行为 | 日志要点 |
 |---|---|---|
@@ -42,7 +42,7 @@ WDDM 1.3 一档的设备函数表怎么填、建设备怎么分派、9 个新槽
 | `pfnCopyTileMappings`、`pfnCopyTiles`、`pfnUpdateTiles`、`pfnTiledResourceBarrier`、`pfnResizeTilePool` | 已接上：`CopyTileMappings` 把源映射拷到目的并支持失败回滚；`CopyTiles`、`UpdateTiles` 经 CPU 按 64 KiB 块拷贝或更新；`TiledResourceBarrier` 提交待执行批次并加内存屏障；`ResizeTilePool` 增长/缩小池并按引用收回段 | 拒绝与失败时写资源或池、字段与取值；成功不写日志 |
 | `pfnSetMarker`、`pfnSetMarkerMode` | 记日志后不做事 | 类型与标志 |
 
-- 7 个平铺入口都不再"记日志后不做事"：`UpdateTileMappings` 改映射表与页表，`GetMipPacking` 回答打包 mip 的两个出参，其余五项见上表；只有两个标记入口保留"记一行原因后不做事"的语义 `[参考: mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Tiled.cpp 的 TiledUpdateTileMappings、TiledGetMipPacking、TiledCopyTileMappings、TiledCopyTiles、TiledUpdateTiles、TiledResourceBarrier、TiledResizeTilePool]`。
+- 7 个平铺入口都不再"记日志后不做事"：`UpdateTileMappings` 改映射表与页表，`GetMipPacking` 回答打包 mip 的两个出参，其余五项见上表；只有两个标记入口保留"记一行原因后不做事"的语义 `[参考: mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp 的 TiledUpdateTileMappings、TiledGetMipPacking、TiledCopyTileMappings、TiledCopyTiles、TiledUpdateTiles、TiledResourceBarrier、TiledResizeTilePool]`。
 - 平铺入口的拒绝路径向运行时回 `E_OUTOFMEMORY`：资源不是平铺资源、映射表或页表更新失败、平铺池或区域不合法时记一行原因并回这个码，与建资源的写法一致；上报了 Tier 1 之后运行时会调这些入口，日志足够定位。成功路径不写日志。
 - 日志限频：每个入口前 3 次全打，之后每 1024 次一行（`Debug.h` 的 `d3d10umd_log_slot`）。
 

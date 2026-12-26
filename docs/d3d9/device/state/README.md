@@ -2,18 +2,18 @@
 id: D9-DEV-STATE
 title: 渲染与采样状态
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9StateConvert.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Draw.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Unfilled.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Unfilled.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c
   - mesa:src/gallium/drivers/panfrost/pan_shader.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Wrap.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9WrapGs.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FfVertex.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Wrap.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9WrapGs.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FfVertex.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
 ---
 # 渲染与采样状态
 
@@ -268,16 +268,16 @@ x64 `d3d9.dll` 10.0.26100.9549 的反汇编（板上是同一版本号的 x86 �
 
 | 测什么 | 在哪 | 怎么运行 |
 |---|---|---|
-| 渲染状态：八个取值枚举（`D3DBLEND`、`D3DBLENDOP`、`D3DCMPFUNC`、`D3DSTENCILOP`、`D3DCULL`、`D3DFILLMODE`、`D3DSHADEMODE`、`D3DCOLORWRITEENABLE`）每个取值到 gallium 的换算；枚举外取值、组合因子展开、颜色写掩码全组合、深度偏移置位与非有限按 0、浮点位型重解释（含板上未定形态 0xffffffff） | `src/gallium/frontends/d3d10umd/D3D9StateConvert_test.cpp` 第 1～9 组 | mesa 单测（x64 主机档），登记在 `src/panfrost/lib/kmod/meson.build` |
+| 渲染状态：八个取值枚举（`D3DBLEND`、`D3DBLENDOP`、`D3DCMPFUNC`、`D3DSTENCILOP`、`D3DCULL`、`D3DFILLMODE`、`D3DSHADEMODE`、`D3DCOLORWRITEENABLE`）每个取值到 gallium 的换算；枚举外取值、组合因子展开、颜色写掩码全组合、深度偏移置位与非有限按 0、浮点位型重解释（含板上未定形态 0xffffffff） | `src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert_test.cpp` 第 1～9 组 | mesa 单测（x64 主机档），登记在 `src/panfrost/lib/kmod/meson.build` |
 | 采样状态：`D3DTEXTUREADDRESS` 与 `D3DTEXTUREFILTERTYPE` 每个取值（含未定义的 4、5 与 PYRAMIDALQUAD/GAUSSIANQUAD）的寻址与过滤换算、各向异性收 1～16、mip 偏移位型与 Fetch4 私有标记、`MAXMIPLEVEL` 到视图级次、采样器槽号（`D3DDMAPSAMPLER` 一族）双向换算与空档判定、sRGB 使能、边框色拆位；板上探针设过的 WRAP(1) 与 POINT(1) 按原样输入 | 同上第 10～17 组 | 同上 |
 | 视口、点大小与状态对象缓存键：视口到 `pipe_viewport_state` 的算式（半像素、Y 翻转、Z 缩放、没设过收 1）；点大小 0 与负数按缺省、MIN/MAX 收缩、非有限位型按缺省；三个缓存键逐字翻转各核一次不等、枚举外取值进键；板上 `-states` 实收值（256x256 视口、`POINTSIZE=64.0f` 位型、alpha 相的 `ALPHATESTENABLE=1`/`ALPHAFUNC=7`/`ALPHAREF=128`）按原样输入，两帧键相等判缓存命中、任一字段变判重建 | 同上第 18～21 组 | 同上 |
 | ps<3 像素着色器的输入清单：开发板实测的掩码（color 0x01、texcoord 0x0001）得 COLOR0、TEXCOORD0；开雾多一项雾、只读常量的着色器为空、掩码高位不进清单、容量不够截断 | 同上第 29 组 | 同上 |
 | 混合状态描述的渲染目标范围：不是双源混合时 `max_rt` 为 3，板上 mrt 相的四个写掩码 0x0F 按原样输入；任一目标掩码不同才开独立混合，定义外的位不算不同 | 同上第 30 组 | 同上 |
 | `SetRenderState` 的取值判定（`RenderStateValueCheck`）：`ZENABLE` 取 0、1、2、3、0x7FFFFFFF、0xFFFFFFFF；四个混合因子状态各取 `D3DBLEND` 的 0～17、18、0x7FFFFFFF；开发板实测的 `PATCHSEGMENTS`=0、槽 196 与 197=0xffffffff、`ALPHATESTENABLE`=1、`ALPHAFUNC`=7、`ALPHAREF`=128 按原样输入，处置是收下；`WRAP0`～`15` 的八个取值都是收下 | 同上第 34 组 | 同上 |
 | 双源混合：两个因子的换算、生效因子（缺省替换、组合因子展开、alpha 因子跟随）、是否双源的判定、双源与四组写掩码组合下的 `max_rt`；探针双源相的状态（`SRCBLEND=ONE`、`DESTBLEND=SRCCOLOR2`）按原样输入，用换算得到的因子计算混合结果，等于 `oC0 + 底色 × oC1` | 同上第 35 组 | 同上 |
-| 坐标环绕的纯判定：`WRAP` 状态号（两侧紧邻的号与保留槽 196、197 不是）；16 个状态各取 0、1、2、4、8、0xF、0x10、0xFFFFFFFF 的掩码与未定义位；像素着色器输入到掩码（开发板实测的 COLOR0、TEXCOORD0 清单按原样输入，另加 ps_3_0 的 `TEXCOORD0` 与 `TEXCOORD8`）；点、线段、三角形要不要经几何着色器；参考换算（探针环绕相的几何与电脑上 NVIDIA 的读回、差恰为 ±0.5、-0.9 对 0.9、掩码 0x1/0x2/0x4/0x8/0xF、线段）；缓存键的合并、相等、哈希与选槽 | `src/gallium/frontends/d3d10umd/D3D9Wrap_test.cpp` | 同上 |
-| 坐标环绕的几何着色器：四组键各生成一份 TGSI，逐指令解释后与参考换算逐分量对照（含探针环绕相的那组几何），再经 `tgsi_to_nir`、`nir_validate_shader`，核图元、顶点数、发射次数与每项 varying 在输入输出两侧的槽位，最后按 panfrost v10 的路拆成几段程序逐段编译；图元不是线段或三角形的键不生成 | `src/gallium/frontends/d3d10umd/D3D9WrapGs_test.cpp` | mesa 单测（x64 主机档），登记在 `src/gallium/frontends/d3d10umd/meson.build` |
-| 已变换顶点的固定功能规则：何时为运行时 `$FF` 像素着色器生成顶点阶段（四个条件逐个缺一）、声明缺漫反射取白与缺镜面取 0、顶点雾取镜面 alpha 的条件；TrackMania 实收的声明（`POSITIONT` + `COLOR0` + `TEXCOORD0` + `TEXCOORD1`）按原样输入 | `src/gallium/frontends/d3d10umd/D3D9FfVertex_test.cpp` | 同上 |
+| 坐标环绕的纯判定：`WRAP` 状态号（两侧紧邻的号与保留槽 196、197 不是）；16 个状态各取 0、1、2、4、8、0xF、0x10、0xFFFFFFFF 的掩码与未定义位；像素着色器输入到掩码（开发板实测的 COLOR0、TEXCOORD0 清单按原样输入，另加 ps_3_0 的 `TEXCOORD0` 与 `TEXCOORD8`）；点、线段、三角形要不要经几何着色器；参考换算（探针环绕相的几何与电脑上 NVIDIA 的读回、差恰为 ±0.5、-0.9 对 0.9、掩码 0x1/0x2/0x4/0x8/0xF、线段）；缓存键的合并、相等、哈希与选槽 | `src/gallium/frontends/d3d10umd/d3d9/D3D9Wrap_test.cpp` | 同上 |
+| 坐标环绕的几何着色器：四组键各生成一份 TGSI，逐指令解释后与参考换算逐分量对照（含探针环绕相的那组几何），再经 `tgsi_to_nir`、`nir_validate_shader`，核图元、顶点数、发射次数与每项 varying 在输入输出两侧的槽位，最后按 panfrost v10 的路拆成几段程序逐段编译；图元不是线段或三角形的键不生成 | `src/gallium/frontends/d3d10umd/d3d9/D3D9WrapGs_test.cpp` | mesa 单测（x64 主机档），登记在 `src/gallium/frontends/d3d10umd/meson.build` |
+| 已变换顶点的固定功能规则：何时为运行时 `$FF` 像素着色器生成顶点阶段（四个条件逐个缺一）、声明缺漫反射取白与缺镜面取 0、顶点雾取镜面 alpha 的条件；TrackMania 实收的声明（`POSITIONT` + `COLOR0` + `TEXCOORD0` + `TEXCOORD1`）按原样输入 | `src/gallium/frontends/d3d10umd/d3d9/D3D9FfVertex_test.cpp` | 同上 |
 
 板上未验证：坐标环绕的画面（探针的环绕相在电脑上只经过 NVIDIA 驱动，本驱动的实现靠上面两组主机单测，开发板是第一次对照）；双源混合的画面（电脑上的 NVIDIA 驱动不报这两位能力，探针的双源相在电脑上不运行，开发板是第一次对照）、`ZENABLE=USEW` 的画面；线框底边移到像素中心行之后的画面（点填充相已过）、`max_rt` 改为 3 之后的多渲染目标；深度模板面小于渲染目标的拒绝路径；采样侧的 `MIRRORONCE`/`BORDER` 画面（探针只用过 WRAP）、非零 mip 偏移、各向异性过滤、非零边框色、sRGB 采样（板上 `-states` 的 srgb 相测的是 `SRGBWRITEENABLE` 写出，归 `D9-SHD-SEM`）。探针状态相扩展后按相核对。
 

@@ -19,6 +19,8 @@ paths:
   - mesa:src/meson.build
   - mesa:src/rockchip/venc/venc_test.c
   - mesa:src/rockchip/venc/venc_h264_test.c
+  - mesa:src/rockchip/venc/venc_h264_poc2.c
+  - mesa:src/rockchip/venc/venc_roi.h
 ---
 # H.264 编码寄存器
 

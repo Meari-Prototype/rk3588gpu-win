@@ -8,10 +8,14 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_present_rules.h
   - mesa:src/panfrost/d3d12/d3d12_present_staging.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_present_kit.c
-  - mesa:src/panfrost/lib/kmod/pan_present_kit.c
-  - mesa:src/panfrost/lib/kmod/pan_present_kit.h
+  - mesa:src/panfrost/present_kit/pan_present_kit.c
+  - mesa:src/panfrost/present_kit/pan_present_kit.h
   - mesa:src/panfrost/d3d12/tests/d3d12_present_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_present_rules_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_cmd.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_present.h
+  - mesa:src/panfrost/d3d12/d3d12_present_backend.h
 ---
 # flip 呈现
 
@@ -47,9 +51,13 @@ D3D12 的翻页呈现：命令列表表的 `pfnPresent` 把源与目的资源所
 | mesa 的 `src/panfrost/d3d12/d3d12_present_rules.h` | 面与出参的判定、同步间隔与撕裂标志的取值、脏矩形的摘要（纯函数，header-only） |
 | mesa 的 `src/panfrost/d3d12/d3d12_present_staging.c` | Blt 呈现的拷贝模板登记（按队列一次）与线性中转资源（建、按格式与宽高缓存、按提交点释放） |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_present_kit.c` | 拷贝程序在 PanVK 一侧的内部 BO 与经 kmod 组 Escape 的登记 |
-| mesa 的 `src/panfrost/lib/kmod/pan_present_kit.c`、`pan_present_kit.h` | 与 D3D 用户态驱动共用的拷贝程序：编译三个变体、排版、登记载荷 |
+| mesa 的 `src/panfrost/present_kit/pan_present_kit.c`、`pan_present_kit.h` | 与 D3D 用户态驱动共用的拷贝程序：编译三个变体、排版、登记载荷 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_present_test.c` | 本模块的单测（`D12-PRES-FLIP`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_present_rules_test.c` | 呈现参数的纯函数单测（`D12-PRES-FLIP (rules)`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_queue.h` | 内部接口的"队列"一节（子头，只经伞头 `panvk_d3d12.h` 包含） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_cmd.h` | 内部接口的"命令"一节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_cmd_present_order` |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_present.h` | 内部接口的"呈现"与"Blt 类呈现的拷贝程序"两节（子头，只经伞头 `panvk_d3d12.h` 包含） |
+| mesa 的 `src/panfrost/d3d12/d3d12_present_backend.h` | 设备后端表的 present 子表 `struct d3d12_present_backend`：本模块的 `cmd_present_order`、`queue_present_handles` |
 
 ## 依赖
 

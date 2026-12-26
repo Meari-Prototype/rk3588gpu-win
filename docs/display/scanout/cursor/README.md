@@ -12,6 +12,8 @@ paths:
   - driver/dispout_mode.c
   - driver/qai.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
   - driver/ddi.c
 ---
 # 硬件光标
@@ -77,7 +79,9 @@ ESMART1。驱动向系统报硬件光标能力；系统把指针的形状与位�
 | `driver/dispout_core.c` | 读开关、在接管之后调启动、在停止设备的光标一步调停止 |
 | `driver/dispout_mode.c` | 换模式失败、10 秒重写回与停止设备的写回之后调光标一步，并把写回那一笔是否自清传过去 |
 | `driver/qai.c` | 驱动能力里的 `MaxPointerWidth`、`MaxPointerHeight`、`PointerCaps` |
-| `driver/dispout.h` | 开关名与缺省、`RKG_DISP_CURSOR`、两个口的光标图层状态 `RKG_DISP_CURSOR_LAYER`（绑没绑、被拒、撤回值）、上下文尾部的缓冲地址与形状位置一组、原型 |
+| `driver/dispout.h` | 开关名与缺省；两个 DDI 入口 `RkgDispSetPointerShape`、`RkgDispSetPointerPosition` 的原型 |
+| `driver/dispout_state.h` | `RKG_DISP_CURSOR`、两个口的光标图层状态 `RKG_DISP_CURSOR_LAYER`（绑没绑、被拒、撤回值）、`RKG_DISP` 的 `Pointer` 子结构（缓冲地址与形状位置一组）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_scan_k.h` | `dispout_cursor.c` 一节的原型（`RkgDispCursorStart`、`RkgDispCursorStop`、`RkgDispCursorLayerBind` 等）；只经 `driver/dispout.h` 包含 |
 | `driver/ddi.c` | `GpuDisplay` = 1 时把两个指针 DDI 挂进初始化数据表 |
 
 ## 绑定与撤回

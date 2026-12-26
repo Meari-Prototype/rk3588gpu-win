@@ -486,7 +486,7 @@ uv 模式十行的行序是规范次序 dc、v、h、d45、d135、d117、d153、
 
 ### 6.6 主机单测
 
-单测（`rkvcodec_vp9` 套件，`vcodec_vp9_test.c`）按两帧逐条手算核对写表：320×240 的关键帧与第一个帧间帧各 164 条（偏移、值、地址标志），期望值的手算过程写在用例注释里；带地址标志的恰是 44 个且都过 `vdpu381_vp9_reg_is_addr`；整份表再过一遍 `vcodec_wtab_check`。其余用例：`frame_context_idx` 0～3 的读缺省表与写回地址、profile 2 的 10 位行距、段 feature 的负值与段概率直写、超时四档与 fault 用例、第 6.1、6.2 节的每一种拒绝（码、字段名、取值，并核对失败不改状态）、预留区与地址上界的本地核对、保留字段不影响输出。用例清单见 [testing.md](testing.md)。
+单测（写表入口在 `vcodec_vp9_build_test.c`，程序 `rkvcodec_vp9_build`；"失败不改状态"那一条在 `vcodec_vp9_state_test.c`，程序 `rkvcodec_vp9_state`；都在 `rkvcodec` 套件里）按两帧逐条手算核对写表：320×240 的关键帧与第一个帧间帧各 164 条（偏移、值、地址标志），期望值的手算过程写在用例注释里；带地址标志的恰是 44 个且都过 `vdpu381_vp9_reg_is_addr`；整份表再过一遍 `vcodec_wtab_check`。其余用例：`frame_context_idx` 0～3 的读缺省表与写回地址、profile 2 的 10 位行距、段 feature 的负值与段概率直写、超时四档与 fault 用例、第 6.1、6.2 节的每一种拒绝（码、字段名、取值，并核对失败不改状态）、预留区与地址上界的本地核对、保留字段不影响输出。用例清单见 [testing.md](testing.md)。
 
 ## 7. 依据
 

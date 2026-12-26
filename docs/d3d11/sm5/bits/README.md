@@ -2,10 +2,10 @@
 id: D11-SM5-BITS
 title: 位运算与类型转换
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
 ---
 # 位运算与类型转换
 
@@ -54,7 +54,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c` | 本组的 `case`；`expand_firstbit_hi`、`emit_bfe`、`emit_bfi`、`emit_swapc`、`emit_uaddc`、`emit_usubb`、`emit_rcp`、`expand_f16tof32`、`expand_f32tof16`、`emit_msad`、`sm5_reject_double` |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c` | 本组的 `case`；`expand_firstbit_hi`、`emit_bfe`、`emit_bfi`、`emit_swapc`、`emit_uaddc`、`emit_usubb`、`emit_rcp`、`expand_f16tof32`、`expand_f32tof16`、`emit_msad`、`sm5_reject_double` |
 | 同目录 `ShaderTGSI.c` | 操作数翻译的两个导出入口 `Shader_tgsi_translate_dst`、`Shader_tgsi_translate_src` |
 | 同目录 `ShaderTGSI_priv.h` | 导出入口的声明与 `enum dx10_opcode_format` |
 | 同目录 `ShaderSM5_test.c` | 常量折叠用例、双精度与调试指令的回错用例、语料期望表 |

@@ -4,7 +4,11 @@ title: 多核调度
 paths:
   - driver/video_mcore_calc.h
   - driver/video_calc.h
+  - driver/video_node_calc.h
+  - driver/video_rst_calc.h
+  - driver/vid_ids.h
   - driver/vdec.c
+  - driver/vid_mcore.c
   - driver/qai.c
   - test/core/test_vid_sched.c
   - test/hosttest_core.c
@@ -20,9 +24,12 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/video_mcore_calc.h` | 分派、上报表、上下文绑定、抢占应答与节点计数的纯判定（内核与主机单测同一份） |
-| `driver/video_calc.h` | 引擎号、主引擎表、节点表的引擎集合、节点复位的引擎与 `LastAbortedFenceId` 的取法 |
-| `driver/vdec.c` | 分派与登记（`vidMcSubmit`）、按序上报（`vidJobFinishMc`）、按节点应答抢占、节点复位（`RkgVidRecoverEngine`） |
-| `driver/qai.c` | 建节点表与节点的引擎集合一行（`RkgVidNodesSet`） |
+| `driver/vid_ids.h` | 引擎号、引擎数、主引擎数与引擎号上界（`RKG_VID_ENGINE_*`），节点序上限 `RKG_VID_NODE_MAX` |
+| `driver/video_node_calc.h`、`driver/video_rst_calc.h`（经伞头 `driver/video_calc.h` 包含） | 主引擎表、节点表的引擎集合、节点复位的引擎与 `LastAbortedFenceId` 的取法 |
+| `driver/vid_mcore.c` | 分派与登记（`vidMcSubmit`）、按序上报（`vidJobFinishMc`）、按节点应答抢占（`RkgVidPreempt`、`vidJobAnswerPreempt`） |
+| `driver/vid_reset.c` | 节点复位（`RkgVidRecoverEngine`） |
+| `driver/vdec.c` | 提交入口 `RkgVidSubmit` 调分派、推队列与完成时调按序上报 |
+| `driver/video_hw.c` | 建节点表与节点的引擎集合一行（`RkgVidNodeTableBuild`、`RkgVidNodeTablePublish`，由 `qai.c` 的 `RkgVidNodesSet` 调） |
 | `test/core/test_vid_sched.c` | `VID-ENG-MCORE` 一节（`TestVidMcore`），由 `test/hosttest_core.c` 调用 |
 
 ## 本目录的文件

@@ -13,7 +13,7 @@
 | `wsi_win32_present` | 呈现模式到同步间隔、客户区尺寸到返回码、`Present1` 返回值到 `VkResult` | `meson test -C <构建目录> wsi_win32_present -v` |
 | `wsi_win32_copy_wait` | 等拷贝完成时每轮的处理与让出方式 | `meson test -C <构建目录> wsi_win32_copy_wait -v` |
 
-四个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册，在 `src/panfrost/vulkan/meson.build` 里登记。通过时退出码 0，末行是 `<组名>: all checks passed`。加 `-v` 才看得到这一行。
+四个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册，在 `src/panfrost/vulkan/tests/meson.build` 里登记。通过时退出码 0，末行是 `<组名>: all checks passed`。加 `-v` 才看得到这一行。
 
 `wsi_win32_color` 覆盖的输入：
 

@@ -5,13 +5,13 @@ paths:
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderDump.cpp
   - mesa:src/gallium/frontends/d3d10umd/ShaderDump.h
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c
 ---
 # 着色器模型 4.0 与 4.1
 
@@ -58,7 +58,7 @@ paths:
 | `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderDump.cpp`、`ShaderDump.h` | 失败原因与字节码落盘 |
 | `mesa/src/mesa-26.0.8/src/gallium/auxiliary/nir/tgsi_to_nir.c` | TGSI 到 NIR，本项目补的部分见 [design.md](design.md) 的 `D3D-SHD-SM4-NTEX` 与 `D3D-SHD-SM4-NINP` |
 | `mesa/src/mesa-26.0.8/src/gallium/auxiliary/tgsi/` | 上游的 `ureg`、`tgsi_scan`、`tgsi_dump`，本模块按上游接口使用 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_test.c` | 主机单元测试与离线普查工具 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c` | 主机单元测试与离线普查工具 |
 
 ## 依赖
 

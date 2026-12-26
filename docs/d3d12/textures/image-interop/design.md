@@ -1,6 +1,6 @@
 # 图像互通的设计
 
-本文件写 D3D12 纹理落到 PanVK 图像上的做法：布局与修饰符怎样由 PanVK 决定、可建怎样判定、查询与建立怎样走同一套判定、子资源信息的口径、AFBC 头部区间怎样交，以及失败收尾。五个入口的声明与调用规则在 `panvk_d3d12.h` 的"纹理"一节，逐项列表见[内部接口的参考](../../backend/internal-api/reference.md)。
+本文件写 D3D12 纹理落到 PanVK 图像上的做法：布局与修饰符怎样由 PanVK 决定、可建怎样判定、查询与建立怎样走同一套判定、子资源信息的口径、AFBC 头部区间怎样交，以及失败收尾。五个入口的声明与调用规则在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_texture.h`）的"纹理"一节，逐项列表见[内部接口的参考](../../backend/internal-api/reference.md)。
 
 mesa 路径相对 `mesa/src/mesa-26.0.8`。
 

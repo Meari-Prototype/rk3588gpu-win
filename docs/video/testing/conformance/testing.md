@@ -6,7 +6,7 @@
 
 ## 单元测试
 
-用例在 `mesa/tests/vdecprobe/vdecprobe_test.c` 的 `conf-*` 一组，随探针的单测程序一起编、一起运行。期望值按「逐帧 MD5 的口径」与「三种布局的字节排法」（[reference.md](reference.md)）把样本拼成 I420 的字节串后按 RFC 1321 算得，可用同一份字节在任何 MD5 工具上复核。
+用例在 `mesa/tests/vdecprobe/vdecprobe_test_conf.c`、`vdecprobe_test_confseq.c`、`vdecprobe_test_confbuild.c`（共用头 `vdecprobe_test_conf_priv.h`，由骨架 `vdecprobe_test.c` 依次调用）的 `conf-*` 一组，随探针的单测程序一起编、一起运行。期望值按「逐帧 MD5 的口径」与「三种布局的字节排法」（[reference.md](reference.md)）把样本拼成 I420 的字节串后按 RFC 1321 算得，可用同一份字节在任何 MD5 工具上复核。
 
 | 用例 | 输入 | 期望 |
 |---|---|---|
@@ -801,8 +801,7 @@ pwsh -NoProfile -File tools\vconf\compare-vconf.ps1 -Results <工作目录>\resu
 本表列出本模块的验收范围与通过条件：`源码` 行列出本模块涉及的代码路径，`L2` 在本机运行对应命令核对末行，`切片` 在开发板上运行 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module VID-TEST-CONF[:<切片名>]`（用法见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)）。
 
 `vdecprobe_av1.h` 只有 IVF 任意 fourcc 的文件头与帧表一段、`vdecvecgen_vp9.h` 只有 `Vp9LoadWebm` 一段属于本模块，两个头
-文件也分别归 AV1 与 VP9 的解码寄存器模块，改它们时本模块的读数一并变旧。单测文件 `vdecprobe_test.c` 里有 AV1、HEVC 与
-H.264 各组的用例，不写进 `源码` 行：它只在本机的 `unit` 一项里跑，改别的组的用例不该让本模块的上板读数变旧。
+文件也分别归 AV1 与 VP9 的解码寄存器模块，改它们时本模块的读数一并变旧。单测骨架 `vdecprobe_test.c` 与各主题分片（`vdecprobe_test_av1.c`、`vdecprobe_test_hevc.c`、`vdecprobe_test_h264.c`、`vdecprobe_test_conf.c` 等）只在本机的 `unit` 一项里跑，不写进 `源码` 行：改别的组的用例不该让本模块的上板读数变旧。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|

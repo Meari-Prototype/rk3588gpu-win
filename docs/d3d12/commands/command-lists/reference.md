@@ -4,7 +4,7 @@
 
 ## 设备核心表的三项
 
-实现都在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c`，声明在同目录 `d3d12_cmd_list.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0109 设备核心表的下标 36～38 [SDK: um/d3d12umddi.h:13518-13520]。参数校验的纯函数在 `d3d12_cmd_rules.h`。
+实现都在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c`（生命周期一侧；列表对象定义在私有头 `d3d12_cmd_list_state.h`，状态、解析与访问器在 `d3d12_cmd_list_state.c`，见 [design.md](design.md)"文件划分与钩子表"），声明在同目录 `d3d12_cmd_list.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0109 设备核心表的下标 36～38 [SDK: um/d3d12umddi.h:13518-13520]。参数校验的纯函数在 `d3d12_cmd_rules.h`。
 
 | 表项 | 入参 | 返回值 | 说明 |
 |---|---|---|---|
@@ -42,7 +42,7 @@
 
 ## 录制入口的解析函数
 
-四个函数声明在 `d3d12_cmd_list.h`，共用 `d3d12_cmd_list.c` 的同一份状态解析（[design.md](design.md)"录制入口的状态解析"）。`entry` 是入口名，须是字符串常量。
+四个函数声明在 `d3d12_cmd_list.h`，共用 `d3d12_cmd_list_state.c` 的同一份状态解析（[design.md](design.md)"录制入口的状态解析"）。`entry` 是入口名，须是字符串常量。
 
 | 函数 | 返回值 | 说明 |
 |---|---|---|
@@ -88,4 +88,4 @@
 
 ## 电脑上的检查
 
-单测 `D12-CMD-LIST (object)`（`mesa` 的 `src/panfrost/d3d12/tests/d3d12_cmd_list_test.c`，假后端、假运行时与真适配器）：按区填表（核心表三项与命令列表表二十一项非空，未实现的项保持空）与私有内存；建列表的建成行、经真适配器查询调 `pfnSetCommandListDDITableCb`（句柄是填表时记下的那个）、适配器指针为空时不调回调；`Type`、`QueueFlags`、`CommandListFlags` 与 `NodeMask` 的"未定/未指定"取值逐个输入；生命周期（建、复位、录、关、再复位、销毁，旧命令缓冲留在池的"已用"链表）；第一次复位之前的录制入口与关闭按转换表拒绝；复位的参数失败各报一次 `E_INVALIDARG`、录制中复位报 `E_FAIL`；取用注入失败后状态与池链表不变、后端建与拆次数相等；池先于列表销毁的两种次序（已关闭的列表销毁时不读池对象，录制中的列表丢掉命令缓冲、进入出错态且不上报）；七个入口在已关闭的列表上以同一原因被拒时各写一行；录制中后端失败只报一次、出错态的录制入口不再报、出错态复位被拒，出错态关闭进入已关闭态（`closed` 为假）之后复位重新录制；后端缺失时关闭失败只报一次；复制录制器（0x4）给计算列表（0x6）复位成功；经 `d3d12_queue_execute_command_lists` 交出的命令缓冲指针与取用时后端交回的相同；未关闭与 `QueueFlags` 不符的列表整批拒绝；两个线程各用自己的池与列表录 200 次；计算根参数九项各调一次，参数照原样到达对象内嵌的两份状态（推常量的三段布局按根签名查询核对，不写死），九项不产生后端命令调用，`pfnClearRootArguments` 清值不清根签名与堆，成功复位后两份状态归零并已作废，复位失败与已建、已关闭、没有建出的列表被拒时状态保持原样；图形根参数七项与 `ClearRootArguments` 清两份、复位处理两个绑定点的核对见[图形根参数的测试](../../gfx-pipelines/gfx-root-args/testing.md)。`CommandListFlags` 的 0x0 与 0x2 核对不建资源、`pfnSetMarker` 写原来那一行；0x1 与 0x3 核对建查询池（1024 个下标）、内嵌堆（私有标志含 0x40）与 8208 字节缓冲、驻留一次、复位写开始时间戳、三次 `pfnSetMarker` 写下标 2、3、4、关闭写下标 1 与一次复制、销毁按相反次序拆除；建分配失败（`0xC0000001` 与 `E_OUTOFMEMORY`）核对查询池被拆、设备写一行不可用行、1000 ms 内不再尝试；判定为关时核对不建资源；标记数据经 `d3d12_cmd_list_marker_view` 交出。上板时要核对的项见 [platform.md](platform.md)。
+单测 `D12-CMD-LIST (object)`（`mesa` 的 `src/panfrost/d3d12/tests/d3d12_cmd_list_test.c`，假后端、假运行时与真适配器）：按区填表（核心表三项与命令列表表二十一项非空，未实现的项保持空）与私有内存；建列表的建成行、经真适配器查询调 `pfnSetCommandListDDITableCb`（句柄是填表时记下的那个）、适配器指针为空时不调回调；`Type`、`QueueFlags`、`CommandListFlags` 与 `NodeMask` 的"未定/未指定"取值逐个输入；生命周期（建、复位、录、关、再复位、销毁，旧命令缓冲留在池的"已用"链表）；第一次复位之前的录制入口与关闭按转换表拒绝；复位的参数失败各报一次 `E_INVALIDARG`、录制中复位报 `E_FAIL`；取用注入失败后状态与池链表不变、后端建与拆次数相等；池先于列表销毁的两种次序（已关闭的列表销毁时不读池对象，录制中的列表丢掉命令缓冲、进入出错态且不上报）；状态层的钩子表（`case_state_hooks`：Bundle 列表的后端失败让命令包跟着进入出错态，录制中池先销毁让开着的渲染通道与显式通道回到关）；七个入口在已关闭的列表上以同一原因被拒时各写一行；录制中后端失败只报一次、出错态的录制入口不再报、出错态复位被拒，出错态关闭进入已关闭态（`closed` 为假）之后复位重新录制；后端缺失时关闭失败只报一次；复制录制器（0x4）给计算列表（0x6）复位成功；经 `d3d12_queue_execute_command_lists` 交出的命令缓冲指针与取用时后端交回的相同；未关闭与 `QueueFlags` 不符的列表整批拒绝；两个线程各用自己的池与列表录 200 次；计算根参数九项各调一次，参数照原样到达对象内嵌的两份状态（推常量的三段布局按根签名查询核对，不写死），九项不产生后端命令调用，`pfnClearRootArguments` 清值不清根签名与堆，成功复位后两份状态归零并已作废，复位失败与已建、已关闭、没有建出的列表被拒时状态保持原样；图形根参数七项与 `ClearRootArguments` 清两份、复位处理两个绑定点的核对见[图形根参数的测试](../../gfx-pipelines/gfx-root-args/testing.md)。`CommandListFlags` 的 0x0 与 0x2 核对不建资源、`pfnSetMarker` 写原来那一行；0x1 与 0x3 核对建查询池（1024 个下标）、内嵌堆（私有标志含 0x40）与 8208 字节缓冲、驻留一次、复位写开始时间戳、三次 `pfnSetMarker` 写下标 2、3、4、关闭写下标 1 与一次复制、销毁按相反次序拆除；建分配失败（`0xC0000001` 与 `E_OUTOFMEMORY`）核对查询池被拆、设备写一行不可用行、1000 ms 内不再尝试；判定为关时核对不建资源；标记数据经 `d3d12_cmd_list_marker_view` 交出。上板时要核对的项见 [platform.md](platform.md)。

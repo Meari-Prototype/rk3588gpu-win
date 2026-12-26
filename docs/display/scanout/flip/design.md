@@ -122,7 +122,7 @@
   几何取窗口描述，行距取这块缓冲自己的行距（线性表写进 `WIN_VIR`；AFBC 表按 Wb × 16 字写），使能笔在最后，与本帧地址
   同一笔 `CFG_DONE`。整张表每帧都写，布局与格式的变化（线性进 AFBC、AFBC 退回线性、8 位与 10 位互换）随表写，
   不另作切换判定。
-- 每口记"当前布局与格式"（`Disp->DeskState[Port]`，低 16 位布局、高 16 位格式）：写成之后用
+- 每口记"当前布局与格式"（`Disp->Desk.DeskState[Port]`，低 16 位布局、高 16 位格式）：写成之后用
   `InterlockedExchange` 写，蓝屏路径读它决定要不要退回线性，恢复写回上一次地址时按它选清单。
   记录为 0 表示未记录，按线性 ARGB8888 处理。图层绑定、第一个口换窗与按快照写回重开窗口之后，记录写成
   "线性、ARGB8888"（格式 21）。
@@ -149,7 +149,7 @@
   是否也确认了。
 - `ContextCount` 为 0 却不在 PASSIVE 时退回每帧路径，原因是 `KeDelayExecutionThread` 在 DISPATCH 会蓝屏。
 - 翻页之外重写桌面窗口（休眠恢复、显示器唤醒，`RkgDispDeskRewrite`）用同一个判定与同一个慢路径写点：缓冲取这个源
-  最近一次翻页记下的主表面（`RKG_DISP.MainBuf`，翻页在写硬件或只记地址之前记下，降级与配不上描述的那几笔不记），
+  最近一次翻页记下的主表面（`RKG_DISP.Flip.MainBuf`，翻页在写硬件或只记地址之前记下，降级与配不上描述的那几笔不记），
   整张表、只写地址或不写与翻页的结论相同。写固件帧缓冲（`RkgDispSwitchScanBase`）一律按线性。
 - 交回固件（`RkgDispPostStopAndRelease`）与显示器电源路径（`RkgDispPowerScan`）不带分配记录，一律按线性写；
   交回时窗口由 `RkgDispStop` 换回 ESMART2，电源路径重绑桌面时窗口按线性重开。
@@ -168,7 +168,7 @@ WDDM 的提交（`CommitVidPn`）与新主表面的翻页分两次到达：描�
   - 时序不变、只换窗口的提交：只记描述，不写寄存器，窗口仍按旧几何扫旧缓冲；
   - 取快照与按快照写回：描述按读回的固件窗口 1:1，提交号 0，记成已写；
   - 显示器关着时的提交：描述清空（窗口不知道），唤醒按记下的模式重做换模式。
-- 第二个口的描述（`RKG_DISP` 的 `Port1Win` 一节）：窗口几何（`Port1Geom` 与 `DeskGeom[1]` 各一份，打包的源宽高与行距
+- 第二个口的描述（`RKG_DISP` 的 `Port1.Port1Win` 一节）：窗口几何（`Port1Geom` 与 `DeskGeom[1]` 各一份，打包的源宽高与行距
   在 `Port1Win`）与所属提交号 `Port1WantSeq`。提交 VidPn 时记（`dispout_vidpn.c` 的 `RkgDispPort1DeskWant`，PASSIVE、
   持 `Disp->Lock`），几何按本源的提交模式、路径缩放与本口的生效模式算，见下面"第二个口的描述与绑定"一节。翻页只在
   `Port1LayerBound` = 1 时用它。
@@ -230,11 +230,11 @@ WDDM 的提交（`CommitVidPn`）与新主表面的翻页分两次到达：描�
   `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/timeout-detection-and-recovery.md:55、57]`。
   两次超时恢复 DDI 与可见性 DDI 的说明页都没有写复位之后系统会再调可见性
   `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_resetfromtimeout.md、nc-d3dkmddi-dxgkddi_restartfromtimeout.md、nc-d3dkmddi-dxgkddi_setvidpnsourcevisibility.md]`。
-- 复位之后窗口地址寄存器与翻页记下的主表面（`RKG_DISP.MainBuf`）都是复位前的地址，系统已撤下它的映射。只写使能位
+- 复位之后窗口地址寄存器与翻页记下的主表面（`RKG_DISP.Flip.MainBuf`）都是复位前的地址，系统已撤下它的映射。只写使能位
   就是在撤了映射的地址上扫描。系统重画桌面送来的新翻页是第一个有效地址的时刻。
 - 不在 `DxgkDdiRestartFromTimeout` 里按复位前的可见状态开窗：那时地址寄存器里仍是旧地址。
 
-规则（复位关窗标记 `RKG_DISP.TdrDeskHold` 按目标号每个目标一份：下标 0、1 是两个 HDMI 口，2 是目标 2；判定是纯函数
+规则（复位关窗标记 `RKG_DISP.Reset.TdrDeskHold` 按目标号每个目标一份：下标 0、1 是两个 HDMI 口，2 是目标 2；判定是纯函数
 `RkgDispCalcDeskEnPlan`，各路径经 `RkgDispDeskEnTake` / `RkgDispDeskEnDone` 按目标号读改标记）：
 
 - `RkgDispTdrScanStop` 越过显示 IOMMU 就绪的核对之后，把三个目标的标记都置成 `OLD`，不只是这一次关了窗口的目标：关着的
@@ -352,8 +352,8 @@ CLUSTER0 由 `RkgDispFlipDpCopy` 随后补写：
   没有扫描地址时窗口与混合级一笔都没有写（只出背景色），第一笔翻页由这里补上；之后每帧按同一份表写，与两个口的整张表
   写点同一份代价。
 - 点亮写窗口之前按扫描地址取回这块缓冲的描述（布局、格式、分配宽高与行距）：接目标 2 的那个源（源 2，或复制到
-  目标 2 的源 0/1）的翻页写成之后把它记进 `RkgDispFlipDpSurface`（写在 `dispout_flip.c`、声明在
-  `dispout_calc.h`），点亮（`RkgDispDpLightUp`）按同一个地址取回，AFBC 的主表面因此按 AFBC 表开窗口，不会在点亮到
+  目标 2 的源 0/1）的翻页写成之后把它记进 `RkgDispFlipDpSurface`（写在 `dispout_dpsurf.c`、声明在
+  `dispout_scan_k.h`），点亮（`RkgDispDpLightUp`）按同一个地址取回，AFBC 的主表面因此按 AFBC 表开窗口，不会在点亮到
   第一笔翻页之间按线性扫描。
 - 记录只按地址核对。目标 2 不出帧期间（拔线、关输出）本源的翻页不写 CLUSTER0，旧分配释放之后同一个光圈地址可能分给
   布局或尺寸不同的另一块缓冲，设备重启之后光圈从头分配也会再出现同一个地址；目标 2 再点亮时命中旧记录，会把线性缓冲
@@ -377,7 +377,7 @@ CLUSTER0 由 `RkgDispFlipDpCopy` 随后补写：
 - 生效按整笔写组与本口 `CFG_DONE` 位自清判 `[参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:2028-2036、
   2347-2358]`：翻页在写完寄存器与本口 `CFG_DONE` 之后把地址 `PendingPa` 与层 0 的编号记进本源"待生效的一笔"，打上写组
   序号（`RkgDispFlipPend`，PASSIVE 来的那几次经中断同步）；DDI 返回前发布这个序号。中断服务例程先读本源的发布序号，
-  再读 `CFG_DONE`，本口位已自清时把读到的序号记成本口的锁存序号（`Disp->MpoLatchSeq[源][口]`）。不读 MST：同一缓冲
+  再读 `CFG_DONE`，本口位已自清时把读到的序号记成本口的锁存序号（`Disp->Plane.MpoLatchSeq[源][口]`）。不读 MST：同一缓冲
   连续两次呈现时 MST 读回分不出新旧一笔。
 - 需要确认的口都锁存到了这一笔的序号才写 `ScanPa`、清 `PendingPa`，叠加层的编号同一刻生效（纯函数
   `RkgDispCalcFlipConfirmed`；`RkgDispMpoLatch`）。需要确认的口 = 要写的口中 `PortPowerOff` 为 0 的口。扩展与单路径
@@ -536,13 +536,13 @@ CLUSTER0 由 `RkgDispFlipDpCopy` 随后补写：
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
 | `Disp->Src[].AddrForm` | 最近一次换算用的地址口径（按源） | 翻页写，诊断 Escape 读 |
-| `Disp->MpoLatchSeq[][]` | 每源每口最近一次锁存的写组发布序号（本口 `CFG_DONE` 位已自清时读到的序号，逐口确认用） | ISR 写、ISR 读，`Interlocked*` 访问 |
-| `Disp->MpoLatchDp[]` | 每源最近一次在 VP0 的帧起点锁存的写组发布序号（`CFG_DONE` 的 VP0 位已自清），目标 2 的确认用 | ISR 写、ISR 读，`Interlocked*` 访问 |
-| `Disp->FlipCount` | 翻页成功的次数（三个目标共用一个计数） | 翻页写，诊断 Escape 读 |
-| `Disp->FlipReject` | 翻页被拒的次数（三个目标共用一个计数） | 翻页写，诊断 Escape 读 |
+| `Disp->Plane.MpoLatchSeq[][]` | 每源每口最近一次锁存的写组发布序号（本口 `CFG_DONE` 位已自清时读到的序号，逐口确认用） | ISR 写、ISR 读，`Interlocked*` 访问 |
+| `Disp->Plane.MpoLatchDp[]` | 每源最近一次在 VP0 的帧起点锁存的写组发布序号（`CFG_DONE` 的 VP0 位已自清），目标 2 的确认用 | ISR 写、ISR 读，`Interlocked*` 访问 |
+| `Disp->Flip.FlipCount` | 翻页成功的次数（三个目标共用一个计数） | 翻页写，诊断 Escape 读 |
+| `Disp->Flip.FlipReject` | 翻页被拒的次数（三个目标共用一个计数） | 翻页写，诊断 Escape 读 |
 | `Src[].ScanRefused` | 记成已扫的地址来自被拒的翻转、且地址本身不可用（0、≥ 4 GiB、非页对齐）：DPC 对这一份记录照报 | 拒绝路径写，被接受的翻转与 ISR 确认清 0 |
-| `Disp->Port0Win` / `Port0WantSeq` / `Port0WantDone` / `Port0WantQpc` / `Port0WantWarn` / `Port0WantWhy` | 第一个口桌面窗口的待写描述：窗口、所属提交号、是否已写成、记下的时刻、2 秒那一行写过没有、最近一笔不写的原因 | `RkgDispPort0DeskWant` 在 `Disp->Lock` 里写；翻页与垂直同步上报用 `Interlocked*` 读写 |
-| `Disp->DeskState[]` | 每口桌面窗口当前的布局（低 16 位，0 = 线性、1 = AFBC）与格式（高 16 位，`D3DDDIFMT_*`；0 = 未记录，按线性、格式与本帧相同处理；线性重开窗口记 21，即 ARGB8888） | 翻页、慢路径、图层绑定与第一个口换窗写成之后用 `InterlockedExchange` 写；蓝屏路径读 |
+| `Disp->Port0.Port0Win` / `Port0WantSeq` / `Port0WantDone` / `Port0WantQpc` / `Port0WantWarn` / `Port0WantWhy` | 第一个口桌面窗口的待写描述：窗口、所属提交号、是否已写成、记下的时刻、2 秒那一行写过没有、最近一笔不写的原因 | `RkgDispPort0DeskWant` 在 `Disp->Lock` 里写；翻页与垂直同步上报用 `Interlocked*` 读写 |
+| `Disp->Desk.DeskState[]` | 每口桌面窗口当前的布局（低 16 位，0 = 线性、1 = AFBC）与格式（高 16 位，`D3DDDIFMT_*`；0 = 未记录，按线性、格式与本帧相同处理；线性重开窗口记 21，即 ARGB8888） | 翻页、慢路径、图层绑定与第一个口换窗写成之后用 `InterlockedExchange` 写；蓝屏路径读 |
 
 ## 依赖
 

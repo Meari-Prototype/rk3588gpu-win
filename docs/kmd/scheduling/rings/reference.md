@@ -46,11 +46,11 @@
 
 | 日志 | 级别 | 含义 |
 |---|---|---|
-| `sched: fence %u -> group %u CSG %ld CS %u: seqno %llu ring [%llx, %llx) stream %llx+%u sync %llx doorbell %u (push #%ld)` | 前 32 次 `I`，之后 `D` | 一次写环：fence 号、槽、队列、seqno、环区间、指令流地址与长度、同步地址、门铃号 |
+| `sched: fence %u -> group %u CSG %ld CS %u: seqno %llu ring [%llx, %llx) stream %llx+%u sync %llx doorbell %u (push #%ld)` | 前 32 次 `I`，之后每 1024 次一行 `D`，行尾 `#n` 是累计数（限频见[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”） | 一次写环：fence 号、槽、队列、seqno、环区间、指令流地址与长度、同步地址、门铃号 |
 | `sched: fence %u -> group %u CSG %ld CS %u: empty-stream marker at seqno %llu` | `I` | 空流标记进未完成表，没有写环 |
-| `submit: fence %u on wddm group %u queued on CSG %ld (pushed in place)` | `D` | 提交 DDI 当场推入了 |
-| `submit: fence %u on wddm group %u queued on CSG %ld (push left to the scheduler)` | `D` | 提交只入队，等调度线程推 |
-| `submit: fence %u on wddm group %u queued (not bound yet; ...)` | `D` | 组未绑槽，作业留在待发表 |
+| `submit: fence %u on wddm group %u queued on CSG %ld (pushed in place) (queued submit #%ld)` | 首次与每 1024 次一行 `D`，行尾 `(queued submit #n)` 是两种入队行合计的累计数 | 提交 DDI 当场推入了 |
+| `submit: fence %u on wddm group %u queued on CSG %ld (push left to the scheduler) (queued submit #%ld)` | 首次与每 1024 次一行 `D`，行尾 `(queued submit #n)` 是两种入队行合计的累计数 | 提交只入队，等调度线程推 |
+| `submit: fence %u on wddm group %u queued (not bound yet; ...) (queued submit #%ld)` | 首次与每 1024 次一行 `D`，行尾 `(queued submit #n)` 是两种入队行合计的累计数 | 组未绑槽，作业留在待发表 |
 | `sched: wddm group %u bound: CSG %ld AS%ld fw prio %u, root %llx from %s, ring0 %llx syncobjs %llx (reservation linked)` | `I` | 绑槽后的环基址与同步对象地址；`sync` 可直接对照，`ring` 是相对 `ring0` 的偏移 |
 | `preempt: resubmission fence %u on wddm group %u takes over held fence %u (...); %lu still held, no new job, ring not rewritten` | `I` | 重提交认领了保留的包，没有重写环 |
 

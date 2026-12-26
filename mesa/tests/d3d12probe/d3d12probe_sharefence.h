@@ -322,8 +322,8 @@ d12p_sf_fence_child_round(unsigned idx, ID3D12Device *dev, const LUID *luid, con
          gle = GetLastError();
    }
    if (SUCCEEDED(buf_hr) && sbuf != NULL && ready != NULL) {
-      fhandle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)fence, &fh);
-      bhandle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)sbuf, &bh);
+      fhandle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)fence, NULL, NULL, NULL, &fh);
+      bhandle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)sbuf, NULL, NULL, NULL, &bh);
    }
    if (SUCCEEDED(fhandle_hr) && SUCCEEDED(bhandle_hr) && fh != NULL && bh != NULL && ready != NULL) {
       t0 = d12p_ticks(); /* ready_ms 的起点：起子进程的时刻 */

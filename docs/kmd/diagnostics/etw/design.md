@@ -7,7 +7,7 @@
 | 部分 | 在哪 | 做什么 |
 |---|---|---|
 | 内核驱动的 provider | `driver/etw.c`、`driver/etw.h` | TraceLogging provider，复位、故障、固件、抢占、分页、翻页、视频事件 |
-| `ControlEtwLogging` | `driver/ddi.c` | 记下状态，写一行日志，打一个事件 |
+| `ControlEtwLogging` | `driver/ddi_misc.c` | 记下状态，写一行日志，打一个事件 |
 | 用户态驱动的分配日志 | mesa 的 kmod 层、panfrost、d3d10umd 前端 | 系统规定的 provider，三个事件加 rundown |
 | 启动失败的诊断数据 | `driver/device.c`、`driver/ddi.c` | `DxgkDdiCollectDiagnosticInfo` 交日志环尾与两个字符串 |
 | 诊断报告 | — | 不做 |

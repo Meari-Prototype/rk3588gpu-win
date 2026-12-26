@@ -15,7 +15,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_list.h
   - mesa:src/panfrost/d3d12/d3d12_ddi_tables.c
   - mesa:src/panfrost/d3d12/d3d12_ext_features.c
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_switches.c
 ---
 # 渲染通道接口
 
@@ -44,10 +45,10 @@ mesa 的路径相对 `src/panfrost/d3d12/`。
 | `d3d12_cmd_pass.c`、`d3d12_cmd_pass.h` | `d3d12_cmd_pass_open_explicit`（按计划开通道）、`d3d12_cmd_pass_explicit_end`、显式两面标志 |
 | `d3d12_cmd_rt.c`、`d3d12_cmd_rt.h` | 绑定快照的建法 `d3d12_cmd_rt_targets_fill` 与 `d3d12_cmd_rt_targets_clear` |
 | `d3d12_cmd_resolve.c`、`d3d12_cmd_resolve.h` | 解析的公共主体 `d3d12_cmd_resolve_record`（谓词区间可关） |
-| `d3d12_cmd_list.c`、`d3d12_cmd_list.h` | 显式通道状态内嵌在列表对象里；复位与销毁的收尾 |
+| `d3d12_cmd_list_state.h`、`d3d12_cmd_list_state.c`、`d3d12_cmd_list.c`、`d3d12_cmd_list.h` | 显式通道状态内嵌在列表对象里（对象定义在 `d3d12_cmd_list_state.h`，访问器在 `d3d12_cmd_list_state.c`）；复位与销毁的收尾在 `d3d12_cmd_list.c` |
 | `d3d12_ddi_tables.c` | 表类型 20 的填表（`d3d12_ddi_fill_render_pass`） |
 | `d3d12_ext_features.c` | 扩展特性 10 的登记行 |
-| `d3d12_caps.c` | 1006 的 `RenderPassTier` 与回退开关 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c`、`src/panfrost/d3d12/d3d12_caps_switches.c` | 1006 的 `RenderPassTier`（`d3d12_caps_options.c`）与回退开关 `d3d12_caps_render_pass_supported`（`d3d12_caps_switches.c`） |
 | `tests/d3d12_rpass_rules_test.c` | 规则头的单测（`D12-X12-RPASS (rules)`） |
 | `tests/d3d12_cmd_rpass_test.c` | 两个入口的单测（`D12-X12-RPASS`） |
 

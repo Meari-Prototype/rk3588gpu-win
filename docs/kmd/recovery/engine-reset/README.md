@@ -2,7 +2,8 @@
 id: KMD-RCV-ENG
 title: 单引擎复位
 paths:
-  - driver/ddi.c
+  - driver/ddi_tdr.c
+  - driver/engreset.c
   - driver/engreset.h
   - driver/engreset_calc.c
   - driver/group.c
@@ -20,7 +21,7 @@ paths:
 
 ## 职责
 
-- 开关开：收到 `DxgkDdiResetEngine`（软件调度）或 `DxgkDdiResetHwEngine`（硬件调度）时只终止还有未完成包的任务组，把硬件交还调度器（`RkgDxgkResetEngine`、`RkgDxgkResetHwEngine`、`RkgErRunReset`）。
+- 开关开：收到 `DxgkDdiResetEngine`（软件调度）或 `DxgkDdiResetHwEngine`（硬件调度）时只终止还有未完成包的任务组，把硬件交还调度器（`RkgDxgkResetEngine`、`RkgDxgkResetHwEngine`、`RkgEngineResetRun`）。
 - 开关关：入口只记日志并回 `STATUS_UNSUCCESSFUL`，由系统升级到[整卡 TDR](../tdr/README.md)。
 - 向 Windows 声明支持按引擎 TDR：`SupportPerEngineTDR = TRUE`（`driver/qai.c`）。
 - 配合两个查询 DDI：`QueryDependentEngineGroup` 回单节点 mask，`QueryEngineStatus` 报有无进展。
@@ -31,8 +32,8 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 判定与快照 | `KMD-RCV-ENG-PLAN` | 返回成功还是返回失败、`LastAbortedFenceId` 取哪个值、哪些组是受害组；退役表与保留表的快照、容量上限（两次复位之间不设最小间隔）；挂起等待结束时的收尾判定与测试钩子的推迟判定 | `driver/engreset_calc.c` 的 `RkgErPlan`、`RkgErFenceInWindow`、`RkgErVictimNeedsFinish`、`RkgErCountsReset`、`RkgErSuspendPlan`、`RkgErDeferVerdict`、`RkgErDeferSuspendTakes`；`driver/ddi.c` 的 `RkgErCountVictimCandidates`、快照段与 `RkgErFailLog` |
-| 复位的执行 | `KMD-RCV-ENG-RUN` | 1～11 步：拿 `HwGate` 独占、PING、终止受害组并等 ack、清退役表、计数与收尾；硬件调度下同一段再加硬件上下文的失效 | `driver/ddi.c` 的 `RkgErRunReset`、`RkgDxgkResetEngine`；`driver/group.c` 的 `RkgSchedTerminateVictimsLocked`；`driver/submit.c` 的 `RkgRetireEngineReset`；`driver/hwq.c` 的 `RkgDxgkResetHwEngine`、`RkgDxgkResumeHwEngine` |
+| 判定与快照 | `KMD-RCV-ENG-PLAN` | 返回成功还是返回失败、`LastAbortedFenceId` 取哪个值、哪些组是受害组；退役表与保留表的快照、容量上限（两次复位之间不设最小间隔）；挂起等待结束时的收尾判定与测试钩子的推迟判定 | `driver/engreset_calc.c` 的 `RkgErPlan`、`RkgErFenceInWindow`、`RkgErVictimNeedsFinish`、`RkgErCountsReset`、`RkgErSuspendPlan`、`RkgErDeferVerdict`、`RkgErDeferSuspendTakes`；`driver/engreset.c` 的 `RkgErCountVictimCandidates`、快照段与 `RkgErFailLog` |
+| 复位的执行 | `KMD-RCV-ENG-RUN` | 1～11 步：拿 `HwGate` 独占、PING、终止受害组并等 ack、清退役表、计数与收尾；硬件调度下同一段再加硬件上下文的失效 | `driver/engreset.c` 的 `RkgEngineResetRun`；`driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`；`driver/group.c` 的 `RkgSchedTerminateVictimsLocked`；`driver/submit.c` 的 `RkgRetireEngineReset`；`driver/hwq.c` 的 `RkgDxgkResetHwEngine`、`RkgDxgkResumeHwEngine` |
 
 ## 边界
 
@@ -49,7 +50,8 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgErRunReset`：1～11 步；`RkgDxgkResetEngine` 入口；`RkgErFailLog`：失败行与重复条件计数。 |
+| `driver/ddi_tdr.c` | `RkgDxgkResetEngine` 入口：计数后按节点分派，视频节点交 `RkgErResetVideoNode`（`vid_reset.c` 的 `RkgVidRecoverEngine`），其余交 `RkgEngineResetRun`。 |
+| `driver/engreset.c` | `RkgEngineResetRun`：1～11 步（节点 0，`ResetEngine` 与 `ResetHwEngine` 共用）；`RkgErFailLog`：失败行与重复条件计数；“没有未完成包”的连续计数（`RkgErNothingStreakReset`）。 |
 | `driver/engreset.h`、`driver/engreset_calc.c` | 纯判定 `RkgErPlan`、`RkgErSuspendPlan`、`RkgErDeferVerdict`、`RkgErDeferSuspendTakes`、`RkgErVictimNeedsFinish`、`RkgErCountsReset`。 |
 | `driver/group.c` | 受害组终止 `RkgSchedTerminateVictimsLocked`：`TERMINATE`、等 ack、逐组收尾与逐组日志。 |
 | `driver/submit.c` | 清表 `RkgRetireEngineReset`：清退役表、置最后完成、撤抢占、抢占代数加一。 |
@@ -69,7 +71,7 @@ paths:
 
 - 开关 `HKLM\SYSTEM\CurrentControlSet\Services\rk3588gpu\Parameters\EngineReset`，`REG_DWORD`。没有或非 0 = 开（缺省）；写 0 = 关。StartDevice 读一次，与 `TimeSliceMs` 同处。完整取值见 [reference.md](reference.md#2.%20注册表开关)。
 - 开时只终止还有未完成包的任务组，不停 MCU、不重载固件；`LastAbortedFenceId` 取最后提交的 fence。步骤、锁、失败条件与日志见 [design.md](design.md)。
-- 硬件调度（`HwSch` = 1）下入口换成 `ResetHwEngine` 与 `ResumeHwEngine`：两者复用同一段复位（`RkgErRunReset`，步骤、锁序与超时不变），复位后对受影响的硬件上下文调 `DxgkCbInvalidateHwContext`（复位前已置 `Timedout` 的组是主因，不带连带位；其余受害组置连带位）。硬件队列的作业不进退役表，快照另按组把“CS 队列有正在执行的作业”补成一项，受害组才找得到。见[上下文挂起恢复与引擎复位](../../hw-scheduling/suspend-reset/README.md)。
+- 硬件调度（`HwSch` = 1）下入口换成 `ResetHwEngine` 与 `ResumeHwEngine`：两者复用同一段复位（`RkgEngineResetRun`，步骤、锁序与超时不变），复位后对受影响的硬件上下文调 `DxgkCbInvalidateHwContext`（复位前已置 `Timedout` 的组是主因，不带连带位；其余受害组置连带位）。硬件队列的作业不进退役表，快照另按组把“CS 队列有正在执行的作业”补成一项，受害组才找得到。见[上下文挂起恢复与引擎复位](../../hw-scheduling/suspend-reset/README.md)。
 - 关时回 `STATUS_UNSUCCESSFUL`，系统升级整卡复位；日志行与桩相同。
 - 软件调度的挂起超时可能在复位前已终止任务组。该组作废的提交仍在 VidSch 的队列中，驱动保留节点最后提交值，由 `LastAbortedFenceId` 覆盖这些提交。若终止也未确认，固件可能仍访问组的资源，单引擎复位失败后由整卡复位收回。
 - 不取“最老未完成包”作为 `LastAbortedFenceId`：系统会把 fence 更大的包按抢占重提交，并发 CSG 已经运行通过、只是未按序上报的包会再执行一次。

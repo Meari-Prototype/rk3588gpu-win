@@ -16,6 +16,7 @@
     'src/rockchip/venc/venc_jpeg_hdr.c'
     'driver/video_rtpm.c'
     'driver/video_rtpm_calc.h'
+    'driver/rtpm_common.h'
     'mesa/tests/vencprobe/vencprobe_jpege_run.h'
   )
   Slices  = @(

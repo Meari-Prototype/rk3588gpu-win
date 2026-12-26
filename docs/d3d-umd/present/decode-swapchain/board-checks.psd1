@@ -21,7 +21,7 @@
   Paths   = @(
     'mesa/tests/d3d11probe/'
     'src/gallium/frontends/d3d10umd/DxgiFns.cpp'
-    'src/gallium/frontends/d3d10umd/UmdPolicy.h'
+    'src/gallium/frontends/d3d10umd/common/UmdPolicy.h'
   )
   Needs   = @(
     @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (the probe shows a DirectComposition window there)' }

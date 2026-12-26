@@ -20,6 +20,7 @@
 //
 // 日志前缀 disp.ctm:；同一（端口，结果码）只写第一次，之后只加计数。
 #include "dispout.h"
+#include "vopmmu.h"   // RkgVopMmuReady、RkgVopMmuSelfMap / RkgVopMmuSelfUnmap：3D 表缓冲映射到本口自管区的 IOVA
 
 // VOP2 的全局 LUT DMA 控制：lut_dma_en 位 0、lut_dma_rid 位 7～4。厂商按 VP 号从平台值里减：
 // RK3588 的 VP0/VP1/VP2 平台值是 0xD/0xE/0xE，本驱动第一个口是 VP2（0xC）、第二个口是 VP1（0xD）。
@@ -66,11 +67,11 @@ RkgDispCtmFirstFail (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Reas
     return TRUE;
   }
   Bit = 1u << Reason;
-  Disp->Ctm.Port[Port].FailCount[Reason]++;
-  if ((Disp->Ctm.Port[Port].FailSeen & Bit) != 0u) {
+  Disp->Color.Ctm.Port[Port].FailCount[Reason]++;
+  if ((Disp->Color.Ctm.Port[Port].FailSeen & Bit) != 0u) {
     return FALSE;
   }
-  Disp->Ctm.Port[Port].FailSeen |= Bit;
+  Disp->Color.Ctm.Port[Port].FailSeen |= Bit;
   return TRUE;
 }
 
@@ -81,7 +82,7 @@ RkgDispCtmRecord (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Result)
   if (Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  Disp->Ctm.Port[Port].LastResult = Result;
+  Disp->Color.Ctm.Port[Port].LastResult = Result;
 }
 
 // 分配一个口的 3D 表缓冲。连续、4 GiB 以下、4 KiB 对齐；先试 NOCACHE（DMA 读的缓冲不用写合并，
@@ -90,7 +91,7 @@ RkgDispCtmRecord (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Result)
 static uint32_t
 RkgDispCtmAlloc (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+  PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
   PHYSICAL_ADDRESS   Low;
   PHYSICAL_ADDRESS   High;
   PHYSICAL_ADDRESS   Boundary;
@@ -151,7 +152,7 @@ RkgDispCtmPaOf (_In_ void *Ctx, _In_ uint32_t Page)
 static uint32_t
 RkgDispCtmMstAddr (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ uint64_t *Addr)
 {
-  PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+  PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
   uint64_t           Iova = 0;
 
   if (RkgVopMmuReady() == 0u) {
@@ -256,7 +257,7 @@ static uint32_t
 RkgDispCtmStore (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ const RKG_DISP_CTM_Q16 *Matrix,
                  _In_ uint32_t PortState, _In_ PCSTR Tag)
 {
-  PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+  PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
 
   if (Matrix == NULL && P->On == 0u) {
     // 表本来就关着：没有要补做的，连同之前缓存的装表请求一起撤掉。
@@ -290,7 +291,7 @@ static uint32_t
 RkgDispCtmWrite (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_CTM_Q16 *Matrix,
                  _In_ uint32_t Force, _In_ PCSTR Tag)
 {
-  PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+  PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
   RKG_DISP_WIN_WRITE W[3];
   ULONG    CtrlOff;
   ULONG    MstOff;
@@ -448,9 +449,9 @@ RkgDispCtmCreate (_Inout_ PRKG_DISP Disp)
     return STATUS_INVALID_PARAMETER;
   }
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    Disp->Ctm.Port[Port].LastResult = RKG_DISP_CTM_OFF_OK;
+    Disp->Color.Ctm.Port[Port].LastResult = RKG_DISP_CTM_OFF_OK;
   }
-  if (Disp->Ctm.Enable == 0u) {
+  if (Disp->Color.Ctm.Enable == 0u) {
     return STATUS_SUCCESS;
   }
   if (Disp->GpuDisplay == 0u) {
@@ -462,7 +463,7 @@ RkgDispCtmCreate (_Inout_ PRKG_DISP Disp)
     return STATUS_SUCCESS;
   }
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+    PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
 
     P->Grid = RkgDispCtmGrid(Port);
     P->Words = RkgDispCtmWords(P->Grid);
@@ -505,7 +506,7 @@ RkgDispCtmDestroy (_Inout_ PRKG_DISP Disp)
     return;
   }
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    PRKG_DISP_CTM_PORT P = &Disp->Ctm.Port[Port];
+    PRKG_DISP_CTM_PORT P = &Disp->Color.Ctm.Port[Port];
 
     if (P->Va != NULL) {
       if (P->Iova != 0u) {
@@ -535,13 +536,13 @@ RkgDispCtmInstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_
            RKG_DISP_PORT_COUNT - 1u);
     return RKG_DISP_CTM_BAD_PORT;
   }
-  if (Disp->Ctm.Enable == 0u) {
+  if (Disp->Color.Ctm.Enable == 0u) {
     return RKG_DISP_CTM_SWITCH_OFF;
   }
   if (Identity != 0u || Matrix == NULL) {
     return RkgDispCtmDisable(Disp, Port);
   }
-  P = &Disp->Ctm.Port[Port];
+  P = &Disp->Color.Ctm.Port[Port];
   if (P->Valid != 0u && P->On != 0u && P->Pending == 0u && RkgDispCtmSameMatrix(&P->Matrix, Matrix)) {
     P->SameCount++;
     if (P->SameLogged == 0u) {
@@ -576,7 +577,7 @@ RkgDispCtmDisable (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
            RKG_DISP_PORT_COUNT - 1u);
     return RKG_DISP_CTM_BAD_PORT;
   }
-  if (Disp->Ctm.Enable == 0u) {
+  if (Disp->Color.Ctm.Enable == 0u) {
     return RKG_DISP_CTM_SWITCH_OFF;
   }
   if (Disp->Vop2 == NULL) {
@@ -586,7 +587,7 @@ RkgDispCtmDisable (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
     RkgDispCtmRecord(Disp, Port, RKG_DISP_CTM_NO_WINDOW);
     return RKG_DISP_CTM_NO_WINDOW;
   }
-  P = &Disp->Ctm.Port[Port];
+  P = &Disp->Color.Ctm.Port[Port];
   CtrlOff = RkgDispCtmCtrlOff(Port);
   PortState = RkgDispColorPortState(Disp, Port);
   Live = (PortState == RKG_DISP_COLOR_PORT_LIVE) ? 1u : 0u;
@@ -638,10 +639,10 @@ RkgDispCtmReinstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (Port >= RKG_DISP_PORT_COUNT) {
     return RKG_DISP_CTM_BAD_PORT;
   }
-  if (Disp->Ctm.Enable == 0u) {
+  if (Disp->Color.Ctm.Enable == 0u) {
     return RKG_DISP_CTM_SWITCH_OFF;
   }
-  P = &Disp->Ctm.Port[Port];
+  P = &Disp->Color.Ctm.Port[Port];
   if (P->Valid == 0u) {
     return RKG_DISP_CTM_OFF_OK;
   }
@@ -655,10 +656,10 @@ RkgDispCtmReinstall (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 uint32_t
 RkgDispCtmAvailable (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->Ctm.Enable == 0u) {
+  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->Color.Ctm.Enable == 0u) {
     return 0u;
   }
-  return (Disp->Ctm.Port[Port].Available != 0u) ? 1u : 0u;
+  return (Disp->Color.Ctm.Port[Port].Available != 0u) ? 1u : 0u;
 }
 
 // 取快照之后调：把第一个口快照里 3D 表控制寄存器的保存值清掉两位使能，整组写回时表一定关闭。
@@ -669,13 +670,13 @@ RkgDispCtmSnapForceOff (_Inout_ PRKG_DISP Disp)
   ULONG Off;
   ULONG I;
 
-  if (Disp == NULL || Disp->Ctm.Enable == 0u) {
+  if (Disp == NULL || Disp->Color.Ctm.Enable == 0u) {
     return;
   }
   Off = RKG_DISP_VOP2_VP_BASE(RKG_DISP_VP2) + RKG_DISP_CTM_3D_LUT_CTRL_OFF;
   for (I = 0; I < RKG_DISP_SNAP_VP2_MAX; I++) {
-    if (Disp->Port0Snap.Vp2[I].Off == Off) {
-      Disp->Port0Snap.Vp2[I].Val = RkgDispCtmSnapCtrl(Disp->Port0Snap.Vp2[I].Val);
+    if (Disp->Post.Port0Snap.Vp2[I].Off == Off) {
+      Disp->Post.Port0Snap.Vp2[I].Val = RkgDispCtmSnapCtrl(Disp->Post.Port0Snap.Vp2[I].Val);
       return;
     }
   }

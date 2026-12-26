@@ -24,7 +24,7 @@
 | `D3D12_VIDEO_CMD_END_QUERY` | `END_QUERY` | `d3d12_video_aux_exec_end_query` |
 | `D3D12_VIDEO_CMD_RESOLVE_QUERY_DATA` | `RESOLVE_QUERY_DATA` | `d3d12_video_aux_exec_resolve_query_data` |
 | `D3D12_VIDEO_CMD_SET_PREDICATION` | `SET_PREDICATION` | `d3d12_video_aux_exec_set_predication` |
-| `D3D12_VIDEO_CMD_RESOLVE_ENCODER_METADATA` | `RESOLVE_ENCODER_METADATA` | `d3d12_video_enc_exec_resolve_metadata`（编码执行一侧） |
+| `D3D12_VIDEO_CMD_RESOLVE_ENCODER_METADATA` | `RESOLVE_ENCODER_METADATA` | 经视频子表的 `enc_resolve_metadata` 调 `d3d12_video_enc_exec_resolve_metadata`（编码执行一侧）；子表或这一项为空时按未实现处理 |
 
 ## 给其他模块的函数
 

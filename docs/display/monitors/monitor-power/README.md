@@ -16,6 +16,8 @@ paths:
   - driver/dispout_cursor.c
   - driver/dispout_hdptx.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
   - driver/dispout_regs.h
   - test/hosttest_disp.c
   - tools/board/monitor-power.ps1
@@ -60,7 +62,9 @@ paths:
 | `driver/dispout_flip.c`、`driver/dispout_irq.c` | 关闭期间翻页只记地址、代报完成 |
 | `driver/dispout_hpd.c`、`driver/dispout_vidpn.c`、`driver/dispout_cursor.c` | 关闭期间插回只记连接态、Commit 只记模式、光标跳过与唤醒后补写 |
 | `driver/dispout_hdptx.c` | `RkgDispHdptxPhyPowerOff`：PHY 三个复位置位 |
-| `driver/dispout.h` | 步骤码、事件码、处置码、标志、开关名、状态字段与原型 |
+| `driver/dispout.h` | 开关名；`RkgDispChildPower` 等子设备入口的原型 |
+| `driver/dispout_state.h` | 状态字段（`RKG_DISP` 的 `Mon` 子结构等）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_mode_k.h` | 端口电源的原型（`RkgDispPortPowerOn` 等，"显示器电源"一节）；只经 `driver/dispout.h` 包含；步骤码、事件码、处置码与标志在 `driver/dispout_calc.h` |
 | `driver/dispout_regs.h` | 文件末尾“显示开关的缺省值”一块：`RKG_DISP_DEF_PORT0_POWER_OFF`、`RKG_DISP_DEF_FIRST_PORT_MODESET`；其后一块是电源请求的处置码与来源码、时序提交 `Active` 位的判定码与输入输出结构、重写回线程的判据码、颜色表的口状态与唤醒末尾补做的位 |
 | `test/hosttest_disp.c` | `DSP-MON-MPWR power steps`、`DSP-MON-MPWR power events`、`DSP-MON-MPWR default`、`DSP-MON-MPWR resume retry`、`DSP-MON-MPWR set timings power`、`DSP-MON-MPWR retry thread`、`DSP-MON-MPWR color` 七组 |
 | `tools/board/monitor-power.ps1` | 板上关闭与唤醒显示器 |

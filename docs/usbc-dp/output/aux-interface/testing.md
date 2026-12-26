@@ -30,7 +30,7 @@ pwsh -NoProfile -File test\run-dp.ps1
 
 判据：`compile: ok (0 warnings)`、`0 FAIL`、最后一行 `SELFTEST-DP: PASS`，退出码 0。逐条输出在 `test\out\dp\hosttest_dp.txt`。
 
-改动 `driver/dispout_dp.c`、`driver/dispout_dpaux.c`、`driver/ddi.c` 之后，交回前做一次正式构建（`tools\build.ps1`，或带 LTCG 的 msbuild Release ARM64），结果为 0 警告。
+改动 `driver/dispout_dp.c`、`driver/dispout_dpaux.c`、`driver/ddi_misc.c` 之后，交回前做一次正式构建（`tools\build.ps1`，或带 LTCG 的 msbuild Release ARM64），结果为 0 警告。
 
 ## 开发板测试
 
@@ -64,6 +64,6 @@ pwsh -NoProfile -File test\run-dp.ps1
 | `code` | 源码 | `gpu-win:driver/dispout_dpaux.c`、`gpu-win:driver/dispout_dp.h`、`gpu-win:driver/dispout_dp.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test/run-dp.ps1` | `^SELFTEST-DP: PASS$` |
 
-- `code` 取 [README.md](README.md)"代码位置"表里五个 DDI 所在的 `dispout_dpaux.c`，以及入参核对与两个通用入口所在的 `dispout_dp.h`、`dispout_dp.c`（不含单测）。`ddi.c` 里只有 `RkgDxgkQueryInterface` 的一支，这个文件是整个内核驱动的 DDI 入口，不写进来；`dispout_dp.h`、`dispout_dp.c` 也装着 DP 控制器等模块的代码，那些模块改动时本模块的读数同样变旧。
+- `code` 取 [README.md](README.md)"代码位置"表里五个 DDI 所在的 `dispout_dpaux.c`，以及入参核对与两个通用入口所在的 `dispout_dp.h`、`dispout_dp.c`（不含单测）。`ddi_misc.c` 里只有 `RkgDxgkQueryInterface` 的一支，这个文件装着多个杂项 DDI，不写进来；`dispout_dp.h`、`dispout_dp.c` 也装着 DP 控制器等模块的代码，那些模块改动时本模块的读数同样变旧。
 - `unit` 运行 `hosttest_dp`，本模块是其中 `DPA-OUT-AUXI` 一组；同一程序里别的组失败时这一项同样不通过。
 - 本模块目录下没有判据文件，表里没有切片："开发板测试"一节的两种情形还没有写成判据文件。

@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-本模块没有专属单测。判定逻辑在 `UmdPolicy.h`，其中 `SwitchAttrsEnabled`（开关文件的属性判据）与 `PipelineSupportCaps` 由 `UmdPolicy_test.cpp` 覆盖，测名 `d3d10umd_umd_policy`。
+本模块没有专属单测。判定逻辑在 `UmdPolicy.h`，其中 `SwitchAttrsEnabled`（开关文件的属性判据，在 `UmdPolicy_test.cpp`）与 `PipelineSupportCaps`（在 `UmdPolicyCaps_test.cpp`）由 `d3d10umd_umd_policy` 覆盖，测名 `d3d10umd_umd_policy`。
 
 ```
 meson test -C <构建目录> d3d10umd_umd_policy

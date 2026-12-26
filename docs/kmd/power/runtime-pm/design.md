@@ -25,7 +25,7 @@
 
 ## KMD-PWR-RTPM-CALC 纯判定与取值
 
-纯逻辑在 `driver/gpu_rtpm_calc.h`：只计算、不访问硬件、不取锁、不包含 WDK 头，驱动与主机单测（`test/hosttest_core.c` 的 `KMD-PWR-RTPM calc`、`plan`、`comp`、`idle`、`gate` 五节）用同一份。它包含 `driver/video_rtpm_calc.h`，复用开关换算 `RkgVidRtpmModePlan`、组件表的结构与 F 状态的结构。
+纯逻辑在 `driver/gpu_rtpm_calc.h`：只计算、不访问硬件、不取锁、不包含 WDK 头，驱动与主机单测（`test/hosttest_core.c` 的 `KMD-PWR-RTPM calc`、`plan`、`comp`、`idle`、`gate` 五节）用同一份。它只包含 `driver/rtpm_common.h`（模式、组件项 `RKG_RTPM_COMP`、F 状态的结构 `RKG_RTPM_FSTATE` 与组件标志）与 `driver/vid_ids.h`（节点 0 的节点序与表示"没有引擎"的引擎数），不包含视频头；开关换算复用 `driver/video_rtpm_calc.h` 的 `RkgVidRtpmModePlan`，调用方 `driver/gpu_rtpm.c` 经 `rk3588gpu.h` 拿到它。
 
 ### 组件 0 的应答
 
@@ -135,7 +135,13 @@
 - 9 段合计约 154 ms，几乎全部是风险点之前的日志写穿（`GpuLogPersist`：开关 `LiveLog` 为 1 时把新日志同步写进日志文件）。发行缺省为 0、不落盘；下面这组读数取自开发板上安装脚本把 `LiveLog` 写成 1 的配置。硬件本身很快：MCU 启动约 120 µs，电源域与总线的轮询 1～2 次完成，时钟切换与页表恢复各只有几次寄存器写。
 - 写穿的耗时随存储的负载变化，同一块板上每处 5～21 ms：同一组里 47686 µs 的一次各段约 5 ms，100166 µs 的一次各段约 11 ms，155475 µs 的一次各段约 16 ms。耗时由写穿的次数（9 次）与每次的存储延迟决定，不是偶发的单步长尾；按温重启 342 次那组实测（最长 76608 µs）取的声明值 154 ms低于这一结构下可以出现的耗时。
 - 按段核对：每一段的起点都是一次 `GpuLogPersist` 或 `GpuLogPersistIfOpen`，段内的轮询都在 1～2 次之内完成，没有按时钟节拍睡眠的等待。
-- 不在运行时路径上去掉写穿：这些风险点之前落盘，是为了整机停止响应时日志文件的最后一行停在出事的那一步，与 D0 的温重启和冷 bringup 共用同一段代码。声明值改按全部实测里的最长值取 2 倍。
+- 上面这张表与 2 倍的声明值都是切换路径还在同步写穿时的读数。声明值按全部实测里的最长值取 2 倍，不随下一条改动。
+- 运行时切换不在持 `CtlLock` 时同步写穿（推翻了原先"不在运行时路径上去掉写穿"的取舍）。切换工作项的 `gpuRtpmDo`（`driver/gpu_rtpm.c`）在温断电、温重启前后经 `GpuLogDeferSyncEnter` / `GpuLogDeferSyncLeave` 进出"本线程推迟同步落盘"（`driver/log.c`）：期内本线程沿途的 `GpuLogPersist`、`GpuLogPersistIfOpen` 不拿文件锁 `mFileMutex`、不访问文件，只叫醒落盘线程；落盘线程还没建（驱动加载后约 10 s 内）时什么都不做，同 `GpuLogPersistStep`。这 9 处调用本身不改，判断在 `log.c` 的落盘入口按当前线程做。
+  - 依据（2026-12-24 开发板实测，第一次在只插 SD 卡的系统上跑这一组）：无负载 64 次上电里 1 次超过 311 ms（892 ms）；后台有写负载时 8 次里 7 次超过 311 ms，最长 4.92 s。每次慢上电多出来的时间 99.98% 以上在同步写穿里，等文件锁、写、刷盘三段都出现过秒级；各硬件步骤扣掉写穿都不到 2 ms。下电一侧 `GpuMcuHaltAndDisable` 那一处写穿最长 4.89 s，又让排在它后面的一次上电在队列里等了 3.1 s。
+  - 主要理由：写负载下一次上电过了 2 s，系统判超时、整卡复位（`CollectDbgInfo reason 0x141` → `0x117`），不只是超出 311 ms 的预算。切换期间持 `CtlLock`，提交方都在等；写穿在 SD 卡上没有上界。视频组件的运行期切换、调度线程与慢复位早已按"锁内只叫醒落盘线程"改过，整卡这一处是剩下的例外。
+  - 失败分支照常同步写穿：`GpuRtpmUpLocked` 温重启失败转冷 bringup 之前、`GpuRtpmPowerOffLocked` 第 2～4 步失败的回退之前先出推迟期，失败现场正是要落盘的时候。`stop` 的同步唤醒（`RkgGpuRtpmSuspend`）、D0/D3、开机 bringup、电源循环 Escape、整卡复位都不经 `gpuRtpmDo`，照常同步写穿；逐步落盘（残留状态时 `GpuLogSetStepPersist(TRUE)`）打开时推迟期内也照常同步写穿。
+  - 代价：运行时切换的成功路径上若整机停止响应，日志文件可能缺最后不到 1 s 的行（落盘线程每秒醒一次，或环里攒够 128 KB 时被叫醒）。
+  - 按修前读数扣掉写穿，正常上电应只剩约 2 ms 的硬件步骤（无负载时修前中位数 29 ms，其中写穿占 94%）。回归片是 `KMD-PWR-RTPM:idlegap-sdload`（写负载下 32 轮，见 [testing.md](testing.md)）。
 
 ### 引擎挂起与恢复的"运行时电源"一支
 
@@ -160,9 +166,9 @@
 
 ### 系统请求（模式 1）
 
-- `RkgDxgkSetPowerComponentFState`（`driver/video_rtpm.c`）在计数之后、`RkgFStateRequestPlan` 之前分派：组件序 0 且报告数不为 0 时调 `RkgGpuRtpmRequestPlan`。越界回 `STATUS_INVALID_PARAMETER` 并写一行 `W`（只写第一次）；合法时交 `RkgGpuRtpmSysRequest`（`driver/gpu_rtpm.c`），返回 `STATUS_SUCCESS`；`PASS` 时照旧往下走。不进视频的工作项。
+- `RkgDxgkSetPowerComponentFState`（`driver/rtpm_hub.c`）在计数之后、`RkgFStateRequestPlan` 之前分派：组件序 0 且报告数不为 0 时调 `RkgGpuRtpmRequestPlan`。越界回 `STATUS_INVALID_PARAMETER` 并写一行 `W`（只写第一次）；合法时经登记表（`GPU_DEVICE.RtpmHub.Sinks`）交 `RkgGpuRtpmSysRequest`（`driver/gpu_rtpm.c`），返回 `STATUS_SUCCESS`；`PASS` 时照旧往下走。不进视频的工作项。
 - `RkgGpuRtpmSysRequest` 不高于 `DISPATCH`，不取 `CtlLock`、不访问硬件、不等待：在 `GpuRtpmK.Lock` 下记 `SysTarget` 与 `SysPending`，没有排着的工作项时排一次，否则置 `Requeue`。没有工作项或正在停止时，在返回之前同步调一次完成回调并写一行 `W`（只写第一次）。
-- 控制请求不另写：GPU 一侧读视频记下的 `Dev->Vid.RtpmPmState`（1 准备启动、2 已启动、3 已停止）。
+- 控制请求不另写：GPU 一侧读 `driver/rtpm_hub.c` 的控制请求 DDI 记下的 `Dev->RtpmHub.PmState`（1 准备启动、2 已启动、3 已停止）。
 
 ### 切换工作项
 
@@ -314,13 +320,13 @@
 | `VM_GET_STATE`、`GROUP_GET_STATE`、`VERSION`、`DEVICE_INFO` | `escape.c`、`engine.c` | Escape 与 QAI，PASSIVE | 只读簿记与缓存 | 不经引擎入口 | 甲 | 无 |
 | `ENGINE_CTL`（START、STOP、RESET、FAULT_INJECT、DEFER_FATAL） | `escape.c` 的 `RkgEscRender` → `engine.c` 的 `RkgIo_ENGINE_CTL` | Escape（管理级、Level 2，允许等），PASSIVE，分发层不持锁 | 引擎启停、复位与故障注入，都要硬件 | RESET 及以上要 `READY`；START、STOP 只取 `CtlLock` | 乙 | 调用之前 `RkgGpuRtpmHwEnter`，返回之前 `HwLeave`；取不到写拒绝行并返回失败。不接入时 F1 期间的 STOP 会把引擎置 `OFF`，而 `HwState` 仍是 `OFF_KEPT` |
 | `NODEPERFDATA`、`ADAPTERPERFDATA`、`ADAPTERPERFDATA_CAPS` | `qai.c` | QueryAdapterInfo，PASSIVE | 只读缓存（频率、负载、温度取样的结果） | 无 | 甲 | 无；断电期间回最后一次取样的值 |
-| `CalibrateGpuClock` | `ddi.c` → `engine.c` 的 `RkgEngineReadTimestamp` | DDI，不高于 `DISPATCH` | 读 `GPU_TIMESTAMP` | `HwRundown` 与 `HwOn`，不可读时回 `STATUS_DEVICE_NOT_READY` | 丙（已保护） | `RtpmOff` 为 1 时置一次"要打开"，按同一返回值拒绝并写一行 `W`（入口 `CALIBRATE`） |
-| `QueryEngineStatus` | `ddi.c` | DDI | 只读软件计数 | 无 | 甲 | 无 |
-| 建上下文：`CreateContext` 的普通上下文（`RkgCreateUserContext`）与 `CreateHwContext` | `ddi.c`、`hwq.c` → `group.c` 的 `RkgGroupCreateWddmEx` | DDI，PASSIVE `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_createcontext.md:25]` | 核缓存的 `Eng->GpuInfo` 与 CSIF；建组的簿记、挂起缓冲、同步对象、环与接口页（内核 BO 映射只写页表内存，AS 命令由 `RkgVmHwDecide` 在引擎 `SUSPENDED` 或 `HwOn` 为 0 时判 `HALTED` 挡住）；新组处于 `CREATED`、不绑槽 | 引擎状态（起点只放行 `READY` 与 `RESETTING`） | 甲 | 放行判定改为纯函数 `RkgGpuRtpmCtxCreateOk`：引擎 `READY`、`RESETTING`，或 `RtpmOff` 为 1 且 `SUSPENDED` 时放行，不唤醒；D3 的挂起（`RtpmOff` 为 0）照旧回 `STATUS_DEVICE_NOT_READY`。不接入时用户态驱动建设备（`DEV_QUERY TIMESTAMP_INFO` 唤醒）之后空闲 50 ms 即断电，随后的建上下文被拒，应用收到设备移除（开发板实测：`d3d12probe -compute` 16 项中 14 项 `0x887a0005`，`kmtsmoke` 的 `create_context_virtual` 回 `0xC00000A3`）。作业随后提交时唤醒，新组在上电之后由调度线程绑槽 |
-| `PreemptCommand` | `ddi.c` → `submit.c` | DDI，不高于 `DISPATCH` | 只记请求、叫醒调度线程；切表与挂起在调度线程的 `READY` 一支做 | 引擎状态 | 甲 | 无；上电后由调度线程应答 |
+| `CalibrateGpuClock` | `ddi_misc.c` → `engine.c` 的 `RkgEngineReadTimestamp` | DDI，不高于 `DISPATCH` | 读 `GPU_TIMESTAMP` | `HwRundown` 与 `HwOn`，不可读时回 `STATUS_DEVICE_NOT_READY` | 丙（已保护） | `RtpmOff` 为 1 时置一次"要打开"，按同一返回值拒绝并写一行 `W`（入口 `CALIBRATE`） |
+| `QueryEngineStatus` | `ddi_tdr.c` | DDI | 只读软件计数 | 无 | 甲 | 无 |
+| 建上下文：`CreateContext` 的普通上下文（`RkgCreateUserContext`）与 `CreateHwContext` | `ddi_ctx.c`、`hwq.c` → `group.c` 的 `RkgGroupCreateWddmEx` | DDI，PASSIVE `[参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkddi_createcontext.md:25]` | 核缓存的 `Eng->GpuInfo` 与 CSIF；建组的簿记、挂起缓冲、同步对象、环与接口页（内核 BO 映射只写页表内存，AS 命令由 `RkgVmHwDecide` 在引擎 `SUSPENDED` 或 `HwOn` 为 0 时判 `HALTED` 挡住）；新组处于 `CREATED`、不绑槽 | 引擎状态（起点只放行 `READY` 与 `RESETTING`） | 甲 | 放行判定改为纯函数 `RkgGpuRtpmCtxCreateOk`：引擎 `READY`、`RESETTING`，或 `RtpmOff` 为 1 且 `SUSPENDED` 时放行，不唤醒；D3 的挂起（`RtpmOff` 为 0）照旧回 `STATUS_DEVICE_NOT_READY`。不接入时用户态驱动建设备（`DEV_QUERY TIMESTAMP_INFO` 唤醒）之后空闲 50 ms 即断电，随后的建上下文被拒，应用收到设备移除（开发板实测：`d3d12probe -compute` 16 项中 14 项 `0x887a0005`，`kmtsmoke` 的 `create_context_virtual` 回 `0xC00000A3`）。作业随后提交时唤醒，新组在上电之后由调度线程绑槽 |
+| `PreemptCommand` | `ddi_submit.c` → `submit.c` | DDI，不高于 `DISPATCH` | 只记请求、叫醒调度线程；切表与挂起在调度线程的 `READY` 一支做 | 引擎状态 | 甲 | 无；上电后由调度线程应答 |
 | 硬件队列的增删 | `group.c` 的 `RkgGroupAddHwQueue`、`RkgGroupRemoveHwQueue` | DDI，PASSIVE | 组在槽时写 CSG 接口 | 只在 `Slot` 不小于 0 且 `RkgSchedHwOk`（`HwOn`、不是 `BROKEN`、接口就绪）时写；F1 期间组都不在槽 | 甲 | 无 |
 | 内核态分页与 VM 映射 | `paging.c`、`vm.c` | 调度线程与 DDI，PASSIVE | 改页表内存；AS 命令只对绑着的 AS 发 | `RkgVmHwDecide`：`HwOn` 为 0 或引擎 `SUSPENDED`、`OFF` 时判 `HALTED`，不发 AS 命令 | 甲 | 无 |
-| 无组队列的提交（硬件调度下系统上下文的分页命令表、GDI 上下文的 blt 记录） | `hwq.c` 的 `RkgDxgkSubmitCommandToHwQueue` 入队；`submit.c` 的 `RkgHwqRunSystemSubmits` 执行 | 入队在 DDI（不高于 `DISPATCH`）；执行在调度线程，PASSIVE | CPU 执行：分页记录改页表内存，其中刷新与启用 AS 的命令经 `RkgVmHwDecide`（引擎 `SUSPENDED` 或 `HwOn` 为 0 时判 `HALTED`，只改簿记；断电期间用户 AS 都已解绑，`FLUSH_TLB` 走"没有绑 AS"一支）；光圈段的 MAP/UNMAP 写 VOP2 的页表；blt 记录由 CPU 拷贝。都不经 Mali。内核态提交路径的同一批分页记录在断电期间本来就在 DDI 里当场执行、不唤醒（开发板实测：F1 期间连续写出 `pg flush_tlb ... not bound to an AS, nothing to do` 与 `paging fence ... executed`，唤醒来自其后的渲染提交） | `RkgVmHwDecide`；`RkgHwqSysRunPlan` | 甲 | 不唤醒、不取消空闲计时器、不计入"忙"；`RkgHwqSysRunPlan` 加输入 `RtpmOff`，`RtpmOff` 为 1 且引擎 `SUSPENDED` 时执行（原因 `RTPM_OFF`），调度线程的"引擎已挂起"一支在 `RtpmOff` 为 1 时执行它们。D3 的挂起照旧不执行。开发板实测：硬件调度打开时只含两条分页记录的系统提交唤醒过 GPU（`system submit #7135` 之后 `F1 -> F0 ... (submit)`，60 ms 后又断电） |
+| 无组队列的提交（硬件调度下系统上下文的分页命令表、GDI 上下文的 blt 记录） | `hwq.c` 的 `RkgDxgkSubmitCommandToHwQueue` 入队；`hwq_exec.c` 的 `RkgHwqRunSystemSubmits` 执行 | 入队在 DDI（不高于 `DISPATCH`）；执行在调度线程，PASSIVE | CPU 执行：分页记录改页表内存，其中刷新与启用 AS 的命令经 `RkgVmHwDecide`（引擎 `SUSPENDED` 或 `HwOn` 为 0 时判 `HALTED`，只改簿记；断电期间用户 AS 都已解绑，`FLUSH_TLB` 走"没有绑 AS"一支）；光圈段的 MAP/UNMAP 写 VOP2 的页表；blt 记录由 CPU 拷贝。都不经 Mali。内核态提交路径的同一批分页记录在断电期间本来就在 DDI 里当场执行、不唤醒（开发板实测：F1 期间连续写出 `pg flush_tlb ... not bound to an AS, nothing to do` 与 `paging fence ... executed`，唤醒来自其后的渲染提交） | `RkgVmHwDecide`；`RkgHwqSysRunPlan` | 甲 | 不唤醒、不取消空闲计时器、不计入"忙"；`RkgHwqSysRunPlan` 加输入 `RtpmOff`，`RtpmOff` 为 1 且引擎 `SUSPENDED` 时执行（原因 `RTPM_OFF`），调度线程的"引擎已挂起"一支在 `RtpmOff` 为 1 时执行它们。D3 的挂起照旧不执行。开发板实测：硬件调度打开时只含两条分页记录的系统提交唤醒过 GPU（`system submit #7135` 之后 `F1 -> F0 ... (submit)`，60 ms 后又断电） |
 | 内核态提交 `SubmitCommandVirtual` | `submit.c` 的 `RkgWddmSubmit` | DDI，PASSIVE | 引擎 `SUSPENDED` 时只入队 | `HwGate` 共享、`RkgPsSubmitRoute` | 丙（不访问硬件，需要唤醒） | 取消空闲计时器；`RtpmOff` 为 1 时 `RkgGpuRtpmSubmitInF1` |
 | 硬件队列提交 `SubmitCommandToHwQueue` | `hwq.c` | DDI，不高于 `DISPATCH` | 只进待发表 | 调度线程在 `SUSPENDED` 时不拉待发表 | 丙（不访问硬件，需要唤醒） | 同上 |
 | 中断服务例程 | `hw.c` 的 `RkgDxgkInterruptRoutine` | ISR | 读写中断寄存器 | `HwOn` 为 0 时不读寄存器 | 丙（已保护） | 无 |
@@ -345,9 +351,9 @@
 
 ### 与整卡复位的互斥
 
-- `RkgDxgkResetFromTimeout`（`driver/ddi.c`）在以互锁操作置 `Tdr.Active` 之后、停看门狗与取 `HwGate` 独占之前调 `RkgGpuRtpmTdrWait`：每 1 ms 以互锁操作读一次 `GpuRtpm.Switching`，归零即返回；等到过写一行 `W`（耗时、切换的目标与来源），等满上限仍不归零写一行 `E` 并继续。切换工作项先写 `Switching`、后读 `Tdr.Active`，两边至少有一边看到对方：工作项看到复位时拒绝 F1（`REFUSE_TDR`）、推迟 F0（`DEFER_TDR`）。
+- `RkgDxgkResetFromTimeout`（`driver/ddi_tdr.c`）在以互锁操作置 `Tdr.Active` 之后、停看门狗与取 `HwGate` 独占之前调 `RkgRtpmHubTdrQuiesce`（`driver/rtpm_hub.c`），截止时刻是本次整卡复位的 `Tdr.T0` + `RKG_TDR_RTPM_QUIESCE_MS`；hub 经登记表先调 `RkgGpuRtpmTdrWait`、再调视频的 `RkgVidRtpmTdrWait`，两段按同一个截止时刻等。组件 0 一段在模式为 0 或不在切换中时直接返回，否则等 `GPU_DEVICE.RtpmHub.Quiet[RKG_RTPM_DOM_GPU]`（通知事件，有信号 = 没有切换在进行；`GpuRtpm.Switching` 一律经 `RkgRtpmSwitchingSet` 写，置 1 先清事件、置 0 后置事件），按事件醒、不睡眠轮询，归零即返回；等到过写一行 `W`（耗时、切换的目标与来源），到截止时刻仍不归零写一行 `E` 并继续。切换工作项先写 `Switching`、后读 `Tdr.Active`，两边至少有一边看到对方：工作项看到复位时拒绝 F1（`REFUSE_TDR`）、推迟 F0（`DEFER_TDR`）。
 - 等待放在取 `HwGate` 之前：温断电的第 2～4 步与温重启不持 `HwGate`，不等的话复位会与它们同时访问硬件；第 1 步持 `HwGate` 独占，复位反正要等它。复位一侧在等待期间不持任何驱动锁，切换工作项也不等复位，两边不会互相等待。
-- 等待上限 `RKG_GPU_RTPM_TDR_WAIT_MS` 为 3000 ms。`DxgkDdiResetFromTimeout` 要在 `TdrDdiDelay`（缺省 5 s）之内返回，超时蓝屏 `0x116`（[TDR 与引擎复位 › 调用约束](../../../external/dxgkrnl/tdr.md#调用约束)）；复位自身的步骤约 1.6 s（[整卡复位的设计](../../recovery/tdr/design.md)"时间预算"）。5 s 减 1.6 s，向下取整到 1 s，得 3000 ms。一次正常切换约 20～31 ms（开发板实测的温循环：断电 20229 µs，上电 31459 µs），只有失败回退的长尾会超过上限。
+- 等待上限 `RKG_GPU_RTPM_TDR_WAIT_MS` 为 3000 ms，它就是整卡复位里两段"等切换结束"共用的预算 `RKG_TDR_RTPM_QUIESCE_MS`：视频一段紧接着组件 0 一段，也在取 `HwGate` 独占之前（视频的切换链不取 `HwGate`），按同一个截止时刻判超时，两段合计不超过 3000 ms；组件 0 一段等满之后视频一段一进去就到了截止时刻，只写 `E`、不再等。上限按截止时刻判、按事件醒，不按轮数、也不按睡眠取整：`GpuSleepMs(1)` 按时钟中断取整（缺省 15.625 ms），按 3000 轮计时最坏约 46.9 s。`DxgkDdiResetFromTimeout` 要在 `TdrDdiDelay`（缺省 5 s）之内返回，超时蓝屏 `0x116`（[TDR 与引擎复位 › 调用约束](../../../external/dxgkrnl/tdr.md#调用约束)）；复位自身的步骤约 1.6 s（[整卡复位的设计](../../recovery/tdr/design.md)"时间预算"）。5 s 减 1.6 s，向下取整到 1 s，得 3000 ms。一次正常切换约 20～31 ms（开发板实测的温循环：断电 20229 µs，上电 31459 µs），只有失败回退的长尾会超过上限。
 - 等满之后复位继续，与仍在进行的切换不会同时访问硬件：
   - 切换路径里访问 Mali 寄存器的步骤分两种。下电第 1 步（`RkgEngineSuspend`）与上电的最后一步（`RkgEngineResume`）持 `HwGate` 独占；复位随后取 `HwGate` 独占，与这两步串行。
   - 其余步骤（下电第 2～4 步、温重启在 `RkgEngineResume` 之前的上电、软复位与装固件、失败回退的补断电、拆除与冷 bringup）不持 `HwGate`，期间引擎不是 `READY`：下电第 1 步一开始就置 `SUSPENDED`，拆除（`RkgEngineForceStop`）置 `OFF`，冷 bringup 只在硬件全部起来之后由 `RkgEngineStartLocked` 置回 `READY`，`RkgEngineResume` 在 `HwGate` 独占下置回 `READY`。复位在 `HwGate` 独占下以 CAS 从 `READY` 换到 `RESETTING`，引擎不是 `READY` 时走不访问硬件的一支（`RtpmOff` 为 1 时为下一节的 `RkgGpuRtpmTdrInF1`，只改内存）。
@@ -391,7 +397,7 @@
 |---|---|---|---|
 | `SuspendContext`（`RkgDxgkSuspendContext` → `RkgGroupSuspendContext`） | `HwGate` 共享、`SchedLock` | 组不在槽（挂起时全部离槽）或引擎不在 `READY`：不发 CSG 请求，按已挂起收 | `STATUS_SUCCESS` |
 | `ResumeContext`（`RkgDxgkResumeContext` → `RkgGroupResumeContext`） | `SchedLock` | 只记恢复意图，不访问硬件 | `STATUS_SUCCESS` |
-| `ResetHwEngine`（`RkgDxgkResetHwEngine` → `RkgErRunReset`） | 单引擎复位核心取 `HwGate` 独占 | 进度栅栏的作废只改内存；引擎不在 `READY` 时核心在第 2 步按 `RKG_ER_FAIL_STATE` 退出，不访问寄存器 | `STATUS_UNSUCCESSFUL`（系统改走整卡复位，与"硬件不可用"一支相同） |
+| `ResetHwEngine`（`RkgDxgkResetHwEngine` → `RkgEngineResetRun`） | 单引擎复位核心取 `HwGate` 独占 | 进度栅栏的作废只改内存；引擎不在 `READY` 时核心在第 2 步按 `RKG_ER_FAIL_STATE` 退出，不访问寄存器 | `STATUS_UNSUCCESSFUL`（系统改走整卡复位，与"硬件不可用"一支相同） |
 | `ResumeHwEngine`（`RkgDxgkResumeHwEngine`） | `HwGate` 独占 | `RkgHwqResumePlan` 判硬件不可用，写一行原因（引擎状态、`HwState`、`HwOn`），不 ping | `STATUS_UNSUCCESSFUL` |
 
 四个 DDI 在 F1 期间都不唤醒、不改返回值。系统随后若改走整卡复位，按上一节处理。
@@ -424,7 +430,7 @@
 
 - 读法：`ArrivedInF1` 由提交路径以互锁操作累加（PASSIVE 与 DISPATCH），其余字段由切换路径在 `CtlLock` 下写；诊断不取锁，逐项做对齐的 32 位读。每项是某一时刻的值，各项之间可能差一次切换；诊断只观察，不据此做判断。
 - 不唤醒：`VIDEO_STATE` 只读驱动内存里的计数，不访问 GPU 寄存器，F1 期间读它不取活跃引用，组件仍停在 F1。`gpudiag state` 的其余读数在断电期间按"断电期间的入口"一节的诊断读数类处理（不唤醒，按现有的"不可读"或拒绝回答）。
-- 出参的头四项（`RtpmMode`、`RtpmComps`、`RtpmPmState`、`RtpmIdleMs`）仍是视频的。本模块的模式由状态查询（Escape `0x800` `GET_STATE`）出参 `rkgpu_esc_state` 偏移 296 的 `GpuRtpmMode` 给出：`driver/escape.c` 的 `GpuQueryState` 原样填 `GPU_DEVICE.GpuRtpm.Mode`（启动设备时写一次、此后只读，读时不取锁、不唤醒 GPU），取值 `RKGPU_ESC_GPU_RTPM_OFF`、`_WDDM`、`_DRIVER`（0、1、2）与 `RKG_GPU_RTPM_MODE_*` 相同，`escape.c` 有编译期断言。结构大小（328）与其余字段的偏移不变。
+- 出参的头四项（`RtpmMode`、`RtpmComps`、`RtpmPmState`、`RtpmIdleMs`）由视频的 `RkgVidRtpmStateFill` 填：`RtpmMode` 与 `RtpmIdleMs` 是视频的，`RtpmComps` 与 `RtpmPmState` 读 `GPU_DEVICE.RtpmHub`（组件表与控制请求记下的状态）。本模块的模式由状态查询（Escape `0x800` `GET_STATE`）出参 `rkgpu_esc_state` 偏移 296 的 `GpuRtpmMode` 给出：`driver/escape.c` 的 `GpuQueryState` 原样填 `GPU_DEVICE.GpuRtpm.Mode`（启动设备时写一次、此后只读，读时不取锁、不唤醒 GPU），取值 `RKGPU_ESC_GPU_RTPM_OFF`、`_WDDM`、`_DRIVER`（0、1、2）与 `RKG_GPU_RTPM_MODE_*` 相同，`escape.c` 有编译期断言。结构大小（328）与其余字段的偏移不变。
 - `gpudiag state` 先发 `GET_STATE` 再发 `VIDEO_STATE`，在 `video_rtpm` 头一行末尾写 `gpu_rtpm <GpuRtpmMode>`。组件 0 一行的打印规则：视频开关不为 0 时照旧按组件数逐组件打印；按视频开关计算的行数为 0 时（视频开关为 0，或视频没有建出组件），`GpuRtpmMode` 不为 0、或段 0 的九项（`Node` 以外）有一项不为 0，就打组件 0 一行。`GpuRtpm` 为 0 时段 0 全为 0，只多出头一行末尾的 `gpu_rtpm 0`。
 
 ### `kmtsmoke -idlegap`

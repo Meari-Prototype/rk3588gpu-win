@@ -5,6 +5,7 @@ paths:
   - driver/dispout_vidpn.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_state.h
 ---
 # 复制模式
 
@@ -29,7 +30,7 @@ paths:
 |---|---|
 | 复制拓扑的提交接线：按 `Tgt[1].Feed`、`Tgt[0].Feed` 分别换模式 | `driver/dispout_vidpn.c` 的 `RkgDispCommitVidPn` |
 | 每条路径按自己目标的模式表枚举、复制源的源模式集、缩放与旋转支持位、主路径、路径缩放 | `driver/dispout_vidpn.c` 的 `RkgDispEnumVidPnCofuncModality`、`RkgDispEnumOnePathModality`、`RkgDispEnumCloneSrcModes`、`RkgDispLogCloneSrcSet`、`RkgDispCommitPlanSource`、`RkgDispCommitPort0Mode`、`RkgDispPort1Bind`；`driver/dispout_calc.c` 的 `RkgDispCalcCloneSrcBound`、`RkgDispCalcCloneSrcModesPinned`、`RkgDispCalcScaleSupportSets`、`RkgDispCalcCloneRotSupport`、`RkgDispCalcPathScale` |
-| 复制旋转核对、主路径目标、`RKG_DISP.Src[i].PrimaryTgt` | `driver/dispout_vidpn.c` 的 `RkgDispIsSupportedVidPn`、`RkgDispCommitPlanSource`；`driver/dispout_calc.c` 的 `RkgDispCalcCloneRotCheck`、`RkgDispCalcPrimaryTarget`；`driver/dispout.h` |
+| 复制旋转核对、主路径目标、`RKG_DISP.Src[i].PrimaryTgt` | `driver/dispout_vidpn.c` 的 `RkgDispIsSupportedVidPn`、`RkgDispCommitPlanSource`；`driver/dispout_calc.c` 的 `RkgDispCalcCloneRotCheck`、`RkgDispCalcPrimaryTarget`；`driver/dispout_state.h`（源记录 `RKG_DISP_SOURCE`） |
 | 翻页逐口写与确认、关着的目标代报 | `driver/dispout_calc.c` 的 `RkgDispCalcFlipWriteTargets`、`RkgDispCalcFlipConfirmed`、`RkgDispCalcVsyncOffTargets` |
 
 ## 依赖

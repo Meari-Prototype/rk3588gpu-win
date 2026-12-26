@@ -29,7 +29,7 @@
 | 根签名布局的哈希 | 24，8 字节 | 根签名布局的六项摘要、每个根参数的全部绑定字段、每个描述符范围的六项与每个静态采样器的三项，混成一个 64 位 FNV-1a 值 |
 | 图形阶段的变体键 | 32～1839 | `d3d12_gfx_shader_key.h` 的结构原样展开（阶段、点拓扑、双源混合、采样数、输入项数与输入表、输出项数与输出表），偏移 35 另记管线状态的填充模式、覆盖掩码加宽与深度范围测试两位。计算着色器没有这一项，阶段记 `0xFF`，其余为 0 |
 | 编译器标识的构建串 | 1840，32 字节 | mesa 根 `meson.build` 的 `-DPACKAGE_VERSION`，内容为 `VERSION` 文件（本档为 `26.0.8`；不随驱动包的构建号变化），定长区尾部写 0 |
-| dxil-spirv 版本 | 1872，12 字节 | 翻译库头 `dxil_spirv_c.h` 的三个 `DXIL_SPV_API_VERSION_*` 宏，主、次、修订各一个 32 位数 |
+| dxil-spirv 版本 | 1872，12 字节 | 生成头 `d3d12_dxil_spirv_version.h` 的 `D3D12_DXIL_SPV_API_VERSION_*`（`d3d12/meson.build` 配置时从翻译库头 `dxil_spirv_c.h` 的三个 `DXIL_SPV_API_VERSION_*` 宏取出），主、次、修订各一个 32 位数 |
 
 - 编译器标识只取这两项。Windows 的 PE 文件没有 ELF build-id，`util/build_id.h` 的函数只在 `HAVE_BUILD_ID` 为 1 时存在，本档为 0；给出处的做法与 `panvk_cache_uuid.h` 的 `PANVK_WIN_BUILD_ID_SEED` 相同（该头也取版本串）[参考: mesa/src/util/build_id.h:29-33]、[参考: mesa/src/panfrost/vulkan/panvk_cache_uuid.h:61-66]。
 - 变体键的内容由阶段链接与元素表填：顶点键的输入表按元素布局补上，像素键的双源混合取自混合状态的翻译结果、采样数取自 `SampleDesc.Count`（取 0 时按 1）。像素键必须在这两项定稿之后才拼；提前拼出的键把这两项恒写成 0，只改采样数或双源混合的另一份管线会错误命中。
@@ -40,7 +40,7 @@
 
 ### 键覆盖哪些编译参数
 
-`gfx_shader_compile`（`d3d12_device.h` 的后端表一项）的参数逐个核对过，下表是一项参数与它是否进键、理由。核对的是 PanVK 一侧的编译入口（`panvk_d3d12_gfx_shader.c`）与它调用的 `compile_shaders_polygon_mode`。
+`gfx_shader_compile`（`d3d12_shader_backend.h` 的后端表 shader 子表一项）的参数逐个核对过，下表是一项参数与它是否进键、理由。核对的是 PanVK 一侧的编译入口（`panvk_d3d12_gfx_shader.c`）与它调用的 `compile_shaders_polygon_mode`。
 
 | 参数 | 进键 | 理由 |
 |---|---|---|
@@ -77,8 +77,8 @@
 - 格式版本为 6：第 1 版把根签名只压成一个摘要哈希，第 2 版起哈希覆盖根参数的全部绑定字段、每个描述符范围与静态采样器，哈希因此与第 1 版不同，第 3 版起图形的两段键带上填充模式，第 4 版起条目头带配对记录，第 6 版起图形的两段键带上深度范围测试与深度写两位；旧条目按版本拒绝。第 6 版必须加一：起点上已有"开着深度范围测试编出、键里没有这一位"的条目，不加版本时新驱动的"不开深度范围测试"请求会命中它们。
 - 第 5 版的条目格式与第 4 版相同，改的是谁能写进来：编译器插件此前为带几何段、细分段、流输出或视图实例化的管线状态仍然存顶点段与像素段的条目，顶点段的键不记后面接着几何段或细分段，同一顶点段的"顶点加像素"管线状态会命中这类条目，取得与几何段一起编出的顶点段。插件不再存这类条目（条件与用户态驱动不查不存缓存的五项相同，都由 `d3d12_cache_pso_stages_cacheable` 判，见[离线编译插件](../compiler-plugin/design.md)的"不存段条目的管线状态"）；系统缓存里旧插件存下的条目按版本拒绝。管线库头的版本（`D3D12_CACHE_LIBRARY_VERSION`）当前为 5，与 `D3D12_CACHE_FORMAT_VERSION` 各自独立，取值与理由见[管线库的设计](../pipeline-library/design.md)的"序列化格式"。
 - 条目头校验不核配对记录：记录只在图形两段都命中之后由配对判定读取，种类越界由配对判定报出。像素段、计算着色器与不记配对的写入方写种类 0、掩码 0。
-- 序列化字节由 PanVK 一侧的 `panvk_d3d12_shader_serialize` 写出，与应用的 `vkGetShaderBinaryDataEXT` 同一条路径：运行时的头（`MesaVkShaderBin` 魔数、`driverID`、`shaderBinaryUUID`、版本、长度、SHA1，80 字节）之后是 PanVK 的阶段号、编译环境与各变体 [参考: mesa/src/vulkan/runtime/vk_shader.c:311-330、335-371]。
-- 读回时由 `panvk_d3d12_shader_deserialize` 建出着色器对象，与应用的 `vkCreateShadersEXT` 的二进制一路相同；运行时的头、SHA1、长度与编译环境由运行时核对。驱动不自己定义序列化格式，也不重复核对运行时的头。
+- 序列化字节由 PanVK 一侧的 `panvk_d3d12_shader_serialize` 写出，前端经设备后端表的 `shader_serialize` 一项调用（真后端装桥里的薄包装 `d3d12_panvk_shader_serialize`，表项为空时按没有 PanVK 后端写原因行），与应用的 `vkGetShaderBinaryDataEXT` 同一条路径：运行时的头（`MesaVkShaderBin` 魔数、`driverID`、`shaderBinaryUUID`、版本、长度、SHA1，80 字节）之后是 PanVK 的阶段号、编译环境与各变体 [参考: mesa/src/vulkan/runtime/vk_shader.c:311-330、335-371]。
+- 读回时由 `panvk_d3d12_shader_deserialize` 建出着色器对象，前端经设备后端表的 `shader_deserialize` 一项调用（真后端装薄包装 `d3d12_panvk_shader_deserialize`，同上），与应用的 `vkCreateShadersEXT` 的二进制一路相同；运行时的头、SHA1、长度与编译环境由运行时核对。驱动不自己定义序列化格式，也不重复核对运行时的头。
 - 开发板实测（条目头为 1896 字节的第 3 版格式）：运行时建设备时的那份内部计算着色器的值是 4068 字节，其中 1896 字节是条目头、2172 字节是 PanVK 的序列化结果；按现行格式，同一份值是 1904 + 2172 = 4076 字节。
 - 值的长度的上限是条目头加 16 MiB 的序列化字节。本驱动的 Mali 二进制在几 KB 量级，上限只用来挡住损坏或回绕的长度；数据来自进程外（另一台机器、旧驱动），长度可以是任意 64 位数。
 
@@ -232,6 +232,8 @@
 | `shader cache miss: stage compute key <…>` | 计算路径未命中，或摘要取不回 |
 | `shader cache hit: stage vertex key <…>`、`shader cache hit: stage pixel key <…>` | 图形路径两段都命中且摘要取返回成功之后 |
 | `shader cache miss: stage vertex key <…>`、`shader cache miss: stage pixel key <…>` | 图形路径各段的查询结果 |
+
+以上逐阶段的命中行按阶段与结果各一个键（`shader cache:` 加 `vertex hit`、`vertex miss`、`pixel hit`、`pixel miss`、`compute hit`、`compute miss`）：本进程每个键前 8 次写关键行，之后详细开关打开时写详细行（级别 `V`，文字不变），关闭时只计数；累计到 16、32、64……次时写一行计数行 `shader cache:<键> x<次数> so far, …`，汇总里的 `shader cache:<键> x<次数>` 给总次数（`d3d12_log_first_n`，见[日志的参考](../../loading/logging/reference.md)）。命中与未命中的总数另见缓存汇总行。原因：游戏一局查几百次缓存，文明 6 一局图形路径的命中行 489 行。
 
 - 计算路径的建成行在命中时改写为带 `, shader cache hit` 或 `, pipeline library hit` 后缀的一行，并且不写资源计数的四项：命中时没有翻译，这四项取不回，不从别处凑数。
 - 图形路径同形，两段都命中时建成行带同样的后缀。

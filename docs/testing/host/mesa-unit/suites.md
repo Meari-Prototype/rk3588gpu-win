@@ -10,7 +10,7 @@
 
 | 套件 | 内容 | 登记位置 |
 |---|---|---|
-| `d3d12-<中模块>` | D3D12 用户态驱动的单测，按测试名的文档号取中模块，例如 `D12-CMD-*` 进 `d3d12-cmd`、`D12-TEX-*` 进 `d3d12-tex` | `src/panfrost/d3d12/meson.build` |
+| `d3d12-<中模块>` | D3D12 用户态驱动的单测，按测试名的文档号取中模块，例如 `D12-CMD-*` 进 `d3d12-cmd`、`D12-TEX-*` 进 `d3d12-tex` | `src/panfrost/d3d12/tests/meson.build` |
 | `d3d12-video` | D3D12 视频的单测（测试名多为 `VID-D12V-*`，`d3d12_vp_hw_test` 为 `VID-D11V-RGA (vp hw)`） | 同上 |
 | `d3d12` | 以上 `d3d12-<中模块>` 与 `d3d12-video` 的并集（原有套件），另含只带 `d3d12` 的程序如 `dxil_buffer_test` | 同上、`src/microsoft/compiler/meson.build` |
 | `kmod` | `src/panfrost/lib/kmod/` 的单测（WDDM 传输、kmod 设备、栅栏、驻留、视频提交） | `src/panfrost/lib/kmod/meson.build` |
@@ -21,8 +21,8 @@
 | `d3d10umd-d3d11` | D3D 用户态驱动其余的 D3D10/11 策略与呈现单测 | 同上 |
 | `d3d10umd` | 以上五个 `d3d10umd-*` 的并集，另含只带 `d3d10umd` 的 `d3d10umd_stereo_primary` | 同上 |
 | `pan-gallium` | `src/gallium/drivers/panfrost/` 的单测 | `src/gallium/drivers/panfrost/meson.build`、`src/panfrost/lib/kmod/meson.build` |
-| `panvk` | `src/panfrost/vulkan/` 的单测 | `src/panfrost/vulkan/meson.build` |
-| `offline-compile` | 离线着色器编译：在不连适配器的离线传输（`lib/kmod/pan_wddm_offline.h`）上建 PanVK 设备，经建管线入口把计算、图形（含几何着色器）、网格、光线追踪四类真实样本管线编成 Valhall 二进制，核对不触发断言、每个阶段编出非空的二进制、拆设备后离线传输上没有未归还的分配。四类各登记一项（`offline_compile_compute`、`offline_compile_graphics`、`offline_compile_mesh`、`offline_compile_raytracing`），只带这一个套件名，`panvk` 与 `panfrost` 都不含它 | `src/panfrost/vulkan/meson.build` |
+| `panvk` | `src/panfrost/vulkan/` 的单测 | `src/panfrost/vulkan/tests/meson.build`（`panvk symbols check` 在 `src/panfrost/vulkan/meson.build`） |
+| `offline-compile` | 离线着色器编译：在不连适配器的离线传输（`lib/kmod/pan_wddm_offline.h`）上建 PanVK 设备，经建管线入口把计算、图形（含几何着色器）、网格、光线追踪四类真实样本管线编成 Valhall 二进制，核对不触发断言、每个阶段编出非空的二进制、拆设备后离线传输上没有未归还的分配。四类各登记一项（`offline_compile_compute`、`offline_compile_graphics`、`offline_compile_mesh`、`offline_compile_raytracing`），只带这一个套件名，`panvk` 与 `panfrost` 都不含它 | `src/panfrost/vulkan/tests/meson.build`（离线设备的依赖 `panvk_offline_compile_deps` 在 `src/panfrost/vulkan/meson.build`） |
 | `rkiep2`、`rkvcore`、`rkvcodec`、`rkvenc`、`rkrga3` | IEP2 写表与会话、视频公共层、解码寄存器库、编码写表库、RGA3 库的单测 | `src/rockchip/*/meson.build` |
 | `amd`、`asahi`、`broadcom`、`compiler`、`d3d10`、`egl`、`etnaviv`、`format`、`freedreno`、`gallium`、`gbm`、`glapi`、`glcpp`、`glsl`、`glx`、`imagination`、`intel`、`llvmpipe`、`mda`、`mesa`、`nir`、`nouveau`、`r600`、`rs`、`rusticl`、`spirv`、`st_mesa`、`util`、`util-win32-crt`、`virgl`、`vulkan`、`wgl`、`zink`、`panfrost` | 上游 mesa 与子项目自带的测试；`panfrost` 另含本项目早期登记在 kmod 目录的测试 | 各目录的 `meson.build` |
 
@@ -40,10 +40,10 @@
 | `src/panfrost/d3d12/d3d12_*_panvk.c`、`src/panfrost/vulkan/panvk_d3d12*` | `d3d12-pvk` 与该文件所属中模块的套件 |
 | `src/panfrost/d3d12/d3d12_video_*` | `d3d12-video` |
 | `src/panfrost/lib/kmod/` | `kmod`；改了 D3D12 用到的 kmod 接口（队列、栅栏、驻留）时另加 `d3d12-que`、`d3d12-mem`、`d3d12-pvk` |
-| `src/gallium/frontends/d3d10umd/D3D9Video*`、`Video*` | `d3d10umd-video`、`rkvcore` |
-| `src/gallium/frontends/d3d10umd/D3D9*`（视频除外） | `d3d10umd-d3d9` |
-| `src/gallium/frontends/d3d10umd/Shader*` | `d3d10umd-shader`（在 `-Dgallium-d3d10umd=true -Dbuild-tests=true` 且 `gallium-drivers` 含 `panfrost` 的构建目录中运行） |
-| `src/gallium/frontends/d3d10umd/` 中的 `Debug`、`UmdPolicy`、`SharedDesc`、`SharedSync` | `d3d10umd` |
+| `src/gallium/frontends/d3d10umd/video/` | `d3d10umd-video`、`rkvcore` |
+| `src/gallium/frontends/d3d10umd/d3d9/` | `d3d10umd-d3d9` |
+| `src/gallium/frontends/d3d10umd/` 根目录与 `d3d11/` 的 `Shader*` | `d3d10umd-shader`（在 `-Dgallium-d3d10umd=true -Dbuild-tests=true` 且 `gallium-drivers` 含 `panfrost` 的构建目录中运行） |
+| `src/gallium/frontends/d3d10umd/` 根目录的 `Debug` 与 `common/` 的 `UmdPolicy`、`SharedDesc`、`SharedSync` | `d3d10umd` |
 | `src/gallium/frontends/d3d10umd/` 的其余文件 | `d3d10umd-d3d11` |
 | `src/rockchip/vcore/` | `rkvcore`、`d3d10umd-video`、`d3d12-video` |
 | `src/rockchip/iep2/` | `rkiep2` |

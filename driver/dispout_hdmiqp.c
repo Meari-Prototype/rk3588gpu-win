@@ -38,6 +38,9 @@
 
 // dispout.h 的 RKG_DISP_SOURCE 按这个数留拒绝计数的槽，两个头不能互相包含，用编译期断言钉住同值。
 C_ASSERT(RKG_DISP_HDR_META_COUNT == RKG_DISP_HDR_META_REASON_COUNT);
+// dispout_calc.h 的 RKG_DISP_DRM_FRAME_BYTES（RKG_DISP.InfoFrame.Drm[].Frame 的长度）是本头 RKG_DISP_DRM_IF_BYTES 的副本（包含次序成环，
+// 那边另写一份），两处同布局：长度不同时信息帧按截断或越界的长度写进记录。
+C_ASSERT(RKG_DISP_DRM_FRAME_BYTES == RKG_DISP_DRM_IF_BYTES);
 
 // GPIO 控制器窗里的三个偏移（GpioLib.c:33-39）：数据、方向、只读的引脚电平。
 #define RKG_DISP_HDMIQP_GPIO_LEN      0x1000u
@@ -710,8 +713,8 @@ RkgDispHdmiQpPktRead (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG Off, _In_
   // 端口点亮：与 HDR 开关同一个门禁判定（第一个口看 Port0AppliedValid，第二个口看 VP1 是否由本层点亮），
   // 显示器关着与没点亮分开写原因。两条不满足时一笔都不映射、不读控制器。
   Lit = (Port == RKG_DISP_PORT1) ? ((RkgDispVpLit(Disp, RKG_DISP_PORT1) != FALSE) ? 1u : 0u)
-                                 : ((Disp->Port0AppliedValid != 0u) ? 1u : 0u);
-  Gate = RkgDispCalcHdrSwitchGate(Lit, (uint32_t)Disp->PortPowerOff[Port]);
+                                 : ((Disp->Port0.Port0AppliedValid != 0u) ? 1u : 0u);
+  Gate = RkgDispCalcHdrSwitchGate(Lit, (uint32_t)Disp->Mon.PortPowerOff[Port]);
   if (Gate != RKG_DISP_HDR_SWITCH_DONE) {
     Result->Reason = (Gate == RKG_DISP_HDR_SWITCH_POWER_OFF) ? RKG_DISP_HDMIQP_PKT_POWER_OFF
                                                              : RKG_DISP_HDMIQP_PKT_NOT_LIT;
@@ -792,12 +795,12 @@ RkgDispHdmiQpAviQuantNote (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
   if (Source >= RKG_DISP_AVI_SRC_COUNT) {
     Source = RKG_DISP_AVI_SRC_DEFAULT;           // 未定义的来源：按缺省归并，始终写日志
   }
-  Disp->AviQuantCount[Port][Source]++;
+  Disp->InfoFrame.AviQuantCount[Port][Source]++;
   Bit = 1u << Source;
-  if ((Disp->AviQuantSeen[Port] & Bit) != 0) {
+  if ((Disp->InfoFrame.AviQuantSeen[Port] & Bit) != 0) {
     return;
   }
-  Disp->AviQuantSeen[Port] |= Bit;
+  Disp->InfoFrame.AviQuantSeen[Port] |= Bit;
   GpuLog('I', RKG_DISP_LOG_HDMI " port %u avi quant: qs %u qy %u vic %u q %u (%s), checksum 0x%02x "
          "(same reason on this port is counted, not logged again)", Port, Avi->Qs, Avi->Qy, Avi->Vic, Avi->Q,
          RkgDispCalcAviRangeSourceName(Source), Checksum);
@@ -823,18 +826,18 @@ static VOID
 RkgDispHdmiQpAviNote (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_HDMIQP_AVI_CFG *Avi,
                       _In_ uint32_t Itc, _In_ uint32_t Cn)
 {
-  Disp->AviLast[Port].Valid = 1;
-  Disp->AviLast[Port].Vic = Avi->Vic;
-  Disp->AviLast[Port].AviVic = Avi->AviVic;
-  Disp->AviLast[Port].Q = Avi->Q;
-  Disp->AviLast[Port].Qs = Avi->Qs;
-  Disp->AviLast[Port].Qy = Avi->Qy;
-  Disp->AviLast[Port].Source = Avi->Source;
-  Disp->AviLast[Port].Colorimetry = Avi->Colorimetry;
-  Disp->Wire.Port[Port].Valid = 1;
-  Disp->Wire.Port[Port].Encoding = Avi->Encoding;
-  Disp->Wire.Port[Port].ContentItc = (USHORT)Itc;
-  Disp->Wire.Port[Port].ContentCn = (USHORT)((Cn << RKG_DISP_HDMIQP_AVI_CN_SHIFT) & RKG_DISP_HDMIQP_AVI_CN_MASK);
+  Disp->InfoFrame.AviLast[Port].Valid = 1;
+  Disp->InfoFrame.AviLast[Port].Vic = Avi->Vic;
+  Disp->InfoFrame.AviLast[Port].AviVic = Avi->AviVic;
+  Disp->InfoFrame.AviLast[Port].Q = Avi->Q;
+  Disp->InfoFrame.AviLast[Port].Qs = Avi->Qs;
+  Disp->InfoFrame.AviLast[Port].Qy = Avi->Qy;
+  Disp->InfoFrame.AviLast[Port].Source = Avi->Source;
+  Disp->InfoFrame.AviLast[Port].Colorimetry = Avi->Colorimetry;
+  Disp->Output.Wire.Port[Port].Valid = 1;
+  Disp->Output.Wire.Port[Port].Encoding = Avi->Encoding;
+  Disp->Output.Wire.Port[Port].ContentItc = (USHORT)Itc;
+  Disp->Output.Wire.Port[Port].ContentCn = (USHORT)((Cn << RKG_DISP_HDMIQP_AVI_CN_SHIFT) & RKG_DISP_HDMIQP_AVI_CN_MASK);
 }
 
 // 本口显示器是不是 HDMI、是不是 HDMI 2.0：取目标 EDID 的解析结果（Tgt[Port].EdidInfo），判据在纯函数
@@ -984,7 +987,7 @@ RkgDispHdmiQpCtrlConfig (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
         GpuLog('E', RKG_DISP_LOG_HDMI " port %u ctrl config: cmu_status 0x%08x, clocks off (0x%02x) after %u ms; "
                "controller config refused (ipi/vidqp/linkqp never came on; the mode change fails)", Port, Cmu, ClkOff,
                WaitedMs);
-        if (InterlockedCompareExchange(&Disp->ResetRelight, 0, 0) != 0) {
+        if (InterlockedCompareExchange(&Disp->Reset.ResetRelight, 0, 0) != 0) {
           RkgDispHdmiQpResetWhy(Disp, Port, Cmu, ClkOff, WaitedMs);
         }
         GpuLogPersist();
@@ -1081,7 +1084,7 @@ RkgDispHdmiQpCtrlConfig (_Inout_ PRKG_DISP Disp, _In_ ULONG Port,
   }
   // 真的写成了才记：只换内容类型时按这一份重建 AVI，0xE03 的 wire 块也读这一份。
   RkgDispHdmiQpAviNote(Disp, Port, Avi, Itc, Cn);
-  Disp->Wire.Port[Port].Bits = Bpc;
+  Disp->Output.Wire.Port[Port].Bits = Bpc;
   return TRUE;
 }
 
@@ -1177,21 +1180,21 @@ RkgDispHdmiQpAviContentSet (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ BOOLE
     }
     return FALSE;
   }
-  if (Disp->AviLast[Port].Valid == 0u) {
+  if (Disp->InfoFrame.AviLast[Port].Valid == 0u) {
     if (Why != NULL) {
       *Why = "no avi frame has been written on this port";
     }
     return FALSE;
   }
   RtlZeroMemory(&Avi, sizeof(Avi));
-  Avi.Vic = Disp->AviLast[Port].Vic;
-  Avi.AviVic = Disp->AviLast[Port].AviVic;
-  Avi.Q = Disp->AviLast[Port].Q;
-  Avi.Qs = Disp->AviLast[Port].Qs;
-  Avi.Qy = Disp->AviLast[Port].Qy;
-  Avi.Source = Disp->AviLast[Port].Source;
-  Avi.Encoding = Disp->Wire.Port[Port].Encoding;   // 本口实际出的编码只记在 Wire.Port[] 一处
-  Avi.Colorimetry = Disp->AviLast[Port].Colorimetry;
+  Avi.Vic = Disp->InfoFrame.AviLast[Port].Vic;
+  Avi.AviVic = Disp->InfoFrame.AviLast[Port].AviVic;
+  Avi.Q = Disp->InfoFrame.AviLast[Port].Q;
+  Avi.Qs = Disp->InfoFrame.AviLast[Port].Qs;
+  Avi.Qy = Disp->InfoFrame.AviLast[Port].Qy;
+  Avi.Source = Disp->InfoFrame.AviLast[Port].Source;
+  Avi.Encoding = Disp->Output.Wire.Port[Port].Encoding;   // 本口实际出的编码只记在 Wire.Port[] 一处
+  Avi.Colorimetry = Disp->InfoFrame.AviLast[Port].Colorimetry;
   if (!RkgDispHdmiQpAviRewrite(Disp, Port, &Avi, &GuardSkipped)) {
     if (Skipped != NULL) {
       *Skipped = GuardSkipped;
@@ -1297,12 +1300,12 @@ RkgDispHdmiQpVsiMarkUnknown (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  Old = (uint32_t)Disp->VsiState[Port];
+  Old = (uint32_t)Disp->InfoFrame.VsiState[Port];
   if (Old == RKG_DISP_VSI_STATE_UNKNOWN) {
     return;
   }
-  Disp->VsiState[Port] = RKG_DISP_VSI_STATE_UNKNOWN;
-  Disp->VsiRepeat[Port] = 0;
+  Disp->InfoFrame.VsiState[Port] = RKG_DISP_VSI_STATE_UNKNOWN;
+  Disp->InfoFrame.VsiRepeat[Port] = 0;
   GpuLog('W', RKG_DISP_LOG_HDMI " port %u vsi unknown: state %s -> unknown during %s (%s); the hardware is not "
          "confirmed off", Port, RkgDispHdmiQpVsiStateName(Old), (What != NULL) ? What : "vsi access",
          (Detail != NULL) ? Detail : "readback or access failed");
@@ -1428,14 +1431,14 @@ RkgDispHdmiQpVsiFrameSet (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t
     return FALSE;
   }
 
-  Old = (uint32_t)Disp->VsiState[Port];
-  if (Old == State && Disp->VsiRepeat[Port] != 0xFFFFFFFFul) {
-    Disp->VsiRepeat[Port]++;
+  Old = (uint32_t)Disp->InfoFrame.VsiState[Port];
+  if (Old == State && Disp->InfoFrame.VsiRepeat[Port] != 0xFFFFFFFFul) {
+    Disp->InfoFrame.VsiRepeat[Port]++;
   } else if (Old != State) {
-    Disp->VsiRepeat[Port] = 0;
+    Disp->InfoFrame.VsiRepeat[Port] = 0;
   }
-  Repeat = (uint32_t)Disp->VsiRepeat[Port];
-  Disp->VsiState[Port] = State;
+  Repeat = (uint32_t)Disp->InfoFrame.VsiRepeat[Port];
+  Disp->InfoFrame.VsiState[Port] = State;
   // 状态变化写一行；同一状态因换模式重写只计数，每 16 次补一行。
   if (Old != State || (Repeat % 16u) == 0u) {
     GpuLog('I', RKG_DISP_LOG_HDMI " port %u vsi %s: state %s -> %s, mode %ux%u clock %u khz, readback ok "
@@ -1489,9 +1492,9 @@ RkgDispHdmiQpVsiOff (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_opt_ BOOLEAN 
     }
     return FALSE;
   }
-  Old = (uint32_t)Disp->VsiState[Port];
-  Disp->VsiState[Port] = RKG_DISP_VSI_STATE_OFF;
-  Disp->VsiRepeat[Port] = 0;
+  Old = (uint32_t)Disp->InfoFrame.VsiState[Port];
+  Disp->InfoFrame.VsiState[Port] = RKG_DISP_VSI_STATE_OFF;
+  Disp->InfoFrame.VsiRepeat[Port] = 0;
   if (Old != RKG_DISP_VSI_STATE_OFF) {
     GpuLog('I', RKG_DISP_LOG_HDMI " port %u vsi off: state %s -> off, pkt_en 0x%08x", Port,
            RkgDispHdmiQpVsiStateName(Old), PktEn);
@@ -1502,7 +1505,7 @@ RkgDispHdmiQpVsiOff (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_opt_ BOOLEAN 
 
 // 写或停 DRM 静态元数据信息帧。顺序照 dw-hdmi-qp 的 write_hdr_drm_infoframe：先清 DRMI_TX_EN，再写
 // 八个字，清 DRMI_FIELDRATE，最后置 DRMI_TX_EN；写后读回八个字与使能位比对。Frame 为空时只清使能。每口的状态在
-// Disp->Drm[Port]：在发与否、最后写成的帧、序号与同一帧重写的次数。换帧写一行日志，同一帧重写只加计数。
+// Disp->InfoFrame.Drm[Port]：在发与否、最后写成的帧、序号与同一帧重写的次数。换帧写一行日志，同一帧重写只加计数。
 // Quiet = 0 时守卫跳过的 W 行照旧写并落盘；Quiet = 1 时这一行降为 D，由热插拔线程按（口，序号）限流后写 W。
 // PASSIVE，调用方持 Disp->Lock。
 static BOOLEAN
@@ -1602,9 +1605,9 @@ RkgDispHdmiQpDrmFrameSetEx (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ co
       }
       return FALSE;
     }
-    if (Disp->Drm[Port].On != 0) {
-      Disp->Drm[Port].On = 0;
-      Disp->Drm[Port].Seq = Seq;
+    if (Disp->InfoFrame.Drm[Port].On != 0) {
+      Disp->InfoFrame.Drm[Port].On = 0;
+      Disp->InfoFrame.Drm[Port].Seq = Seq;
       GpuLog('I', RKG_DISP_LOG_HDMI " port %u drm infoframe off (pkt_en 0x%08x, seq %u)", Port, PktEn, Seq);
       GpuLogPersist();
     }
@@ -1622,8 +1625,8 @@ RkgDispHdmiQpDrmFrameSetEx (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ co
     return FALSE;
   }
   // 同一帧：内容与最后写成的那一帧逐字节相同，且这一口还在发。硬件照写（调用方可能换了序号），日志只加计数。
-  Same = (Disp->Drm[Port].Valid != 0 && Disp->Drm[Port].On != 0 &&
-          RtlEqualMemory(Frame, Disp->Drm[Port].Frame, RKG_DISP_DRM_FRAME_BYTES) != FALSE);
+  Same = (Disp->InfoFrame.Drm[Port].Valid != 0 && Disp->InfoFrame.Drm[Port].On != 0 &&
+          RtlEqualMemory(Frame, Disp->InfoFrame.Drm[Port].Frame, RKG_DISP_DRM_FRAME_BYTES) != FALSE);
 
   RkgDispHdmiQpHdmiMod(&C, RKG_DISP_HDMIQP_PKT_EN, RKG_DISP_HDMIQP_DRMI_TX_EN, 0);
   for (I = 0; I < N; I++) {
@@ -1668,17 +1671,17 @@ RkgDispHdmiQpDrmFrameSetEx (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ co
     return FALSE;
   }
 
-  Disp->Drm[Port].On = 1;
-  Disp->Drm[Port].Valid = 1;
-  Disp->Drm[Port].Seq = Seq;
-  RtlCopyMemory(Disp->Drm[Port].Frame, Frame, RKG_DISP_DRM_FRAME_BYTES);
+  Disp->InfoFrame.Drm[Port].On = 1;
+  Disp->InfoFrame.Drm[Port].Valid = 1;
+  Disp->InfoFrame.Drm[Port].Seq = Seq;
+  RtlCopyMemory(Disp->InfoFrame.Drm[Port].Frame, Frame, RKG_DISP_DRM_FRAME_BYTES);
   if (Same) {
-    if (Disp->Drm[Port].Repeat != 0xFFFFFFFFu) {
-      Disp->Drm[Port].Repeat++;
+    if (Disp->InfoFrame.Drm[Port].Repeat != 0xFFFFFFFFu) {
+      Disp->InfoFrame.Drm[Port].Repeat++;
     }
     return TRUE;
   }
-  Disp->Drm[Port].Repeat = 0;
+  Disp->InfoFrame.Drm[Port].Repeat = 0;
   {
     uint32_t Eotf = Frame[RKG_DISP_DRM_IF_EOTF_IDX];
     uint32_t MaxLum = (uint32_t)Frame[RKG_DISP_DRM_IF_MAX_LUM_IDX] |
@@ -1742,18 +1745,18 @@ RkgDispHdmiQpDrmTick (_Inout_ PRKG_DISP Disp)
       RkgLockRelease(&Disp->Lock);               // 写侧正在改这一槽：这一拍不发，下一拍再读
       continue;
     }
-    if (RkgDispHdmiQpDrmTickWant(HdrOn, Pending, (uint32_t)Disp->Drm[Port].Seq,
-                                 (uint32_t)Disp->Drm[Port].Attempt) == 0u) {
+    if (RkgDispHdmiQpDrmTickWant(HdrOn, Pending, (uint32_t)Disp->InfoFrame.Drm[Port].Seq,
+                                 (uint32_t)Disp->InfoFrame.Drm[Port].Attempt) == 0u) {
       RkgLockRelease(&Disp->Lock);
       continue;
     }
     // 显示器关着的口不写（判定与色彩空间切换同一个纯函数）：第一个口的 PHY0 在复位里、没有像素时钟，第二个口
     // 已撤回。不记尝试序号——唤醒的换模式或点亮按当时的待写序号发帧（RkgDispModeHdrInfo），没发成时下一拍再试。
-    if (RkgDispCalcHdrSwitchGate(1u, (uint32_t)Disp->PortPowerOff[Port]) != RKG_DISP_HDR_SWITCH_DONE) {
+    if (RkgDispCalcHdrSwitchGate(1u, (uint32_t)Disp->Mon.PortPowerOff[Port]) != RKG_DISP_HDR_SWITCH_DONE) {
       RkgLockRelease(&Disp->Lock);
       continue;
     }
-    Prev = (uint32_t)Disp->Drm[Port].Attempt;
+    Prev = (uint32_t)Disp->InfoFrame.Drm[Port].Attempt;
     // 序号非 0 才有待写槽的内容；序号 0 的缺省帧在开信息帧时已经发过（RkgDispHdmiQpDrmTickWant 已排除）。
     RkgDispHdmiQpDrmFrame(&Meta, Frame);
     Seq = Pending;
@@ -1765,7 +1768,7 @@ RkgDispHdmiQpDrmTick (_Inout_ PRKG_DISP Disp)
       Outcome = RKG_DISP_DRM_TRY_FAILED;
     }
     // 守卫跳过与写失败的区别只在这里：前者保持上一个"已试"序号，下一拍按同一序号重试；后者记下这次的序号。
-    Disp->Drm[Port].Attempt = RkgDispHdmiQpDrmAttemptNext(Outcome, Seq, Prev);
+    Disp->InfoFrame.Drm[Port].Attempt = RkgDispHdmiQpDrmAttemptNext(Outcome, Seq, Prev);
     RkgLockRelease(&Disp->Lock);
     if (Outcome == RKG_DISP_DRM_TRY_DEFERRED) {
       (VOID)InterlockedIncrement(&mDrmDeferSkips[Port]);
@@ -1868,7 +1871,7 @@ RkgDispHdmiQpAvmuteClear (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 // 静音的 GCP，之后调用方才关 PHY、撤回 VP 或改像素时钟 [参考: ext-src/rockchip-bsp-hdmi-qp/dw-hdmi-qp.c:3234-3238、
 // 4103-4105]。先读 CMU_STATUS（0xB0 本身可以读）：三路时钟有关着的位时一个高于 0xB0 的偏移都不访问（第二个口在 VP1
 // 没出时序时访问会 SError），返回 FALSE、不等；这种跳过每口只在第一次写一行，之后只计数（拔线后关输出、显示器关停会
-// 反复走到），计数在 Disp->HdmiAvmuteSkipped。端口 0 的两笔过 hdmi0 白名单。PASSIVE，调用方持 Disp->Lock。
+// 反复走到），计数在 Disp->InfoFrame.HdmiAvmuteSkipped。端口 0 的两笔过 hdmi0 白名单。PASSIVE，调用方持 Disp->Lock。
 // 置 avmute 的写入部分：写 PKTSCHED_PKT_CONTROL0 = 1 与 GCP_TX_EN，记下时刻，不等 50 ms。停止路径按原次序做完 avmute
 // 之前的步骤之后走这里，再由第一个口写回里的 100 ms 扰码稳定承担这段等待，最后 RkgDispHdmiQpAvmuteSetSettle 只等余下的
 // 时间。其余调用方走 RkgDispHdmiQpAvmuteSetBegin（写入）再加 RkgDispHdmiQpAvmuteSetSettle（等满）。PASSIVE，
@@ -1891,7 +1894,7 @@ RkgDispHdmiQpAvmuteSetBegin (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   Cmu = RkgDispHdmiQpHdmiRead(&C, RKG_DISP_HDMIQP_CMU_STATUS);
   if ((Cmu & RKG_DISP_HDMIQP_CMU_CLK_OFF_MASK) != 0 || C.Refused != 0) {
     RkgDispHdmiQpUnmap(&C);
-    if (++Disp->HdmiAvmuteSkipped[Port] == 1u) {
+    if (++Disp->InfoFrame.HdmiAvmuteSkipped[Port] == 1u) {
       GpuLog('I', RKG_DISP_LOG_HDMI " port %u avmute set skipped: cmu_status 0x%08x has clock off bits 0x%02x (0 = on, "
              "refused %lu); no offset above 0x%03x written (logged once per port, later skips counted)", Port, Cmu,
              Cmu & RKG_DISP_HDMIQP_CMU_CLK_OFF_MASK, C.Refused, RKG_DISP_HDMIQP_CMU_STATUS);
@@ -1906,8 +1909,8 @@ RkgDispHdmiQpAvmuteSetBegin (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
            C.Refused);
     return FALSE;
   }
-  Disp->HdmiAvmuteSetAt[Port] = (ULONG64)KeQueryInterruptTime();
-  Disp->HdmiAvmutePending[Port] = TRUE;
+  Disp->InfoFrame.HdmiAvmuteSetAt[Port] = (ULONG64)KeQueryInterruptTime();
+  Disp->InfoFrame.HdmiAvmutePending[Port] = TRUE;
   return TRUE;
 }
 
@@ -1919,11 +1922,11 @@ RkgDispHdmiQpAvmuteSetSettle (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   LARGE_INTEGER Interval;
   ULONG         WaitMs;
 
-  if (!Disp->HdmiAvmutePending[Port]) {
+  if (!Disp->InfoFrame.HdmiAvmutePending[Port]) {
     return;
   }
-  Disp->HdmiAvmutePending[Port] = FALSE;
-  WaitMs = RkgDispCalcAvmuteSettleMs((uint64_t)KeQueryInterruptTime() - Disp->HdmiAvmuteSetAt[Port],
+  Disp->InfoFrame.HdmiAvmutePending[Port] = FALSE;
+  WaitMs = RkgDispCalcAvmuteSettleMs((uint64_t)KeQueryInterruptTime() - Disp->InfoFrame.HdmiAvmuteSetAt[Port],
                                      RKG_DISP_HDMIQP_AVMUTE_SET_MS);
   if (WaitMs != 0u) {
     Interval.QuadPart = -(LONGLONG)WaitMs * 10000ll;
@@ -1931,7 +1934,7 @@ RkgDispHdmiQpAvmuteSetSettle (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   }
   GpuLog('I', RKG_DISP_LOG_HDMI " port %u avmute set (pktsched_pkt_control0 = 1 + gcp_tx_en), waited %u of %u ms "
          "(the rest overlapped the stop path's other wait; skipped before %lu)", Port, WaitMs,
-         RKG_DISP_HDMIQP_AVMUTE_SET_MS, Disp->HdmiAvmuteSkipped[Port]);
+         RKG_DISP_HDMIQP_AVMUTE_SET_MS, Disp->InfoFrame.HdmiAvmuteSkipped[Port]);
 }
 
 // ---- 扰码与显示器 SCDC 的开、关与重写 ------------------------------------------------------------------------------

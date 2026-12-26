@@ -116,7 +116,7 @@
 #   被 Ctrl+C 一类中断（PipelineStoppedException）时同样照写 summary.txt、summary.json 与末行，另写一行
 #   INVALID run.interrupted（原文写中断时运行到哪一组），没有跑完的切片不判 PASS，退出码 4。
 #   三种停止都先还原已改的开关、复位 Verifier、补做上一组省去的 GPU 设备重启、放板锁。
-#   执行层另写这些结果行：run.probe、<前缀>.switch.<名>、<前缀>.restart.on|off、<前缀>.reboot.on|off、<前缀>.restore.<名>、
+#   执行层另写这些结果行：run.probe、run.display、run.display.primary（主显示器不是 Linkr 时的读数与放回与否）、<前缀>.switch.<名>、<前缀>.restart.on|off、<前缀>.reboot.on|off、<前缀>.restore.<名>、
 #   <前缀>.<步骤>.run|upload|after|restart|device|reboot|verifier|snap、<前缀>.verifier.undo、run.events、run.device。
 #   开发板卡死（某一步结束之后仍有进程退不掉）时之后的切片各写 <前缀>.board.wedged（INVALID），收尾写一行 INFO run.wedged。
 #   组的开关、重启与还原行用组内第一个切片的前缀。开关的读回值与判据不符时 switch 行判 INVALID，该组不运行。
@@ -159,7 +159,7 @@
 #   重启前后的开机时刻（开机标识）；取自证据目录里的 <重启的步骤>-boot.txt。是不是新的一次开机看判定行 <前缀>.<步骤>.boot。
 #   committed 只在给了 -CommitFile 或 -StopFile 时写（见上面“切片的提交”）：真表示这一片在提交点定下了判定。
 #   切片的 verdict 按 board-checks.ps1 文件头“切片的判定”；module:slice 即问题单的 board_check（第 1 版的文件 slice
-#   为 all）；issues 取自上板计划。tools\board\triage-run.py 读它关单、重开或建单。
+#   为 all）；issues 取自上板计划。上板调度服务读它，记下各片的判定。
 #   excerpt 只在 FAIL 的切片上写：程序输出里含 FAIL 的行与最后一行 RESULT 行，内核日志里的 E 级行与故障事件行。
 #   excerpt 总是数组，只有一行时也是：if 语句的输出会把单元素数组展开成一个字符串，ConvertTo-Json 随之写成字符串而不是数组，因此整条 if 包进 @()。
 #   commits 记读数对应的两棵树：-PackageDir 时取自它的 build-info.txt（mesa 取 arm64 那一行，没有 arm64 时取第一行；
@@ -943,6 +943,10 @@ try {
                 Text = "package $($factTable['package.version']) ($(Format-BoardPackageSource $factTable)); kernel log readable; console session $($factTable['session.console']); $dispSummary; probe architectures $($factTable['probe.arches'] -join ',')" })
             if ($factTable['display.readable'] -ceq 'no') {
               & $say ([pscustomobject]@{ Verdict = 'INFO'; Id = 'run.display'; Text = "the display topology could not be read: $($factTable['display.why'])" })
+            }
+            # 主显示器不是标准那一台（Linkr）时，开批探测写下读数与有没有放回（board-exec.ps1 的 Get-BoardPrimaryCheck）。
+            if ("$($factTable['display.primary.note'])") {
+              & $say ([pscustomobject]@{ Verdict = 'INFO'; Id = 'run.display.primary'; Text = "$($factTable['display.primary.note'])" })
             }
             $fastVerifyFailed = $false
             if ($Fast -and -not $ProbeOnly) {

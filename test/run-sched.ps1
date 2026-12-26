@@ -9,6 +9,11 @@
 # 文档：TST-HOST-KMD
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
+#
+# 源文件：test\hosttest_sched.c 是检查骨架与 main（main 的调用顺序就是输出顺序），各节用例按主题分在
+# test\sched\test_*.c，共用声明在 test\sched\hosttest_sched.h。本脚本按文件名取 test\sched\ 下全部 test_*.c，
+# 新增一份不用改本脚本。每个源文件单独编成目标文件再链接（test\hostcl.ps1）：只改一份 test_*.c 时只重编这一份；
+# 改 hosttest_sched.h 或它包含的驱动头时全部重编。
 [CmdletBinding(PositionalBinding = $false)]
 param()
 $ErrorActionPreference = 'Stop'
@@ -31,7 +36,10 @@ $env:VSLANG = '1033'
 Merge-DuplicateEnvironment
 # vcvars64.bat 的环境：父脚本已导入时沿用，否则先查 test\out\vcvars\ 下的缓存（tools\env-dedup.ps1 的 Import-VcVars64）。
 $null = Import-VcVars64 -CacheDir (Join-Path $PSScriptRoot 'out\vcvars')
-$srcs = @('test\hosttest_sched.c', 'driver\hwq_calc.c', 'driver\jobseq.c', 'driver\pwrsave_calc.c', 'driver\engreset_calc.c', 'driver\pfscene_calc.c') | ForEach-Object { Join-Path $root $_ }
+$srcs = @('test\hosttest_sched.c') + @(Get-ChildItem -LiteralPath (Join-Path $root 'test\sched') -Filter 'test_*.c' -File |
+  Sort-Object Name | ForEach-Object { "test\sched\$($_.Name)" }) + @('driver\hwq_calc.c', 'driver\jobseq.c',
+  'driver\pwrsave_calc.c', 'driver\engreset_calc.c', 'driver\pfscene_calc.c') |
+  ForEach-Object { Join-Path $root $_ }
 $clArgs = @('/nologo', '/W4', '/WX', '/utf-8', '/O2', '/Zi', '/D_CRT_SECURE_NO_WARNINGS',
   "/I$root\driver", "/Fe$bin\hosttest_sched.exe", "/Fo$bin\", "/Fd$bin\hosttest_sched.pdb") + $srcs
 $clOut = Invoke-HostCl $clArgs

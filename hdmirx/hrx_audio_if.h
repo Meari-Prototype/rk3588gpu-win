@@ -4,7 +4,8 @@
 // Copyright (c) 2026 Meari
 //
 // 两个工程共用本头：采集驱动 hdmirx（经 hrx.h 包含）与输入音频驱动 hdmirxaud（以相对路径
-// ..\hdmirx\hrx_audio_if.h 包含），主机单测 test/hosttest_hrx.c 也直接包含它锁定布局。
+// ..\hdmirx\hrx_audio_if.h 包含），主机单测的共用头 test/hrx/hosttest_hrx.h 也直接包含它，布局由
+// test/hrx/test_audio.c 的 audio msg 与 test/hrx/test_diag.c 的 ready layout 两节锁定。
 // 本头不包含任何头文件：字段用 unsigned int（与 uint32_t 同型的 32 位无符号；WDK 的 km/crt
 // 没有 stdint.h，本头不引入定宽整数的准备，两个工程在各自的内核头之后包含都能编译）。
 // 创建对象、登记、广播与收尾在 hdmirx/hrx_audio.c；接口的约定见

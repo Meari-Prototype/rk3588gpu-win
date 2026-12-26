@@ -37,6 +37,7 @@
 | 三种本地策略的定义 | `MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY`（`0xC0`）、`_WEB_ONLY`（`0x140`）、`_WEB_ONLY_EDGEMODE`（`0x240`）在排序之外分别套用 `MF_PLUGIN_CONTROL_POLICY_USE_APPROVED_PLUGINS`、`_USE_WEB_PLUGINS`、`_USE_WEB_PLUGINS_EDGEMODE` 三种本地策略。 | "Similar to MFT_ENUM_FLAG_SORTANDFILTER, but apply a local policy of: MF_PLUGIN_CONTROL_POLICY_USE_APPROVED_PLUGINS" [SDK: um/mfapi.h:2019-2021]；四种策略的取值 [SDK: um/mfobjects.h:6369-6372] | `原文` |
 | 三种策略各过滤什么 | 批准的插件：第三方组件只有带有效优先级、或由应用在本进程内注册时才列出。网页插件：只列出供网页浏览器使用的组件。Edge 模式的网页插件：说明页没有说明文字。读数：开发板上 `0xC4` 不列出没有优先级的测试 MFT，电脑上它列出全部 11 个带证书的硬件编码器；`0x144`、`0x244` 在开发板与电脑上都一个不列。 | "Enumerate only approved sources and transforms. Third-party components are excluded unless the component is registered with a valid merit value, or the component was registered locally by the application." [参考: ext-src\ms-sdk-api-mf\sdk-api-src\content\mfobjects\ne-mfobjects-mf_plugin_control_policy.md:63]；"Restrict enumeration to components intended for use in a web browser."（同一文件第 67 行）；第 69 行 `MF_PLUGIN_CONTROL_POLICY_USE_WEB_PLUGINS_EDGEMODE` 之下没有说明文字 | `原文`；`实测` 一致。"供网页浏览器使用"怎样标记查不到 |
 | "批准的插件"由谁批准、怎样批准 | 不需要另行批准：带有效优先级，或由应用在本进程内注册（`MFTRegisterLocal`），就算批准。 | 同上一行第 63 行 | `原文` |
+| 没有优先级的硬件 MFT 与软件 MFT 谁在前 | 说明页只写"其余 MFT 排在末尾，不排序"。开发板上加 `MFT_ENUM_FLAG_SORTANDFILTER` 的结果里，没有优先级的硬件 MFT 排在软件 MFT 之后：H.264 是系统的 `H264 Encoder MFT`（`tflags=0x1`）第一、本项目的 HMFT（`tflags=0x4`）第二，HEVC 是商店的 `HEVCVideoExtensionEncoder` 第一、本项目的第二，两边都没有优先级。电脑上 NVIDIA（优先级 8）、Intel（7）排在前面，软件编码器排第 4。只取第一项的使用者（见"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"）因此在开发板上总是选中软件编码器。 | 开发板实测（2026-12-24）的 `X-T536 INVENTORY t=1641 set=sorted flags=0x7F codec=h264 hr=0x00000000 count=2` 与其后 `i=0 name="H264 Encoder MFT" … tflags=0x1 … merit=absent ours=0`、`i=1 name="Microsoft AVC DX12 Encoder HMFT" … tflags=0x4 … merit=absent ours=1` 两行（以上是 H.264，HEVC 另有对应的一组）；电脑读数见下一节 | `实测` |
 
 对本项目的含义：
 
@@ -130,7 +131,7 @@ Edge 的 WebRTC 编码与 Chromium 使用同一份编码代码 [推断]。
 
 | 要点 | 结论 | 依据 | 判定 |
 |---|---|---|---|
-| Sink Writer 与 Source Reader | 缺省不用硬件编解码器；应用设 `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` 为 1 后才用。另设 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS` 时，只用与传入的 D3D 设备管理器匹配的硬件 MFT。 | "By default, the source reader and sink writer do not use hardware decoders or encoders." [参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-readwrite-enable-hardware-transforms.md:25]；[参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-readwrite-use-only-hardware-transforms.md:25] | `原文` |
+| Sink Writer 与 Source Reader | 缺省不用硬件编解码器；应用设 `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` 为 1 后才用。另设 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS` 时，只用与传入的 D3D 设备管理器匹配的硬件 MFT。 | "By default, the source reader and sink writer do not use hardware decoders or encoders." [参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-readwrite-enable-hardware-transforms.md:25]；[参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-readwrite-use-only-hardware-transforms.md:25] | `原文`；`实测` 与说明页不同：开发板 Windows 26300.10251 的 `mfreadwrite.dll` 里没有 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS` 的 GUID（`BIN` 行 `use_only_hw=0`），Sink Writer 不认这个属性，设了无效（设成 1、交 D3D12 设备管理器时 `SetInputMediaType` 照样成功，选中的仍是软件编码器）。读数见下一节 |
 | 采集引擎（相机） | 缺省使用硬件编解码器。 | "By default, the capture engine uses hardware decoders or encoders." [参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-capture-engine-disable-hardware-transforms.md:19] | `原文` |
 | 拓扑加载器与转码 | 拓扑的硬件模式与转码拓扑模式缺省都只用软件。 | "The default value is MFTOPOLOGY_HWMODE_SOFTWARE_ONLY" [参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-topology-hardware-mode.md:42]；"The default value is MF_TRANSCODE_TOPOLOGYMODE_SOFTWARE_ONLY." [参考: ext-src\ms-win32-medfound\desktop-src\medfound\mf-transcode-topologymode.md:40] | `原文` |
 | 系统 H.264 编码器页 | 有经过认证的硬件编码器时，Media Foundation 的场景一般用它代替系统自带的编码器。该页没有写未认证的硬件编码器会不会被使用。 | "If a certified hardware encoder is present, it will generally be used instead of the inbox system encoder for Media Foundation related scenarios." [参考: ext-src\ms-win32-medfound\desktop-src\medfound\h-264-video-encoder.md:158] | `原文` |
@@ -138,8 +139,27 @@ Edge 的 WebRTC 编码与 Chromium 使用同一份编码代码 [推断]。
 
 对本项目的含义：
 
-- 采集引擎缺省用硬件编码器，Sink Writer 要应用显式打开；两者在开发板上能否选中本驱动的 MFT，由应用验证实测。
+- 采集引擎缺省用硬件编码器，Sink Writer 要应用显式打开；两者在开发板上能否选中本驱动的 MFT，由应用验证实测。Sink Writer 一项已实测：交 D3D11 设备管理器时选中本驱动的 MFT，交 D3D12 设备管理器时选不到（下一节）。
 - 投屏、相机与录屏的选择规则只能在开发板上取 Media Foundation 的 ETW 跟踪查明。
+
+## Sink Writer 加 D3D12 设备管理器：不选硬件 MFT
+
+应用设 `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` 为 1、经 `MF_SINK_WRITER_D3D_MANAGER` 交一个装着 D3D12 设备的 DXGI 设备管理器时，Windows 的 Sink Writer 不配硬件 MFT：开发板上选中的是系统的软件 H.264 编码器 `C:\Windows\System32\mfh264enc.dll` 与商店 HEVC 扩展的 `mfH265Enc.dll`，本项目的 HMFT 一次都没有被激活。驱动与注册都改不了这一点。出处是 2026-12-24 的开发板实测（一次性诊断切片；开发板 Windows 26300.10251 ARM64，驱动包 30.26.1224.2035），下表的开发板读数都出自那一次。
+
+| 要点 | 结论 | 依据 | 判定 |
+|---|---|---|---|
+| 选中的是谁 | D3D12 设备管理器下，H.264 选中 `mfh264enc.dll`，HEVC 选中商店扩展 `Microsoft.HEVCVideoExtension_…\arm64\mfH265Enc.dll`，两者都没有友好名（所以以前的 `SINKWRITER` 行写 `encoder="-"`）；30 帧由软件编码器编完（`SWSTATS received=30 encoded=30`），读回全对。 | 开发板实测 | `实测` |
+| Sink Writer 怎样取适配器 | Sink Writer 先调一次 `MFTEnumEx`，再向设备管理器 `OpenDeviceHandle`，然后 `GetVideoService(IID_IDXGIDevice)` 取设备所在的适配器。D3D11 设备实现 `IDXGIDevice`，这一步成功，Sink Writer 接着按这块适配器的 LUID 调 `MFTEnum2`，列出的只有本项目的 HMFT，激活它、交 `MFT_MESSAGE_SET_D3D_MANAGER`。D3D12 设备不实现 `IDXGIDevice`，这一步返回 `E_NOINTERFACE`（`0x80004002`），Sink Writer 不再调 `MFTEnum2`，退回 `MFTEnumEx` 排好序的第一项激活，与不交设备管理器（`-manager none`）是同一条路。 | D3D12：`X-T536 ENUMCALL t=4735 seq=12 fn=MFTEnumEx caller=MFReadWrite.dll+0x8BC84 category=MFT_CATEGORY_VIDEO_ENCODER flags=0x77 in=- out=Video/H264 luid=- attrs=0 hr=0x00000000 count=2`、`X-T536 MGR t=4735 seq=15 caller=MFReadWrite.dll+0x8C958 kind=system this=probe call=GetVideoService riid=IID_IDXGIDevice handle=0000000000000001 hr=0x80004002`，之后只激活 `MFTEnumEx` 的第 0 项。D3D11：同一调用点 `call=GetVideoService riid=IID_IDXGIDevice handle=0000000000000001 hr=0x00000000`，接着 `X-T536 ENUMCALL t=2047 seq=17 fn=MFTEnum2 caller=MFReadWrite.dll+0x8C1E4 category=MFT_CATEGORY_VIDEO_ENCODER flags=0x77 in=- out=Video/H264 luid=00000000:0183EC96 attrs=1 hr=0x00000000 count=1`。HEVC 与 x64 仿真进程相同 | `实测` |
+| 为什么第一项是软件编码器 | 本项目没有优先级，排序后排在软件编码器之后（"排序与策略过滤"一节"没有优先级的硬件 MFT 与软件 MFT 谁在前"一行）。优先级由微软分配、要证书，激活时经 OPM 核对，注册里不能自己写（"激活与优先级核验"一节）。电脑上 D3D12 管理器也选中 NVIDIA，是因为 NVIDIA 带 `MFT_CODEC_MERIT_Attribute` = 8 排在第一，不是 Sink Writer 认 D3D12 设备。 | 开发板实测；电脑读数：同一个一次性诊断在电脑上（没有注册本项目的 HMFT）读到 D3D12 管理器下同样 `GetVideoService(IID_IDXGIDevice)` 失败、激活 `MFTEnumEx` 的第一项，第一项是带优先级 8 的 NVIDIA（Intel 为 7，软件编码器没有优先级、排第 4） | `实测` |
+| 驱动侧能不能补 | 不能。`ID3D12Device` 是 `D3D12Core.dll` 的运行时对象，不是本项目用户态驱动的 COM 对象，驱动加不上 `IDXGIDevice`。改注册属性也无效：激活前 Sink Writer 读到的属性在两种管理器下逐字相同，厂商号是注册的 `VEN_50434B52`；把激活前的 `MF_SA_D3D12_AWARE`、`MF_SA_D3D11_AWARE` 改成 0，或改激活后的厂商号，选中的仍是软件编码器。 | 开发板实测。属性：D3D12 与 D3D11 两种管理器下激活前读到的属性行去掉 `t=`、`seq=` 后相同，厂商号为 `VEN_50434B52`；A/B：`MF_SA_D3D12_AWARE` 改成 0、`MF_SA_D3D11_AWARE` 改成 0、改厂商号各跑一次，选中的都是软件编码器 | `实测` |
+| Sink Writer 所在模块认哪些属性 | `mfreadwrite.dll` 里有 D3D11 的 GUID，没有任何 D3D12 专用 GUID，也没有 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS`；`mfcore.dll` 没有 D3D12 GUID；`mfplat.dll` 只有 `IID_ID3D12Device`。设 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS` 为 1 无效。 | `X-T536 BIN t=110 file="mfreadwrite.dll" bytes=1566824 pe_time=0x1A22FB87 d3d12_aware=0 d3d11_aware=1 iid_d3d12device=0 iid_d3d11device=1 sink_writer_d3d_manager=1 use_only_hw=0 enum_adapter_luid=1 enable_hw_transforms=1 iid_dxgi_device_manager=1 …`；`mfcore.dll`、`mfplat.dll` 见紧接着的两行 `X-T536 BIN`；设 `MF_READWRITE_USE_ONLY_HARDWARE_TRANSFORMS` 为 1 另跑一次的开发板读数 | `实测` |
+| 本项目的 HMFT 本身接不接 D3D12 设备管理器 | 接。照 Sink Writer 的次序手工把 HMFT 交给同一个 D3D12 管理器：`SET_D3D_MANAGER` 返回 0（`d3d12=1`），`BEGIN_STREAMING`、`START_OF_STREAM` 都返回 0，编码通过。不是 HMFT 的缺陷。 | 开发板实测 | `实测` |
+
+对本项目与应用的含义：
+
+- 想让 Sink Writer 用本项目的 HMFT，应用要交一个建在本驱动适配器上的 D3D11 设备的管理器（`hmftenc -sinkwriter -manager d3d11 -expect-ours` 两种编码在开发板上都选中本项目的 HMFT）。交 D3D12 设备管理器时选中的总是系统或商店的软件编码器，这是平台行为。
+- 回归一步只要求 D3D11 管理器那两项选中本项目的 HMFT；D3D12 管理器那两项照跑、只记 INFO，`hmftenc` 的 `SINKWRITER transform=` 行写出选中的模块（[testing.md](testing.md) 的输出表与开发板判据第 4 步），平台行为变了一眼能看出。
+- 不追优先级（要微软证书），不统一运行时与注册的厂商号（不是成因）。
 
 ## 术语
 

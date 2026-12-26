@@ -2,10 +2,10 @@
 id: D9-LOAD-ALLOW
 title: 拒绝名单与退路
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Open.h
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Open.h
 ---
 # 拒绝名单与退路
 
@@ -44,10 +44,10 @@ D3D9 入口 `OpenAdapter` 与 D3D10/11 的两个入口共用同一道进程门�
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/X3Smoke.cpp` | `d3d10umd_process_allowed`：名单读取、判定、`ACCEPT`/`REFUSE` 日志，D3D9 与 D3D10/11 共用 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 名单语法与判定次序的纯逻辑（`EvaluateDeny`） |
-| `src/gallium/frontends/d3d10umd/D3D9Adapter.cpp` | `OpenAdapter`：进程门调用点与被拒时的返回 |
-| `src/gallium/frontends/d3d10umd/D3D9Open.h` | `DecideOpen`：进程门结果进入两道门判定 |
+| `src/gallium/frontends/d3d10umd/common/X3Smoke.cpp` | `d3d10umd_process_allowed`：名单读取、判定、`ACCEPT`/`REFUSE` 日志，D3D9 与 D3D10/11 共用 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 名单语法与判定次序的纯逻辑（`EvaluateDeny`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp` | `OpenAdapter`：进程门调用点与被拒时的返回 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Open.h` | `DecideOpen`：进程门结果进入两道门判定 |
 
 ## 依赖
 

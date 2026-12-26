@@ -25,7 +25,9 @@
 | 下电链（IEP2） | 先停超时定时器与复位工作项（`RkgVidRstDone`），再写一组 `INT_MASK` ← 0、关中断（`INT_EN` ← 0）；两笔都写成才清标志，然后停单元（`RkgVidEngPowerDownStop`）、关闭分页、还扣留（`RkgVidShadReleaseHeldEng`），最后下电与放两段的引用。任一笔屏蔽写不进时标志留到关闭分页成功之后再清 |
 
 - 线中断的 `MessageNumber` 恒为 0，ISR 无法从参数知道是哪一路，因此每一路中断都进同一个 ISR，由各分支读自己的状态寄存器判断是否本单元的中断。
-- 视频分支的位置与显示分支相同：在 `HwOn` 判断之前、显示分支之后（`driver/hw.c` 的 `RkgDxgkInterruptRoutine`）。vdec0 的分支（`RkgVidIsr`）在前，AV1 的分支（`RkgVidAv1Isr`）紧随其后，编码核 0 的分支（`RkgVidVencIsr`）与编码核 1 的分支（`RkgVidVenc1Isr`）再其后，vdec1 的分支（`RkgVidVdec1Isr`）在其后，VDPU121 的分支（`RkgVidV121Isr`）与 rkjpegd 的分支（`RkgVidJpgdIsr`）在最后；DPC 里先调用作业模块的 `RkgVidJobDpc`（它取走 vdec0、vdec1 与 VDPU121 的待处理位并判定作业），再按同样的次序调用 `RkgVidDpc`、`RkgVidAv1Dpc`、`RkgVidVencDpc`、`RkgVidVenc1Dpc`、`RkgVidV121Dpc`，最后调用 `RkgVidJpgdDpc`；vdec1 没有单独的 DPC 入口，它的待处理位只在 `RkgVidJobDpc` 里取走。
+- 视频分支的位置与显示分支相同：在 `HwOn` 判断之前、显示分支之后（`driver/hw.c` 的 `RkgDxgkInterruptRoutine` 经回调表 `RKG_IRQ_SINKS` 的视频一项（`Domain[1]`）调 `RkgVidIsrAll`）。次序的唯一出处是 `driver/video_hw.c` 的两张单元次序表，各单元经单元描述的 `Isr`、`Dpc` 槽调用，`hw.c` 不点名调各单元：
+  - ISR（`RkgVidIsrOrder`，11 项）：vdec0（`RkgVidIsr`）、AV1（`RkgVidAv1Isr`）、编码核 0（`RkgVidVencIsr`）、编码核 1（`RkgVidVenc1Isr`）、vdec1（`RkgVidVdec1Isr`）、VDPU121（`RkgVidV121Isr`）、rkjpegd（`RkgVidJpgdIsr`）、VEPU121（`RkgVidJpegeIsr`，一个分支循环四核）、RGA3 核 0 与核 1（`RkgVidRga3Isr` 的核 0、核 1，索引 24、25）、IEP2（`RkgVidIep2Isr`，索引 26）。每个分支都调，不因前面已认领而跳过：各分支自己清自己的电平源。
+  - DPC（`driver/hw.c` 的 `RkgDxgkDpcRoutine` 在 `RkgDispDpc` 之后经回调表 `RKG_IRQ_SINKS` 的视频一项（`Domain[1]`）调 `RkgVidDpcAll`）：先调用作业模块的 `RkgVidJobDpc`（它取走 vdec0、vdec1、VDPU121、rkjpegd、VEPU121 四核、RGA3 两核与 IEP2 的待处理位并判定作业），再按 `RkgVidDpcOrder`（7 项）调用 `RkgVidDpc`、`RkgVidAv1Dpc`、`RkgVidVencDpc`、`RkgVidVenc1Dpc`、`RkgVidV121Dpc`、`RkgVidJpgdDpc`、`RkgVidJpegeDpc`。vdec1、RGA3 与 IEP2 没有单独的 DPC 入口，它们的待处理位只在 `RkgVidJobDpc` 里取走。
 - ISR 只做读状态、清源、原子记位与排 DPC；解码、日志与计数在 DPC 里做。
 
 ## 资源登记
@@ -60,7 +62,7 @@
 | RGA3 核 1 | 115 | 147 | 第 26 路视频中断（同时是核 1 与它的 IOMMU 的中断） | 同左 |
 | IEP2 | 117 | 149 | 第 27 路视频中断（接在 RGA3 之后；同时是单元与它的 IOMMU 的中断） | 同左 |
 
-- 表中现有三十一路中断：job 124、mmu 125、gpu 126 进 `Irq[]`，vop 188 与二十七路视频中断 127、128、140、141、133、131、132、136、134、135、129、130、151、150、161、162、154、153、156、155、158、157、160、159、146、147、149 只登记资源信息 [GPU 设备节点的资源与方法](../../../install/acpi/gpu-node/reference.md)。视频中断按 vop 的做法登记：记下 GSIV、翻译后向量与触发方式，不进 `Irq[]`。合法的路数是 2、4、10、12、16、24、26、27（`driver/video_calc.h` 的 `RKG_VID_IRQ_RES_*`）。
+- 表中现有三十一路中断：job 124、mmu 125、gpu 126 进 `Irq[]`，vop 188 与二十七路视频中断 127、128、140、141、133、131、132、136、134、135、129、130、151、150、161、162、154、153、156、155、158、157、160、159、146、147、149 只登记资源信息 [GPU 设备节点的资源与方法](../../../install/acpi/gpu-node/reference.md)。视频中断按 vop 的做法登记：记下 GSIV、翻译后向量与触发方式，不进 `Irq[]`。合法的路数是 2、4、10、12、16、24、26、27（`driver/video_life_calc.h` 的 `RKG_VID_IRQ_RES_*`）。
 - 登记的日志：先写一行路数，再按单元各写一行 `I`，每行都在内核日志的单行上限（512 字节，含行首时刻与换行）之内。十二路写在同一行时约 650 字符，超过上限，行尾几路被截掉，因此按单元拆开；最长的一行（编码核的三路）约 240 字符。只写资源表登记到的单元：只有 vdec0 一对的表写 vdec0 一行，vdec0 加 AV1 四路的表再写 AV1 一行，十路的表（没有 vdec1）再写两个编码核各一行，十二路的表再写 vdec1 一行，十六路的表再写 VDPU121、rkjpegd 各一行，二十四路的表再写 VEPU121 的四个核各一行，二十六路的表再写 RGA3 一个单元一行，二十七路的表再写 IEP2 一个单元一行。二十七路齐全时共 14 行：路数行写 `27 video interrupt(s) of 31 interrupt resource(s)`，其后是十三个单元各一行。路数为 0 时不写；路数不是 2、4、10、12、16、24、26、27 时说明表里遗漏了中断，只写一行 `W`，写出路数与最后一路的 GSIV，不写各单元。行的格式见[诊断与日志的参考](../diagnostics/reference.md)。
 
   | 单元 | 一行里的各路（索引） |
@@ -143,7 +145,7 @@
 
 ## AV1 的两路中断
 
-AV1 解码器（VDPU981，SPI 108，GSIV 140）与它的 VSI IOMMU（SPI 109，GSIV 141）是视频的另外两路电平中断，与 vdec0 的两路进同一个 ISR：hw.c 在 vdec0 的分支（`RkgVidIsr`）之后调用 AV1 的分支（`RkgVidAv1Isr`，`driver/video_av1_hw.c`），DPC 里在 `RkgVidDpc` 之后调用 `RkgVidAv1Dpc`（各一行调用）。与 vdec0 的两路有三点不同：门控的标志是"AV1 在运行"（`Av1Running`）；VSI 没有屏蔽寄存器，"打开中断"靠标志与分页的先后；中断源的位面不同（vdec0 的 `0x380` 与两组 `INT_STATUS` 换成 swreg1 与 VSI 的 `0x384`）。认领的判据、位定义、解码项的名称与日志级别、先后状态的书面形式在 `driver/video_av1_calc.h`（`RkgVidAv1IrqClaim`、`RkgVidAv1StBits`、`RkgVidAv1StName`、`RkgVidAv1StLevel`、`RkgVidAv1IrqOrderStep`）。
+AV1 解码器（VDPU981，SPI 108，GSIV 140）与它的 VSI IOMMU（SPI 109，GSIV 141）是视频的另外两路电平中断，与 vdec0 的两路进同一个 ISR：AV1 的分支（`RkgVidAv1Isr`，`driver/video_av1_hw.c`）在 `RkgVidIsrOrder` 里排在 vdec0 的分支（`RkgVidIsr`）之后，`RkgVidAv1Dpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidDpc` 之后。与 vdec0 的两路有三点不同：门控的标志是"AV1 在运行"（`Av1Running`）；VSI 没有屏蔽寄存器，"打开中断"靠标志与分页的先后；中断源的位面不同（vdec0 的 `0x380` 与两组 `INT_STATUS` 换成 swreg1 与 VSI 的 `0x384`）。认领的判据、位定义、解码项的名称与日志级别、先后状态的书面形式在 `driver/video_av1_calc.h`（`RkgVidAv1IrqClaim`、`RkgVidAv1StBits`、`RkgVidAv1StName`、`RkgVidAv1StLevel`、`RkgVidAv1IrqOrderStep`）。
 
 ### 标志
 
@@ -200,9 +202,9 @@ VSI 没有屏蔽寄存器，vdec0 那套"先屏蔽再清标志"做不到，中�
 
 ## 编码核 0 的三路中断
 
-编码核 0（VEPU580，SPI 101，GSIV 133）与它的 IOMMU 组 0/1（SPI 99/100，GSIV 131/132）是视频的另外三路电平中断，与 vdec0、AV1 的四路进同一个 ISR：hw.c 在 AV1 的分支（`RkgVidAv1Isr`）之后调用编码的分支（`RkgVidVencIsr`，`driver/video_venc_hw.c`），DPC 里在 `RkgVidAv1Dpc` 之后调用 `RkgVidVencDpc`（各一行调用）。与 vdec0 的两路有三点不同：门控的标志是"编码在运行"（`EncRunning`）；中断源是编码核的 `0x02C` 与编码核自己那两组 `INT_STATUS`（vdec0 用的是窗口内 `+0x700`、`+0x740` 的两组）；编码核有一位是看门狗中断，ISR 在清源之后一并把它屏蔽掉。认领的判据、十位解码表、解码项的名称与级别、看门狗屏蔽在 `driver/video_venc_calc.h`（`RkgVidVencIrqClaim`、`RkgVidVencStBits`、`RkgVidVencStName`、`RkgVidVencStLevel`、`RkgVidVencWatchdogMask`）；标志与屏蔽的先后由上电链、下电链与复位入口调用表的次序保证，主机单测按这几张表的写序核对；两组 IOMMU 的读取与清源用 vdec0 的同一个函数 `RkgVidMmuIsrGroup`，只换窗口与组基址。
+编码核 0（VEPU580，SPI 101，GSIV 133）与它的 IOMMU 组 0/1（SPI 99/100，GSIV 131/132）是视频的另外三路电平中断，与 vdec0、AV1 的四路进同一个 ISR：编码的分支（`RkgVidVencIsr`，`driver/video_venc_hw.c`）在 `RkgVidIsrOrder` 里排在 AV1 的分支（`RkgVidAv1Isr`）之后，`RkgVidVencDpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidAv1Dpc` 之后。与 vdec0 的两路有三点不同：门控的标志是"编码在运行"（`EncRunning`）；中断源是编码核的 `0x02C` 与编码核自己那两组 `INT_STATUS`（vdec0 用的是窗口内 `+0x700`、`+0x740` 的两组）；编码核有一位是看门狗中断，ISR 在清源之后一并把它屏蔽掉。认领的判据、十位解码表、解码项的名称与级别、看门狗屏蔽在 `driver/video_venc_calc.h`（`RkgVidVencIrqClaim`、`RkgVidVencStBits`、`RkgVidVencStName`、`RkgVidVencStLevel`、`RkgVidVencWatchdogMask`）；标志与屏蔽的先后由上电链、下电链与复位入口调用表的次序保证，主机单测按这几张表的写序核对；两组 IOMMU 的读取与清源用 vdec0 的同一个函数 `RkgVidMmuIsrGroup`，只换窗口与组基址。
 
-编码核 1 的三路（SPI 104，GSIV 136；IOMMU 组 0/1 的 SPI 102/103，GSIV 134/135）与核 0 的三路同一套，在核 0 的分支之后另立一段：`hw.c` 的 ISR 在 `RkgVidVencIsr` 之后调用 `RkgVidVenc1Isr`，DPC 里在 `RkgVidVencDpc` 之后调用 `RkgVidVenc1Dpc`（各一行调用）。门控的标志是“编码核 1 在运行”（`Unit[RKG_VID_UNIT_VENC1].Running`），为假或核 1 的两块窗口没有映射齐时立即返回 `FALSE`；认领、`0x028` 清源与看门狗屏蔽与核 0 相同，两组 `INT_STATUS` 用同一个 `RkgVidMmuIsrGroup`，窗口换成核 1 的两块。读数进核 1 自己的待处理位（`IrqPendVenc1`、`IrqPendVenc1Mmu`）与计数（`IrqVenc1Count`、`IrqVenc1MmuCount`、`IrqVenc1IsrCount`、`IrqVenc1DpcCount`）。核 1 的作业判定随编码节点的第二引擎接入：在那之前 `RkgVidVenc1Dpc` 只解码、计数并写行，不推进任何作业；接入之后在同一处把读数交给按引擎的判定。
+编码核 1 的三路（SPI 104，GSIV 136；IOMMU 组 0/1 的 SPI 102/103，GSIV 134/135）与核 0 的三路同一套，在核 0 的分支之后另立一段：`RkgVidVenc1Isr` 在 `RkgVidIsrOrder` 里排在 `RkgVidVencIsr` 之后，`RkgVidVenc1Dpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidVencDpc` 之后。门控的标志是“编码核 1 在运行”（`Unit[RKG_VID_UNIT_VENC1].Running`），为假或核 1 的两块窗口没有映射齐时立即返回 `FALSE`；认领、`0x028` 清源与看门狗屏蔽与核 0 相同，两组 `INT_STATUS` 用同一个 `RkgVidMmuIsrGroup`，窗口换成核 1 的两块。读数进核 1 自己的待处理位（`IrqPendVenc1`、`IrqPendVenc1Mmu`）与计数（`IrqVenc1Count`、`IrqVenc1MmuCount`、`IrqVenc1IsrCount`、`IrqVenc1DpcCount`）。核 1 的作业判定随编码节点的第二引擎接入：在那之前 `RkgVidVenc1Dpc` 只解码、计数并写行，不推进任何作业；接入之后在同一处把读数交给按引擎的判定。
 
 ### 标志
 
@@ -278,7 +280,7 @@ VSI 没有屏蔽寄存器，vdec0 那套"先屏蔽再清标志"做不到，中�
 
 ## vdec1 的两路中断
 
-vdec1 的解码核（VDPU381 核 1，SPI 97，GSIV 129）与它的 IOMMU（SPI 98，GSIV 130）是视频的另外两路电平中断，与 vdec0、AV1、编码核 0 的七路进同一个 ISR：hw.c 在编码核 0 的分支（`RkgVidVencIsr`）之后调用 vdec1 的分支（`RkgVidVdec1Isr`，`driver/video_vdec1_hw.c`，一行调用）；DPC 一侧没有 vdec1 自己的入口，待处理位由作业模块的 `RkgVidJobDpc` 取走（见下一段）。与 vdec0 的两路只有两点不同：门控的标志是"vdec1 在运行"（`Unit[RKG_VID_UNIT_VDEC1].Running`）；中断源在 vdec1 的窗口里（vdec0 的 `0x380` 与两组 `INT_STATUS` 换成 vdec1 窗口内同偏移的寄存器，两核是同一 IP，位义相同）。认领的判据、清源的顺序与两组 IOMMU 的读取都用 vdec0 的同一份代码（`RkgVidMmuIsrGroup`，窗口换成 vdec1 的；0x380 的解码用 `RkgVidVdec0StBits`，位义与 vdec0 相同）。
+vdec1 的解码核（VDPU381 核 1，SPI 97，GSIV 129）与它的 IOMMU（SPI 98，GSIV 130）是视频的另外两路电平中断，与 vdec0、AV1、编码核 0 的七路进同一个 ISR：vdec1 的分支（`RkgVidVdec1Isr`，`driver/video_vdec1_hw.c`）在 `RkgVidIsrOrder` 里排在编码核 0 与编码核 1 的分支（`RkgVidVencIsr`、`RkgVidVenc1Isr`）之后；DPC 一侧没有 vdec1 自己的入口，待处理位由作业模块的 `RkgVidJobDpc` 取走（见下一段）。与 vdec0 的两路只有两点不同：门控的标志是"vdec1 在运行"（`Unit[RKG_VID_UNIT_VDEC1].Running`）；中断源在 vdec1 的窗口里（vdec0 的 `0x380` 与两组 `INT_STATUS` 换成 vdec1 窗口内同偏移的寄存器，两核是同一 IP，位义相同）。认领的判据、清源的顺序与两组 IOMMU 的读取都用 vdec0 的同一份代码（`RkgVidMmuIsrGroup`，窗口换成 vdec1 的；0x380 的解码用 `RkgVidVdec0StBits`，位义与 vdec0 相同）。
 
 vdec1 是节点 1 的第二引擎（引擎 3，见[多核调度](../../engine/multicore/README.md)）。它的待处理位（`IrqPendVdec1` 与两组 `IrqPendVdec1Mmu[]`）只有一个取走者：`RkgVidJobDpc`（`driver/vdec.c`，经 `vidVdec1JobDpc`）取走之后交引擎 3 的作业判定（`vidJobDpcRun`），随后逐位计数并写第一行（同一原因只写第一次）。取走之后才到的位留在待处理位里，ISR 每次认领都排 DPC，下一次 DPC 一定处理它们（与 vdec0 同一规则）；同一份位因此只判一次、只计一次，不会出现只被计数、没有进判定的位。没有正在执行的作业时（`VideoEnable` 为 0 而 `VideoDec1` 为 1，vdec1 上电却不收作业）作业判定不动队列、不报完成，状态位只计数，故障按"没有作业"计数并写一行 `W`。
 
@@ -303,7 +305,7 @@ ISR 的七步与 vdec0 的同一张表（见上文"ISR 的步骤"），只有三
 
 ## VDPU121 的两路中断
 
-VDPU121 的解码器（SPI 119，GSIV 151）与它的 IOMMU（SPI 118，GSIV 150）是视频的第十三、十四路电平中断，接在 vdec1 之后、rkjpegd 与 VEPU121 四核的八路之前，与前面十二路进同一个 ISR：hw.c 在 vdec1 的分支（`RkgVidVdec1Isr`）之后调用 VDPU121 的分支（`RkgVidV121Isr`，`driver/video_v121_hw.c`，一行调用），DPC 里在 `RkgVidVenc1Dpc` 之后调用 `RkgVidV121Dpc`（一行调用）。SPI 119 在设备树里同时是 AVS+ 的中断，但 AVS+ 节点在这块板上 `disabled`，实际只有 VDPU121 使用这一路；窗口 `0xFDB51000` 起的那一段本驱动不访问。
+VDPU121 的解码器（SPI 119，GSIV 151）与它的 IOMMU（SPI 118，GSIV 150）是视频的第十三、十四路电平中断，接在 vdec1 之后、rkjpegd 与 VEPU121 四核的八路之前，与前面十二路进同一个 ISR：VDPU121 的分支（`RkgVidV121Isr`，`driver/video_v121_hw.c`）在 `RkgVidIsrOrder` 里排在 vdec1 的分支（`RkgVidVdec1Isr`）之后，`RkgVidV121Dpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidVenc1Dpc` 之后。SPI 119 在设备树里同时是 AVS+ 的中断，但 AVS+ 节点在这块板上 `disabled`，实际只有 VDPU121 使用这一路；窗口 `0xFDB51000` 起的那一段本驱动不访问。
 
 VDPU121 的上电链按它自己需要的路数判：视频中断不少于 `RKG_VID_IRQ_RES_VDPU121` 路（十四路，含它的一对）时正常执行；少于十四路（例如旧的十二路表）时整条不执行，写一行 `W`，写出实际路数与所需路数，VDPU121 不上电。
 
@@ -346,7 +348,7 @@ VDPU121 的上电链按它自己需要的路数判：视频中断不少于 `RKG_
 
 ## rkjpegd 的两路中断
 
-rkjpegd 的解码器（SPI 129，GSIV 161）与它的 IOMMU（SPI 130，GSIV 162）是视频的第十五、十六路电平中断，接在 VDPU121 之后、VEPU121 四核的八路之前，与前面十四路进同一个 ISR：hw.c 在 VDPU121 的分支（`RkgVidV121Isr`）之后调用 rkjpegd 的分支（`RkgVidJpgdIsr`，`driver/video_jpgd_hw.c`，一行调用），DPC 里在 `RkgVidV121Dpc` 之后调用 `RkgVidJpgdDpc`（一行调用）。
+rkjpegd 的解码器（SPI 129，GSIV 161）与它的 IOMMU（SPI 130，GSIV 162）是视频的第十五、十六路电平中断，接在 VDPU121 之后、VEPU121 四核的八路之前，与前面十四路进同一个 ISR：rkjpegd 的分支（`RkgVidJpgdIsr`，`driver/video_jpgd_hw.c`）在 `RkgVidIsrOrder` 里排在 VDPU121 的分支（`RkgVidV121Isr`）之后，`RkgVidJpgdDpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidV121Dpc` 之后。
 
 rkjpegd 的上电链按它自己需要的路数判：视频中断不少于 `RKG_VID_IRQ_RES_JPEGD` 路（十六路，含它的一对）时正常执行；少于十六路（例如旧的十四路表）时整条不执行，写一行 `W`，写出实际路数与所需路数，rkjpegd 不上电。
 
@@ -389,7 +391,7 @@ rkjpegd 的上电链按它自己需要的路数判：视频中断不少于 `RKG_
 
 ## VEPU121 四核的八路中断
 
-VEPU121 的四个核（SPI 122、124、126、128，GSIV 154、156、158、160）与各自 IOMMU（SPI 121、123、125、127，GSIV 153、155、157、159）是视频的第十七～二十四路电平中断，接在 rkjpegd 之后，与前面十六路进同一个 ISR：hw.c 在 rkjpegd 的分支（`RkgVidJpgdIsr`）之后调用 VEPU121 的分支（`RkgVidJpegeIsr`，`driver/video_jpege_hw.c`，一行调用），DPC 里在 `RkgVidJpgdDpc` 之后调用 `RkgVidJpegeDpc`（一行调用）。一个分支按核循环四核，中断索引与 IOMMU 的索引在按核号的表里（核 n 为 `16 + 2n` 与 `17 + 2n`）。
+VEPU121 的四个核（SPI 122、124、126、128，GSIV 154、156、158、160）与各自 IOMMU（SPI 121、123、125、127，GSIV 153、155、157、159）是视频的第十七～二十四路电平中断，接在 rkjpegd 之后，与前面十六路进同一个 ISR：VEPU121 的分支（`RkgVidJpegeIsr`，`driver/video_jpege_hw.c`，挂在核 0 的单元描述上）在 `RkgVidIsrOrder` 里排在 rkjpegd 的分支（`RkgVidJpgdIsr`）之后，`RkgVidJpegeDpc` 在 `RkgVidDpcOrder` 里排在 `RkgVidJpgdDpc` 之后。一个分支按核循环四核，中断索引与 IOMMU 的索引在按核号的表里（核 n 为 `16 + 2n` 与 `17 + 2n`）。
 
 VEPU121 的上电链按它自己需要的路数判：视频中断不少于 `RKG_VID_IRQ_RES_JPEGE` 路（二十四路，含四核与各自 IOMMU 的八路）时正常执行；少于二十四路（十六路的表）时整条不执行、四核都不上电，写一行 `W`，写出实际路数与所需路数（四核共用这一条前置条件，原因行只在第一次写）。
 
@@ -433,7 +435,7 @@ VEPU121 的上电链按它自己需要的路数判：视频中断不少于 `RKG_
 
 RGA3 的两个核（SPI 114、115，GSIV 146、147）是视频的第二十五、二十六路电平中断，接在 VEPU121 之后。两份设备树都把同一个中断号写在单元节点与它的 IOMMU 节点上（厂商设备树的 `rga3_core0` 与 `rga3_0_mmu` 都是 SPI 114，`rga3_core1` 与 `rga3_1_mmu` 都是 SPI 115）[参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4656-4703]；开发板实测 Armbian 的中断表把这两行同时列给 IOMMU 与单元（`GICv3 146 Level fdb60f00.iommu, rga3`、`GICv3 147 Level fdb70f00.iommu, rga3`）。ACPI 的一路中断只能登记一次，因此本表每个核只登记一路：这一路同时是两个来源的中断，即单元自身的完成与出错位、它的 IOMMU 的页错误与总线错。
 
-- 两路进 GPU 的同一个 ISR：`hw.c` 的 `RkgDxgkInterruptRoutine` 在 VEPU121 的分支之后按索引 24、25 各调一次 `RkgVidRga3Isr`（核 0、核 1）。本核"在运行"为假时立即返回 `FALSE`、不读它的窗口；为真时先按本核的 `Bank` 调 `RkgVidMmuIsrGroup`（组基址 `0xF00`：读 `INT_STATUS`、记下 `PAGE_FAULT_ADDR` 与 `STATUS`、有页错误时屏蔽并清 TLB、最后清中断），再读 `INT_RAW`；`RkgVidRga3Claim`（`INT_RAW` 与 `0x3F3FCEEF` 有交集）为真时存下 `INT_RAW` 与 `STATUS0`、写 `INT_CLR` ← `0x3F3FCEEF`、把读数并进本核的待处理位。两个来源任一认领即认领这一路，计一次认领并排 DPC。先处理 IOMMU 一组：单元与它的 IOMMU 共用一路，单元的 `INT_RAW` bit1（`RGA_MMU_INTR`）也在掩码里，只看 `INT_RAW` 也会认领，但故障地址只能从 IOMMU 读。
+- 两路进 GPU 的同一个 ISR：`RkgVidRga3Isr` 的核 0、核 1（索引 24、25，经两核单元描述上的两个适配函数）在 `RkgVidIsrOrder` 里排在 VEPU121 的分支之后，各调一次。本核"在运行"为假时立即返回 `FALSE`、不读它的窗口；为真时先按本核的 `Bank` 调 `RkgVidMmuIsrGroup`（组基址 `0xF00`：读 `INT_STATUS`、记下 `PAGE_FAULT_ADDR` 与 `STATUS`、有页错误时屏蔽并清 TLB、最后清中断），再读 `INT_RAW`；`RkgVidRga3Claim`（`INT_RAW` 与 `0x3F3FCEEF` 有交集）为真时存下 `INT_RAW` 与 `STATUS0`、写 `INT_CLR` ← `0x3F3FCEEF`、把读数并进本核的待处理位。两个来源任一认领即认领这一路，计一次认领并排 DPC。先处理 IOMMU 一组：单元与它的 IOMMU 共用一路，单元的 `INT_RAW` bit1（`RGA_MMU_INTR`）也在掩码里，只看 `INT_RAW` 也会认领，但故障地址只能从 IOMMU 读。
 - 待处理位由 `vdec.c` 的 `vidRga3JobDpc` 在 `RkgVidJobDpc` 末尾按核取走，判引擎 11、12 的作业并计数。两核各自独立：一路中断只读本核的窗口，另一核不受影响。
 - 登记行写成一个单元：`video: interrupt resources: rga3 (index 24-25): rga3 core0 (unit and iommu) gsiv 146 (translated vector ..., level), rga3 core1 (unit and iommu) gsiv 147 (...)`，名字里写明每路同时服务单元与它的 IOMMU。
 - 核 n 的单元与 IOMMU 在同一块 `0x1000` 窗口里，IOMMU 在 `+0xF00`，长 `0x100`（两份设备树的 `rga3_n_mmu` 的 `reg`），见 [platform.md](../platform.md) 与 [GPU 设备节点的资源与方法](../../../install/acpi/gpu-node/reference.md)。
@@ -443,7 +445,7 @@ RGA3 的两个核（SPI 114、115，GSIV 146、147）是视频的第二十五、
 
 IEP2（SPI 117，GSIV 149）是视频的第二十七路电平中断，接在 RGA3 之后。设备树把同一个中断号写在单元节点与它的 IOMMU 节点上（厂商设备树的 `iep` 与 `iep_mmu`，基址 `0xfdbb0000` 与 `0xfdbb0800`，都是 `GIC_SPI 117`）[参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4883-4915]；开发板实测 Armbian 的中断表把这一行同时列给 IOMMU 与单元：`GICv3 149 Level fdbb0800.iommu, fdbb0000.iep`。ACPI 的一路中断只能登记一次，因此本表只登记一路：这一路同时是单元自身的完成与出错位、它的 IOMMU 的页错误与总线错。
 
-- 这一路进 GPU 的同一个 ISR：`hw.c` 的 `RkgDxgkInterruptRoutine` 在 RGA3 的两路之后调用 `RkgVidIep2Isr`。"IEP2 在运行"为假或窗口没有映射时立即返回 `FALSE`、一笔寄存器都不读；为真时先按一组 IOMMU 的 `Bank` 调 `RkgVidMmuIsrGroup`（组基址 `0x800`：读 `INT_STATUS`、记下 `PAGE_FAULT_ADDR` 与 `STATUS`、有页错误时屏蔽并清 TLB、最后清中断），再读 `INT_STS`（`0x028`）：`RkgVidIep2Claim`（`INT_STS` 与 `0x33` 有交集）为真时存下原值、把读数写回 `INT_CLR`（`0x024`，写 1 清，只清这次读到的位），`RkgVidIep2Pend`（`INT_STS` 与 `0x31` 有交集）为真时把读数并进待处理位。两个来源任一认领即认领这一路，计一次认领并排 DPC。先处理 IOMMU 一组：故障地址与状态只能从它读，且它在认领掩码的 bit1 里。
+- 这一路进 GPU 的同一个 ISR：`RkgVidIep2Isr` 在 `RkgVidIsrOrder` 里排在 RGA3 的两路之后、表的最后。"IEP2 在运行"为假或窗口没有映射时立即返回 `FALSE`、一笔寄存器都不读；为真时先按一组 IOMMU 的 `Bank` 调 `RkgVidMmuIsrGroup`（组基址 `0x800`：读 `INT_STATUS`、记下 `PAGE_FAULT_ADDR` 与 `STATUS`、有页错误时屏蔽并清 TLB、最后清中断），再读 `INT_STS`（`0x028`）：`RkgVidIep2Claim`（`INT_STS` 与 `0x33` 有交集）为真时存下原值、把读数写回 `INT_CLR`（`0x024`，写 1 清，只清这次读到的位），`RkgVidIep2Pend`（`INT_STS` 与 `0x31` 有交集）为真时把读数并进待处理位。两个来源任一认领即认领这一路，计一次认领并排 DPC。先处理 IOMMU 一组：故障地址与状态只能从它读，且它在认领掩码的 bit1 里。
 - `INT_CLR` 写读数、不照厂商 `iep2_irq` 写 `0xFFFFFFFF` `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iep2.c:649-662]`：bit1（`OSD_MAX`）被认领但不结束作业，只有 bit1 的一次中断里，读与写之间置起的 bit0（帧完成）会被全 1 一并清掉，作业等到软件超时。写回读数时新置起的位留在寄存器里，电平线保持，下一次进 ISR 认领；主线 RGA3 驱动同样写回读数 `[参考: ext-src/linux-mainline-video/drivers/media/platform/rockchip/rga/rga3-hw.c:293-302]`。
 - `INT_EN` 写 `0x33`（bit0 帧完成、bit1 OSD 区超限、bit4 总线错、bit5 超时）；认领按 `0x33`，待处理位按 `0x31`（不含 bit1——厂商的 `iep2_irq` 对只置这一位的状态回应 `IRQ_NONE`，它不结束作业）[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iep2.c:649-664]。厂商先读 `INT_STS`、再写 `INT_CLR` ← `0xffffffff`，本驱动同一次序；厂商另读一次 `WORK_MODE` 确认是 IEP2 模式，本驱动每个作业都写 `WORK_MODE` ← 1、不用 IEP1 模式，因此不读。
 - 待处理位由 `vdec.c` 的 DPC 一段取走（`RkgVidJobDpc` 末尾的 `vidIep2JobDpc`），交给引擎 13 的作业判定；页错误按种类计进 `IrqIep2MmuCount`，DPC 不写逐位日志。单元与 IOMMU 在同一块 `0x1000` 窗口里，IOMMU 在 `+0x800`，长 `0x100`（设备树 `iep_mmu` 的 `reg`），见 [platform.md](../platform.md) 与 [GPU 设备节点的资源与方法](../../../install/acpi/gpu-node/reference.md)。

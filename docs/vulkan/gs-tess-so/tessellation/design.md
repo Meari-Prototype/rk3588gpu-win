@@ -294,7 +294,7 @@ heap 上合计 3,670,016 字节，是 64 MiB 的 5.5%。命令缓冲内存里的
 
 ### 间接绘制被丢弃时的软件顶点着色器网格
 
-setup 内核丢弃一次间接绘制（heap 放不下，或某项尺寸超过 32 位）时，把 `poly_vertex_params` 的 `grid` 清零、顶点输出缓冲指向 heap 基址，外壳与细分器的工作组数清零 [参考: src/panfrost/libpan/tessellation.cl 的 pan_tess_drop_draw]。软件顶点着色器的派发网格与越界保护都取自这个 `grid`，命令流按以下次序发（`csf/panvk_vX_cmd_gs.c` 的 `cmd_tess_launch_chain_indirect`）：
+setup 内核丢弃一次间接绘制（heap 放不下，或某项尺寸超过 32 位）时，把 `poly_vertex_params` 的 `grid` 清零、顶点输出缓冲指向 heap 基址，外壳与细分器的工作组数清零 [参考: src/panfrost/libpan/tessellation.cl 的 pan_tess_drop_draw]。软件顶点着色器的派发网格与越界保护都取自这个 `grid`，命令流按以下次序发（`csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_launch_chain_indirect`）：
 
 1. 派发 setup 内核之前，命令流把命令副本的前两个字（数量、实例数）写进 `grid`，并等存储完成。
 2. 派发 setup 内核。`RUN_COMPUTE` 不挡住命令流：派发之后发出的存储与内核的写没有先后。存储在派发之前完成，内核的清零就一定在它之后。
@@ -402,9 +402,9 @@ heap 上的块从写入到最后一次被读之间不会被之后的分配覆盖
 
 坐标分配表多拷、`poly_tess_params` 整份拷，是为了解读坏索引：索引的补丁号越过分配表时，域着色器读的是表后面的字。直接绘制时紧跟分配表的依次是计数、输出绘制参数与 `poly_tess_params`，补丁号 8 在一个补丁的绘制里正好读到 `poly_tess_params` 的第一个字（heap 描述符地址的低 32 位）。
 
-拷之前先等计算写完并清缓存（与段间屏障相同），拷完清一次 L2，CPU 从命令缓冲内存里读得到。录制时整块预填 `0xdeadbeef`，没拷到的字保持这个值。每个命令缓冲最多留 4 份，进程内前 16 笔、之后每 1024 笔拷一次。布局与解读在 `panvk_tess_dump.h`，六段拷贝的来源、快照字号与字数由同文件的 `panvk_tess_dump_copy_plan` 按地址算出，发命令在 `csf/panvk_vX_cmd_gs.c` 的 `tess_dump_emit`。
+拷之前先等计算写完并清缓存（与段间屏障相同），拷完清一次 L2，CPU 从命令缓冲内存里读得到。录制时整块预填 `0xdeadbeef`，没拷到的字保持这个值。每个命令缓冲最多留 4 份，进程内前 16 笔、之后每 1024 笔拷一次。布局与解读在 `panvk_tess_dump.h`，六段拷贝的来源、快照字号与字数由同文件的 `panvk_tess_dump_copy_plan` 按地址算出，发命令在 `csf/panvk_vX_cmd_tess.c` 的 `tess_dump_emit`。
 
-哪些绘制拷得出来：走细分链的绘制都有快照，包括管线里没有几何阶段的直接细分绘制，以及细分接几何着色器的绘制（细分输出是三角形时的线框与点填充）。六段来源都来自细分链的参数上传（`cmd_tess_upload_direct_params`）：直接绘制把它填进 `panvk_tess_draw_addrs` 交给派发链；接几何链时 `cmd_gs_prepare_gpu_params` 把同一份整份存进 `panvk_gs_draw_addrs::tess`，由 `cmd_gs_launch_chain` 交给 `cmd_tess_launch_chain` [参考: src/panfrost/vulkan/panvk_cmd_gs.h 的 `panvk_gs_draw_addrs`；csf/panvk_vX_cmd_gs.c 的 `cmd_gs_prepare_gpu_params` 与 `cmd_gs_launch_chain`]。
+哪些绘制拷得出来：走细分链的绘制都有快照，包括管线里没有几何阶段的直接细分绘制，以及细分接几何着色器的绘制（细分输出是三角形时的线框与点填充）。六段来源都来自细分链的参数上传（`csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_upload_direct_params`）：直接绘制把它填进 `panvk_tess_draw_addrs` 交给派发链；接几何链时 `cmd_gs_prepare_gpu_params` 把同一份整份存进 `panvk_gs_draw_addrs::tess`，由 `cmd_gs_launch_chain` 交给 `csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_launch_chain` [参考: src/panfrost/vulkan/panvk_cmd_gs.h 的 `panvk_gs_draw_addrs`；csf/panvk_vX_cmd_gs.c 的 `cmd_gs_prepare_gpu_params` 与 `cmd_gs_launch_chain`]。
 
 这一份必须整份传。只带 `poly_tess_params` 与两个补丁数、其余五段留 0 时，命令流按 0 去读，GPU 在地址 0 缺页，整笔绘制连同画面一起丢（`VK_ERROR_DEVICE_LOST`，内核日志 `unhandled page fault in AS<n> at va 0000000000000000`，随后三条流各一行 `CS_FATAL … exception 0x48`）。因此六段来源缺任何一段时，转储一段拷贝都不发，写一行 `panvk: tess dump #<序号> on command buffer <地址> skipped: the <缺的段> address is 0, so this draw has nothing to copy (the tess chain addresses were not all passed to the chain)`，这一笔照常画。缺的是哪一段按固定次序报第一个：poly heap descriptor、output draw parameters、patch counts、coordinate allocations、poly_tess_params、poly heap start。
 

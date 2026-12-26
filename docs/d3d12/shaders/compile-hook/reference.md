@@ -2,7 +2,7 @@
 
 上级：[编译接入](README.md)。步骤与理由见 [design.md](design.md)。
 
-两个入口声明在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` 的"着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_shader.c`；图形入口的两个入口声明在同一头文件的"图形着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c`。两个入口的调用方都是 D3D12 前端的后端表（`d3d12_shader_panvk.c`），图形入口由图形管线状态的组装调用。
+两个入口声明在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_shader.h`）的"着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_shader.c`；图形入口的两个入口声明在同一头文件的"图形着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c`。两个入口的调用方都是 D3D12 前端的后端表（`d3d12_shader_panvk.c`），图形入口由图形管线状态的组装调用。
 
 ## `panvk_d3d12_internal_shader_compile`
 
@@ -14,6 +14,7 @@
 | `entry_point` | SPIR-V 模块里的入口名。翻译库产出的码流一律是 `main` |
 | `binding_layouts` | 同一逻辑设备上建好的四套描述符集布局（`struct panvk_d3d12_binding_layouts`）。四个句柄都必须已建出，不可为空 |
 | `push_constant_size` | 推常量字节数。0 表示没有推常量 |
+| `capture_ir` | 为真时编译带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`，PanVK 多留一份反汇编（着色器注释经管线一节的 `panvk_d3d12_internal_pipeline_describe` 取回，序列化时一并写出）；为假时不带。取值由调用方给：桥 `d3d12_shader_panvk.c` 按前端的反汇编快照（`RK_D3D12_SHADER_ASM`，见[抓帧与回放](../../integration/capture-replay/reference.md)）传，单测传 `false`；本入口不读前端的状态 |
 | `out_shader` | 交出 PanVK 的着色器对象。不可为空 |
 | `out_info` | 交出下面的信息结构。不可为空 |
 
@@ -35,8 +36,10 @@
 | 参数 | 含义 |
 |---|---|
 | `device` | 内部逻辑设备。不可为空 |
-| `vertex_spirv`、`vertex_spirv_size` | 顶点段的 SPIR-V 码流与字节数。首字须为 `0x07230203`，字节数不小于 20 且是 4 的倍数 |
+| `vertex_spirv`、`vertex_spirv_size` | 顶点段的 SPIR-V 码流与字节数。首字须为 `0x07230203`，字节数不小于 20 且是 4 的倍数。网格管线为空 |
 | `vertex_entry_point` | 顶点段的 SPIR-V 入口名。翻译库产出的码流一律是 `main` |
+| `task_spirv`、`task_spirv_size`、`task_entry_point` | 任务段（放大段）的三项，只在网格段给出时接受；没有时依次为 `NULL`、0、`NULL` |
+| `mesh_spirv`、`mesh_spirv_size`、`mesh_entry_point` | 网格段的三项。顶点段与网格段恰好给一个；没有网格段时依次为 `NULL`、0、`NULL` |
 | `hull_spirv`、`hull_spirv_size`、`hull_entry_point` | 外壳段的三项。没有外壳段时依次为 `NULL`、0、`NULL`；给出时码流规则与顶点段相同 |
 | `domain_spirv`、`domain_spirv_size`、`domain_entry_point` | 域段的三项。没有域段时依次为 `NULL`、0、`NULL`；给出时规则同外壳段。两段成对：同时给出或同时为空 |
 | `geometry_spirv`、`geometry_spirv_size`、`geometry_entry_point` | 几何段的三项。没有几何段时依次为 `NULL`、0、`NULL`；给出时码流规则与顶点段相同 |
@@ -45,7 +48,12 @@
 | `push_constant_size` | 推常量字节数。0 表示没有推常量；给出的各段各交一条同样长度的范围 |
 | `state` | 图形状态子集（`struct panvk_d3d12_gfx_state`），不可为空 |
 | `xfb` | 流输出表（`struct panvk_d3d12_xfb_plan`），可以为空。空指针与项数为 0 的表都表示这条管线没有流输出；表非空时施加在最后一个光栅化前的阶段：有几何段时是几何段，没有几何段而有域段时是域段，其余是顶点段 |
+| `view_mask` | 渲染通道的视图掩码，0 表示单视图 |
+| `primitive_inputs`、`primitive_input_count` | 网格管线像素段按图元取值的输入（最多 32 项）；顶点管线传空与 0 |
+| `spec_info` | 各段共用的特化信息，可以为空 |
+| `capture_ir` | 为真时给出的每一段都带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`（各段多留一份反汇编）；为假时不带。取值规则同计算入口：桥按前端的反汇编快照传，单测传 `false` |
 | `out_vertex_shader`、`out_hull_shader`、`out_domain_shader`、`out_geometry_shader`、`out_fragment_shader` | 交出各段的着色器对象；缺席的段交出 `NULL`。五项都不可为空 |
+| `out_task_shader`、`out_mesh_shader` | 交出任务段与网格段的着色器对象；可以为空（调用方不要这两段的对象时） |
 | `out_info` | 交出各段的摘要（`struct panvk_d3d12_gfx_shader_info`）。不可为空 |
 
 | 返回 | 条件 |

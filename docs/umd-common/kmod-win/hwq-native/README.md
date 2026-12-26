@@ -10,7 +10,7 @@ paths:
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_kmt.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c
-  - mesa:src/gallium/frontends/d3d10umd/PresentHwq.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/PresentHwq.h
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
 ---
 # 硬件队列与原生栅栏
@@ -50,7 +50,7 @@ paths:
 | GPU 侧等待与信号、CPU 等进度栅栏 | `src/panfrost/lib/kmod/pan_wddm_fence.c`、`pan_wddm_fence.h` |
 | 传输表的新入口与回调侧实现 | `src/panfrost/lib/kmod/pan_wddm_xport.h`、`pan_wddm_xport_kmt.c`、`pan_wddm_xport_d3dddi.c` |
 | 回调表与 `D3DDDICB_*` 结构的誊写 | `src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c` 头部 |
-| D3D 用户态驱动的呈现在回调之间的选择 | `src/gallium/frontends/d3d10umd/PresentHwq.h` 的 `SelectPresentHwqCallback`（纯函数）、`DxgiFns.cpp` 的 `PresentHwqCb`（调用与日志） |
+| D3D 用户态驱动的呈现在回调之间的选择 | `src/gallium/frontends/d3d10umd/d3d11/PresentHwq.h` 的 `SelectPresentHwqCallback`（纯函数）、`DxgiFns.cpp` 的 `PresentHwqCb`（调用与日志） |
 
 ## 本目录的文件
 

@@ -73,6 +73,7 @@ GPU 读 CPU 经写合并映射写下的数据时读到旧内容，有三种可�
 - 取值：逗号分隔的标志名（分隔符与 mesa `parse_debug_string` 相同：逗号、空格、换行），名字区分大小写。不认 `all`：同时打开几项就分不清是哪一项起的作用。每次测量只开一项。
 - 生效：进程里第一次建成 kmod 设备时读一次，之后改环境变量不生效。状态是进程级的，PanVK 的物理设备、逻辑设备与 D3D12 前端的内部设备共用一份（与让出计数相同）。
 - 关闭时（未设或为空）：不写日志、不加锁；提交、建分配与建命令缓冲各多读一次进程级的标志字，其余代码路径不变。
+- 另有两类诊断用开关（查增量渲染的 GPU 页错误时加的；保留，缺省关）：数值项 `heap_max<N>`（N 为 8～127）把分块堆的块上限从缺省 64（`PANVK_CSF_TILER_MAX_CHUNKS`）改为 N，改变堆增长与增量渲染行为，仅诊断用，不占标志位；越界或不是数字的项写警告并忽略，同一串里合法的项仍生效。交接次序 `oom_order_old`、`oom_order_a` 改变 PanVK tiler OOM 异常处理程序交接时的指令次序（缺省是修复后的次序 b；`oom_order_old` 是修复前的次序，`oom_order_a` 是上游 eaf68f744b 的次序），供开发板对照，见下表与下文。
 - 性能测量时不打开：`submit_dsb` 每次提交多一道屏障，`desc_uncached` 让描述符池绕开 GPU 缓存。
 
 | 标志 | 作用 | 判读 |
@@ -83,7 +84,7 @@ GPU 读 CPU 经写合并映射写下的数据时读到旧内容，有三种可�
 
 日志行（`mesa_logi` 与 `mesa_logw`，前缀 `MESA: info:` 与 `MESA: warning:`）写到进程的标准错误与调试输出（`OutputDebugStringA`）：mesa 在 Windows 上缺省同时开这两个日志出口（`src/util/log.c` 的 `mesa_log_init_once`）。行格式见 [reference.md › 一致性诊断开关的日志](reference.md#一致性诊断开关的日志)。
 
-- 打开了标志时，进程里写一行标志列表；有不能识别的名字时写一行警告，不能识别的名字不生效。
+- 环境变量设了且不为空时（只写 `heap_max<N>` 也算），进程里写一行标志列表，行尾写 tiler OOM 处理程序的交接次序（`b`、`a` 或 `old`），没有标志时列表写 `none`；有不能识别的名字时写一行警告，不能识别的名字不生效。
 - `zeroed`：`Zeroed = 0` 的分配只写前 8 条；计数按全进程累计，每个 kmod 设备销毁时写一行汇总。进程退出时（`atexit`）再写一行带 `(at process exit)` 的汇总：有的程序退出时不销毁设备（例如 Zink 下的基准程序），只靠设备销毁时的那一行会取不到汇总。进程里最后一行汇总是全进程的总数。
 - `pool_poison`（无参考：上游 PanVK 没有这类诊断）：PanVK 的内存池取得一个后备块、交给调用者之前，把整块按 64 位字填成 `0x00007E00_00000000 + (池号 << 28) + 块内偏移`（`panvk_mempool.c` 的 `panvk_pool_poison_backing`，公式在 `panvk_pool_poison.h`）。新建的块与池复位后再用的块都经过这里。只填归所有者管理的池（命令缓冲的命令流、描述符、TLS、varying 各池）且有 CPU 映射的块。这些值是 Windows 后端从不映射的 GPU 地址：GPU 把池里没有写过的字当作指针解引用时，页错误的地址给出池号与块内偏移。池号是池标签的 8 位散列，每个池号第一次出现时写一行日志给出标签。GPU 内核驱动的页错误现场扫描按同一公式解码。
 - `heap_chunks8`：PanVK 建分块堆时初始块数取 8，不取缺省的 2（`panvk_physical_device.c`），使普通负载运行期间不发生堆增长。用于判断页错误是否以堆增长为前提；判据是内核日志里没有堆增长的行。标志名带固定的块数，不接受 `名字=值` 的写法：解析器只认标志名。
@@ -94,6 +95,7 @@ GPU 读 CPU 经写合并映射写下的数据时读到旧内容，有三种可�
 - `frag_plist_snap`：PanVK 片元流等完分块之后、发出片元作业之前，把这一遍的平铺器上下文（128 字节）与它的分块指针表开头 128 字节抄进同步对象数组之后的快照环（数组地址加 `0x80` 是头，`0xc0` 起 8 个槽、每槽 `0x140` 字节，`csf/panvk_frag_diag.h`；`panvk_vX_cmd_draw.c` 的 `wait_finish_tiling`），由内核驱动的命令流转储按出错的片元平铺器上下文挑槽，与出错时的内存逐字对照（[页错误处理 › reference.md › 命令流转储](../../../kmd/recovery/page-faults/reference.md#2.2%20命令流转储pfdump)）。片元流不等上一遍的片元作业做完就往下走，出错时前面最多约 5 遍还在跑，所以用 8 个槽轮换。标志打开时建队列把同步对象数组那块分配从 192 字节加长到 `0xac0` 字节，并把头与各槽清零、写 magic；关时分配与内容都与没有这个标志时相同。只读平铺器上下文与分块指针表、只写诊断记录，不改任何等待与信号。分块指针表的地址取 Polygon List 的低 32 位，只在高 32 位正好是 `0x00080000` 时读（命令流没有与运算），否则只记原因。命令缓冲带 `SIMULTANEOUS_USE`（平铺器上下文从描述符环取）或继承渲染上下文的次级命令缓冲不抄。用于区分"片元作业开始时分块指针表就已是别的遍的内容"与"开始之后才被改写或分块器之后才写到"。
 - `frag_start_delay`：与 `frag_plist_snap` 对照的空转。位置同快照（`wait_finish_tiling` 等完分块之后、发出片元作业之前），做两倍于快照一遍的读写往返（`csf/panvk_frag_diag.h` 的 `panvk_frag_diag_start_delay`，`PANVK_FRAG_START_DELAY_ROUNDS` 轮）：源与目的都在同步对象数组那块分配里（第 0 槽读、第 1 槽写，建队列时清零），不读平铺器上下文与分块指针表。分配的大小与头同快照，头的 magic 为 `0x4c444c50`，`count` 记空转次数。快照压住了页错误时，用它分开"靠的是片元作业晚开始"与"靠的是经命令流读这两段"（判读见[页错误处理 › testing.md](../../../kmd/recovery/page-faults/testing.md) §2.4 第 11 条）。与 `frag_plist_snap` 同开时不空转，只做快照，建物理设备时写一行警告。不改任何等待与信号。
 - `vt_sync_system`：PanVK 顶点与分块流结束分块之后、给片元流的同步对象加一的那次同步（`csf/panvk_vX_cmd_draw.c` 的 `flush_tiling`），作用域由 CSG 改为 SYSTEM：加一之前先把这一遍分块的结果写到系统一级可见。等待与次序不变。用于判"片元流等到信号时片元作业看不到这一遍的分块结果"（[页错误处理 › testing.md](../../../kmd/recovery/page-faults/testing.md) §2.4 第 12 条）。
+- `oom_order_old`、`oom_order_a`（诊断用开关，缺省关）：PanVK 的 tiler OOM 异常处理程序（`csf/panvk_vX_exception_handler.c` 的 `cs_emit_tiler_oom_handler`，建逻辑设备时生成）交接时的次序；打开时改变处理程序交接循环的指令次序与等待（改变清 0、等存储、失效与 `FINISH_FRAGMENT` 的先后），供开发板对照增量渲染页错误的修复，处理程序其余部分不变。缺省（两项都不写）是修复后的次序 b：每个平铺器描述符先等两个完成块指针装进寄存器，再把多边形列表与两个完成块指针写 0、等存储写完、失效其它缓存并等它做完，最后才 `FINISH_FRAGMENT` 交还块，循环之后的失效之前同样等存储。`oom_order_old` 取修复之前的次序，逐条不变（先 `FINISH_FRAGMENT` 再写 0，写 0 与循环之后的失效之间不等存储）；`oom_order_a` 在 old 的基础上只在循环之后那次失效之前等存储，同上游 panvk eaf68f744b。两项都写时按 old（`pan_wddm_coherency_diag_oom_order`）。三种次序各自防什么写在那段代码上方的注释里。
 
 VM 状态与时间戳：
 
@@ -157,7 +159,7 @@ VM 状态与时间戳：
 
 借来导入的 BO 为什么立即释放 GPU 地址不行：gallium 的拆除顺序是延迟解绑之后紧跟最后一次放引用，此时 GPU 可能还在访问；地址立即释放后，正在执行的访问会落到未映射的页或别的 BO 上。
 
-- 同一句柄重复导入回同一块 BO，去重与引用计数在 `pan_kmod.c` 的 `_WIN32` 分支里，全程持同一把锁，见 `pan_kmod_bo_import_wddm`。重复导入以第一次的归属为准，见 `pan_wddm_kmod.h` 的 `pan_wddm_kmod_bo_import`。
+- 同一句柄重复导入回同一块 BO，去重与引用计数在 `pan_wddm_bo.c` 里，全程持同一把锁，见 `pan_kmod_bo_import_wddm`。重复导入以第一次的归属为准，见 `pan_wddm_kmod.h` 的 `pan_wddm_kmod_bo_import`。
 - 自有导入可以交还归属：导入成功、随后的 GPU 地址映射失败时，`pan_kmod_bo_disown_wddm` 把只有一次引用的自有导入改为借来，分配由调用方收回，见“设备移除之后的非释放调用”一节里 gallium 导入 BO 映射失败的一段。
 
 释放（`bo_free`）：先解除分配日志的登记，再解 `Lock2` 映射，最后按归属销毁，见 `wddm_bo_free`。销毁分配时不带"假定未使用"标志，VidMm 会等已排队的命令执行完再毁。
@@ -174,7 +176,7 @@ CPU 映射，见 `wddm_bo_mmap`、`wddm_bo_drop_cpu_map_locked`：
 
 ### 并发与加锁
 
-- 分配句柄表：导入去重与引用计数在同一把锁里；登记表的锁总在它之内拿，登记表这一侧不回调本模块，不会反向加锁，见 `pan_kmod.c` 的 `pan_kmod_bo_import_wddm` 与 `pan_wddm_kmod.c` 的 `wddm_log_now`。
+- 分配句柄表：导入去重与引用计数在同一把锁里；登记表的锁总在它之内拿，登记表这一侧不回调本模块，不会反向加锁，见 `pan_wddm_bo.c` 的 `pan_kmod_bo_import_wddm` 与 `pan_wddm_kmod_priv.h` 的 `pan_wddm_log_now`。
 - BO 的映射锁（`struct pan_wddm_kmod_bo` 的 `map_lock`，非递归）：CPU 映射、丢映射、让出、收回与只改状态的两个标记入口（`pan_wddm_kmod_bo_mark_offered`、`pan_wddm_kmod_bo_mark_reclaimed`）各自整段在锁内执行；缓存的映射指针与让出标志只在锁内改。没有这把锁时有两种错误：让出线程 `Unlock2` 之后、清空缓存之前，映射线程取走已经解除的指针，访问时崩溃；映射线程在丢映射与让出之间重新 `Lock2`，让出时分配仍带着映射，VidMm 回 `0xC000000D`。
 - 锁内调用的内核接口都不等 GPU：`Lock2` 只取 CPU 虚拟地址，CPU 访问与 GPU 的同步归用户态驱动自己做 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/allocation-usage-tracking.md:16-23、28]`；让出由内核非阻塞地延后到引用它的工作提交之后 `[参考: ext-src/windows-driver-docs/windows-driver-docs-pr/display/offer-and-reclaim-changes.md:15]`；带分页队列的收回是异步的，返回分页栅栏，返回后即可 `Lock2`、不必等这个栅栏 `[参考: 同文件:17、19]`。没有分页队列的旧收回回调（`pfnReclaimAllocationsCb`，回调传输在运行时不给新版回调时才用）返回时内容已经换入，资料没有写它是否等 GPU `[推断]`：换入是 VidMm 的分页工作，不是等应用提交的工作。
 - 锁序：VM 同步锁 → 映射锁 → 驻留管理的状态锁。让出与收回在映射锁内把对象标成不驻留，要取状态锁（`wddm_resid_note_not_resident`）；映射锁内不取 VM 同步锁与 `ops_lock`，驻留管理持状态锁或 `ops_lock` 时不调映射、让出与收回。释放 BO 时取映射锁只为满足丢映射函数的前提：引用已经归零，没有别的线程持有这块 BO，不会等待。
@@ -254,7 +256,7 @@ D3D10 的 `D3D10_RESOURCE_MISC_SHARED`（0x2）与 D3D9Ex 的 `pSharedHandle` �
 
 两个原语只走 KMT 传输：回调传输没有键控互斥的入口，调用时写原因拒绝。
 
-见 `pan_wddm_kmod.c` 的 `pan_wddm_kmod_bo_import_shared`、`pan_wddm_kmod_bo_import_shared_nt_handle`、`pan_wddm_kmod_bo_import_shared_global_handle`、`pan_wddm_kmod_bo_alloc_shared`、`pan_wddm_kmod_bo_share_nt`、`pan_wddm_kmod_keyed_mutex_acquire`、`pan_wddm_kmod_keyed_mutex_release`、`wddm_shared_priv_check`、`wddm_shared_alloc_priv`、`wddm_shared_import_tail`、`wddm_shared_priv_bufs_alloc`、`wddm_shared_open_err`、`wddm_close_opened_resource`、`wddm_close_shared_sync`。字段核对表、日志与开发板实测见 [README › 按 NT 句柄打开 D3D11 共享纹理被系统拒绝](README.md#按%20NT%20句柄打开%20D3D11%20共享纹理被系统拒绝)。
+见 `pan_wddm_bo.c` 的 `pan_wddm_kmod_bo_import_shared`、`pan_wddm_kmod_bo_import_shared_nt_handle`、`pan_wddm_kmod_bo_import_shared_global_handle`、`pan_wddm_kmod_bo_alloc_shared`、`pan_wddm_kmod_bo_share_nt`、`pan_wddm_kmod_keyed_mutex_acquire`、`pan_wddm_kmod_keyed_mutex_release`、`wddm_shared_priv_check`、`wddm_shared_alloc_priv`、`wddm_shared_import_tail`、`wddm_shared_priv_bufs_alloc`、`wddm_shared_open_err`、`wddm_close_opened_resource`、`wddm_close_shared_sync`。字段核对表、日志与开发板实测见 [README › 按 NT 句柄打开 D3D11 共享纹理被系统拒绝](README.md#按%20NT%20句柄打开%20D3D11%20共享纹理被系统拒绝)。
 
 本微模块不按约 500 行的上限再拆：它是一条 Query → Open → 核对 → 释放的完整状态机，打开与导出共用同一组句柄与缓冲，拆开就要把句柄和缓冲跨节传递，核对失败与最后一次释放的清理顺序也会分成两处。
 
@@ -336,8 +338,8 @@ VM 对象只装一条分页队列，地址空间本身归系统，见 `wddm_vm_c
 |---|---|---|
 | `pan_kmod_dev_query_removed(dev)` | `pan_kmod.h` | 调后端的 `dev_query_removed`；后端没有这个入口或 `dev` 为空时返回假 |
 | `pan_kmod_ops.dev_query_removed` | `pan_kmod.h` | 可选。本后端填 `pan_wddm_kmod_dev_probe_removed` |
-| `pan_wddm_kmod_dev_probe_removed(dev)` | `pan_wddm_kmod.c` | 设备已标成移除时只读标志；没有标成移除时发一次只读的 `0xC04` Escape（VM 状态查询），它返回 `0xC00002B6` 就把设备标成移除。返回查询之后的标志 |
-| `pan_wddm_kmod_dev_is_removed(dev)` | `pan_wddm_kmod.c` | 只读标志，不进内核 |
+| `pan_wddm_kmod_dev_probe_removed(dev)` | `pan_wddm_kmod_util.c` | 设备已标成移除时只读标志；没有标成移除时发一次只读的 `0xC04` Escape（VM 状态查询），它返回 `0xC00002B6` 就把设备标成移除。返回查询之后的标志 |
+| `pan_wddm_kmod_dev_is_removed(dev)` | `pan_wddm_kmod_util.c` | 只读标志，不进内核 |
 
 - 查询入口主动查询一次内核而不只读标志的原因：系统不保证移除后每个入口都返回 `0xC00002B6`；失败的那次调用返回别的码时，标志还没有置位。
 - 查询入口只在一次调用失败之后使用，不放在每次调用都经过的路径上：设备没有移除时它多发一次 Escape。

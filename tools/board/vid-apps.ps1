@@ -22,11 +22,14 @@
 <#
 .SYNOPSIS
   应用验证的板上运行器：list 打印清单；run <项> 在会话 1 运行一项并判定，末行
-  "APP <项> RESULT pass|fail|info <原因>"；winlist 是 run 在会话 1 起的窗口清单（不单独使用）。
+  "APP <项> RESULT pass|fail|info|skip <原因>"；winlist 是 run 在会话 1 起的窗口清单（不单独使用）。
 
 .DESCRIPTION
-  run 先注销上一次运行被中断时留下的 rock5t-vidapps-* 计划任务（每个写一行 stale task <名字> unregistered）。
-  run 的次序：读前提（gpudiag state 的节点、适配器类键的两个专利开关、页面与短片文件、wmplayer.exe、
+  run 先核对这一项的程序装在开发板上（清单里的安装位置有 Exe）：没有时打印 "PROGRAM-MISSING <项> <程序> <路径>"，
+  不读前提、不开盖板、不启动任何东西，记 skip，原因 "<程序> is not installed (<路径> not found)"（开发板缺被测程序是
+  环境缺前提，不是被测功能失败；判据对这一项出 SKIP）。
+  再注销上一次运行被中断时留下的 rock5t-vidapps-* 计划任务（每个写一行 stale task <名字> unregistered）。
+  run 的次序：读前提（gpudiag state 的节点、适配器类键的两个专利开关、页面与短片文件、
   需要时 hmftprobe list 列出的硬件编码 MFT；片源项另读片源清单 av1web-manifest.txt 里该片源的 shown、coded 两数；
   盖板要 paint-screen.ps1，先找 AppsDir，再找驱动包目录）→ 前提不满足时记 info 并写缺什么，不启动程序 → 结束残留的
   msedge、chrome、wmplayer、setup_wm 进程 → 第一次 gpudiag state → 先用另一个一次性交互计划任务开盖板（-NoCover
@@ -129,7 +132,7 @@ $ErrorActionPreference = 'Stop'
 #   Counter   dec（video_jobs_enc、video_jobs_av1 以外各段的 done 合计）| av1 | enc。
 #   FramesMin 页面帧数的门槛：播放类 floor(0.75 × 30 × 秒数)，WebRTC floor(0.5 × 30 × 秒数)；计数增量的门槛
 #             是页面帧数的 0.9 倍向上取整。JobsMin 是没有页面帧数的项（wmp、录制）的计数门槛。
-#   Needs     前提：h264、hevc（专利开关开）、av1、enc（有节点）、mft-h264（硬件编码 MFT 已列出）、wmp、
+#   Needs     前提：h264、hevc（专利开关开）、av1、enc（有节点）、mft-h264（硬件编码 MFT 已列出）、
 #             file:<文件名>（AppsDir 下有这个文件）。
 #   Expect    hw：按门槛判 pass 或 fail；info：只记读数，有 JobsMin 时计数达标记 pass。
 #   Extra     额外的浏览器开关；Nosb 为真时另核 GPU 进程日志里的解码行。MSE 放片源的四项给 $fileXhr（见清单里的注释）。
@@ -216,7 +219,7 @@ function Get-VidAppCatalog {
     ,@('edge-mse-av1', 'edge', ($mse -f 'av1', $av1w), 20, 'mse', 'av1', @('av1', 'file:vid-mse.html', "file:$av1w"), 'hw', $fileXhr, $picMse)
     ,@('chrome-mse-av1', 'chrome', ($mse -f 'av1', $av1w), 20, 'mse', 'av1', @('av1', 'file:vid-mse.html', "file:$av1w"), 'hw', $fileXhr, $picMse)
     ,@('edge-mse-vp9-rec', 'edge', 'vid-mse.html?codec=vp9&secs=10', 20, 'mse', 'dec', @('file:vid-mse.html'), 'info', '', $picMseRec)
-    ,@('wmp-play-h264', 'wmp', $h264, 25, 'wmp', 'dec', @('wmp', 'h264', "file:$h264"), 'info', '', $picWmp)
+    ,@('wmp-play-h264', 'wmp', $h264, 25, 'wmp', 'dec', @('h264', "file:$h264"), 'info', '', $picWmp)
     ,@('edge-rtc-h264', 'edge', 'vid-rtc.html?codec=h264&secs=20&stats=gum', 20, 'rtc', 'enc', $rtcNeeds, 'info', '', $picRtc, $sigLimit)
     ,@('chrome-rtc-h264', 'chrome', 'vid-rtc.html?codec=h264&secs=20&stats=gum', 20, 'rtc', 'enc', $rtcNeeds, 'info', '', $picRtc, $sigLimit)
     ,@('edge-rtc-h264-nosb', 'edge', 'vid-rtc.html?codec=h264&secs=20&stats=gum', 20, 'rtc', 'enc', $rtcNeeds, 'hw', $rtcNosb, $picRtc)
@@ -737,8 +740,16 @@ function Get-MftListed([string[]]$Lines, [string]$Name) {
   return $false
 }
 
+# 这一项的程序没有装在开发板上（清单里的安装位置没有 Exe，ExeFound 为假）时的结论：skip，原因写
+# "<程序> is not installed (<路径> not found)"；装了时返回 $null。不判 fail：被测的是驱动在这个程序里的表现，
+# 程序不在是开发板缺前提（SD 卡系统没有装 Chrome 一类）；也不记 info：info 是跑过、只记读数，这一项根本没有跑。
+function Get-VidAppProgramSkip($App, [bool]$ExeFound) {
+  if ($ExeFound) { return $null }
+  [pscustomobject]@{ Result = 'skip'; Reason = "$($App.Program) is not installed ($($App.Exe) not found)" }
+}
+
 # 前提的核对。Facts：VideoOk、VideoReason、H264、Hevc（on|off）、Av1Node、EncNode（0 表示没有节点）、
-# MftListed（布尔）、MftNote、Files（文件名 → 是否存在）、WmpExe（wmplayer.exe 是否存在）；片源项另读 ClipReason
+# MftListed（布尔）、MftNote、Files（文件名 → 是否存在）；片源项另读 ClipReason
 # （Get-VidAppClipFacts 的原因，空串为取到了帧数），盖板项另读 CoverScript（paint-screen.ps1 的路径，空串为没找到）。
 # 返回不满足的各条（写出对象、读数与期望），全部满足时为空数组。
 function Get-VidAppPrereq($App, $Facts) {
@@ -751,7 +762,6 @@ function Get-VidAppPrereq($App, $Facts) {
       '^av1$' { if (-not $Facts.Av1Node) { $miss += 'no AV1 node (video_jobs_inflight: av1 no node)' } }
       '^enc$' { if (-not $Facts.EncNode) { $miss += 'no encoding node (video_jobs_inflight: enc no node)' } }
       '^mft-h264$' { if (-not $Facts.MftListed) { $miss += "H.264 hardware encoder MFT not listed by MFTEnum2 flags=0x44 ($($Facts.MftNote))" } }
-      '^wmp$' { if (-not $Facts.WmpExe) { $miss += "$($App.Exe) not found" } }
       '^clip$' { if ($Facts.ClipReason) { $miss += "clip frame counts: $($Facts.ClipReason)" } }
       '^cover$' { if (-not $Facts.CoverScript) { $miss += 'paint-screen.ps1 not found in the apps directory or the package directory (the cover needs it)' } }
       '^file:(.+)$' { $f = $Matches[1]; if (-not $Facts.Files[$f]) { $miss += "$f not found in the apps directory" } }
@@ -1449,6 +1459,9 @@ function Send-CdpSpaceKey([string]$Case, $Rx) {
 function Invoke-VidAppRun($App) {
   $outRoot = if ($OutDir) { $OutDir } else { Join-Path $AppsDir 'out' }
   Say "=== $($App.Name): $($App.Program) $($App.Page) secs=$($App.RunSec) expect=$($App.Expect)"
+  # 程序不在开发板上：不读前提、不开盖板、不起计划任务，直接记 skip（屏上没有任何变化）。
+  $skip = Get-VidAppProgramSkip $App (Test-Path -LiteralPath $App.Exe -PathType Leaf)
+  if ($skip) { Say "PROGRAM-MISSING $($App.Name) $($App.Program) $($App.Exe)"; return $skip }
   Say "picture: $($App.Picture)"
   # 上一次运行被中断（例如电脑侧的 ssh 超时结束了本脚本，finally 没有运行）时留下的计划任务先注销。
   foreach ($t in @(Get-ScheduledTask -TaskName "$TaskPrefix*" -ErrorAction SilentlyContinue)) {
@@ -1513,7 +1526,7 @@ function Invoke-VidAppRun($App) {
   }
   $facts = [pscustomobject]@{
     VideoOk = $st.Ok; VideoReason = $st.Reason; H264 = $sw.H264; Hevc = $sw.Hevc; Av1Node = $st.av1; EncNode = $st.enc
-    MftListed = $mftListed; MftNote = $mftNote; Files = $files; WmpExe = (Test-Path -LiteralPath $App.Exe)
+    MftListed = $mftListed; MftNote = $mftNote; Files = $files
     ClipReason = $clipReason; CoverScript = $coverScript
   }
   Say "state: nodes $($st.Nodes), av1 node $($st.av1), enc node $($st.enc); H.264 $($sw.H264), HEVC $($sw.Hevc) ($($sw.Note))$(if ($mftNote) { "; $mftNote" })"
@@ -1738,7 +1751,8 @@ function Invoke-VidAppRun($App) {
   $cdp = $null
   $dl = $null
   if ($App.Program -ne 'wmp') {
-    $lines = if ($rx) { [string[]]$rx.Lines.ToArray() } else { [string[]]@() }
+    # 赋值写成 [string[]]@(…)：if 语句输出一个空数组时会被展开成 $null，WriteAllLines 拿到 $null 就抛异常。
+    $lines = [string[]]@(if ($rx) { $rx.Lines.ToArray() })
     [IO.File]::WriteAllLines((Join-Path $runDir 'cdp-media.jsonl'), $lines, $Utf8)
     $cdp = Get-CdpMediaFacts $lines
     if (-not $rx) { $cdp.Reason = "no CDP connection: $cdpNote" }

@@ -5,7 +5,7 @@ paths:
   - driver/device.c
   - driver/qai.c
   - driver/paging.c
-  - driver/ddi.c
+  - driver/ddi_submit.c
   - driver/vmpolicy.h
   - driver/render.h
 ---
@@ -38,7 +38,7 @@ paths:
 |---|---|---|---|---|
 | `DxgkDdiCreateProcess` | `Flags.VirtualMachineProcess` 或 `Flags.VirtualMachineWorkerProcess` 非 0 | 进程对象、两个标志、`hKmdVmWorkerProcess`、进程名（最多 64 个字符）、这是第几个同类进程 | 只计数 | `driver/paging.c` 的 `RkgDxgkCreateProcess` |
 | `DxgkDdiQueryAdapterInfo` | `Flags.VirtualMachineData` 或 `Flags.SecureVirtualMachine` 非 0 | 查询类型、两个标志、输入与输出长度、这是第几个 | 每种查询类型只记第一次，之后只计数 | `driver/qai.c` 的 `RkgQaiLogVirtual` |
-| `DxgkDdiSubmitCommandVirtual` | `Flags.VirtualMachineData` 非 0 | 上下文、fence、标志、DMA 长度与两段私有数据长度 | 只计数 | `driver/ddi.c` 的 `RkgPvNoteSubmit` |
+| `DxgkDdiSubmitCommandVirtual` | `Flags.VirtualMachineData` 非 0 | 上下文、fence、标志、DMA 长度与两段私有数据长度 | 只计数 | `driver/ddi_submit.c` 的 `RkgPvNoteSubmit` |
 
 建进程时同时把两个标志与进程名存进进程对象（`RKG_PROCESS` 的 `VmProcess`、`VmWorkerProcess`、`VmNameChars`、`VmName`，见 `driver/render.h`）；来宾进程的 `hKmdVmWorkerProcess` 解析成工作者进程对象指针 `VmWorker`（规则见[虚拟机数据](../vm-data/design.md#生存期约束)）。[虚拟机进程的权限与优先级](../vm-process/README.md) 建设备时按这几个字段判"这个进程是虚拟机进程"，不再回头取系统结构。
 
@@ -46,7 +46,7 @@ paths:
 
 ## 纯函数
 
-`driver/vmpolicy.h` 里全是 `static __inline` 判定，不引用 `ntddk.h` 与 `rk3588gpu.h`，内核（`driver/device.c`、`driver/qai.c`、`driver/paging.c`、`driver/ddi.c`）与主机单测（`test/hosttest_core.c` 的 H41 组）编同一份。
+`driver/vmpolicy.h` 里全是 `static __inline` 判定，不引用 `ntddk.h` 与 `rk3588gpu.h`，内核（`driver/device.c`、`driver/qai.c`、`driver/paging.c`、`driver/ddi_submit.c`）与主机单测（`test/hosttest_core.c` 的 H41 组）编同一份。
 
 | 函数 | 回答什么 |
 |---|---|
@@ -88,7 +88,7 @@ paths:
 | `driver/qai.c` 的 `RkgQaiDriverCaps` | 按 `RKG_ENGINE.GpuPv` 置半虚拟化能力位 |
 | `driver/qai.c` 的 `RkgQaiLogVirtual` | 记适配器查询的观测行 |
 | `driver/paging.c` 的 `RkgDxgkCreateProcess` | 进程对象的虚拟机字段与建进程的观测行 |
-| `driver/ddi.c` 的 `RkgPvNoteSubmit` | 虚拟机提交的计数与第一行 |
+| `driver/ddi_submit.c` 的 `RkgPvNoteSubmit` | 虚拟机提交的计数与第一行 |
 | `driver/vmpolicy.h` | 全部纯判定 |
 | `driver/render.h` | `RKG_PROCESS` 的虚拟机字段、`RKG_PV_OBS` 计数结构、`RKG_ENGINE.GpuPv` 与 `RKG_ENGINE.Pv` |
 

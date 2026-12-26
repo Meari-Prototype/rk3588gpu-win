@@ -6,6 +6,8 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_gs.h
   - mesa:src/gallium/drivers/panfrost/pan_sidefx.h
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/poly/nir/poly_nir_lower_gs.c
@@ -35,7 +37,7 @@ Mali 没有几何着色器阶段。驱动把 D3D 的几何着色器拆成几段�
 | 支持判定与跳过 | `D3D-GSSO-GS-CHK` | 逐项检查绘制形态、绑定、声明与资源，不满足时整次跳过并限次输出日志 | `pan_gs.c` 的 `panfrost_gs_draw_supported`、`pan_gs_skip`、`pan_gs_decomposable`、`pan_gs_so_missing_target`、`pan_gs_so_used` |
 | 数量与缓冲计算 | `D3D-GSSO-GS-PLAN` | 在 CPU 上计算各级网格、缓冲大小与索引，按每批 heap 切分 | `pan_gs.c` 的 `panfrost_gs_plan_init`、`panfrost_gs_plan_init_tess`（输入是细分输出）、`panfrost_gs_heap_fits`、`pan_gs_heap_alloc`、`pan_gs_batch_scratch` |
 | 参数缓冲上传 | `D3D-GSSO-GS-PARM` | 填写顶点参数、几何参数与绘制参数三个缓冲，交给系统值 | `pan_gs.c` 的 `panfrost_gs_plan_upload`、`pan_gs_ensure_so_counters`、`pan_gs_ensure_stats` |
-| 派发链与屏障 | `D3D-GSSO-GS-DISP` | 依次派发各级计算作业，再绘制一次 rast，每级之间补上一级的等待与缓存失效 | `pan_cmdstream.c` 的 `panfrost_gs_draw_vbo`、`panfrost_gs_single_draw`、`panfrost_gs_dispatch_chain`（派发本体，细分接几何着色器也调它）、`panfrost_gs_dispatch`；`pan_csf.c` 的 `csf_launch_gs_compute`、`csf_launch_gs_rast` |
+| 派发链与屏障 | `D3D-GSSO-GS-DISP` | 依次派发各级计算作业，再绘制一次 rast，每级之间补上一级的等待与缓存失效 | `pan_cmdstream_gs.c` 的 `panfrost_gs_draw_vbo`、`panfrost_gs_single_draw`、`panfrost_gs_dispatch_chain`（派发本体，细分接几何着色器也调它）、`panfrost_gs_dispatch`；`pan_csf.c` 的 `csf_launch_gs_compute`、`csf_launch_gs_rast` |
 | 绘制日志 | `D3D-GSSO-GS-LOG` | 每次带几何着色器的绘制输出一行：形态、各级网格、各缓冲地址 | `pan_gs.c` 的 `panfrost_gs_log_draw`、`pan_gs_fmt_dispatch`、`panfrost_gs_shape_name` |
 
 ## 四段程序
@@ -93,7 +95,7 @@ Mali 没有几何着色器阶段。驱动把 D3D 的几何着色器拆成几段�
 | `src/gallium/drivers/panfrost/pan_gs.c` | 建时准备与降级、拆分调用、编译、CSO 生命周期、支持判定、索引拆分、数量与参数、日志 |
 | `src/gallium/drivers/panfrost/pan_gs.h` | 四段程序的 CSO 结构与工作组大小 |
 | `src/gallium/drivers/panfrost/pan_sidefx.h` | 绘制时顶点阶段走哪条路的纯函数，驱动与主机单测共用 |
-| `src/gallium/drivers/panfrost/pan_cmdstream.c` | `panfrost_gs_draw_vbo` 的入口与派发链；`panfrost_draw_vbo` 的选路与 `panfrost_gs_passthrough_draw` |
+| `src/gallium/drivers/panfrost/pan_cmdstream_gs.c`、`pan_cmdstream.c` | `panfrost_gs_draw_vbo` 的入口与派发链在 `pan_cmdstream_gs.c`；`panfrost_draw_vbo` 的选路与 `panfrost_gs_passthrough_draw` 在 `pan_cmdstream.c` |
 | `src/gallium/drivers/panfrost/pan_csf.c` | `csf_launch_gs_compute`、`csf_launch_gs_rast` 的命令与屏障 |
 | `src/gallium/drivers/panfrost/pan_screen.c` | `RK_GS` 读取与几何着色器能力位 |
 | `src/poly/nir/poly_nir_lower_gs.c` | 拆分算法与形状判定 |

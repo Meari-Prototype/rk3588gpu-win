@@ -38,7 +38,7 @@
  * Headers 的 main，提交 61c7718954ec73dbdd43c723240fe1a0452a3724，MIT 许可；
  * 本机的 Agility SDK 1.620.2 与 1.722.1-preview 的同一份头逐行相同），整段包在
  * __ID3D12VideoDevice5_INTERFACE_DEFINED__ 一项守卫里：有这一项的 SDK 也给出这一代
- * 的全部类型，整段跳过。与 d3d12probe.c 自带 DXCore 接口定义同一做法，只定义用到的
+ * 的全部类型，整段跳过。与 d3d12probe_priv.h 自带 DXCore 接口定义同一做法，只定义用到的
  * 槽位；设备接口的 CreateVideoEncoderHeap1 一个槽位以 const void * 收描述指针，因为 26100
  * 的 SDK 没有这个槽位在来源中的参数类型 D3D12_VIDEO_ENCODER_HEAP_DESC1，其余槽位照来源
  * 的签名，槽位次序与个数不变。

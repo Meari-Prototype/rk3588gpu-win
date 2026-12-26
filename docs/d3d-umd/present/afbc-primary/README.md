@@ -2,17 +2,19 @@
 id: D3D-PRES-AFBC
 title: AFBC 主表面
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/AfbcPrimary.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/panfrost/lib/kmod/pan_wddm_display.h
+  - mesa:src/gallium/frontends/d3d10umd/common/AfbcPrimary.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/panfrost/win32_umd_common/pan_wddm_display.h
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ResourceModifier.h
+  - mesa:src/gallium/frontends/d3d10umd/common/ResourceModifier.h
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.h
   - mesa:src/gallium/drivers/panfrost/pan_resource.h
-  - mesa:src/gallium/frontends/d3d10umd/AfbcPrimary_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/AfbcPrimary_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
   - mesa:src/panfrost/lib/tests/test-layout.cpp
 ---
@@ -73,7 +75,7 @@ VOP2 只在 Cluster 窗口解 AFBC，Esmart 窗口按线性读。可显示资源
 - 种类由 `AfbcResourceKindFor(MiscFlags, 有无主表面描述, 描述 Flags)` 给出，与分配私有标志的分类是同一条判定（`IsScanoutPrimary`，即 `SharedAllocPlanFor` 的主表面类）：用户态按哪一组位建、内核把这块分配记成哪一种，两边一致。`AfbcWantedFor(种类, …)` 按种类挑判定。
 - 不能只按有没有主表面描述分：翻页模型交换链缓冲同样带主表面描述，只是共享。按描述分会把它当成 dwm 主表面、按桌面窗口一件判成 AFBC，在第一层叠加窗口是 Esmart 窗口的口上，叠加核对随即以 `an afbc plane needs a cluster window` 拒绝这个平面。改前的开发板实测：内核按寄存器现值回答 `hw.flags` 0x25f（第二个口的第一层叠加是 ESMART0），`d3d11probe -mpo` 的 960×540 叠加交换链缓冲仍按 AFBC 建（分配长度 0x205f80 是 AFBC 总长），层 1 被拒，取证行写 `kind displayable allocation`。种类因此写成 `enum class`，`UmdPolicy.h` 用 `static_assert` 核对它不能由 `bool` 隐式换来，调用方传不进一个"有没有描述"的布尔量。0x25f 是 CLUSTER0 归 VP0 时的旧读数（改前内核读寄存器现值回答），内核改按"目标 2 不在已提交拓扑"的布局回答之后不再出现，同一块板上是 0x3f。
 - 内核没有报告 `OVL_KNOWN`（旧驱动）时，`AfbcDisplayableWanted` 的答案与 `AfbcPrimaryWanted` 相同，行为与只有一组位时一样。
-- 有 `OVL_KNOWN` 没有 `OVL_SCANOUT` 时，`hw.flags` 的 bit 7..6 是第一个不满足的口号、bit 11..8 是它的第一层叠加窗口编号；原因串写出口号与窗口名，例如 `kernel: port 1 overlay window ESMART0 is not a cluster window`。位与字段的定义、窗口编号到名字的表在两个前端共用的 `src/panfrost/lib/kmod/pan_wddm_display.h` 第六节（`pan_wddm_afbc_app_kernel_allows`、`pan_wddm_display_window_name`），与内核契约头 `driver/rk3588gpu_uapi.h` 同值，`Adapter.cpp` 用 `static_assert` 核对。
+- 有 `OVL_KNOWN` 没有 `OVL_SCANOUT` 时，`hw.flags` 的 bit 7..6 是第一个不满足的口号、bit 11..8 是它的第一层叠加窗口编号；原因串写出口号与窗口名，例如 `kernel: port 1 overlay window ESMART0 is not a cluster window`。位与字段的定义、窗口编号到名字的表在两个前端共用的 `src/panfrost/win32_umd_common/pan_wddm_display.h` 第六节（`pan_wddm_afbc_app_kernel_allows`、`pan_wddm_display_window_name`），与内核契约头 `driver/rk3588gpu_uapi.h` 同值，`Adapter.cpp` 用 `static_assert` 核对。
 - 代价：内核按"每个有叠加池的口"回答，不按当前接着的口、也不按目标 2 在不在已提交拓扑回答（这个答案在打开适配器时读一次，之后显示拓扑可以变）。目标 2 进拓扑时 CLUSTER0 回去作它的桌面，第二个口的第一层叠加换成 ESMART0，应用缓冲在第二个口进不了叠加层、由 dwm 合成：两笔按"不在"回答的代价只是这段时间里第二个口的应用缓冲失去 AFBC 的带宽节省，呈现在两种回答下相同（都是合成）。dwm 主表面不受影响，仍按 AFBC 建。
 - D3D12 用户态驱动没有 dwm 主表面，可显示资源（交换链缓冲）全按 `pan_wddm_afbc_app_kernel_allows` 判，见 [D3D12 的可显示资源](../../../d3d12/present/displayable/README.md)。
 
@@ -128,7 +130,7 @@ VOP2 只在 Cluster 窗口解 AFBC，Esmart 窗口按线性读。可显示资源
 
 ## AFBC 布局
 
-四个量由 `pan_resource.c` 的 `panfrost_afbc_primary_layout` 计算：内部按二维、单 mip、单层、单采样建一个 `pan_image`，用 `pan_image_layout_init` 初始化 AFBC 布局，再取 WSI 行距、头长、数据区偏移与整面长度 [参考: mesa/src/mesa-26.0.8/src/panfrost/lib/pan_mod.c:34-52]、[参考: mesa/src/mesa-26.0.8/src/panfrost/lib/pan_mod.c:69-180]。修饰符不是本模块认的那一种、格式不能作 AFBC、宽高为 0、没有 panfrost 屏或布局初始化失败时，函数返回对应的拒绝原因，出参不写。软件档没有这份实现，由调用方的空桩返回失败。
+四个量由 `pan_resource_wddm.c` 的 `panfrost_afbc_primary_layout` 计算：内部按二维、单 mip、单层、单采样建一个 `pan_image`，用 `pan_image_layout_init` 初始化 AFBC 布局，再取 WSI 行距、头长、数据区偏移与整面长度 [参考: mesa/src/mesa-26.0.8/src/panfrost/lib/pan_mod.c:34-52]、[参考: mesa/src/mesa-26.0.8/src/panfrost/lib/pan_mod.c:69-180]。修饰符不是本模块认的那一种、格式不能作 AFBC、宽高为 0、没有 panfrost 屏或布局初始化失败时，函数返回对应的拒绝原因，出参不写。软件档没有这份实现，由调用方的空桩返回失败。
 
 公式（16×16、SPARSE、不平铺、每像素 32 位，G610 是 v10）[推断]：Wb = ⌈宽 ÷ 16⌉，Hb = ⌈高 ÷ 16⌉；头的行距 = Wb × 16 字节；头长 = Wb × Hb × 16；数据区偏移 = 头长按 128 向上对齐；数据区长 = Wb × Hb × 1024；总长 = 数据区偏移 + 数据区长；`RKG_SURF_PRIV.Pitch` 写 panfrost 的 WSI 行距 = Wb × 64 字节 [参考: mesa/src/mesa-26.0.8/src/panfrost/lib/pan_afbc.h:348-430]。`R10G10B10A2_UNORM` 同为每像素 4 字节，布局与 `B8G8R8A8_UNORM` 逐字节相同。
 
@@ -192,11 +194,11 @@ BitBlt 交换链的 GPU 交帧由内核在应用队列上执行拷贝程序，�
 
 | 内容 | 位置 |
 |---|---|
-| 资格判定、修饰符常量、打开核对 | `src/gallium/frontends/d3d10umd/AfbcPrimary.h` 的 `EligibilityFor`、`WindowedBltBackBufferFor`、`FormatOk`、`EligibilityName`、`SampleCountFor`、`OpenCheckFor` |
+| 资格判定、修饰符常量、打开核对 | `src/gallium/frontends/d3d10umd/common/AfbcPrimary.h` 的 `EligibilityFor`、`WindowedBltBackBufferFor`、`FormatOk`、`EligibilityName`、`SampleCountFor`、`OpenCheckFor` |
 | 开关的判定与环境变量名 | 同目录 `UmdPolicy.h` 文件末尾的 `AfbcPrimarySwitchOn`、`D3D10UMD_AFBC_PRIMARY_SWITCH_ENV` |
 | 两半的合判 | 同目录 `UmdPolicy.h` 的 `AfbcPrimaryWanted`（两位常量 `PV_QAI_HW_F_AFBC_KNOWN` / `_AFBC_SCANOUT`）、`AfbcDisplayableWanted`（另两位 `PV_QAI_HW_F_AFBC_OVL_KNOWN` / `_AFBC_OVL_SCANOUT`）与按资源种类挑判定的 `AfbcWantedFor` |
 | 资源种类 | 同目录 `UmdPolicy.h` 的 `AfbcResourceKind`、`AfbcResourceKindFor`；与分配分类共用的主表面类判定 `IsScanoutPrimary` |
-| 两个前端共用的内核一半、窗口名表 | `src/panfrost/lib/kmod/pan_wddm_display.h` 第六节的 `pan_wddm_afbc_primary_kernel_allows`、`pan_wddm_afbc_app_kernel_allows`、`pan_wddm_afbc_overlay_why`、`pan_wddm_display_window_name` |
+| 两个前端共用的内核一半、窗口名表 | `src/panfrost/win32_umd_common/pan_wddm_display.h` 第六节的 `pan_wddm_afbc_primary_kernel_allows`、`pan_wddm_afbc_app_kernel_allows`、`pan_wddm_afbc_overlay_why`、`pan_wddm_display_window_name` |
 | 内核报告的读取 | 同目录 `Adapter.cpp` 的 `AdapterQueryAfbcScanout`、`d3d10umd_adapter_afbc_qai` |
 | 开关的读取、合判与日志行 | 同目录 `Resource.cpp` 的 `CurrentAfbcPrimary` |
 | 建资源计划与建分配 | `src/gallium/frontends/d3d10umd/Resource.cpp` 的 `AfbcPrimaryPlanFor`、`CreateSharedResource` |
@@ -204,8 +206,8 @@ BitBlt 交换链的 GPU 交帧由内核在应用队列上执行拷贝程序，�
 | 分类与可扫描格式 | 同目录 `UmdPolicy.h` 的 `FormatScanoutOkFor`、`SharedAllocPlanFor` |
 | 交帧的规则、直接翻转 | 同目录 `UmdPolicy.h` 的 `PresentBltGpuSourceOk`、`CheckDirectFlipSupportFor` |
 | 修饰符查询与调用点 | `ResourceModifier.h` 的 `ResourceModifierOf`；`AfbcPrimary.h` 的 `ModifierIsAfbcFamily`；`Resource.cpp` 的 `DirectFlipSnapshot`、`CheckDirectFlipSupport11_1`；`DxgiFns.cpp` 的 `_Present`（交帧选路）；`DeviceFuncsWddm.cpp` 的 `GetResourceLayoutWddm2_0` |
-| AFBC 布局的四个量与拒绝原因 | `src/gallium/drivers/panfrost/pan_resource.c` 的 `panfrost_afbc_primary_layout`、`panfrost_afbc_primary_status_name`；声明在 `pan_resource.h` |
-| 资格判定、打开核对与拷贝/翻转规则的单测 | `src/gallium/frontends/d3d10umd/AfbcPrimary_test.cpp`，登记在 `src/panfrost/lib/kmod/meson.build` 的 `d3d10umd_afbc_primary` |
+| AFBC 布局的四个量与拒绝原因 | `src/gallium/drivers/panfrost/pan_resource_wddm.c` 的 `panfrost_afbc_primary_layout`、`panfrost_afbc_primary_status_name`；声明在 `pan_wddm_frontend.h` |
+| 资格判定、打开核对与拷贝/翻转规则的单测 | `src/gallium/frontends/d3d10umd/common/AfbcPrimary_test.cpp`，登记在 `src/panfrost/lib/kmod/meson.build` 的 `d3d10umd_afbc_primary` |
 | 布局算例的单测 | `src/panfrost/lib/tests/test-layout.cpp` 的 `AFBCLayout.PrimaryExamplesB8G8R8A8`、`PrimaryExamplesR10G10B10A2`、`PrimaryModifierAndFormat` |
 
 代码在 mesa 源码树的 `src/gallium/frontends/d3d10umd/`、`src/gallium/drivers/panfrost/` 与 `src/panfrost/lib/tests/`。
@@ -220,7 +222,7 @@ BitBlt 交换链的 GPU 交帧由内核在应用队列上执行拷贝程序，�
 - `AfbcPrimary_test.cpp` 的 `test_windowed_blt`：上文"窗口 BitBlt 交换链的后备缓冲"一节表中开发板实测的标志按原样输入，三个条件用 `IsBltModelBuffer`、主表面描述有无与 `MiscFlags` 是否为 0 计算。核对两组窗口 BitBlt 后备缓冲被拒且原因是这一项，其余各组通过；三个条件的八种组合；另有条件不满足时先返回那一条；原因串的字面量。
 - `AfbcPrimary_test.cpp` 的 `test_bind`：绑定带 UAV（`BIND_PRESENT | BIND_UNORDERED_ACCESS` 与 0x1a8）不合格。
 - `test-layout.cpp`：七组算例 × `B8G8R8A8_UNORM` 与 `R10G10B10A2_UNORM` 两种格式，逐个核对 WSI 行距、头长、数据区偏移与总长；另核对修饰符字面量、SPLIT/TILED/32×8/INVALID 四种变体都不等于它，两种算例格式能作 AFBC 而 `PIPE_FORMAT_NONE` 不能。
-- `AfbcPrimary_test.cpp` 的 `test_copy_and_flip_rules`：DXGI Blt 的拷贝选路四种组合；GPU 交帧的源（线性放行、AFBC 拒绝）；直接翻转按开发板实测的一对（1920×1080、`B8G8R8A8`、两份都按 AFBC 建、WSI 行距 7680）判通过；修饰符不同返回 `DFLIP_MODIFIER`；10 位两份都按 AFBC 建通过、都线性返回 `DFLIP_NOT_SCANNABLE`。直接翻转的其余条件在 `UmdPolicy_test.cpp` 第 24 节。
+- `AfbcPrimary_test.cpp` 的 `test_copy_and_flip_rules`：DXGI Blt 的拷贝选路四种组合；GPU 交帧的源（线性放行、AFBC 拒绝）；直接翻转按开发板实测的一对（1920×1080、`B8G8R8A8`、两份都按 AFBC 建、WSI 行距 7680）判通过；修饰符不同返回 `DFLIP_MODIFIER`；10 位两份都按 AFBC 建通过、都线性返回 `DFLIP_NOT_SCANNABLE`。直接翻转的其余条件在 `UmdPolicyPresent_test.cpp` 第 24 节。
 - 三项都只在 x64 主档的 `meson test` 里运行：ARM64 与 x86 档不执行 mesa 单测。
 
 开发板判据（尚未运行）：不设开关，`DeskCluster` 缺省已为 3，重启后用户态日志应有 `afbc primary: on (env RK_UMD_AFBC_PRIMARY=(unset)): …` 与 `CreateSharedResource #n: AFBC primary 1920x1080 dxgi fmt 87 modifier 0x0800000000000051 … size 8486400`；内核日志两个口切到 AFBC、读回一致，降级与拒绝 0 行；`gpudiag rphys` 读 CLUSTER2 的 `CLUSTER_CTRL` bit1 为 1、`AFBCD_CTRL` 为 `0xD4`，CLUSTER1 同样；纯色判读通过（红蓝没有对调）；`d3d11probe -dflip` 与 `-mpo` 末行 `RESULT` 通过；`display-mode.ps1` 把第一个口换到 1280×720 再换回，每次之后纯色判读通过。对照：在探针进程设 `RK_UMD_AFBC_PRIMARY=0` 运行 `d3d11probe -dflip`，该进程的用户态日志应有 `afbc primary: off (env RK_UMD_AFBC_PRIMARY=0): …`，没有该进程的 `AFBC primary` 建资源行。可见画面的安全要求见[显示安全](../../../testing/display-safety.md)。

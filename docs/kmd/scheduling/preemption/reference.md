@@ -52,6 +52,7 @@
 | I | `sched: group %u suspended: CSG %u AS %ld, origin %02lx, ack %llu us` | 挂起确认、组离槽。`origin` 是发起方位图（0x08 抢占，0x10 作业超时的抢占探测，其余见槽位调度），`us` 是从发 SUSPEND 到确认的时长。 |
 | E | `sched: CSG %u suspend request not acked (group %u, origin %02lx, field Ack %08x req %08x, %llu us, limit %llu us): escalated to terminate this CSG` | SUSPEND 到上限没确认、也没有待处理的 CS 故障：改为终止这个 CSG。带抢占位时上限是 900 ms。 |
 | W | `sched: CSG %u suspend ended (group %u, 0x%08x acked %08x state %u, %llu us) with a pending fatal error\|fault on CS %u (exception 0x%x data 0x%x info 0x%llx): fatal finish this CSG only, treat it as yielded` | 挂起等待结束时这个槽有待处理的 CS 致命错误或故障：只终止这个 CSG，不判引擎死。随后是既有的 `CS_FATAL` / `CS_FAULT` 与 `group %u killed` 行。 |
+| W | `sched: CSG %u suspend ended (group %u, origin %02lx, 0x%08x acked %08x state %u, %llu us) with a fault during probe suspend (the job timeout probe does not pass)\|suspend: CS_FAULT on CS mask %02lx while the SUSPEND was in flight (acknowledged by the event round before the check\|written by the residual event pass after the check; …): fatal finish this CSG only, the group is killed as suspended with a pending CS fault` | 挂起在途期间这个槽出过 `CS_FAULT`、判定时事件位已被应答（或判 OK 之后收残留事件时才写出）：同样只终止这个 CSG，杀组原因 `suspended with a pending CS fault`。带作业超时的抢占探测位（`origin` 含 0x10）时写 `probe suspend`，探测不算通过（开发板实测：死循环着色器的探测挂起期间各 CS 报 0x69 逐出超时）。各 CS 的异常码在之前的 `CS_FAULT` 行；判定在 `driver/suspack.h` 的"挂起在途期间的 CS 故障"。 |
 | E | `sched: CSG %lu suspend stuck (group %u, …): <判读语>; MMU_INT_RAWSTAT …`（随后三行同前缀） | 挂起升级为终止之前读一次现场。首行给判读结果与 GPU 侧读数，第二行给 PMU 总线空闲应答与显示 IOMMU 状态，第三行给各 AS 的故障状态与在槽组，其后每个有未完成作业的队列一行给环位置与 CS 阻挡原因。判读语分五类：GPU 访问出错、GPU 总线口被请求空闲、显示 IOMMU 停在页错误、执行单元仍在跑、固件不应答。 |
 | W | `sched: pre-reset group %u off slot (was %s): held-mid-packet\|held-unstarted (...)` | 复位时带保留工作的不在槽组，计入 groups lost。 |
 
@@ -87,6 +88,6 @@
 | `DmaPreempted.NodeOrdinal` | 请求所在的节点序（0 = 3D，1 = vdec0，2 = AV1） |
 | `DmaPreempted.EngineOrdinal` | 本驱动固定 0 |
 
-- 字段由 `driver/ddi.c` 的 `RkgReportPreempted` 填，`LastCompletedFenceId` 取该节点的最后上报值（节点 0 是 `LastCompletedFenceId`，节点 1、2 是该引擎的 `VidLastFence`），在该节点的上报锁内读取。
+- 字段由 `driver/report.c` 的 `RkgReportPreempted` 填，`LastCompletedFenceId` 取该节点的最后上报值（节点 0 是 `LastCompletedFenceId`，节点 1、2 是该引擎的 `VidLastFence`），在该节点的上报锁内读取。
 - 节点 0 的抢占完成与完成上报共用一把 `RetireLock`。先报 `DMA_COMPLETED`，后报 `DMA_PREEMPTED`。
 - `DMA_COMPLETED` 拒绝不前进的 fence id，避免重复或倒退。

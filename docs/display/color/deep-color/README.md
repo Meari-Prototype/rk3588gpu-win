@@ -3,6 +3,8 @@ id: DSP-CLR-DEEP
 title: 输出位深与抖动
 paths:
   - driver/dispout_calc.c
+  - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - driver/dispout.h
   - driver/dispout_regs.h
   - driver/dispout_core.c
@@ -50,7 +52,8 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/dispout_calc.c` | 策略纯函数 `RkgDispCalcDeepColor` 与原因码名表 |
-| `driver/dispout.h` | 开关名、原因码、上下文的 `DeepColor` 字段 |
+| `driver/dispout_calc.h`、`driver/dispout_calc_decls.h` | 原因码 `RKG_DISP_DEEP_*`（`dispout_calc.h`）；`RkgDispCalcDeepColor`、`RkgDispCalcDeepColorWhyName` 的原型（生成的 `dispout_calc_decls.h`） |
+| `driver/dispout.h` | 开关名 `RKG_DISP_REG_DEEP_COLOR`、上下文的 `DeepColor` 字段 |
 | `driver/dispout_regs.h` | 开关的缺省值 `RKG_DISP_DEF_DEEP_COLOR`（文件末尾“显示开关的缺省值”一块；驱动与主机单测引用同一个常量） |
 | `driver/dispout_core.c` | 启动设备读开关一次并写一行启动日志 |
 | `driver/dispout_mode.c` | 三条序列取策略结果（`RkgDispModeDeepPick`）并写结论行；PHY 与控制器配置收位深与码率 |

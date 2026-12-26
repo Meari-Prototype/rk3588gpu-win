@@ -3,8 +3,10 @@ id: DSP-PRES-FLIP
 title: flip 类 Present
 paths:
   - driver/ddi.c
+  - driver/ddi_disp.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_state.h
 ---
 # flip 类 Present
 
@@ -40,9 +42,9 @@ I ddi: Present #N (flip) context <ctx> flags 0x<f> interval <n> dma <p> size <n>
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkPresentStub` 的标志分派、旋转拒绝与 flip 日志；`RkgDiagLogCounters` 的 `disp present counts` |
+| `driver/ddi.c`、`driver/ddi_disp.c` | `RkgDxgkPresentStub` 的标志分派、旋转拒绝与 flip 日志（`ddi_disp.c`）；`RkgDiagLogCounters` 的 `disp present counts`（`ddi.c`） |
 | `driver/dispout_calc.c` | `RkgDispCalcPresentClass` 按标志分类；`RkgDispCalcFlipSpan` 判断整面字节数 |
-| `driver/dispout.h` | `RKG_DISP_PRESENT_*` 分类常量与 `RKG_DISP` 的 `PresentCalls`、`PresentKinds[]`、`RotateReject` |
+| `driver/dispout_state.h` | `RKG_DISP_PRESENT_*` 分类常量与 `RKG_DISP` 的 `Present.PresentCalls`、`Present.PresentKinds[]`、`Present.RotateReject`；只经 `driver/dispout.h` 包含 |
 
 ## 依赖
 

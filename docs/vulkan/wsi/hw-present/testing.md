@@ -12,7 +12,7 @@
 | `wsi_win32_present` | 呈现模式到同步间隔、客户区尺寸到返回码、`Present1` 返回值到 `VkResult`、帧序核对（后备缓冲序号、呈现次数、帧统计）与两行诊断日志的配套 | `meson test -C <构建目录> wsi_win32_present -v` |
 | `wsi_win32_copy_wait` | 等拷贝完成：栅栏事件一路的判定与每轮等待时长，退回轮询一路的每轮处理（完成、继续等、超时、设备丢失、查询失败）与让出方式 | `meson test -C <构建目录> wsi_win32_copy_wait -v` |
 
-三个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册；在 `src/panfrost/vulkan/meson.build` 里登记。ARM64 上只做交叉编译，不运行单测。加 `-v` 才看得到程序自己输出的 `all checks passed`。
+三个程序在 `src/panfrost/vulkan/tests/` 下，只在 x86_64 主机上注册；在 `src/panfrost/vulkan/tests/meson.build` 里登记。ARM64 上只做交叉编译，不运行单测。加 `-v` 才看得到程序自己输出的 `all checks passed`。
 
 同一个构建目录里另有三个组的测试，覆盖格式与色彩空间、呈现标识与等待、全屏独占的判定。改到 `wsi_common_win32.cpp` 的建链与呈现路径时一并运行，覆盖内容与命令见 [HDR 与 10 位交换链的测试](../hdr/testing.md)、[呈现标识与等待的测试](../present-wait/testing.md)与[全屏独占的测试](../fullscreen-exclusive/testing.md)。dozen 的 DXGI 路线同样按帧统计判一帧完成（`wsi_win32_create_chain` 给它置 `FRAME_STATS`），只在启用呈现等待时取统计。
 
@@ -94,31 +94,32 @@
 
    结果：两个 `vkcube` 都没有以 `VK_ERROR_DEVICE_LOST` 退出；标准错误里没有 `the D3D11 device is removed`；内核日志没有引擎复位与页错误。可以出现 `still pending, waiting until it completes or the device is removed`，表示拷贝排在计算派发之后，属于正常排队。
 
-   同一进程内多条交换链在不同线程上同时呈现才会并发使用同一个即时上下文。两个 `vkcube` 进程各有自己的 WSI 设备，只验证长时间排队不再被报成设备丢失；锁本身要用一个进程内两个窗口、两个线程各自呈现的程序验证，运行数分钟，判据是没有崩溃、没有设备丢失，D3D11 调试层打开时没有线程冲突的报告。本包的 `vkswap -twowin` 是这个程序：两个并排窗口、两条线程各呈现自己的链，画面是固定深灰背景加一个 48×48 慢速平移灰块（`docs/testing/board/graphics-probes/README.md` 的 `-twowin` 一行）。上板跑 `mesa\tests\out\arm64\vkswap.exe -twowin -frames 18000`（60 Hz 上约 5 分钟），末行 `RESULT twowin windows=2 threads=2 frames=18000 failures=0 exit=0`，另看内核日志没有 `VK_ERROR_DEVICE_LOST` 与页错误。
+   同一进程内多条交换链在不同线程上同时呈现才会并发使用同一个即时上下文。两个 `vkcube` 进程各有自己的 WSI 设备，只验证长时间排队不再被报成设备丢失；锁本身要用一个进程内两个窗口、两个线程各自呈现的程序验证，运行数分钟，判据是没有崩溃、没有设备丢失，D3D11 调试层打开时没有线程冲突的报告。本包的 `vkswap -twowin` 是这个程序：两个并排窗口、两条线程各呈现自己的链，画面是固定深灰背景加一个 48×48 慢速平移灰块（`docs/testing/board/graphics-probes/README.md` 的 `-twowin` 一行）。上板跑 `mesa\tests\out\arm64\vkswap.exe -twowin -frames 18000`（60 Hz 上约 5 分钟），末行 `RESULT twowin windows=2 threads=2 frames=18000 failures=0 exit=0`，另看内核日志没有 `VK_ERROR_DEVICE_LOST` 与页错误。锁里的等待另有切片 `twowin-lock`：驱动包里的 `vkswap -twowin -images 4 -frames 1800` 打开 `MESA_VK_WSI_DEBUG=t450`，判两条链 `pres=lock` 一段的 p99，见下一节。
 
 ## 开发板判据
 
-判据文件是 [board-checks.psd1](board-checks.psd1)。上一节的八步落在前四个切片里，第五个切片 `resize` 判窗口改尺寸之后呈现的返回码：
+判据文件是 [board-checks.psd1](board-checks.psd1)。上一节的八步落在 `path`、`interop`、`concurrency`、`twowin-lock` 与 `cts-wsi` 五个切片里，`resize` 判窗口改尺寸之后呈现的返回码：
 
 | 切片 | 判什么 | 判据 |
 |---|---|---|
 | `path` | 第 1～5 与第 7 步：硬件路线 1800 帧、强制软件路线一遍 | 硬件路线：设备级选路行 `present path d3d11, reason: none`；导入行 `OpenResourceFromNtHandle: imported …`；没有 `vkAllocateMemory import rejected`，没有链级退回软件路线；`RESULT pass exit=0`；`STATS` 的 `mode=FIFO`、`d3d11=yes dcomp=yes`；帧率不低于 55，每帧 CPU 时间小于 2 ms。软件路线：设备级选路行以 `MESA_VK_WSI_DEBUG=sw` 为原因；`STATS` 的 `d3d11=no dcomp=no`；`RESULT pass exit=0`；每帧 CPU 时间不低于硬件路线那一条 `STATS` 的 `cpu_per_frame_ms` 加 0.5 ms（两行各由该步的 Capture 取成切片级变量，判据 `sw.cpu` 判差值，不再写硬编码下限）。两遍都没有 `Assertion failed` 与两个 `D3DKMT` 地址入口的失败行，内核日志没有 E 行、页错误与超时恢复 |
 | `interop` | 第 6 步：会话 0 的共享纹理互操作 | 五条 `TEST … PASS`；末行 `RESULT pass=5 fail=0 exit=0 … tiling=linear`；内核日志干净 |
 | `concurrency` | 第 8 步：多窗口并发呈现 | 两个 `vkswap -show` 都 `RESULT pass exit=0`；都没有 `VK_ERROR_DEVICE_LOST`；都没有 `the D3D11 device is removed`；内核日志没有引擎复位与页错误 |
+| `twowin-lock` | 第 8 步末段的同进程两窗口两线程：会话 1 里 `vkswap -twowin -images 4 -frames 1800`，打开 `MESA_VK_WSI_DEBUG=t450`，量共用即时上下文的锁等待 | 末行 `RESULT twowin windows=2 threads=2 frames=1800 failures=0 exit=0`；设备级选路行 `present path d3d11, reason: none` 恰好一行，没有链级退回软件路线；没有 `rebuilding the composition swapchain without the frame latency waitable object`（两条链都带等待对象建成）与 `the throttle released frames after 2 s without progress`；两条链销毁时各一行 `X-T450 pres=lock at=destroy`（少于两行判失败），每行的 `p99_us` 不超过 2000（暂定，见下面的说明）；`pres=lock` 与 `pres=present1` 两段的分布只记录；没有 `Assertion failed` 与两个 `D3DKMT` 地址入口的失败行；内核日志干净 |
 | `cts-wsi` | 注册表写的会话 1 的 WSI 一致性测试，整组在盖板下运行 | 盖板在 CTS 开始之前已在屏上（`COVER-SHOWN cts-wsi`），CTS 结束之后才撤去（`COVER-REMOVED cts-wsi`）；CTS 的 `dEQP-VK.wsi.win32.swapchain.*` 整组没有 `Fail`、`Crash`、`Timeout`、`ResourceError`、`InternalError` 与 `DeviceLost`；`render.10swapchains`、`render.2swapchains2`、`render.device_group` 与 `private_data.min_image_count`、`private_data.image_format`、`private_data.composite_alpha` 都是 `Pass`；组证据里有一条交换链的 `present path d3d11, reason: none`，证明这一遍走的是硬件路线；运行器退出码 0；内核日志干净 |
 | `resize` | 窗口改尺寸之后的呈现：会话 1 里 `vkswap -show -frames 600 -size 600x400` 走硬件路线，窗口出现 3 s 后由同一步的 pwsh 经 `SetWindowPos` 把窗口宽高各缩 64 像素一次 | 驱动写一行 `wsi: present: the window client area is <客户区>, the swapchain is <链>, returning VK_SUBOPTIMAL_KHR (this reason 1 times)`，客户区取改尺寸之后读回的值，链取 `vkswap` 打出的 `currentExtent`；设备级选路行 `present path d3d11, reason: none`；`vkswap` 照常跑完，`RESULT pass exit=0`、退出码 0；没有 `Assertion failed` 与两个 `D3DKMT` 地址入口的失败行；内核日志干净 |
 
 - 第 2 步的设备级那一行，判据 `hw.route` 只判存在与原因（`present path d3d11, reason: none`, `session 1`）；`vkswap` 的 `step()`（`mesa/tests/vkswap/vkswap.c`）会打印所调用的 API 名，API 位置另看输出里的步骤行，出现时机的判法见 README 排障一节。
 - 第 7 步的两个门槛都有板上出处：帧率取验证记录里 1920x1080@60 的 59.87 与 59.89 帧/秒，门槛 55 是刷新率低 10% 以内；每帧 CPU 时间的软件路线判据改成相对比较（`sw.cpu`：`{sw_cpu} - {hw_cpu} >= 0.5`，两条读数由 `path` 切片里 `hw`、`sw` 两步的 Capture 从各自的 `STATS` 行取 `cpu_per_frame_ms`）：硬件路线仍旧取验证记录里 0.530 与 1.250 ms、门槛 2 ms；软件的相对门槛取自开发板实测——同包 `path/sw` 3.273 ms（fps 146.86），硬件路线用分段计时探针测过三次 1.806、1.762、2.179 ms（极差 0.417 ms），差值 1.094 ms，门槛 0.5 ms 留出 0.594 ms 余量。硬编码"不小于 5 ms"的旧写法会在软件路径被提速到 4.176 ms 与 4.601 ms 时判红；相对判据判的是"软件读回的 CPU 开销还在场"，读回退化时两条路线的差会缩到噪声以内。
 - 第 8 步的 `vkcube` 不在开发板上，按验证记录的做法用两个并发的 `vkswap -show -frames 3600 -size 640x480` 代替，两个窗口约 140 秒。第 8 步里写的 `llama-bench` 与模型不在驱动包里，本切片不跑长时间计算；要复现排队时的 `still pending` 一行，需在同一时段另行运行。
-- 第 8 步末段的两窗口两线程锁验证本条未覆盖：`concurrency` 切片用两个进程各跑一条链，同一进程内两窗口两线程共用一个即时上下文另有程序 `vkswap -twowin`（见上一步），它手动运行、不设切片。
+- 第 8 步末段的两窗口两线程锁验证由 `twowin-lock` 切片做：`concurrency` 切片用两个进程各跑一条链，各有自己的 D3D11 设备，不共用这把锁；同一进程内两窗口两线程才共用设备级那一份即时上下文。`-images 4` 让应用能领先 4 帧，先碰到 DXGI 的 3 帧上限：图像数不超过 3 时取图像先等这张图像上一次的拷贝，节奏先卡在取图像上，不限流的链 `Present1` 未必在锁里阻塞。每帧两次取锁的等待都记在 t450 的 `lock` 一段（直方图每格 50 µs、覆盖 0～16 ms，落进溢出格时 p99 报实测最大值）。合成链都带帧延迟等待对象、在取锁之前限流之后，锁里只剩不阻塞的单次调用，门槛 2000 µs 取 60 Hz 刷新周期的八分之一；改前 `Present1` 可能在锁里阻塞约一个刷新周期，另一个窗口的 p99 预计接近 16 ms。门槛与 `Seconds = 100` 都是第一次上板之前的估计，按改前、改后两组读数重定。手动长跑 `vkswap -twowin -frames 18000` 仍按上一节第 8 步做。
 - 会话 1 的 WSI 一致性测试无人值守运行。步骤先在主屏开驱动包根目录 `paint-screen.ps1 -Screen primary -Color 202020 -ReadyFile <文件>` 的静止深灰全屏置顶盖板（第一次显示就是深灰），等它写出就绪文件（最多 30 秒）才运行 CTS；CTS 结束、残留的 `deqp-vk` 进程结束之后停 1 秒再撤盖板。盖板显示不出来时不运行 CTS（`CTS-WSI-COVER-FAIL` 一行写原因），盖板在 CTS 结束之前自己退出时写 `COVER-ENDED-EARLY`，两种情形都判失败。盖板的脚本、参数、就绪信号与撤法同[应用验证的盖板](../../../video/testing/apps/design.md)；那边运行器在会话 0，经一次性交互计划任务把盖板转进会话 1，这一步本身在会话 1，直接以 `Start-Process -NoNewWindow` 起盖板，不另出控制台窗口。
 - 盖板下用例的语义不变，判据不放宽。CTS 源码取 VK-GL-CTS 的标签 `vulkan-cts-1.4.4.2`（与板上产物同一提交）：win32 的用例窗口以 `WS_CLIPCHILDREN | WS_POPUP` 建、不带 `WS_VISIBLE` [参考: VK-GL-CTS vulkan-cts-1.4.4.2/framework/platform/win32/tcuWin32Window.cpp:64-65]，只有 `setVisible` 与 `setMinimized` 调 `ShowWindow` [参考: VK-GL-CTS vulkan-cts-1.4.4.2/framework/platform/win32/tcuWin32Window.cpp:95-99,125-129]，而 `vktWsiSwapchainTests.cpp` 整份不调用 `setVisible`、`setForeground`、`setMinimized`，所以这 52 条的窗口始终隐藏、不在前台，也没有全屏独占；调这两个接口的全屏独占与 maintenance1 两组 [参考: VK-GL-CTS vulkan-cts-1.4.4.2/external/vulkancts/modules/vulkan/wsi/vktWsiFullScreenExclusiveTests.cpp:317-322] [参考: VK-GL-CTS vulkan-cts-1.4.4.2/external/vulkancts/modules/vulkan/wsi/vktWsiMaintenance1Tests.cpp:349-352] 不在本组。win32 的链尺寸取 `currentExtent` [参考: VK-GL-CTS vulkan-cts-1.4.4.2/external/vulkancts/framework/vulkan/vkWsiUtil.cpp:120-123] [参考: VK-GL-CTS vulkan-cts-1.4.4.2/external/vulkancts/modules/vulkan/wsi/vktWsiSwapchainTests.cpp:1164-1165]，本项目的 Mesa 在 `wsi_common_win32.cpp` 的 `wsi_win32_surface_get_capabilities` 里按 `GetClientRect` 报它，与 Z 序和遮挡无关；`modify.resize` 在 win32 上不生成 [参考: VK-GL-CTS vulkan-cts-1.4.4.2/external/vulkancts/modules/vulkan/wsi/vktWsiSwapchainTests.cpp:2764]。隐藏或被遮住的窗口呈现时 DXGI 回 `DXGI_STATUS_OCCLUDED`，Mesa 的 `wsi_win32_present_result_for_hr`（`wsi_common.h`）按成功返回；Mesa 的 WSI 不调 `ShowWindow`、`SetWindowPos`。
 - 屏上的变化：步骤经常驻代理在会话 1 运行时，代理的控制台以 `-WindowStyle Hidden` 隐藏（`tools/board/lc/lc-agent-run.ps1` 的 `ensure`），步骤、盖板与 `run-deqp-vk.ps1` 共用它，`deqp-vk.exe` 以 `CreateNoWindow` 起，屏上只有盖板出现与撤去两次，相隔一分钟以上。代理不在、退回计划任务时，步骤开头另有一个深色、没有文字的控制台窗口；它不是置顶窗口，盖板在它出现 1 秒以后才起、盖在它上面，撤盖板 2 秒后它随步骤结束消失。任意 1 秒内至多 1 次变化，按 `slow` 记，不用 `-AllowFast`。
 - 时长预算 `Seconds = 180` 是估计：会话 0 的整组实测 71.6 秒（其中 `simulate_oom.min_image_count` 47.4 秒），会话 1 的七条 `render` 用例按 60 Hz 的 FIFO 节拍约多 29 秒，另加 `deqp-vk` 启动与运行器约 10 秒、盖板开关约 10 秒、内核日志约 10 秒，合计约 130 秒；第一次上板后按实测改写。
 - 用例范围与期望取自[桌面会话中的显示 › 会话 0 的一致性测试](../session-display/testing.md)；会话 0 的同一组此前是 52 条里 `Pass` 45、`NotSupported` 7，六条失败用例已在会话 0 通过，本次在会话 1 的硬件路线下复跑。CTS 产物事先放到开发板 `C:\cts` 下，找不到时切片记 `SKIP`（先查产物，再开盖板）。
 
-- `path`、`concurrency` 与 `resize` 的 `vkswap` 画面是固定深灰背景加一个 48×48 的灰块慢速平移（见[图形测试程序 › 可见模式的画面](../../../testing/board/graphics-probes/README.md#可见模式的画面)），`resize` 的窗口中途缩小一次；`interop` 不建窗口；这几片都无人值守。
+- `path`、`concurrency`、`twowin-lock` 与 `resize` 的 `vkswap` 画面是固定深灰背景加一个 48×48 的灰块慢速平移（见[图形测试程序 › 可见模式的画面](../../../testing/board/graphics-probes/README.md#可见模式的画面)），`resize` 的窗口中途缩小一次；`interop` 不建窗口；这几片都无人值守。
 
 ## 验证记录
 
@@ -142,7 +143,7 @@
 
 本表列出本模块的验收范围与通过条件：`源码` 行列出本模块涉及的代码路径，`切片` 在开发板上运行 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module VK-WSI-HWP[:<切片名>]`（用法见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)）。
 
-本模块自己的代码是 `wsi_common.h`、`wsi_common_win32.cpp` 与 `panvk_wsi.c`，三者本项目都改过。`d3d10umd` 的合成交换链交帧归 D3D 用户态驱动的模块；公共层的 `wsi_common.c` 是公共文件、其它 WSI 微模块也改它（本项目在其中有提交），写进 `源码` 行会让别的模块的改动牵连本模块、把本模块的上板读数判旧，两者都不写进 `源码` 行。判据文件的 `Paths` 另把 `wsi_common.c` 列进来了：它建交换链图像、调导入回调，改动时要重跑本模块的切片。
+本模块自己的代码是 `wsi_common.h`、`wsi_common_win32.cpp` 与 `panvk_wsi.c`，三者本项目都改过。`d3d10umd` 的合成交换链交帧归 D3D 用户态驱动的模块；公共层的 `wsi_common.c` 是公共文件、其它 WSI 微模块也改它（本项目在其中有提交），写进 `源码` 行会让别的模块的改动牵连本模块、把本模块的上板读数判旧，两者都不写进 `源码` 行。判据文件的 `Paths` 另把 `wsi_common.c` 与 `wsi_common_win32_pwait.h` 列进来了：前者建交换链图像、调导入回调；后者是呈现等待（`VK-WSI-PWAIT`）的纯函数头，定合成链的限流，改它会改变每帧路径在取锁之前的限速。两者改动时都要重跑本模块的切片。
 
 主机单测 `wsi_win32_route`、`wsi_win32_present` 与 `wsi_win32_copy_wait` 在 mesa 的 d12 x64 构建目录里运行：`meson test -C <构建目录> wsi_win32_route wsi_win32_present wsi_win32_copy_wait -v`。本表暂不列 `L2` 行，主机单测的覆盖写在上面“单元测试”一节。
 
@@ -152,5 +153,6 @@
 | `path` | 切片 | `VK-WSI-HWP:path` | — |
 | `interop` | 切片 | `VK-WSI-HWP:interop` | — |
 | `concurrency` | 切片 | `VK-WSI-HWP:concurrency` | — |
+| `twowin` | 切片 | `VK-WSI-HWP:twowin-lock` | — |
 | `cts` | 切片 | `VK-WSI-HWP:cts-wsi` | — |
 | `resize` | 切片 | `VK-WSI-HWP:resize` | — |

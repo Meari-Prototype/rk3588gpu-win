@@ -191,19 +191,7 @@ RkgEngineCleanup (PGPU_DEVICE Dev)
 
 // ---- 启动：GPU_INFO / CSIF / 接口区 -------------------------------------------------------------------------------------
 
-// panthor_device.h gpu_read64_counter()（按原样写）：先读高、再读低、再读高，两次高位不等就重来
-static ULONG64
-RkgReadCounter64 (PGPU_DEVICE Dev, ULONG Off)
-{
-  ULONG Lo, Hi1, Hi2;
-
-  do {
-    Hi1 = GpuRd(Dev, Off + 4);
-    Lo = GpuRd(Dev, Off);
-    Hi2 = GpuRd(Dev, Off + 4);
-  } while (Hi1 != Hi2);
-  return Lo | ((ULONG64)Hi2 << 32);
-}
+// 64 位计数器的读法 RkgReadCounter64 在 render.h（panthor_device.h gpu_read64_counter()，vm.c 与 submit.c 共用）
 
 // panthor_hw.c panthor_gpu_info_init()（顺序按原样写；本板 arch 10.8 没有 PWR_CONTROL，present 从 GPU 控制区读）
 static VOID
@@ -751,9 +739,6 @@ RkgEngCtlRefuse (_In_ ULONG Reason, _In_ NTSTATUS St, _In_ ULONG Op, _In_z_ PCST
   }
   return St;
 }
-
-// group.c 的 DEFER_FATAL 设定入口（推迟状态与调度线程的事件收尾同文件；SchedLock 下改）。只在本 TU 用。
-NTSTATUS RkgSchedDeferFatalArm(PRKG_ENGINE Eng, ULONG Ms);
 
 // 0xCC0 ENGINE_CTL 的五个子操作，参数校验、引擎状态判定与出参回写只有这一份（escape.c 只转交）：
 //   1 START、2 STOP：取 CtlLock 最多等 timeout_ms，取不到返回 EBUSY；STOP 有渲染文件且没带 FORCE 返回 EBUSY。

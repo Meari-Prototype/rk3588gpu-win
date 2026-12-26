@@ -9,9 +9,9 @@
 //
 // I2CM 分两层，按厂商驱动 [参考: ext-src/rockchip-bsp-hdmi-qp/dw-hdmi-qp.c:1085-1121、1137-1340]：
 //   * 初始化：软复位、写标准模式的 SCL 计数（I2CM_SM_SCL_CONFIG0）、清 FM_EN、清完成与 NACK。每口一个"已初始化"
-//     标记 Disp->DdcI2cmReady[Port]：驱动加载时为 0；PHY 写锁相环、lane 或关断，控制器配置（点亮、换模式、恢复都
-//     经过它）与 DDC/CI 切回 HDMI 功能时清 0（RkgDispDdcI2cmInvalidate，不访问寄存器）；下一次事务过了时钟守卫之后
-//     做初始化并置 1。读、清与置都在本口 DdcLock 里。
+//     标记 Disp->Ddc.DdcI2cmReady[Port]：驱动加载时为 0；PHY 写锁相环、lane 或关断，控制器配置（点亮、换模式、恢复都
+//     经过它）与 DDC/CI 切回 HDMI 功能时清 0（RkgDispDdcI2cmInvalidate（dispout.h 的内联），不访问寄存器）；下一次
+//     事务过了时钟守卫之后做初始化并置 1。读、清与置都在本口 DdcLock 里。
 //   * 事务：不软复位，放开完成与 NACK 两位中断，逐字节写从机与字节地址、触发、等完成。超时或 NACK 之后才软复位
 //     并重试。动作由纯函数 RkgDispCalcDdcStartActs / RkgDispCalcDdcByteActs 定，主机单测覆盖。
 //   * 软复位之后的第一笔在数据进 RDDATA 之前就报完成，读到的是上一次 DDC 读剩下的字节（开发板实测：单字节的 SCDC
@@ -24,10 +24,10 @@
 //   * 时钟守卫：I2CM 只用链路时钟。读 EDID 只要求 CMU_STATUS 的 LINKQP 时钟开着（口关着、PHY 锁相之后
 //     CMU_STATUS 为 0x24a 时读到 384 字节，开发板实测）；SCDC 与 HDCP 要求三路全开（它们只在出图的口上有意义）。
 //     时钟没开时一个 0xB0 以上的偏移都不碰：PHY 复位中、时钟没开时访问这些偏移会 SError（开发板实测）。守卫在本口
-//     DdcLock 里查；PHY 写锁相环、lane 或关断与控制器配置在动寄存器之前同样拿这把锁（RkgDispDdcLinkHold），守卫
-//     放行之后到事务做完，本口链路时钟不会被关。
+//     DdcLock 里查；PHY 写锁相环、lane 或关断与控制器配置在动寄存器之前同样拿这把锁
+//     （RkgDispDdcLinkHold（dispout.h 的内联）），守卫放行之后到事务做完，本口链路时钟不会被关。
 // IRQL：PASSIVE（等 I2C 完成、KeDelayExecutionThread）。
-// 锁序：本口一次事务全程持 Disp->DdcLock[Port]。持 Disp->Lock 时可以拿 DdcLock，持 DdcLock 时不许拿 Disp->Lock。
+// 锁序：本口一次事务全程持 Disp->Ddc.DdcLock[Port]。持 Disp->Lock 时可以拿 DdcLock，持 DdcLock 时不许拿 Disp->Lock。
 //   读 EDID 写缓存时拿 Disp->Lock，那时 DdcLock 已经放掉。第二个口的读 EDID 都持着 Disp->Lock：接上、启动与被忽略的
 //   HPD 脉冲之后的重读经 RkgDispPort1EdidRead，点亮序列（RkgDispModeProgram）在序列内读；持锁挡住提交在读到一半时
 //   关 PHY，代价是一次读（最多 2 s）期间提交等着。第一个口的两处（RkgDispPort0Hotplug、RkgDispPort0EdidReadOnce）
@@ -36,7 +36,6 @@
 #include "dispout.h"
 #include "dispout_edid.h"                            // 块校验、解析、结果码名（纯函数，不依赖 ntddk.h）
 #include "dispout_hdmiqp.h"                          // CMU_STATUS 的偏移与三路时钟的 off 位（纯头）
-#include "dispout_ddcci.h"                           // DDC/CI 切回 HDMI 功能后清本口"已初始化"标记的入口
 #include "dispout_hdptx.h"                           // RKG_DISP_PHY_PIXEL_MAX_KHZ（只用于下面的编译期断言）
 
 // 收模式的上限构造 RkgDispEdidLimitsFor 按源端上限 600 000 kHz 夹像素时钟；PHY 的像素上限必须是同一个数。
@@ -724,7 +723,7 @@ RkgDispDdcXferStart (const RKG_DISP_DDC_XFER *R, PRKG_DISP_DDC D)
   }
   // 时钟守卫在本口 DdcLock 里查：PHY 改锁相环或关断、控制器配置在动寄存器之前也拿这把锁（RkgDispDdcLinkHold），
   // 所以守卫放行之后、事务做完之前本口链路时钟不会被关。
-  RkgLockAcquire(&R->Disp->DdcLock[R->Port]);
+  RkgLockAcquire(&R->Disp->Ddc.DdcLock[R->Port]);
   // 时钟守卫（两个口都过，见文件头）：读 EDID 只要 LINKQP，SCDC 与 HDCP 要三路全开。失败由守护写行时（Info 非空），
   // 时钟关着与进传输之前 HPD 低都不写行、不计失败：恢复或关输出途中、显示器撤销 HPD 的短脉冲里撞上是正常的，
   // 守护按返回值跳过这一拍。
@@ -733,7 +732,7 @@ RkgDispDdcXferStart (const RKG_DISP_DDC_XFER *R, PRKG_DISP_DDC D)
     ClockOk = (RkgDispCalcHdmiQpLinkClockOn(Cmu) != 0u) ? TRUE : FALSE;
   }
   if (!ClockOk) {
-    RkgLockRelease(&R->Disp->DdcLock[R->Port]);
+    RkgLockRelease(&R->Disp->Ddc.DdcLock[R->Port]);
     D->Why = RKG_DISP_DDC_FAIL_CMU;
     RkgDispDdcUnmap(D);
     RkgDispDdcXferTell(R, D, D->Why, "the port clocks are off");
@@ -747,7 +746,7 @@ RkgDispDdcXferStart (const RKG_DISP_DDC_XFER *R, PRKG_DISP_DDC D)
   }
   // HPD 低 = 显示器没接、正在拔，或显示器自己撤销 HPD 的短脉冲：这时总线上读不到，放掉本口的 DDC 锁、直接回没接。
   if (RkgDispDdcHpdHigh(D) == 0) {
-    RkgLockRelease(&R->Disp->DdcLock[R->Port]);
+    RkgLockRelease(&R->Disp->Ddc.DdcLock[R->Port]);
     D->Why = RKG_DISP_DDC_FAIL_HPD;
     if (R->Info != NULL) {
       RkgDispDdcXferTell(R, D, D->Why, "hpd is low, the sink is not connected");
@@ -766,11 +765,11 @@ RkgDispDdcXferStart (const RKG_DISP_DDC_XFER *R, PRKG_DISP_DDC D)
   // dw-hdmi-qp.c:1321-1324]）。本口的控制器中断线不在 ACPI 资源里，Windows 不接它；放开只为状态位按位锁存，供轮询读。
   RkgDispDdcMod(D, RKG_DISP_DDC_MU1_INT_MASK_N, RKG_DISP_DDC_I2CM_OP_DONE | RKG_DISP_DDC_I2CM_NACK,
                 RKG_DISP_DDC_I2CM_OP_DONE | RKG_DISP_DDC_I2CM_NACK);
-  Acts = RkgDispCalcDdcStartActs((ULONG)R->Disp->DdcI2cmReady[R->Port], D->NoFlush ? 1u : 0u);
+  Acts = RkgDispCalcDdcStartActs((ULONG)R->Disp->Ddc.DdcI2cmReady[R->Port], D->NoFlush ? 1u : 0u);
   if ((Acts & RKG_DISP_DDC_ACT_INIT) != 0u) {
     RkgDispDdcInit(D);
-    InterlockedExchange(&R->Disp->DdcI2cmReady[R->Port],
-                        (LONG)RkgDispCalcDdcReadyNext((uint32_t)R->Disp->DdcI2cmReady[R->Port],
+    InterlockedExchange(&R->Disp->Ddc.DdcI2cmReady[R->Port],
+                        (LONG)RkgDispCalcDdcReadyNext((uint32_t)R->Disp->Ddc.DdcI2cmReady[R->Port],
                                                       (D->Fail == NULL) ? RKG_DISP_DDC_READY_EV_INIT_OK
                                                                         : RKG_DISP_DDC_READY_EV_INIT_FAIL));
   }
@@ -788,7 +787,7 @@ RkgDispDdcXferStop (PRKG_DISP Disp, PRKG_DISP_DDC D)
     RkgDispDdcMod(D, RKG_DISP_DDC_I2CM_ICTRL1, RKG_DISP_DDC_I2CM_SEG_ADDR | RKG_DISP_DDC_I2CM_SEG_PTR, D->Ctrl1Orig);
   }
   RkgDispDdcMod(D, RKG_DISP_DDC_I2CM_ICTRL0, RKG_DISP_DDC_I2CM_WR_MASK, 0);
-  RkgLockRelease(&Disp->DdcLock[D->Port]);
+  RkgLockRelease(&Disp->Ddc.DdcLock[D->Port]);
   RkgDispDdcUnmap(D);
 }
 
@@ -833,7 +832,7 @@ RkgDispDdcReadEdid (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   }
   GpuLog('I', RKG_DISP_LOG_DDC " read: port %u hdmi %08llx rw %u bytes + sys_grf, hpd bit %u, cache up to %u block(s), "
          "i2cm ready %ld", Port, RkgDispPortHw[Port].HdmiPa, RKG_DISP_DDC_HDMI_RW_LEN, RkgDispPortHpdLevelBit[Port],
-         RKG_DISP_DDC_MAX_BLOCKS, Disp->DdcI2cmReady[Port]);
+         RKG_DISP_DDC_MAX_BLOCKS, Disp->Ddc.DdcI2cmReady[Port]);
   GpuLogPersist();                                 // 风险步骤前落盘：卡死时文件末行就是最后一步
   St = RkgDispDdcXferStart(&R, &D);
   if (!NT_SUCCESS(St)) {
@@ -988,8 +987,8 @@ RkgDispDdcScdcReadEx (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG Reg, _
   }
   R.Port0Allow = Disp->Port0ScdcWatch;
   R.Port0AllowName = "Port0ScdcWatch";
-  R.FailSeen = &Disp->DdcScdcFailSeen[R.Port];
-  R.FailCount = Disp->DdcScdcFailCount[R.Port];
+  R.FailSeen = &Disp->Ddc.DdcScdcFailSeen[R.Port];
+  R.FailCount = Disp->Ddc.DdcScdcFailCount[R.Port];
   // 0xF4 的字节地址只有 8 位：Reg 加 Count 不能越过 0xFF；上限 8 给最长的一段（0x50～0x55 共 6 个字节）留了余量
   if (Count < 1u || Count > RKG_DISP_DDC_SCDC_MAX_BYTES || Reg > 0xFFu || Reg + Count > 0x100u) {
     RkgDispDdcXferFail(&R, NULL, RKG_DISP_DDC_FAIL_PARAM, "count is not 1..8 or the requested range leaves 0x00-0xff");
@@ -1061,8 +1060,8 @@ RkgDispDdcScdcWriteEx (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG Reg, 
   }
   R.Port0Allow = Disp->Port0ScdcWatch;
   R.Port0AllowName = "Port0ScdcWatch";
-  R.FailSeen = &Disp->DdcScdcFailSeen[R.Port];
-  R.FailCount = Disp->DdcScdcFailCount[R.Port];
+  R.FailSeen = &Disp->Ddc.DdcScdcFailSeen[R.Port];
+  R.FailCount = Disp->Ddc.DdcScdcFailCount[R.Port];
   if (Reg > 0xFFu || Val > 0xFFu) {
     RkgDispDdcXferFail(&R, NULL, RKG_DISP_DDC_FAIL_PARAM, "the scdc offset or the value is not one byte");
     return STATUS_INVALID_PARAMETER;
@@ -1149,8 +1148,8 @@ RkgDispDdcHdcpRead (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ PRKG_DISP_HDC
   }
   R.Port0Allow = 0;
   R.Port0AllowName = "port0 allow";
-  R.FailSeen = &Disp->DdcHdcpFailSeen[R.Port];
-  R.FailCount = Disp->DdcHdcpFailCount[R.Port];
+  R.FailSeen = &Disp->Ddc.DdcHdcpFailSeen[R.Port];
+  R.FailCount = Disp->Ddc.DdcHdcpFailCount[R.Port];
   St = RkgDispDdcXferStart(&R, &D);
   if (!NT_SUCCESS(St)) {
     // 入口拒绝：结果按 D.Why 归类（开关或访问检查拒绝 = port-refused，HPD 低 = hpd-low，其余 = not-ready），
@@ -1234,41 +1233,4 @@ RkgDispHdcpQuery (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ rkgpu_disp_hdcp
   Out->hdcp22 = RkgDispCalcHdcp22(P.Hdcp2Version,
                                   (P.ReadMask & RKG_DISP_HDCP_READ_HDCP2VER) != 0u ? 1u : 0u);
   return St;                                       // 读入口的参数都核过，这里只回成功；成败看结果码
-}
-
-// ---- 本口 I2CM 要重新初始化 ------------------------------------------------------------------------------------
-// 只把本口的"已初始化"标记清 0，不访问任何寄存器：下一次 DDC 事务拿到本口 DdcLock、过了时钟守卫之后才做初始化。
-// 调用方持本口 DdcLock：标记的读、置 1 与清 0 都在这把锁里，清除不会落在事务"读到 0"与"初始化后置 1"之间而丢失。
-// 不访问寄存器，所以本口时钟关着、PHY 在复位中时调用也安全。
-VOID
-RkgDispDdcI2cmInvalidate (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
-{
-  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
-    return;
-  }
-  InterlockedExchange(&Disp->DdcI2cmReady[Port],
-                      (LONG)RkgDispCalcDdcReadyNext((uint32_t)Disp->DdcI2cmReady[Port], RKG_DISP_DDC_READY_EV_INVALIDATE));
-}
-
-// PHY 写锁相环、lane 或关断，控制器配置：这几段会关掉本口链路时钟或改控制器状态，事务途中发生时访问 0xB0 以上的
-// 偏移会 SError（开发板实测）。调用方在动寄存器之前调 RkgDispDdcLinkHold：拿本口 DdcLock（进行中的事务先做完，
-// 新事务在这把锁里查时钟守卫），并把本口"已初始化"标记清 0；写完调 RkgDispDdcLinkRelease。调用方可以持 Disp->Lock
-// （锁序先 Disp->Lock 后 DdcLock）。PASSIVE。
-VOID
-RkgDispDdcLinkHold (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
-{
-  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
-    return;
-  }
-  RkgLockAcquire(&Disp->DdcLock[Port]);
-  RkgDispDdcI2cmInvalidate(Disp, Port);
-}
-
-VOID
-RkgDispDdcLinkRelease (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
-{
-  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
-    return;
-  }
-  RkgLockRelease(&Disp->DdcLock[Port]);
 }

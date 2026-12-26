@@ -8,6 +8,9 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_queue.c
   - mesa:src/panfrost/d3d12/d3d12_texture_area.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_sparse.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_sparse.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_sparse_backend.h
 ---
 # 保留资源与平铺布局
 
@@ -49,6 +52,9 @@ mesa 的路径相对 `src/panfrost/d3d12/`，PanVK 一侧相对 `src/panfrost/vu
 | `panvk_d3d12_sparse.c` | PanVK 一侧的稀疏一节：建拆稀疏对象、取稀疏布局、格式属性与特性、排在队列同步点之后的绑定 |
 | `tests/d3d12_reserved_test.c` | 本模块的单测（`D12-TILE-RSVD (reserved)`） |
 | `tests/d3d12_tile_rules_test.c` | 规则头的单测（`d3d12_tile_rules_test`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_sparse.h` | 内部接口的"稀疏"一节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_queue_note_sparse_done`、`panvk_d3d12_internal_sparse_bind`、`panvk_d3d12_internal_sparse_buffer_create`、`panvk_d3d12_internal_sparse_features`、`panvk_d3d12_internal_sparse_image_create` |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `queue_gpu_wait_queue`、`queue_submit` |
+| mesa 的 `src/panfrost/d3d12/d3d12_sparse_backend.h` | 设备后端表的 sparse 子表 `struct d3d12_sparse_backend`：本模块的 `sparse_bind`、`sparse_bind_repeat`、`sparse_buffer_create`、`sparse_buffer_destroy`、`sparse_features`、`sparse_format_props`等 |
 
 
 ## 验证

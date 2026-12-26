@@ -43,7 +43,7 @@ PanVK 的做法是把这种着色器按计算执行：编译时多编一份软�
 
 前三位的来源是编译末尾的 `nir_shader_gather_info`：它在 `panvk_lower_nir` 的末尾收集一次，`pan_shader_update_info` 把 `writes_memory` 抄进 `writes_global`。顶点阶段另有一份 `panvk_shader::writes_memory`，但那一份只在设备启用了这项特性时才收集（PanVK 的编译回调按能力位判，能力没报时不收集）。本模块要在特性没启用时也如实报出写内存，因此取 `pan_shader_info.writes_global`，不取着色器对象上的那一份。
 
-`vertex_stores_and_atomics` 不是编译产物，它随摘要交回是因为组装管线状态的一方无法取得内部设备的启用特性表：图形管线状态的组装在 D3D12 前端静态库里，不依赖 PanVK 的数据结构；后端表（`d3d12_device.h`）的后端入口由其它模块共用，本段不往里加查询。由交出编译结果的一方附带这一位，是改动最小的做法，也让假后端能在单测里交回两态。
+`vertex_stores_and_atomics` 不是编译产物，它随摘要交回是因为组装管线状态的一方无法取得内部设备的启用特性表：图形管线状态的组装在 D3D12 前端静态库里，不依赖 PanVK 的数据结构；后端表 shader 子表（`d3d12_shader_backend.h`）的后端入口由其它模块共用，本段不往里加查询。由交出编译结果的一方附带这一位，是改动最小的做法，也让假后端能在单测里交回两态。
 
 ## 特性未启用时的拒绝
 

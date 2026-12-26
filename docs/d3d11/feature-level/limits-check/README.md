@@ -2,16 +2,16 @@
 id: D11-FL-LIMIT
 title: 必需能力自查
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/FlLimitCheck.h
-  - mesa:src/gallium/frontends/d3d10umd/FlLimitCheck_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/FlLimitCheck.h
+  - mesa:src/gallium/frontends/d3d10umd/common/FlLimitCheck_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/X3Smoke.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/X3Smoke.cpp
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/gallium/drivers/panfrost/pan_compute_caps.h
   - mesa:src/panfrost/lib/pan_format.c
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdCaps.h
   - mesa:src/gallium/targets/d3d10umd/d3d10_gdi.c
 ---
 # 必需能力自查

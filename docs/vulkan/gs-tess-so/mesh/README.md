@@ -11,8 +11,11 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_nir_mesh_plan.h
   - mesa:src/panfrost/vulkan/panvk_nir_mesh_rast.c
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_shader.h
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
+  - mesa:src/panfrost/vulkan/panvk_vX_internal_gs.c
   - mesa:src/panfrost/vulkan/panvk_device.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_mesh.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
@@ -52,7 +55,7 @@ Mali GPU 没有网格着色硬件。本模块把应用的网格着色器编成�
 | 输出压缩 | `VK-GTS-MESH-CMP` | 每组写压缩后的顶点数、前缀和、光栅段按累计值二分；被剔除的图元不压掉 | `panvk_mesh_plan.h`、`panvk_nir_mesh_rast.c` |
 | 光栅段 | `VK-GTS-MESH-RAST` | 按布局生成硬件顶点着色器，按压缩后的顶点号从输出槽取值并写 varying | `panvk_nir_mesh_rast.c` |
 | 准备内核 | `VK-GTS-MESH-SETUP` | 驱动生成的 1×1×1 计算内核：按 `DRAW` 或 `AFTER_TASK` 模式算组数与批计划，编译后缓存在设备上 | `panvk_nir_mesh_setup.c`、`.h`、`panvk_nir_mesh_plan.h` |
-| 编译接线 | `VK-GTS-MESH-COMP` | 三段变体、布局与任务形状的存取、序列化、片元的每图元输入、图形 sysval 与推常量 | `panvk_vX_shader.c`、`panvk_shader.h` |
+| 编译接线 | `VK-GTS-MESH-COMP` | 三段变体、布局与任务形状的存取、序列化、片元的每图元输入、图形 sysval 与推常量 | `panvk_vX_shader.c`、`panvk_vX_shader_variants.c`、`panvk_shader.h` |
 | 命令录制与绘制准备 | `VK-GTS-MESH-CMD` | 绑定、三条绘制命令的判定、控制块的写法、批的次序、光栅段绘制准备与统计口径 | `csf/panvk_vX_cmd_mesh.c`、`csf/panvk_vX_cmd_draw.c`、`panvk_cmd_draw.h`、`panvk_cmd_gs_params.h`、`panvk_vX_cmd_meta.c`、`panvk_vX_cmd_push_constant.c`、`panvk_vX_cmd_desc_state.c` |
 | GPU 侧批循环与间接绘制 | `VK-GTS-MESH-LOOP` | `cs_while` 里的网格批、任务批与间接绘制的三层循环，状态放命令缓冲内存 | `csf/panvk_vX_cmd_mesh.c` |
 | 查询与多视图 | `VK-GTS-MESH-QUERY` | 任务与网格调用数两位、网格图元生成查询、多视图逐视图重放 | `csf/panvk_vX_cmd_mesh.c`、`csf/panvk_vX_cmd_query.c`、`panvk_query_pool.h`、`panvk_cmd_draw.h` |
@@ -77,7 +80,7 @@ Mali GPU 没有网格着色硬件。本模块把应用的网格着色器编成�
 | `src/panfrost/vulkan/panvk_nir_mesh_setup.c`、`.h` | 准备内核的 NIR 生成 |
 | `src/panfrost/vulkan/panvk_nir_mesh_plan.h` | 组数与批计划的 NIR 生成，任务主段与准备内核共用 |
 | `src/panfrost/vulkan/panvk_nir_mesh_rast.c`、`.h` | 光栅段的 NIR 生成 |
-| `src/panfrost/vulkan/panvk_vX_shader.c` | 网格与任务阶段的编译一支、I/O 降低、片元每图元输入的改写、sysval 回调、序列化 |
+| `src/panfrost/vulkan/panvk_vX_shader.c`、`panvk_vX_shader_variants.c` | 网格与任务阶段的编译（`compile_variants_task`/`compile_variants_mesh` 与剖析在 `panvk_vX_shader_variants.c`）、I/O 降低、片元每图元输入的改写、sysval 回调、序列化 |
 | `src/panfrost/vulkan/panvk_shader.h` | `PANVK_MS_VARIANT_*`、`PANVK_TS_VARIANT_MAIN`、`is_mesh`、`mesh_layout`、`mesh_has_task`、`task_payload_B`、图形 sysval 的 `mesh` 一组 |
 | `src/panfrost/vulkan/panvk_vX_device.c`、`panvk_device.h` | 准备内核的生成、编译与设备级缓存 |
 | `src/panfrost/vulkan/csf/panvk_vX_cmd_mesh.c` | 三条绘制入口、控制块的写法、批的次序、GPU 侧循环、间接绘制、批记录 |

@@ -6,7 +6,7 @@
 
 画面回读按两段分工：
 
-1. 计划（`DSP-SCAN-WB-PLAN`）：纯函数，按源时序与缓冲计算输出几何、缩放因子与寄存器写值，判出拒绝原因；还包括 x 缩放位极性的校准结论与尾段核对的区间。实现只在 `dispout_calc.c`，不访问硬件。
+1. 计划（`DSP-SCAN-WB-PLAN`）：纯函数，按源时序与缓冲计算输出几何、缩放因子与寄存器写值，判出拒绝原因；还包括 x 缩放位极性的校准结论与尾段核对的区间。实现只在 `dispout_wb_calc.c`，不访问硬件。
 2. 执行（`DSP-SCAN-WB-RUN`）：取缓冲、填哨兵、写寄存器、等帧开始、关闭写回、读出缓冲、核对尾段，以及诊断 Escape 0xE10 的请求与结果。实现只在 `dispout_wb.c`，在 PASSIVE 持 `Disp->Lock` 运行。
 
 两段共用的量与结论只有这一份：计划结构、原因码、极性码与校准结论码在 `driver/dispout_wb.h`；寄存器位在 `driver/dispout_regs.h`；取帧缓冲的 IOVA 在 `driver/vopmmu.h`。
@@ -96,7 +96,7 @@
 1. 核前提：适配器在 D0；显示上下文在；端口在出帧（`RkgDispVpScanning`）；该口至少一个图层打开（桌面窗口或任一叠加窗口的使能位）；`vop_mmu` 分页就绪；x 缩放极性已定。任一项不成立就拒绝，原因写日志。校准请求跳过"端口在出帧"与"极性已定"两项，由它逐口挑的时候核。
 2. 取 8 MiB 缓冲 `[0x00800000, 0x01000000)` 的使用权（第一次校准或取帧时取整段，重复调用不再取），整段填哨兵 `0x5A5A5A5A`。
 3. 调 `RkgDispCalcWbPlan`。校准请求的极性结论尚未定时传厂商读法，输出宽取源宽的一半。
-4. 寄存器序列在纯函数 `RkgDispCalcWbRun`（`dispout_calc.c`）里，执行层只接钩子：VOP2 读写、中断同步整表写、等帧开始与逐步记录；主机单测接假寄存器运行同一份。先读下 `LUT_PORT_SEL`、`VAR_FREQ_CTRL`、`AUTO_GATING_CTRL`、系统中断 0 与 `INT_RAW`，`AUTO_GATING_CTRL` 清 bit31 与 bit11。
+4. 寄存器序列在纯函数 `RkgDispCalcWbRun`（`dispout_wb_calc.c`）里，执行层只接钩子：VOP2 读写、中断同步整表写、等帧开始与逐步记录；主机单测接假寄存器运行同一份。先读下 `LUT_PORT_SEL`、`VAR_FREQ_CTRL`、`AUTO_GATING_CTRL`、系统中断 0 与 `INT_RAW`，`AUTO_GATING_CTRL` 清 bit31 与 bit11。
 5. 预装填：按 `RkgDispCalcWbArmWrites`（`Enable` = 0）照厂商 `vop2_wb_commit` 的次序写 `LUT_PORT_SEL`（只改 `[9:8]`，立即生效）、`WB_YRGB_MST`（缓冲 IOVA）、`WB_CBR_MST`（缓冲 IOVA + 8,294,400，CbCr 停放处）、`WB_XSPD_FACTOR`、不带 bit0 的 `WB_CTRL0`、`VAR_FREQ_CTRL`（原值），最后写提交值：bit14 加本口提交位（`RkgDispCalcWbCommit` 的 `PORT`，VP2 是 0x4004C004）。整表在中断同步里写，与翻页串行。每个帧开始之后核对两个地址、因子与 `WB_CTRL0` 的 `[9:1]`（`RkgDispCalcWbLatched`），最多等两个帧开始。装不上就按 `NOT_LATCHED` 拒绝，打开表一笔都不写，写回始终没打开。备用写法 `PORT_SYS`（再加本口 sys 提交位，VP2 是 0x4044C044）不是厂商写法，缺省不试，只在诊断开关 `Parameters\DiagWbCommitSys` 为 1 时才试（见 [platform.md](platform.md#提交与生效)）。
 6. 用 `INTR_CLR0` 的写掩码只清写回三位，再读一次作基线；按同一张表（`Enable` = 1，提交值沿用装上的那一种）写一遍，这一次 `WB_CTRL0` 带 bit0、`VAR_FREQ_CTRL` 置 bit3。每个帧开始之后核对 `WB_CTRL0` 的生效 bit0 为 1、地址与因子仍是写入值，最多等两个帧开始；没生效按 `NOT_LATCHED` 关闭并拒绝。
 7. 使能生效之后才写关闭表 `RkgDispCalcWbOffWrites`：`WB_CTRL0` 的清使能、`VAR_FREQ_CTRL` bit3 的原值与只有 bit14 的 `0x4000C000`（厂商 `vop2_wb_disable`）。之后等帧开始，直到 `WB_CTRL0` 的生效 bit0 读回 0，最多两个；关闭生效时缓冲里是一整帧，轮询晚了只会多写一帧。两个帧开始都没关上按 `NOT_LATCHED`。超时同样写关闭表，再用失败收尾的预算等它关上。

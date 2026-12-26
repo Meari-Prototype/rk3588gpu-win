@@ -62,7 +62,7 @@
 | `zero_vb`、`zero_vb_size` | 设备级全零顶点缓冲与它的字节数（空视图） |
 | `zero_formats` | 按属性位置号的取零格式（`VkFormat` 的原值），签名改写的槽上地址为 0 时使用 |
 
-两份结构在 D3D12 前端与 PanVK 各写一份：前端的一份在 `d3d12_device.h`（不引 Vulkan 头，缓冲按不透明指针传），PanVK 的一份在 `panvk_d3d12.h`。两个结构交给 PanVK 的方式不同：
+两份结构在 D3D12 前端与 PanVK 各写一份：前端的一份在 `d3d12_device.h`（不引 Vulkan 头，缓冲按不透明指针传），PanVK 的一份在 `panvk_d3d12_core.h`（由 `panvk_d3d12.h` 包含）。两个结构交给 PanVK 的方式不同：
 
 - 补丁项 `struct d3d12_istat_op` 按指针整体交给 PanVK。两份逐字节相同，`ops` 指针直接转型。
 - 补丁描述 `struct d3d12_istat_desc` 逐字段换算成 `struct panvk_d3d12_istat_desc`。两份不要求布局相同。

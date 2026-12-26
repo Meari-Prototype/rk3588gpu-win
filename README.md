@@ -18,6 +18,20 @@
 | 状态 | 开发中。驱动使用测试签名，安装前须启用 Windows 测试模式。 |
 | 模块索引 | [docs/README.md](docs/README.md)：各模块的现状、设计、接口、测试与排障 |
 
+## 实机画面
+
+以下截图均在 Radxa ROCK 5T 上用本驱动实机运行，经 Radxa Linkr 远程采集，画面底部一行是采集工具的状态栏；任务管理器显示 RK3588 GPU 的占用、显存与驱动版本。截图用的是快照发布前一天之内的开发构建（如 30.26.1226.2111），所以显示的版本号与发布的快照不同。
+
+| D3D9 · VA-11 Hall-A | D3D11 · 空洞骑士：丝之歌 |
+|:---:|:---:|
+| ![D3D9 · VA-11 Hall-A](docs/images/showcase/d3d9-va-11-hall-a.jpg) | ![D3D11 · 空洞骑士：丝之歌](docs/images/showcase/d3d11-hollow-knight-silksong.jpg) |
+| **D3D12 · 文明 VI** | **D3D12 · Minecraft 基岩版** |
+| ![D3D12 · 文明 VI](docs/images/showcase/d3d12-civilization-vi.jpg) | ![D3D12 · Minecraft 基岩版](docs/images/showcase/d3d12-minecraft-bedrock.jpg) |
+| **Vulkan · 幸福工厂** | **OpenGL · 杀戮尖塔** |
+| ![Vulkan · 幸福工厂](docs/images/showcase/vulkan-satisfactory.jpg) | ![OpenGL · 杀戮尖塔](docs/images/showcase/opengl-slay-the-spire.jpg) |
+| **H.264 8 位硬件解码 · VLC** | **HEVC Main 10 硬件解码 · VLC** |
+| ![H.264 8 位硬件解码 · VLC](docs/images/showcase/h264-8bit-evangelion.jpg) | ![HEVC Main 10 硬件解码 · VLC](docs/images/showcase/hevc-main10-the-godfather.jpg) |
+
 ## 现已支持
 
 句末标"（受限）"的功能尚有缺口，缺口写在[暂不支持](#暂不支持)或[已知限制](#已知限制)。开关见[开关](#开关)。
@@ -243,7 +257,7 @@
 - WHQL 认证：要求整机平台通过硬件认证测试（HLK）。本项目的 HLK 仅用于查找问题。HLK 里 OPM 的三项（没有厂商许可与证书）与 HVCI 就绪检查（开发板上基于虚拟化的安全没有运行）预期不过。
 - 缺省设置的 Edge 经 WebGPU 的 D3D12 与 Vulkan 后端使用本 GPU：Edge 的 GPU 进程只装载微软签名的模块，测试签名的 D3D12 与 Vulkan 用户态驱动被拒，页面改用软件渲染。启动参数加 `--allow-third-party-modules` 时页面使用本 GPU。Chromium 的 WebGPU 厂商名单不含本 GPU，另须加 `--enable-unsafe-webgpu`。
 - 缺省设置的 Edge 与 Chrome 的 WebRTC 与 `MediaRecorder` 使用硬件 H.264 编码：同一原因，浏览器的 GPU 进程拒装测试签名的硬件 MFT 与 D3D12 用户态驱动，退回软件编码器 OpenH264。关闭浏览器沙箱时 Chrome 与 Edge 均可使用硬件编码（本驱动对 D3D12 H.264 编码已缺省报告 1 个长期参考帧与 2 槽 DPB，Edge 的 D3D12 编码器路径仍有缺口）。
-- 经 Media Foundation 的 Sink Writer 编码的程序：交 D3D12 设备管理器时 Sink Writer 不选本项目的硬件编码 MFT，改用软件编码；交 D3D11 设备管理器并打开硬件变换时选用。Edge 的 WebRTC 解码在第一帧带色彩空间、重新初始化解码器时退回 FFmpeg，是 Edge 自身的问题，与本驱动无关。
+- 经 Media Foundation 的 Sink Writer 编码的程序交 D3D12 设备管理器时用不上本项目的硬件编码 MFT：Sink Writer 向设备查询 `IDXGIDevice` 以确定适配器，D3D12 设备不实现这个接口。Sink Writer 因此改用按优先级排序的第一个编码器。本项目的 MFT 没有优先级（优先级由微软分配，需要证书），排在软件编码器之后，开发板实测选中的是系统或商店的软件编码器。交 D3D11 设备管理器并打开硬件变换时，Sink Writer 选用本项目的 MFT。Edge 的 WebRTC 解码在第一帧带色彩空间、重新初始化解码器时退回 FFmpeg，是 Edge 自身的问题，与本驱动无关。
 
 ### 开发板
 
@@ -377,6 +391,7 @@
 | 目录 | 内容 |
 |---|---|
 | `driver/` | GPU 内核驱动 |
+| `common/` | GPU 内核驱动与外围驱动共用的纯头（不含内核头，包含方按相对路径引用） |
 | `idd/` | 虚拟显示器驱动与安装脚本 |
 | `hdmirx/` | HDMI 输入采集驱动 |
 | `hdmirxaud/` | HDMI 输入音频驱动 |
@@ -511,8 +526,8 @@ mesa 源码不在本仓库中，维护在派生仓库 [rk3588gpu-mesa](https://g
 | [docs/README.md](docs/README.md) | 模块文档总入口：各模块的现状、设计、接口、测试与排障；系统显示内核与硬件的事实 |
 | [docs/testing/display-safety.md](docs/testing/display-safety.md) | 显示测试的安全规则：测试画面禁止闪烁，判定标准与允许的画面 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献指南（英文版见 [CONTRIBUTING.en.md](CONTRIBUTING.en.md)）：开发与合并政策、验证方法与文档约定 |
-| [SECURITY.md](SECURITY.md) | 安全策略与私密漏洞报告渠道 |
-| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方组件、权利人与许可证清单 |
+| [SECURITY.md](SECURITY.md) | 安全策略与私密漏洞报告渠道（英文版见 [SECURITY.en.md](SECURITY.en.md)） |
+| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | 第三方组件、权利人与许可证清单（英文版见 [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md)） |
 | [driver/README.md](driver/README.md) | GPU 内核驱动 |
 | [idd/README.md](idd/README.md) | 虚拟显示器驱动 |
 | [umdfwd/README.md](umdfwd/README.md) | D3D 用户态驱动的转发 DLL |
@@ -555,7 +570,7 @@ mesa 源码不在本仓库中，维护在派生仓库 [rk3588gpu-mesa](https://g
 - 基于硬件事实而不可避免的，最终结果一致的实现。
 - 尽可能兼容于现有设施，方便社区参与未来维护。
 
-仓库与驱动包里还有第三方的代码、数据与二进制，它们按各自的许可证发布：完整清单（组件、权利人、所在文件、取用方式）见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)，许可证正文在 `LICENSES/`。驱动包根目录带这三项的副本。主要类别：
+仓库与驱动包里还有第三方的代码、数据与二进制，它们按各自的许可证发布：完整清单（组件、权利人、所在文件、取用方式）见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)，许可证正文在 `LICENSES/`。驱动包根目录带 `LICENSE`、`THIRD-PARTY-NOTICES.md`、它的英文版 `THIRD-PARTY-NOTICES.en.md` 与 `LICENSES/` 的副本。主要类别：
 
 - 按 MIT 使用：Mesa；Linux panthor 驱动（上游 `GPL-2.0 or MIT`）；Linux DRM 的 EDID 与 ELD 代码；virtio-win-mesa 与 Gallium Nine 的 D3D9 代码；瑞芯微 MPP 中 `Apache-2.0 OR MIT` 双许可的表；静态链接的 dxil-spirv 与 dxbc-spirv（D3D12 用户态驱动）、DirectX-Headers（用户态驱动）与 Rust 标准库（OpenCL 驱动，上游 `MIT OR Apache-2.0`）。
 - BSD-2-Clause-Patent：从 EDK2-rockchip 移植的显示代码，文件头标 `MIT AND BSD-2-Clause-Patent` 并保留原权利人。

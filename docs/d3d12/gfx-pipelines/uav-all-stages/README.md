@@ -4,7 +4,9 @@ title: 所有阶段的 UAV
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.h
@@ -18,7 +20,7 @@ paths:
 
 D3D12 允许顶点与像素着色器读写 UAV（`RWByteAddressBuffer`、`InterlockedAdd`、`RWTexture2D` 等）。本模块管两个阶段写内存时编译期要做的事：顶点段多编一份软件变体、编译摘要里的三位，以及内部设备没有启用 `vertexPipelineStoresAndAtomics` 时管线状态怎么拒绝。
 
-- 代码在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c`（摘要的填写）与 `panvk_d3d12.h`（`struct panvk_d3d12_gfx_shader_info`），前端的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`（拒绝判定与建成行）。
+- 代码在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c`（摘要的填写）与 `panvk_d3d12.h` 的子头 `panvk_d3d12_api_shader.h`（`struct panvk_d3d12_gfx_shader_info`），前端的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`（拒绝判定与建成行）。
 
 写内存的顶点着色器在 Mali v10 上不能按硬件顶点着色执行：硬件顶点着色会为无效索引投机执行，副作用因此会多执行一次。PanVK 的做法是给这种着色器多编一份软件变体，绘制时绑一个不带流输出的内部直通几何着色器，让派发链的第一步执行软件变体。这条路径由 PanVK 在绘制时按顶点着色器的 `writes_memory` 与设备的启用特性自动选择，本模块只负责编译期把事实交出来，并在特性缺失时拒绝（[设计](design.md)）。
 
@@ -42,7 +44,7 @@ D3D12 允许顶点与像素着色器读写 UAV（`RWByteAddressBuffer`、`Interl
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 图形两段的编译入口：三位摘要的填写（`vertex_writes_memory`、`vertex_software_variant`、`fragment_writes_memory`）与设备特性一位 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | `struct panvk_d3d12_gfx_shader_info` 的同名字段与含义 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | `struct panvk_d3d12_gfx_shader_info` 的同名字段与含义 |
 | mesa 的 `src/panfrost/d3d12/d3d12_device.h` | `struct d3d12_device_gfx_shader_info` 的同名字段 |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_panvk.c` | 后端表入口 `d3d12_panvk_gfx_shader_compile`：把 PanVK 一侧的摘要复制到后端结构 |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c` | 特性未启用时的拒绝、三位写进对象摘要与建成行 |
@@ -50,6 +52,7 @@ D3D12 允许顶点与像素着色器读写 UAV（`RWByteAddressBuffer`、`Interl
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c` | 真编译的摘要用例（套件 `d3d12`，名称 `D12-GSH-COMP`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_pipeline_gfx_test.c` | 建成与拒绝的用例（套件 `d3d12`，名称 `D12-PSO-GPSO`） |
 | mesa 的 `src/panfrost/d3d12/tests/dxil/gfx_vs_uav.hlsl` | 写内存的顶点着色器语料（`RWByteAddressBuffer` 与一次原子加），由 `gen_dxil_corpus.py` 编进 `d3d12_dxil_corpus.h` |
+| mesa 的 `src/panfrost/d3d12/d3d12_shader_backend.h` | 设备后端表的 shader 子表 `struct d3d12_shader_backend`：本模块的 `gfx_shader_destroy` |
 
 ## 本目录的文件
 

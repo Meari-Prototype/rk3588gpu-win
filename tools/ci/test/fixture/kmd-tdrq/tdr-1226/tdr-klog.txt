@@ -1,0 +1,302 @@
+KLOGR from 40164929 of 41983354
+[37174.558838] I ddi: preempt fence 183 node 0: request handed to the scheduler
+[37174.559963] I preempt: resubmission fence 4338 on wddm group 4102 takes over held fence 4335 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37174.559993] I preempt: resubmission fence 4339 on wddm group 4102 takes over held fence 4336 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37175.562695] I ddi: submit fence 4354 context FFFF9B07931D6F40 (group 4106, #1) flags 0x0 dma va 10000 size 24; private FFFF9B078D1188E0 kmd 336 umd 336 head 00000001534b4752; pid 0000000000000004
+[37175.569450] I ddi: preempt fence 184 node 0: request handed to the scheduler
+[37175.570069] I preempt: resubmission fence 4356 on wddm group 4106 takes over held fence 4354 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37175.571010] I ddi: preempt fence 185 node 0: request handed to the scheduler
+[37175.571642] I preempt: resubmission fence 4358 on wddm group 4106 takes over held fence 4356 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37175.585315] I ddi: preempt fence 186 node 0: request handed to the scheduler
+[37175.586054] I preempt: resubmission fence 4361 on wddm group 4098 takes over held fence 4359 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37175.588641] I preempt: resubmission fence 4367 on wddm group 4106 takes over held fence 4358 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37176.556910] I ddi: preempt fence 187 node 0: request handed to the scheduler
+[37176.557659] I preempt: resubmission fence 4369 on wddm group 4106 takes over held fence 4367 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37176.569528] I ddi: preempt fence 188 node 0: request handed to the scheduler
+[37176.570140] I preempt: resubmission fence 4371 on wddm group 4106 takes over held fence 4369 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37176.571268] I ddi: preempt fence 189 node 0: request handed to the scheduler
+[37176.573659] I preempt: resubmission fence 4377 on wddm group 4106 takes over held fence 4371 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37176.585384] I ddi: preempt fence 190 node 0: request handed to the scheduler
+[37176.586558] I preempt: resubmission fence 4381 on wddm group 4106 takes over held fence 4377 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37176.587089] I ddi: preempt fence 191 node 0: request handed to the scheduler
+[37176.590968] I preempt: resubmission fence 4391 on wddm group 4106 takes over held fence 4381 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.548997] I ddi: preempt fence 192 node 0: request handed to the scheduler
+[37177.549728] I preempt: resubmission fence 4393 on wddm group 4106 takes over held fence 4391 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.568945] I ddi: preempt fence 193 node 0: request handed to the scheduler
+[37177.569537] I preempt: resubmission fence 4395 on wddm group 4106 takes over held fence 4393 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.570571] I ddi: preempt fence 194 node 0: request handed to the scheduler
+[37177.570879] I ddi: preempt fence 195 node 0: request handed to the scheduler
+[37177.573118] I preempt: resubmission fence 4405 on wddm group 4102 takes over held fence 4396 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.573424] I preempt: resubmission fence 4406 on wddm group 4106 takes over held fence 4395 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.585127] I ddi: preempt fence 196 node 0: request handed to the scheduler
+[37177.585780] I preempt: resubmission fence 4408 on wddm group 4106 takes over held fence 4406 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37177.586234] I ddi: preempt fence 197 node 0: request handed to the scheduler
+[37177.588612] I preempt: resubmission fence 4414 on wddm group 4106 takes over held fence 4408 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37178.552025] I ddi: preempt fence 198 node 0: request handed to the scheduler
+[37178.552871] I preempt: resubmission fence 4416 on wddm group 4106 takes over held fence 4414 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37178.553688] I ddi: preempt fence 199 node 0: request handed to the scheduler
+[37178.556658] I preempt: resubmission fence 4425 on wddm group 4106 takes over held fence 4416 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37178.568951] I ddi: preempt fence 200 node 0: request handed to the scheduler
+[37178.569480] I preempt: resubmission fence 4428 on wddm group 4098 takes over held fence 4426 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37178.570330] I ddi: preempt fence 201 node 0: request handed to the scheduler
+[37178.571000] I preempt: resubmission fence 4432 on wddm group 4106 takes over held fence 4425 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37178.585794] I ddi: preempt fence 202 node 0: request handed to the scheduler
+[37178.586307] I preempt: resubmission fence 4434 on wddm group 4106 takes over held fence 4432 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37178.587674] I ddi: preempt fence 203 node 0: request handed to the scheduler
+[37178.590786] I preempt: resubmission fence 4440 on wddm group 4106 takes over held fence 4434 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.552377] I ddi: preempt fence 204 node 0: request handed to the scheduler
+[37179.554805] I ddi: preempt fence 205 node 0: request handed to the scheduler
+[37179.556241] I preempt: resubmission fence 4448 on wddm group 4102 takes over held fence 4445 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.558269] I preempt: resubmission fence 4451 on wddm group 4106 takes over held fence 4440 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.569358] I ddi: preempt fence 206 node 0: request handed to the scheduler
+[37179.570501] I preempt: resubmission fence 4455 on wddm group 4106 takes over held fence 4451 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.571785] I ddi: preempt fence 207 node 0: request handed to the scheduler
+[37179.573119] I preempt: resubmission fence 4458 on wddm group 4106 takes over held fence 4455 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.585232] I ddi: preempt fence 208 node 0: request handed to the scheduler
+[37179.586156] I preempt: resubmission fence 4462 on wddm group 4106 takes over held fence 4458 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.587880] I ddi: preempt fence 209 node 0: request handed to the scheduler
+[37179.589133] I preempt: resubmission fence 4466 on wddm group 4106 takes over held fence 4462 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37179.909044] I ddi: preempt fence 210 node 0: request handed to the scheduler
+[37179.910095] I preempt: resubmission fence 4469 on wddm group 4106 takes over held fence 4466 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37180.552828] I ddi: preempt fence 211 node 0: request handed to the scheduler
+[37180.553365] I preempt: resubmission fence 4471 on wddm group 4106 takes over held fence 4469 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37180.554147] I ddi: preempt fence 212 node 0: request handed to the scheduler
+[37180.557334] I preempt: resubmission fence 4477 on wddm group 4106 takes over held fence 4471 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37180.563397] W sched: job timeout: group 4106 CSG 2 queue 0 seqno 1..1, extract 28 insert 80, blocked reason 3 scoreboards 00000000, idle 00 blocked 01, waited 5000 ms, suspends 26, deadline 371805633178 (100 ns); killing the group
+[37183.581944] I ddi: preempt fence 213 node 0: request handed to the scheduler
+[37183.588839] I ddi: preempt fence 214 node 0: request handed to the scheduler
+[37183.602268] I preempt: resubmission fence 4521 on wddm group 4102 takes over held fence 4517 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37184.586571] I ddi: preempt fence 215 node 0: request handed to the scheduler
+[37187.587701] I ddi: preempt fence 216 node 0: request handed to the scheduler
+[37190.606332] I ddi: preempt fence 217 node 0: request handed to the scheduler
+[37193.577877] I ddi: preempt fence 218 node 0: request handed to the scheduler
+[37195.574321] I ddi: preempt fence 219 node 0: request handed to the scheduler
+[37197.584040] I ddi: preempt fence 220 node 0: request handed to the scheduler
+[37199.581211] I ddi: preempt fence 221 node 0: request handed to the scheduler
+[37202.439912] I ddi: preempt fence 222 node 0: request handed to the scheduler
+[37202.570689] I ddi: preempt fence 223 node 0: request handed to the scheduler
+[37202.571308] I preempt: resubmission fence 4832 on wddm group 4098 takes over held fence 4830 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37202.572092] I ddi: preempt fence 224 node 0: request handed to the scheduler
+[37202.572700] I preempt: resubmission fence 4834 on wddm group 4098 takes over held fence 4832 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37202.600463] I ddi: preempt fence 225 node 0: request handed to the scheduler
+[37202.628557] I ddi: preempt fence 226 node 0: request handed to the scheduler
+[37202.631606] I ddi: preempt fence 227 node 0: request handed to the scheduler
+[37202.635707] I preempt: resubmission fence 4889 on wddm group 4105 takes over held fence 4882 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37202.647062] I ddi: preempt fence 228 node 0: request handed to the scheduler
+[37202.647992] I preempt: resubmission fence 4897 on wddm group 4105 takes over held fence 4894 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37203.143487] I ddi: preempt fence 229 node 0: request handed to the scheduler
+[37203.172729] I ddi: preempt fence 230 node 0: request handed to the scheduler
+[37203.295930] I ddi: preempt fence 231 node 0: request handed to the scheduler
+[37203.297486] I ddi: preempt fence 232 node 0: request handed to the scheduler
+[37203.298884] I ddi: preempt fence 233 node 0: request handed to the scheduler
+[37203.300542] I preempt: resubmission fence 5005 on wddm group 4105 takes over held fence 5002 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37203.522203] I ddi: preempt fence 234 node 0: request handed to the scheduler
+[37203.553337] I ddi: preempt fence 235 node 0: request handed to the scheduler
+[37203.577935] I ddi: preempt fence 236 node 0: request handed to the scheduler
+[37203.588585] I ddi: preempt fence 237 node 0: request handed to the scheduler
+[37204.569646] I ddi: preempt fence 238 node 0: request handed to the scheduler
+[37204.572938] I ddi: preempt fence 239 node 0: request handed to the scheduler
+[37204.574248] I preempt: resubmission fence 5510 on wddm group 4105 takes over held fence 5507 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37205.559584] I ddi: preempt fence 240 node 0: request handed to the scheduler
+[37205.560838] I preempt: resubmission fence 5782 on wddm group 4105 takes over held fence 5778 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37205.561219] I preempt: resubmission fence 5783 on wddm group 4098 takes over held fence 5779 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37205.561522] I ddi: preempt fence 241 node 0: request handed to the scheduler
+[37205.561966] I ddi: preempt fence 242 node 0: request handed to the scheduler
+[37205.562803] I preempt: resubmission fence 5787 on wddm group 4102 takes over held fence 5784 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37205.562831] I preempt: resubmission fence 5788 on wddm group 4102 takes over held fence 5785 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37206.965546] I ddi: preempt fence 243 node 0: request handed to the scheduler
+[37206.967633] I ddi: preempt fence 244 node 0: request handed to the scheduler
+[37206.968055] I preempt: resubmission fence 6248 on wddm group 4105 takes over held fence 6246 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37206.969044] I ddi: preempt fence 245 node 0: request handed to the scheduler
+[37206.974217] I ddi: preempt fence 246 node 0: request handed to the scheduler
+[37206.979805] I preempt: resubmission fence 6271 on wddm group 4105 takes over held fence 6248 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37206.982432] I ddi: preempt fence 247 node 0: request handed to the scheduler
+[37206.985220] I ddi: preempt fence 248 node 0: request handed to the scheduler
+[37206.993295] I ddi: preempt fence 249 node 0: request handed to the scheduler
+[37206.997669] I ddi: preempt fence 250 node 0: request handed to the scheduler
+[37207.022099] I ddi: preempt fence 251 node 0: request handed to the scheduler
+[37207.028086] I ddi: preempt fence 252 node 0: request handed to the scheduler
+[37207.040234] I ddi: preempt fence 253 node 0: request handed to the scheduler
+[37207.048261] I ddi: preempt fence 254 node 0: request handed to the scheduler
+[37207.057845] I ddi: preempt fence 255 node 0: request handed to the scheduler
+[37207.110071] I ddi: preempt fence 256 node 0: request handed to the scheduler
+[37207.130594] I ddi: preempt fence 257 node 0: request handed to the scheduler
+[37207.139928] I ddi: preempt fence 258 node 0: request handed to the scheduler
+[37207.141752] I ddi: preempt fence 259 node 0: request handed to the scheduler
+[37207.144324] I ddi: preempt fence 260 node 0: request handed to the scheduler
+[37207.145746] I preempt: resubmission fence 6435 on wddm group 4102 takes over held fence 6431 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37207.145775] I preempt: resubmission fence 6436 on wddm group 4102 takes over held fence 6432 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.152774] I ddi: preempt fence 261 node 0: request handed to the scheduler
+[37207.153091] I preempt: resubmission fence 6463 on wddm group 4105 takes over held fence 6461 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.159060] I ddi: preempt fence 262 node 0: request handed to the scheduler
+[37207.159814] I preempt: resubmission fence 6476 on wddm group 4102 takes over held fence 6472 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37207.159962] I preempt: resubmission fence 6477 on wddm group 4102 takes over held fence 6473 (partially executed: the group stayed on its CSG slot and keeps running); 0 still held, no new job, ring not rewritten
+[37207.163937] I ddi: preempt fence 263 node 0: request handed to the scheduler
+[37207.165021] I ddi: preempt fence 264 node 0: request handed to the scheduler
+[37207.165519] I ddi: preempt fence 265 node 0: request handed to the scheduler
+[37207.166318] I preempt: resubmission fence 6498 on wddm group 4105 takes over held fence 6491 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.166510] I ddi: preempt fence 266 node 0: request handed to the scheduler
+[37207.167229] I preempt: resubmission fence 6501 on wddm group 4105 takes over held fence 6498 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.167417] I ddi: preempt fence 267 node 0: request handed to the scheduler
+[37207.194048] I ddi: preempt fence 268 node 0: request handed to the scheduler
+[37207.194341] I preempt: resubmission fence 6533 on wddm group 4105 takes over held fence 6531 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.194576] I ddi: preempt fence 269 node 0: request handed to the scheduler
+[37207.196375] I preempt: resubmission fence 6544 on wddm group 4105 takes over held fence 6533 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.196782] I ddi: preempt fence 270 node 0: request handed to the scheduler
+[37207.197068] I preempt: resubmission fence 6546 on wddm group 4105 takes over held fence 6544 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.229352] I ddi: preempt fence 271 node 0: request handed to the scheduler
+[37207.230190] I preempt: resubmission fence 6577 on wddm group 4102 takes over held fence 6574 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.259417] I ddi: preempt fence 272 node 0: request handed to the scheduler
+[37207.260112] I preempt: resubmission fence 6626 on wddm group 4102 takes over held fence 6623 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.295927] I ddi: preempt fence 273 node 0: request handed to the scheduler
+[37207.303879] I ddi: preempt fence 274 node 0: request handed to the scheduler
+[37207.331693] I ddi: preempt fence 275 node 0: request handed to the scheduler
+[37207.340783] I ddi: preempt fence 276 node 0: request handed to the scheduler
+[37207.343130] I ddi: preempt fence 277 node 0: request handed to the scheduler
+[37207.347716] I ddi: preempt fence 278 node 0: request handed to the scheduler
+[37207.351385] I ddi: preempt fence 279 node 0: request handed to the scheduler
+[37207.357393] I ddi: preempt fence 280 node 0: request handed to the scheduler
+[37207.374825] I ddi: preempt fence 281 node 0: request handed to the scheduler
+[37207.383255] I ddi: preempt fence 282 node 0: request handed to the scheduler
+[37207.405286] I ddi: preempt fence 283 node 0: request handed to the scheduler
+[37207.407568] I ddi: preempt fence 284 node 0: request handed to the scheduler
+[37207.416711] I ddi: preempt fence 285 node 0: request handed to the scheduler
+[37207.422963] I ddi: preempt fence 286 node 0: request handed to the scheduler
+[37207.447685] I ddi: preempt fence 287 node 0: request handed to the scheduler
+[37207.448750] I ddi: preempt fence 288 node 0: request handed to the scheduler
+[37207.454858] I ddi: preempt fence 289 node 0: request handed to the scheduler
+[37207.456486] I preempt: resubmission fence 6856 on wddm group 4102 takes over held fence 6852 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.456642] I ddi: preempt fence 290 node 0: request handed to the scheduler
+[37207.457526] I preempt: resubmission fence 6860 on wddm group 4102 takes over held fence 6856 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.457692] I preempt: resubmission fence 6861 on wddm group 4105 takes over held fence 6857 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.460370] I ddi: preempt fence 291 node 0: request handed to the scheduler
+[37207.473091] I ddi: preempt fence 292 node 0: request handed to the scheduler
+[37207.474865] I preempt: resubmission fence 6887 on wddm group 4102 takes over held fence 6883 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.492308] I ddi: preempt fence 293 node 0: request handed to the scheduler
+[37207.501535] I ddi: preempt fence 294 node 0: request handed to the scheduler
+[37207.507298] I ddi: preempt fence 295 node 0: request handed to the scheduler
+[37207.523859] I ddi: preempt fence 296 node 0: request handed to the scheduler
+[37207.525350] I preempt: resubmission fence 6952 on wddm group 4105 takes over held fence 6949 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37207.553459] I ddi: preempt fence 297 node 0: request handed to the scheduler
+[37207.563018] I ddi: preempt fence 298 node 0: request handed to the scheduler
+[37207.568325] I ddi: preempt fence 299 node 0: request handed to the scheduler
+[37207.576758] I ddi: preempt fence 300 node 0: request handed to the scheduler
+[37207.577559] I preempt: resubmission fence 7025 on wddm group 4102 takes over held fence 7023 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.586224] I ddi: preempt fence 301 node 0: request handed to the scheduler
+[37207.587162] I ddi: preempt fence 302 node 0: request handed to the scheduler
+[37207.588423] I preempt: resubmission fence 7048 on wddm group 4102 takes over held fence 7044 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37207.588458] I preempt: resubmission fence 7049 on wddm group 4102 takes over held fence 7045 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.590691] I ddi: preempt fence 303 node 0: request handed to the scheduler
+[37207.619469] I ddi: preempt fence 304 node 0: request handed to the scheduler
+[37207.627572] I ddi: preempt fence 305 node 0: request handed to the scheduler
+[37207.629038] I ddi: preempt fence 306 node 0: request handed to the scheduler
+[37207.629950] I preempt: resubmission fence 7114 on wddm group 4105 takes over held fence 7111 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.630193] I ddi: preempt fence 307 node 0: request handed to the scheduler
+[37207.630942] I ddi: preempt fence 308 node 0: request handed to the scheduler
+[37207.631706] I ddi: preempt fence 309 node 0: request handed to the scheduler
+[37207.632241] I preempt: resubmission fence 7122 on wddm group 4105 takes over held fence 7120 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37207.656890] I ddi: preempt fence 310 node 0: request handed to the scheduler
+[37207.657795] I ddi: preempt fence 311 node 0: request handed to the scheduler
+[37207.723849] I ddi: preempt fence 312 node 0: request handed to the scheduler
+[37207.725853] I ddi: preempt fence 313 node 0: request handed to the scheduler
+[37207.726639] I preempt: resubmission fence 7265 on wddm group 4102 takes over held fence 7262 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.788120] I ddi: preempt fence 314 node 0: request handed to the scheduler
+[37207.788399] I preempt: resubmission fence 7339 on wddm group 4105 takes over held fence 7337 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.788667] I ddi: preempt fence 315 node 0: request handed to the scheduler
+[37207.789741] I preempt: resubmission fence 7342 on wddm group 4105 takes over held fence 7339 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37207.805675] I ddi: preempt fence 316 node 0: request handed to the scheduler
+[37207.808243] I ddi: preempt fence 317 node 0: request handed to the scheduler
+[37207.822198] I ddi: preempt fence 318 node 0: request handed to the scheduler
+[37207.869886] I ddi: preempt fence 319 node 0: request handed to the scheduler
+[37207.903515] I ddi: preempt fence 320 node 0: request handed to the scheduler
+[37207.920406] I ddi: preempt fence 321 node 0: request handed to the scheduler
+[37207.936250] I ddi: preempt fence 322 node 0: request handed to the scheduler
+[37208.038301] I ddi: preempt fence 323 node 0: request handed to the scheduler
+[37208.069184] I ddi: preempt fence 324 node 0: request handed to the scheduler
+[37208.098746] I ddi: preempt fence 325 node 0: request handed to the scheduler
+[37208.110686] I ddi: preempt fence 326 node 0: request handed to the scheduler
+[37208.112236] I preempt: resubmission fence 7552 on wddm group 4105 takes over held fence 7549 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37208.119503] I ddi: preempt fence 327 node 0: request handed to the scheduler
+[37208.121399] I preempt: resubmission fence 7565 on wddm group 4105 takes over held fence 7561 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37208.153420] I ddi: preempt fence 328 node 0: request handed to the scheduler
+[37208.186867] I ddi: preempt fence 329 node 0: request handed to the scheduler
+[37208.236939] I ddi: preempt fence 330 node 0: request handed to the scheduler
+[37208.269825] I ddi: preempt fence 331 node 0: request handed to the scheduler
+[37208.403121] I ddi: preempt fence 332 node 0: request handed to the scheduler
+[37208.455611] I ddi: preempt fence 333 node 0: request handed to the scheduler
+[37208.486787] I ddi: preempt fence 334 node 0: request handed to the scheduler
+[37208.505223] I ddi: preempt fence 335 node 0: request handed to the scheduler
+[37208.506583] I ddi: preempt fence 336 node 0: request handed to the scheduler
+[37208.508657] I preempt: resubmission fence 7764 on wddm group 4102 takes over held fence 7756 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37208.524691] I ddi: preempt fence 337 node 0: request handed to the scheduler
+[37208.555368] I ddi: preempt fence 338 node 0: request handed to the scheduler
+[37208.593891] I ddi: preempt fence 339 node 0: request handed to the scheduler
+[37208.594703] I preempt: resubmission fence 7831 on wddm group 4105 takes over held fence 7828 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37208.594878] I ddi: preempt fence 340 node 0: request handed to the scheduler
+[37208.595427] I preempt: resubmission fence 7834 on wddm group 4105 takes over held fence 7831 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37208.595670] I ddi: preempt fence 341 node 0: request handed to the scheduler
+[37208.607338] I ddi: preempt fence 342 node 0: request handed to the scheduler
+[37208.621559] I ddi: preempt fence 343 node 0: request handed to the scheduler
+[37208.671594] I ddi: preempt fence 344 node 0: request handed to the scheduler
+[37208.672417] I preempt: resubmission fence 7890 on wddm group 4105 takes over held fence 7887 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37208.821944] I ddi: preempt fence 345 node 0: request handed to the scheduler
+[37208.853507] I ddi: preempt fence 346 node 0: request handed to the scheduler
+[37208.855173] I preempt: resubmission fence 8000 on wddm group 4105 takes over held fence 7995 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.094251] I ddi: preempt fence 347 node 0: request handed to the scheduler
+[37209.236278] I ddi: preempt fence 348 node 0: request handed to the scheduler
+[37209.269793] I ddi: preempt fence 349 node 0: request handed to the scheduler
+[37209.270744] I preempt: resubmission fence 8214 on wddm group 4105 takes over held fence 8209 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37209.319591] I ddi: preempt fence 350 node 0: request handed to the scheduler
+[37209.570613] I ddi: preempt fence 351 node 0: request handed to the scheduler
+[37209.593391] I ddi: preempt fence 352 node 0: request handed to the scheduler
+[37209.594005] I preempt: resubmission fence 8376 on wddm group 4105 takes over held fence 8373 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.594148] I ddi: preempt fence 353 node 0: request handed to the scheduler
+[37209.594453] I preempt: resubmission fence 8378 on wddm group 4105 takes over held fence 8376 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.736354] I ddi: preempt fence 354 node 0: request handed to the scheduler
+[37209.819649] I ddi: preempt fence 355 node 0: request handed to the scheduler
+[37209.854233] I ddi: preempt fence 356 node 0: request handed to the scheduler
+[37209.858255] I preempt: resubmission fence 8520 on wddm group 4102 takes over held fence 8504 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.858294] I preempt: resubmission fence 8521 on wddm group 4105 takes over held fence 8505 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.859696] I ddi: preempt fence 357 node 0: request handed to the scheduler
+[37209.860799] I preempt: resubmission fence 8527 on wddm group 4105 takes over held fence 8523 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37209.903154] I ddi: preempt fence 358 node 0: request handed to the scheduler
+[37209.936834] I ddi: preempt fence 359 node 0: request handed to the scheduler
+[37209.939673] I ddi: preempt fence 360 node 0: request handed to the scheduler
+[37209.940731] I ddi: preempt fence 361 node 0: request handed to the scheduler
+[37209.989554] I ddi: preempt fence 362 node 0: request handed to the scheduler
+[37210.006032] I ddi: preempt fence 363 node 0: request handed to the scheduler
+[37210.020449] I ddi: preempt fence 364 node 0: request handed to the scheduler
+[37210.021854] I preempt: resubmission fence 8612 on wddm group 4105 takes over held fence 8606 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37210.023249] I ddi: preempt fence 365 node 0: request handed to the scheduler
+[37210.099254] I ddi: preempt fence 366 node 0: request handed to the scheduler
+[37210.111021] I ddi: preempt fence 367 node 0: request handed to the scheduler
+[37210.112783] I preempt: resubmission fence 8647 on wddm group 4098 takes over held fence 8640 (already executed: completes in order without running again); 0 still held, no new job, ring not rewritten
+[37210.112846] I preempt: resubmission fence 8648 on wddm group 4105 takes over held fence 8639 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.112863] I ddi: preempt fence 368 node 0: request handed to the scheduler
+[37210.113704] I preempt: resubmission fence 8653 on wddm group 4105 takes over held fence 8648 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.114002] I ddi: preempt fence 369 node 0: request handed to the scheduler
+[37210.114817] I preempt: resubmission fence 8658 on wddm group 4105 takes over held fence 8653 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.115035] I ddi: preempt fence 370 node 0: request handed to the scheduler
+[37210.120066] I preempt: resubmission fence 8679 on wddm group 4098 takes over held fence 8657 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.120347] I preempt: resubmission fence 8680 on wddm group 4105 takes over held fence 8658 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.120533] I ddi: preempt fence 371 node 0: request handed to the scheduler
+[37210.123547] I preempt: resubmission fence 8693 on wddm group 4098 takes over held fence 8679 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.124867] I preempt: resubmission fence 8694 on wddm group 4105 takes over held fence 8680 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.125349] I preempt: resubmission fence 8695 on wddm group 4105 takes over held fence 8654 (partially executed: the group stayed on its CSG slot and keeps running); 0 still held, no new job, ring not rewritten
+[37210.125945] I ddi: preempt fence 372 node 0: request handed to the scheduler
+[37210.128903] I preempt: resubmission fence 8709 on wddm group 4105 takes over held fence 8694 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.128974] I ddi: preempt fence 373 node 0: request handed to the scheduler
+[37210.130170] I preempt: resubmission fence 8712 on wddm group 4098 takes over held fence 8708 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.130421] I preempt: resubmission fence 8713 on wddm group 4105 takes over held fence 8709 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.130919] I preempt: resubmission fence 8714 on wddm group 4105 takes over held fence 8695 (partially executed: the group stayed on its CSG slot and keeps running); 0 still held, no new job, ring not rewritten
+[37210.131378] I ddi: preempt fence 374 node 0: request handed to the scheduler
+[37210.133654] I preempt: resubmission fence 8724 on wddm group 4105 takes over held fence 8713 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.133672] I ddi: preempt fence 375 node 0: request handed to the scheduler
+[37210.135510] I preempt: resubmission fence 8731 on wddm group 4098 takes over held fence 8723 (partially executed: the group resumes where it was suspended); 0 still held, no new job, ring not rewritten
+[37210.135667] I preempt: resubmission fence 8732 on wddm group 4105 takes over held fence 8724 (partially executed: the group resumes where it was suspended); 1 still held, no new job, ring not rewritten
+[37210.135895] I preempt: resubmission fence 8733 on wddm group 4105 takes over held fence 8714 (partially executed: the group stayed on its CSG slot and keeps running); 0 still held, no new job, ring not rewritten
+[37210.136572] I ddi: preempt fence 376 node 0: request handed to the scheduler
+[37210.155626] I ddi: preempt fence 377 node 0: request handed to the scheduler
+[37210.156663] I ddi: preempt fence 378 node 0: request handed to the scheduler
+[37210.157389] I ddi: preempt fence 379 node 0: request handed to the scheduler
+[37210.169950] I ddi: preempt fence 380 node 0: request handed to the scheduler

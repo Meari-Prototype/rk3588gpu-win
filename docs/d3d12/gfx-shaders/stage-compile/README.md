@@ -15,6 +15,7 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_dxil_test.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c
 ---
 # 图形阶段编译
@@ -63,7 +64,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/tests/dxil/` | 图形阶段的 HLSL 语料（顶点五份、几何三份、像素九份）与生成脚本 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_dxil_test.c` | 三种阶段的翻译、变体键与拒绝的单测 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | PanVK 一侧的七段编译与链接入口、按段销毁入口、失败原因行 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | "图形着色器"一节：编译入口、状态子集、摘要与销毁入口 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | "图形着色器"一节：编译入口、状态子集、摘要与销毁入口 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c` | 七段中给出的各段编译的单测（假 kmod 设备，输入由图形阶段的翻译入口现译） |
 
 ## 本目录的文件

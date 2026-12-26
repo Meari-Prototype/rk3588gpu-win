@@ -20,7 +20,7 @@
 
 两个源文件除标准头之外仅包含 `panvk_d3d12.h`：C 版另有 `stddef.h` 与 `stdio.h`，C++ 版另有 `cstddef` 与 `cstdio`。两条命令就是构建目录里这两个文件的编译条目，末尾加 `/WX`，工作目录是构建目录（`-I` 与 `-Fo` 都是相对路径）。
 
-- 条目的位置：`mesa\build\d12-load-x64\compile_commands.json` 里 `d3d12_panvk_api_test.c` 与 `d3d12_panvk_api_test.cpp` 两项。条目由 `src/panfrost/d3d12/meson.build` 的两个用例生成，含全部 `-I`、`-D` 与 `/W2`，逐字按原样运行。
+- 条目的位置：`mesa\build\d12-load-x64\compile_commands.json` 里 `d3d12_panvk_api_test.c` 与 `d3d12_panvk_api_test.cpp` 两项。条目由 `src/panfrost/d3d12/tests/meson.build` 的两个用例生成，含全部 `-I`、`-D` 与 `/W2`，逐字按原样运行。
 - 包含路径由 `d3d12_panvk_dev_deps` 带进来，`-I` 实际有 `include\`、`src\`、`src\compiler\`、`src\compiler\nir\`、`src\compiler\spirv\`、`src\panfrost\d3d12\`、`src\panfrost\genxml\`、`src\panfrost\vulkan\`、`src\util\`、`src\util\format\`、`src\vulkan\util\`、`src\vulkan\runtime\` 与 `src\vulkan\wsi\`。判据因此是这两个源文件除标准头之外不包含别的头：头文件缺了它自己要用的头，两条都编不过。
 - 结果：C 与 C++ 各退出码 0、`warning:` 0 行。
 - 构建默认 `werror=False`，编得过不等于 0 警告；`/WX` 才把警告当错误。因此这两条与"改动的编译单元 0 警告"一栏用同一条命令。
@@ -31,7 +31,7 @@
 
 - 编译：头文件自成一体。缺了它自己要用的头，用例编不过。
 - 函数指针：每个入口按调用方期望的签名装进 `api` 结构。头文件改了签名而调用方没跟上时，这个初始化报错。取地址同时使链接期必须解析结构里的每个符号，声明了却没有实现的函数在链接期失败——这是"头只声明已实现的函数"的判据。不能装进 `api` 结构的入口（头文件里的 `static inline`）与原因只写在 `src/panfrost/d3d12/tests/d3d12_panvk_api_coverage.py` 的 `NOT_IN_API` 里，由下面的覆盖检查核对。
-- 覆盖检查：`D12-PVK-API (coverage)` 运行 `python -I src/panfrost/d3d12/tests/d3d12_panvk_api_coverage.py <panvk_d3d12.h> <d3d12_panvk_api_test.c> <d3d12_panvk_api_test.cpp>`。头文件里名字以 `panvk_d3d12_internal_` 开头的每个入口，要么在两份 `api` 结构的初始化里，要么在 `NOT_IN_API` 里；头文件加了入口而两处都没登记、名单里的名字已经装进 `api` 结构或已不在头文件里，检查都失败。头文件按两种独立的找法解析：按花括号深度取文件作用域上的声明与定义（`static inline` 与返回类型和名字同行的写法都认），以及取从列 0 开始的声明行；两种找法的结果不一致、同一入口声明两次、函数体里调了头文件没有声明的内部入口时，检查同样失败。输出逐份写出 `api` 结构里的入口数与名单，末行 `RESULT PASS`。
+- 覆盖检查：`D12-PVK-API (coverage)` 运行 `python -I src/panfrost/d3d12/tests/d3d12_panvk_api_coverage.py <panvk_d3d12.h> <d3d12_panvk_api_test.c> <d3d12_panvk_api_test.cpp>`。头文件里名字以 `panvk_d3d12_internal_` 开头的每个入口，要么在两份 `api` 结构的初始化里，要么在 `NOT_IN_API` 里；头文件加了入口而两处都没登记、名单里的名字已经装进 `api` 结构或已不在头文件里，检查都失败。头文件按两种独立的找法解析：按花括号深度取文件作用域上的声明与定义（`static inline` 与返回类型和名字同行的写法都认），以及取从列 0 开始的声明行；两种找法的结果不一致、同一入口声明两次、函数体里调了头文件没有声明的内部入口时，检查同样失败。伞头里行首的 `#include "panvk_d3d12_api_<x>.h"` 由脚本就地换成那个子头的全文后再解析（路径相对伞头所在的目录，只展开一层），报问题时写出 `<子头>:<行>`；伞头写着的子头不存在、子头里写了 `#include` 时检查同样失败。输出逐份写出 `api` 结构里的入口数与名单、展开了几个子头，末行 `RESULT PASS`。
 - 绑定一节：建立、销毁、查询、绑定、推常量、读回计算阶段的绑定与读回图形阶段的绑定的签名与符号解析，实现在 `src/panfrost/vulkan/panvk_d3d12_bind.c`。字段与命令缓冲的读取见[硬件资源表接入](../../binding/heap-tables/README.md)。行为由 `D12-PVK-DEV` 里的 `d3d12_bind_panvk_cases` 在内部逻辑设备上核对。
 - 内存一节：导入、打开借来的分配、释放、映射、解除映射、建缓冲与拆缓冲的签名与符号解析，实现在 `src/panfrost/vulkan/panvk_d3d12_memory.c`。内存类型的选择、所有权与缓冲的绑定规则见[内存对象互通](../../memory/memory-interop/README.md)；让出与收回的规则见[让出与收回](../../memory/offer-reclaim/README.md)。
 - 队列一节：建队列、提交、等一个提交点、读时间戳频率与计数、拆队列、取呈现句柄与读组号的签名与符号解析，实现在 `src/panfrost/vulkan/panvk_d3d12_queue.c`。队列与完成时间线的所有权、拆队列的次序见[命令队列](../../queues/command-queues/design.md)，提交的流程见[提交](../../queues/submission/design.md)，时间基的取法见[时间戳](../../queues/timestamps/design.md)。

@@ -12,6 +12,11 @@ paths:
   - mesa/tests/d3d12probe/d3d12probe_vconf.h
   - mesa/tests/d3d12probe/d3d12probe_vpure.h
   - mesa/tests/vdecprobe/vdecprobe_test.c
+  - mesa/tests/vdecprobe/vdecprobe_test_conf_priv.h
+  - mesa/tests/vdecprobe/vdecprobe_test_conf.c
+  - mesa/tests/vdecprobe/vdecprobe_test_confseq.c
+  - mesa/tests/vdecprobe/vdecprobe_test_confbuild.c
+  - mesa/tests/vdecprobe/vdecprobe_test_legacy.c
   - mesa/tests/build-tests.ps1
 ---
 # 一致性码流测试
@@ -96,7 +101,7 @@ pwsh -NoProfile -File tools\vconf\compare-vconf.ps1 -Results <工作目录>\resu
 | 经后端解码的共用帧循环（建段到 `CONF` 行） | `mesa/tests/vdecprobe/vdecprobe_confrun.h` |
 | D3D11 后端与 `-via d3d11` 的入口 | `mesa/tests/vdecprobe/vdecprobe_d3d11_conf.h` |
 | D3D12 后端与 `-via d3d12` 的入口 | `mesa/tests/d3d12probe/d3d12probe_vconf.h`；profile 映射、小尺寸护栏与读回交帧的纯逻辑在 `d3d12probe_vpure.h` |
-| 单元测试 | `mesa/tests/vdecprobe/vdecprobe_test.c` 的 `conf-*` 一组 |
+| 单元测试 | 骨架 `mesa/tests/vdecprobe/vdecprobe_test.c` 调 `VdtRunConf`/`VdtRunConfSeq`/`VdtRunConfBuild`/`VdtRunLegacy`；`conf-*` 一组在 `vdecprobe_test_conf.c`、`vdecprobe_test_confseq.c`、`vdecprobe_test_confbuild.c`（共用头 `vdecprobe_test_conf_priv.h`），旧格式组在 `vdecprobe_test_legacy.c` |
 | 构建 | `mesa/tests/build-tests.ps1` 的程序表；两个头由 `vdecprobe_test` 与 `vdecvecgen_vp9.h` 包含 |
 
 ## 验证

@@ -59,7 +59,7 @@
 | `d3d12_resource_is_created` | `d3d12_resource.c` | 转换的资源是否已经建出（缓冲看缓冲句柄，纹理看图像句柄） |
 | `d3d12_resource_desc` | 同上 | 建立资源时收下的描述副本；转换按 `ResourceType` 分辨缓冲与纹理 |
 | `d3d12_texture_rules_subresource_count` | `d3d12_texture_rules.h` | 子资源个数：mip 级数 × 数组层 × 平面，按 64 位计算；口径见[纹理资源的设计](../../textures/texture-resources/design.md)的"子资源个数" |
-| 后端表 `cmd_barrier` | `d3d12_device.h` | 录一条全局屏障（四个 64 位掩码），见[命令缓冲接入的参考](../../commands/cmdbuf-hook/reference.md) |
+| 后端表 `cmd_barrier` | `d3d12_cmd_backend.h` | 录一条全局屏障（四个 64 位掩码），见[命令缓冲接入的参考](../../commands/cmdbuf-hook/reference.md) |
 
 ## 日志行与原因键
 

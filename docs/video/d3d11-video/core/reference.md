@@ -2,8 +2,9 @@
 
 上级：[视频前端公共层](README.md)。设计见 [design.md](design.md)。
 
-本文件逐项写三组入口：kmod 视频一层的 C 入口、解码器公共层的接点表 `VideoCoreOps` 的成员、
-C 外壳 `vcore_c.h` 的入口与它转调的 C++ 函数。每组每项一句用途。
+本文件逐项写四组入口：kmod 视频一层的 C 入口、解码器公共层的接点表 `VideoCoreOps` 的成员、
+C 外壳 `vcore_c.h` 的入口与它转调的 C++ 函数、编码公共层 `vcore_encode.h` 的结构与入口。每组
+每项一句用途。
 
 ## kmod 的视频一层
 
@@ -99,3 +100,47 @@ D3D11 与 D3D9 一侧的实现仅有一份（`VideoCoreDecodeOps.cpp`）。
 
 格式布局不包一层：`VideoFormat.h` 仅用标准头与 `static inline`，按 C 编得过，使用者直接包含
 它计算布局。`vcore_c.h` 因此包含这个头，`vcore_c_test.c` 以 C 文件编译它。
+
+## 编码的码率状态与 POC 类型 2（`vcore_encode.h`）
+
+入口声明在 `vcore_encode.h`，实现在 `vcore_encode.c`，编进 `rkvcore`；D3D12 编码
+（`d3d12_video_enc.c`、`d3d12_video_enc_exec.c`）与 PanVK 编码（`panvk_video_enc_rc.c`、
+`panvk_video_enc_exec.c`、`panvk_video_enc_h264.c`）调用。纯 C，C 与 C++ 都能包含。设计理由与
+两端的用法见 [design.md](design.md) 的"编码的码率状态与 POC 类型 2 改写（vcore_encode）"。
+
+结构：
+
+| 名称 | 内容 |
+|---|---|
+| `struct vcore_enc_rc` | 一路编码的码率模型：`VENC_RC_STATE model`（第一个成员，偏移 0）与 `bool configured`（模型已按某份配置写过初值）。D3D12 每个编码器一份，PanVK 每个会话一份。 |
+| `struct vcore_enc_rc_frame` | 一帧的进度：`VENC_RC_FRAME decision`（交给 `*_ENCODE_EXT` 的 `Rc`、重编与帧结束）、`bool started`（帧开始过，还没有帧结束或丢帧）、`bool reencoded`（本帧已重编一次）。D3D12 在工作线程栈上，PanVK 在会话里。 |
+
+状态枚举 `enum vcore_enc_rc_status`：
+
+| 取值 | 含义 |
+|---|---|
+| `VCORE_ENC_RC_OK` | 通过；重编判定时表示不重编。 |
+| `VCORE_ENC_RC_REENCODE` | 重编判定：要重编，`decision` 的 `Qp`、`Ratio`、`CurScaleQp` 已更新。 |
+| `VCORE_ENC_RC_LIMIT` | 重编判定：本帧已重编过一次，第二遍为准，`decision` 不动。 |
+| `VCORE_ENC_RC_NOT_CONFIGURED` | 帧开始：模型没有写过初值。 |
+| `VCORE_ENC_RC_NOT_STARTED` | 重编判定与帧结束：本帧没有开始，或已结束、已丢。 |
+| `VCORE_ENC_RC_REJECTED` | 编码库拒绝，原因在 `*err`。 |
+| `VCORE_ENC_RC_INPUT` | 指针入参为空。 |
+
+入口。下表的 `err` 都可为 NULL；非 NULL 时入口先置成 `{VENC_RC_OK, NULL, 0}`。指针入参（`err`
+之外）为空时回 `INPUT`，`err` 写 `{VENC_RC_REJ_INPUT, 字段名, 0}`，不动任何状态。
+
+| 入口 | 入参与出参 | 什么时候回什么 |
+|---|---|---|
+| `vcore_enc_rc_reset` | `rc` | 整份清零，`configured` 为假；`rc` 为空时不做事。 |
+| `vcore_enc_rc_configured` | `rc` | 模型写过初值回真；`rc` 为空回假。 |
+| `vcore_enc_rc_configure` | `rc`、`cfg`、`err` | 已配过时 `venc_rc_reinit`（保留 `NextIRatio`），否则 `venc_rc_init`；通过置 `configured`、回 `OK`；库拒绝回 `REJECTED`，`*rc` 整份不动，`err` 是库的出参。 |
+| `vcore_enc_rc_progress` | `rc`；出参 `frames`、`last_qp`（都可为 NULL） | 没配过（或 `rc` 为空）回假、不写出参；否则写模型的 `FrameCount` 与 `LastQp`，回真。 |
+| `vcore_enc_rc_frame_reset` | `f` | 只清 `started`、`reencoded`，不动 `decision`；`f` 为空时不做事。 |
+| `vcore_enc_rc_frame_start` | `rc`、`f`、`rc_frame_type`（`VENC_RC_FRAME_I` 或 `_P`）、`err` | 先清 `f` 的两个标志；没配过回 `NOT_CONFIGURED`，`err` 写 `{VENC_RC_REJ_INPUT, "configured", 0}`；`venc_rc_frame_start` 拒绝回 `REJECTED`（`decision` 被库清零）；通过置 `started`、回 `OK`，`decision` 是本帧的决定。 |
+| `vcore_enc_rc_reencode` | `rc`、`f`、`result`（第一遍的结果）、`err` | 依次：本帧没开始回 `NOT_STARTED`，`err` 写 `{VENC_RC_REJ_INPUT, "started", 0}`；已重编过回 `LIMIT`，`err` 不写；`venc_rc_reencode` 拒绝回 `REJECTED`，`decision` 不动；不需要重编回 `OK`；要重编时置 `reencoded`、回 `REENCODE`。 |
+| `vcore_enc_rc_frame_end` | `rc`、`f`、`result`（最终一遍的结果）、`extra_bits`、`err` | 本帧没开始回 `NOT_STARTED`，`err` 写 `{VENC_RC_REJ_INPUT, "started", 0}`；否则把 `extra_bits` 加进 `FrameBits` 调 `venc_rc_frame_end`，无论通过与否都清 `started`；通过回 `OK`，库拒绝回 `REJECTED`、模型不动。 |
+| `vcore_enc_rc_skip` | `f` | 本帧已开始时清 `started`、回真；否则（或 `f` 为空）回假。 |
+| `vcore_enc_h264_poc2_bound` | `src_len`、`dst_cap` | 改写结果的长度上界 `min(dst_cap, src_len + src_len / 2 + 16)`，按 64 位算。 |
+| `vcore_enc_h264_poc2_host_bytes` | `src_len`、`dst_cap` | 主机工作区的字节数：`src_len` 加上界；超过 `size_t` 时（32 位进程）取 `SIZE_MAX`。 |
+| `vcore_enc_h264_poc2` | `ps`、`src`、`src_len`、`dst`、`dst_cap`、出参 `dst_len`、`want`（可为 NULL）、`host`、`host_bytes`、`err`（`VENC_H264_POC2_ERROR`，可为 NULL） | `host` 非空且 `host_bytes` 不小于 `src_len`：片拷进 `host` 前段、在后段改写，通过后整段拷到 `dst`（可与 `src` 相同）；`host` 非空但小于片长：回 `VENC_H264_POC2_REJ_BUFFER`，`err` 的 `Field` 为 `"host"`、`Value` 为 `host_bytes`；`host` 为空：直接 `venc_h264_slice_poc2`。返回值与 `err` 的其余语义同 `venc_h264_slice_poc2`；不通过时 `dst` 不写（`host` 为空时以库为准），`*dst_len` 为 0。 |

@@ -8,11 +8,17 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_istat.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_rt_backend.h
   - mesa:src/panfrost/d3d12/d3d12_draw_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_panvk_backend.h
-  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_cmd.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_cmd.h
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_cmd.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_rt.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_istat.c
   - mesa:src/panfrost/vulkan/csf/panvk_istat.h
   - mesa:src/panfrost/vulkan/csf/panvk_cond_render.h
@@ -57,10 +63,11 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_indirect.c` | `pfnExecuteIndirect` 的两支分派、计算一支的派发参数来源与动作偏移 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_istat.c`、`.h` | 前端按签名算补丁表、图形与计算两支的次序、执行之后的置脏 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`、`.h` | 绘制前准备的覆盖参数：签名改写的顶点槽按已绑定、签名带索引缓冲时不要求列表已绑 |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h`、`d3d12_draw_panvk.c`、`d3d12_cmd_panvk.c` | 后端表两项、前端补丁描述的结构与两项的转接 |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h`、`d3d12_device.h`、`d3d12_draw_panvk.c`、`d3d12_cmd_panvk.c` | 后端表 cmd 子表的两项、前端补丁描述的结构（设备头）与两项的转接 |
 | mesa 的 `src/panfrost/d3d12/d3d12_panvk_backend.h` | 补丁描述的换算函数 `d3d12_panvk_istat_desc`，与补丁项布局、描述结构的编译期断言 |
-| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend.c`、`.h` | 两项的调用记录、空视图与失败注入 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | 两个入口的声明，补丁表与描述的结构 |
+| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend_cmd.c`、`d3d12_fake_backend_cmd.h`（经总头 `d3d12_fake_backend.h` 包含） | 两项的调用记录、空视图与失败注入 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_cmd.h`、`panvk_d3d12_api_draw.h`、`panvk_d3d12_api_rt.h`） | 两个入口的声明 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_core.h` | 补丁表与描述的结构（由 `panvk_d3d12.h` 包含，PanVK 核心的 `csf/panvk_istat.h` 也包含它） |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_istat.c` | 逐条展开、每条命令的命令流状态、计数与格式守卫的设置、执行之后复原 |
 | mesa 的 `src/panfrost/vulkan/csf/panvk_istat.h` | 推常量、顶点缓冲、索引缓冲的补丁帮助函数，右移模拟，起始实例修正的参数 |
 | mesa 的 `src/panfrost/vulkan/csf/panvk_cond_render.h` | 条件渲染状态里的守卫，谓词→计数→格式的嵌套 |
@@ -69,6 +76,7 @@ paths:
 | mesa 的 `src/panfrost/libpan/draw_helper.cl`、`draw_helper.h` | 预编译内核 `panlib_istat_instance_offsets` 与它的参数结构 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_indirect_test.c` | 单测 `D12-CMD-DINDR`：签名、补丁表与两支执行 |
 | mesa 的 `src/panfrost/vulkan/tests/panvk_istat_test.c`、`panvk_cs_eval.h` | 单测 `panvk_istat_test`：主机上的命令流求值器、守卫、三处补丁 |
+| mesa 的 `src/panfrost/d3d12/d3d12_rt_backend.h` | 设备后端表的 rt 子表 `struct d3d12_rt_backend`：本模块的 `cmd_trace_rays_indirect_state` |
 
 ## 本目录的文件
 

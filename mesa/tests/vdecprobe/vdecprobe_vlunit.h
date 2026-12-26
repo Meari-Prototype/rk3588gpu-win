@@ -17,8 +17,8 @@
  * JOB_ERR_MASK，探针本地固化同值）。输出与护栏由各组自己判。
  *
  * 本文件是 vdecprobe.c 的一部分：在 vdecprobe_dec.h、vdecprobe_av1dec.h 之后包含，直接用其中的 VpdBlockCreate、
- * VpdBlockDestroy、VpdReservation、VpdFenceWait、VpdJobLine 与 vdecprobe.c 的 VideoState、QueryNode、VidSubmit、
- * StepRead、VpDeviceRebuild、Info。不单独编译，没有纯逻辑段。
+ * VpdBlockDestroy、VpdReservation、VpdFenceWait、VpdJobLine 与 vdecprobe_kmt.h 的 VideoState、QueryNode、VidSubmit、
+ * StepRead、Info 与 vdecprobe_fault.h 的 VpDeviceRebuild。不单独编译，没有纯逻辑段。
  */
 #ifndef VDECPROBE_VLUNIT_H
 #define VDECPROBE_VLUNIT_H

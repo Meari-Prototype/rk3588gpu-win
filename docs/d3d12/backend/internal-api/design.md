@@ -4,7 +4,7 @@
 
 ## 概述
 
-D3D12 前端与 PanVK 编在同一份 DLL 里（`src/panfrost/d3d12/meson.build` 的链接行），两侧之间没有导出表可用，也没有加载器作为中间层。因此两侧的约定写在 `src/panfrost/vulkan/panvk_d3d12.h` 一份头文件里，PanVK 一侧的实现文件与 D3D12 前端的调用文件都包含它。
+D3D12 前端与 PanVK 编在同一份 DLL 里（`src/panfrost/d3d12/meson.build` 的链接行），两侧之间没有导出表可用，也没有加载器作为中间层。因此两侧的约定写在 `src/panfrost/vulkan/panvk_d3d12.h` 一份头文件里，PanVK 一侧的实现文件与 D3D12 前端的调用文件都包含它。它是伞头，各节的声明在它按次序包含的子头 `panvk_d3d12_api_<x>.h` 里，两侧都只包含伞头（见下面的"分节"）。
 
 - 前端不引用 PanVK 的内部头：`panvk_device.h`、`panvk_physical_device.h` 这些头带整条 `nir` 与打包器的依赖，前端引入它们就把 PanVK 的内部结构当成了自己的接口。
 - 头文件把 PanVK 的对象按标记前置声明（`struct panvk_device`、`struct panvk_physical_device`、`struct panvk_instance`、`struct pan_kmod_dev`），函数只接这些指针，因此前端不需要这些类型的定义。
@@ -14,7 +14,11 @@ D3D12 前端与 PanVK 编在同一份 DLL 里（`src/panfrost/d3d12/meson.build`
 
 一节对应一个模块文档，节内先写这一节的调用规则，再写这一节声明的函数。这样做是因为各模块各自推进：内存与缓冲资源加内存一节，描述符与根签名加描述符一节，各写各的，读的人也按模块找。各节与对应的模块文档见 [reference.md](reference.md) 的"节的划分"。
 
-- 新增一节时，头文件顶部的分节表同时加一行：节名、文档号、实现文件。表是读者找函数的入口，缺了它就要通读整个头文件。
+每节或相邻几节一个子头 `src/panfrost/vulkan/panvk_d3d12_api_<x>.h`，共 12 个（对照同见"节的划分"）。`panvk_d3d12.h` 是伞头：留文件说明、分节总表、全局规则、包含保护、`panvk_d3d12_core.h` 与标准头、`extern "C"` 与前置声明，再按各节原来的先后包含 12 个子头。子头不含任何头，不经伞头单独包含时报 `#error`；调用方只包含伞头，没有文件直接包含子头。
+
+- 各模块改自己那一节的子头，少撞同一个文件。这个头的改动分散在各节（拆分方案按近 45 天的提交粗算，设备、绘制、图形着色器、队列、着色器各有 10～21 次），整份 5,000 行的头会让并行的模块总排在同一个文件上。
+- 按原次序切、原次序包含，不重排，也不把不相邻的节并进一个子头：这样任何翻译单元的预处理结果都与拆分前逐字相同，比对一次 `/EP` 输出就能证明，不用逐节核依赖。重排有静默出错的风险：C 里原型参数表里第一次出现的 `struct` 标记只在原型作用域内有效，次序一变，前后两处同名的 `struct` 可能成了互不兼容的类型。
+- 新增一节时加一个子头，或并进相邻一节的子头；同时在伞头的分节总表与包含各加一行（总表写节名、文档号、实现文件、子头）。新子头照现有子头的写法：许可、说明、`#error` 段与包含保护，不含任何头；包含的位置排在它用到的前面各节之后。表是读者找函数的入口，缺了它就要逐个翻子头。
 - 函数不加到别人的节里。加进去之后，那一节的调用规则与所有权说明会与函数对不上，读者无法判断该按哪一节理解。
 - 头文件只声明已经实现的函数。计划中的函数不加进来：声明了却没有实现，错误在链接期才出现，而链接期的报告点离出错的地方很远。
 
@@ -49,7 +53,7 @@ D3D12 前端在后端表里按 `void *` 携带 PanVK 的非分派句柄（`VkDev
 
 ## 呈现一节
 
-呈现要的两个句柄由队列一节的第六个入口 `panvk_d3d12_internal_queue_present_handles` 交出。头文件不为它另开一节：它按队列回答，与队列的建拆放在同一节。设备后端表末尾另有"呈现"一节，两项 `queue_present_handles` 与 `cmd_blit_image`（`d3d12_device.h`），表项在 `d3d12_device_panvk.c` 的 `d3d12_device_backend_panvk` 里填写，前一项转给上面这一条入口，后一项见本节末的 blit 入口。
+呈现要的两个句柄由队列一节的第六个入口 `panvk_d3d12_internal_queue_present_handles` 交出。头文件不为它另开一节：它按队列回答，与队列的建拆放在同一节。设备后端表的 present 子表另有"呈现"一节，两项 `queue_present_handles` 与 `cmd_blit_image`（`d3d12_present_backend.h`），表项在 `d3d12_device_panvk.c` 的 `d3d12_device_backend_panvk` 里填写，前一项转给上面这一条入口，后一项见本节末的 blit 入口。
 
 - 调用条件：逻辑设备已建好，队列由队列一节的建入口建出；三个输出非空。只读查询，可在任意时点调用，不加锁：kmod 的组句柄表与硬件队列记录各自带锁，本入口不持别的锁。
 - 取值：`out_rt_context` 是队列内核上下文的运行时上下文 `HANDLE`，可以为空——设备不是经 D3D 运行时回调建的时候没有这一层，单测的假 kmod 设备就是这种情形。`out_has_hw_queue` 为假时 `out_hw_queue` 写 0：系统没有打开硬件调度，或组没有硬件队列记录。
@@ -64,7 +68,7 @@ D3D12 前端一侧有两处转交：后端表的 `d3d12_panvk_queue_present_hand
 - 调用条件：逻辑设备已建好；命令缓冲来自命令一节且正在录制；`srcImage` 与 `dstImage` 非空；两端布局都是 `VK_IMAGE_LAYOUT_GENERAL`；`regionCount` 非 0 且 `pRegions` 非空；每个区域两端的子资源 `aspectMask` 只有一位、`layerCount` 非 0；两端的矩形终点的 x 与 y 大于起点、z 取 0 与 1；`filter` 是 `VK_FILTER_NEAREST` 或 `VK_FILTER_LINEAR`。
 - 布局：两端一律 `VK_IMAGE_LAYOUT_GENERAL`，与纹理拷贝三项同一约定（[纹理拷贝的设计](../../draw/texture-copy/design.md)）。D3D12 的 Blt 不带布局，资源状态由屏障表达，PanVK 不按布局做转换；入口本身不插屏障。
 - 换算：后端表把前端结构 `struct d3d12_present_image_blit` 的字段逐个换成 `VkImageBlit2`（两端的子资源层与矩形角点），过滤方式按 `VkFilter` 的原值交。区域个数与次序原样到达，不合并、不拆分；区域数组放堆上，分配失败回 `E_OUTOFMEMORY`。`VkResult` 按"返回码"一节的规则折算成 `HRESULT`。
-- 拒绝：上面列出的取值不合约束时回 `VK_ERROR_INITIALIZATION_FAILED`，日志写出对象、区域下标与取值，同类原因仅写第一次、之后仅计数。作为交给 `CmdBlitImage2` 之前的最后一道防线，本侧按 `vk_image` 核子资源的 mip 级与数组层落在图像之内、两个矩形的角点落在该 mip 级的尺寸之内（`VUID-VkBlitImageInfo2-srcOffset-00243`～`00248` 与 `dstOffset` 的同组）；子资源的 aspect 一位与层数非 0 与纹理拷贝共用 `panvk_d3d12.h` 的 `panvk_d3d12_subresource_layers_ok`。同一图像时区域不重叠、整数与深度格式只用点采样、两端格式的 BLIT 特性与旋转由前端核对。两侧 aspect 取值的相等由 `d3d12_present_panvk.c` 的编译期断言核对。
+- 拒绝：上面列出的取值不合约束时回 `VK_ERROR_INITIALIZATION_FAILED`，日志写出对象、区域下标与取值，同类原因仅写第一次、之后仅计数。作为交给 `CmdBlitImage2` 之前的最后一道防线，本侧按 `vk_image` 核子资源的 mip 级与数组层落在图像之内、两个矩形的角点落在该 mip 级的尺寸之内（`VUID-VkBlitImageInfo2-srcOffset-00243`～`00248` 与 `dstOffset` 的同组）；子资源的 aspect 一位与层数非 0 与纹理拷贝共用 `panvk_d3d12.h` 的子头 `panvk_d3d12_api_draw.h` 里的 `panvk_d3d12_subresource_layers_ok`。同一图像时区域不重叠、整数与深度格式只用点采样、两端格式的 BLIT 特性与旋转由前端核对。两侧 aspect 取值的相等由 `d3d12_present_panvk.c` 的编译期断言核对。
 - 日志：七类原因的行文见 [reference.md](reference.md) 的"日志行"。
 - 所有权与线程：不改所有权，区域数组只在调用期间读取；入口不加锁，同一命令缓冲的录制由调用方串行化，与绘制一节同一条。
 
@@ -100,7 +104,7 @@ D3D12 前端一侧有两处转交：后端表的 `d3d12_panvk_queue_present_hand
 - 所有权：不改所有权，不建 Vulkan 对象，不建 `VkRenderPass` 与 `VkFramebuffer`。
 - 返回值：参数不合法返回 `VK_ERROR_INITIALIZATION_FAILED`；读回入口读到为真、参数为空为假。改写属性格式的一项在位置号不在当前顶点输入的属性有效掩码里或格式是 `VK_FORMAT_UNDEFINED` 时写一行原因（位置号、格式与有效掩码）、不改任何字段。
 - 线程：本节入口不加锁，同一命令缓冲的调用由调用方串行化（D3D12 录制中的列表由应用外部同步）。
-- 对应：头文件"绘制"一节的入口与设备后端表（`d3d12_device.h` 的 `struct d3d12_device_backend`）"绘制"一节的 `cmd_` 成员一一对应；读回图形状态一项只供单测、取变换反馈空缓冲一项不是命令，都不在后端表里。
+- 对应：头文件"绘制"一节的入口与设备后端表 cmd 子表（`d3d12_cmd_backend.h` 的 `struct d3d12_cmd_backend`）"绘制"一节的 `cmd_` 成员一一对应；读回图形状态一项只供单测、取变换反馈空缓冲一项不是命令，都不在后端表里。
 
 ### 间接执行的三项
 
@@ -108,7 +112,7 @@ D3D12 前端一侧有两处转交：后端表的 `d3d12_panvk_queue_present_hand
 
 光追派发一项的动作参数是每条命令的整份 `D3D12DDIARG_DISPATCH_RAYS_0054`（104 字节），状态值按签名步长从参数缓冲读；补丁只落在光追管线自己的着色器上，`vkCmdTraceRaysIndirect2KHR` 内部换算组数的着色器那几块不补（理由见[间接执行的状态参数的设计](../../cmd-12x/indirect-state/design.md)）。
 
-三个入口共用两份结构：补丁表的一项（种类、源偏移、目的、保留字段）与描述（项数与项数组、两遍的图元重启开关、设备级全零顶点缓冲与字节数、按属性位置号的取零格式）。D3D12 前端为准的一份在 `d3d12_device.h`，PanVK 的一份在 `panvk_d3d12.h`。前端不引 Vulkan 头，缓冲按不透明指针传。
+三个入口共用两份结构：补丁表的一项（种类、源偏移、目的、保留字段）与描述（项数与项数组、两遍的图元重启开关、设备级全零顶点缓冲与字节数、按属性位置号的取零格式）。D3D12 前端为准的一份在 `d3d12_device.h`，PanVK 的一份在 `panvk_d3d12_core.h`（由 `panvk_d3d12.h` 包含）。前端不引 Vulkan 头，缓冲按不透明指针传。
 
 两个结构交给 PanVK 的方式不同。补丁表的一项按指针整体交给 PanVK，两份逐字节相同。描述在转接处经 `d3d12_panvk_istat_desc`（`src/panfrost/d3d12/d3d12_panvk_backend.h`）逐字段换算，两份不要求布局相同。编译期断言的清单见[间接执行的状态参数的参考](../../cmd-12x/indirect-state/reference.md#补丁表的四种项)。
 
@@ -201,10 +205,10 @@ D3D12 前端一侧有两处转交：后端表的 `d3d12_panvk_queue_present_hand
 
 ## 头文件自成一体
 
-头文件只包含 `stdbool.h`、`stddef.h`、`stdint.h` 与 `vulkan/vulkan_core.h`（取 `VkResult`、`VkDescriptorSetLayout`、`VkShaderStageFlagBits` 等类型），因此单独包含就能编过。`stddef.h` 取 `size_t`：编译入口的码流长度用它。两个用例的源文件除标准头之外仅包含它，C 版另有 `stddef.h`、`stdio.h`，C++ 版另有 `cstddef`、`cstdio`：头文件缺了它自己要用的头，这两个用例就编不过。编译命令里的包含路径还带进 `src/`、`src/panfrost/genxml/` 等目录，因此这一条按源文件不包含别的头核对，不按包含路径。
+伞头依次包含 `panvk_d3d12_core.h`（PanVK 核心也要用的间接执行补丁表与强制采样数的纯函数，它自己只含标准头与 `vulkan/vulkan_core.h`）、`stdbool.h`、`stddef.h`、`stdint.h`、`vulkan/vulkan_core.h`（取 `VkResult`、`VkDescriptorSetLayout`、`VkShaderStageFlagBits` 等类型），再包含 12 个子头。子头不含任何头，用到的类型、宏与前面各节的声明都由伞头在包含它之前给出。因此单独包含伞头就能编过。`stddef.h` 取 `size_t`：编译入口的码流长度用它。两个用例的源文件除标准头之外仅包含伞头，C 版另有 `stddef.h`、`stdio.h`，C++ 版另有 `cstddef`、`cstdio`：伞头连同子头缺了自己要用的头，这两个用例就编不过，伞头与 12 个子头因此一起由它们核对。编译命令里的包含路径还带进 `src/`、`src/panfrost/genxml/` 等目录，因此这一条按源文件不包含别的头核对，不按包含路径。
 
 - C 与 C++ 各编一次。D3D12 前端里包含它的文件用 C++ 写（放行判定的外壳与函数表的桩），C++ 下编不过等于那两个文件不能用它。
-- 声明放在 `extern "C"` 里。C++ 调用时链接名不被改坏，改坏了链接期失败。
+- 声明放在伞头打开的 `extern "C"` 里，子头落在这一段之内、不另写。C++ 调用时链接名不被改坏，改坏了链接期失败。
 
 ## 限制
 

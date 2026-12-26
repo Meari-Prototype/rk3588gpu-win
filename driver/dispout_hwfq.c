@@ -330,8 +330,8 @@ RkgDispHwfqFreeze (_Inout_ PRKG_DISP Disp)
 static uint32_t
 RkgDispHwfqOffMask (_In_ PRKG_DISP Disp)
 {
-  return ((Disp->PortPowerOff[RKG_DISP_PORT0] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT0) : 0u) |
-         ((Disp->PortPowerOff[RKG_DISP_PORT1] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT1) : 0u);
+  return ((Disp->Mon.PortPowerOff[RKG_DISP_PORT0] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT0) : 0u) |
+         ((Disp->Mon.PortPowerOff[RKG_DISP_PORT1] != 0) ? RKG_DISP_PORT_BIT(RKG_DISP_PORT1) : 0u);
 }
 
 // KeQueryPerformanceCounter 的频率（每秒的计数）：第一次取到之后存在 Hwfq.QpcFreq。0 = 取不到。
@@ -788,7 +788,7 @@ RkgDispHwfqNotifyWanted (_In_opt_ PRKG_DISP Disp, _In_ ULONG Source)
     Targets[Layer] =
         (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Hwfq.Layer[Source][Layer].Target, 0, 0);
   }
-  Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   return RkgHwfqCalcNotify(((Mirror & RKG_DISP_VOP2_INT_FS_FIELD) != 0u) ? 1u : 0u, Targets, RKG_HWFQ_LAYERS) != 0u
              ? TRUE
              : FALSE;
@@ -1207,7 +1207,7 @@ RkgDispHwfqSubmitSync (PVOID Ctx)
       RkgDispHwfqQueuePut(Queue, S->Snap, S->Mask, Complex);
       // 系统关着 CRTC_VSYNC、保持位也没有：队列里从此有一项，而帧开始（场）中断没有开，ISR 不会来。入口排一次
       // DPC，DPC 走保持位的工作项把中断打开（设计：入队时两个都关着的情形）。镜像只原子读。
-      Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&S->Disp->IrqEnable, 0, 0);
+      Mirror = (ULONG)InterlockedCompareExchange((volatile LONG *)&S->Disp->Irq.IrqEnable, 0, 0);
       S->NeedDpc = ((Mirror & (RKG_DISP_VOP2_INT_FS_FIELD | RKG_DISP_IRQ_HWFQ_HOLD)) == 0u) ? 1u : 0u;
       break;
     case RKG_HWFQ_ACT_RETRY_BUSY:
@@ -1772,7 +1772,7 @@ RkgDispHwfqIsr (_Inout_ PRKG_DISP Disp)
       Boundary = NowSrc;
     }
     Replays = RkgHwfqCalcSelect(Queue->Item, Count, Boundary,
-                                (uint32_t)InterlockedCompareExchange(&Disp->MpoFlipTag[Source], 0, 0), 0u, Decisions);
+                                (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoFlipTag[Source], 0, 0), 0u, Decisions);
     // 一项也没到时、也没有要取消的：本帧不动这个源。
     for (I = 0; I < Count; I++) {
       if (Decisions[I] != RKG_HWFQ_DEC_KEEP) {
@@ -1877,7 +1877,7 @@ RkgDispHwfqCancelLogNote (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_HWFQ_CANCE
   }
   // 已写进影子寄存器、还没生效的一笔（各层 MpoPendId）：它不在队列里，取消取不走，日志行写出它让这一笔可辨认。
   for (L = 0; L < RKG_HWFQ_LAYERS; L++) {
-    Rec.Latched[L] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoPendId[C->Source][L], 0, 0);
+    Rec.Latched[L] = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoPendId[C->Source][L], 0, 0);
   }
   RkgDispHwfqCancelLogPut(Disp, &Rec);
 }

@@ -121,7 +121,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 485 000 | 123 | 123 | 1 | 1 | 3 | 1 | 4 | 0 | 3 | 5 | 5 | 16 |
 
-表外的码率用 EDK2 的 `HdptxPhyClkPllCalc` 计算 `[参考: edk2-rk3588-pr/edk2-rk3588/edk2-rockchip/Silicon/Rockchip/Library/DisplayLib/PhyRockchipSamsungHdptxHdmi.c:971-1056]`，小数部分取上限内离目标最近的分数（`driver/ratapprox.h` 的 `RkgRatApprox`，见下面第五条）。与 EDK2 只差找后分频的方向（见下面第三条）：
+表外的码率用 EDK2 的 `HdptxPhyClkPllCalc` 计算 `[参考: edk2-rk3588-pr/edk2-rk3588/edk2-rockchip/Silicon/Rockchip/Library/DisplayLib/PhyRockchipSamsungHdptxHdmi.c:971-1056]`，小数部分取上限内离目标最近的分数（`common/ratapprox.h` 的 `RkgRatApprox`，见下面第五条）。与 EDK2 只差找后分频的方向（见下面第三条）：
 
 - 参考时钟 24 MHz；VCO 2.0～4.0 GHz；`mdiv` 20～255；SDC 通路 264 000～750 000 kHz、按参考时钟步进；分子与分母上限分别是 7 位与 8 位。
 - 后分频（`sdiv` 字段 + 1）只取 1 与 2～16 的偶数。

@@ -1,6 +1,6 @@
 # blit 与颜色填充类 Present 的排障
 
-现象一列按日志原文写；会变化的数值用 `…`。原因串来自 `driver/dispout_blt.c`、`driver/dispout_pblt.c` 与 `driver/ddi.c` 的日志。
+现象一列按日志原文写；会变化的数值用 `…`。原因串来自 `driver/dispout_blt.c`、`driver/dispout_pblt.c`、`driver/ddi_disp.c`、`driver/ddi_submit.c` 与 `driver/hwq_exec.c`（GDI 执行端的几行原因）的日志。
 
 当前实现下，空上下文路线的 Blt 与 ColorFill 返回 `STATUS_SUCCESS`，像素在之后的空上下文提交里完成。若仍看到拒绝，按原因串定位。
 
@@ -22,7 +22,7 @@
 | `… -> 0x… (source/destination rectangle)` 或 `(destination rectangle)` | 源或目的矩形越界、为空，或与表面求交后发生裁剪 | 看 `src`、`dst` 与分配宽高 | 不做静默裁剪；查 CDD 传入的矩形 |
 | `… -> 0x… (blt/fill on a non-null context)` 或 `… -> 0x… (blt/fill on a non-null context without a present blt registration)` | Present 来自普通上下文，而这个上下文里没有登记拷贝模板；只有空上下文的提交会执行记录 | 看行里的 context 是否没有 `(null)`。上下文有组时打的是带 `without a present blt registration` 的串，说明用户态驱动未登记 `0xC41`；再看同一次的 `ddi: app-context blt #<n>/8` 行 | 先登记拷贝模板再交帧；登记之前这一帧回 GDI 读回。超过 8 次后只计数，看停设备的 `blt_app_ctx` |
 | `W ddi: app-context blt #… mapped src … dst … dma … (no page-table root for the process) -> 0xc00000bb` | 应用进程的 GPU 页表没有根表，三处映射都没查，打 `n/a` | 搜同一进程的 `pg create_process` 与根级 `UPDATE` 行 | 只影响诊断，返回码不变。进程刚建、未提交过 GPU 工作时会这样 `[推断]` |
-| `… -> 0x… (private data too small)`、`(missing present arguments)`、`(missing DMA buffer)` 或 `(no context / device)` | 私有数据不足 336 字节，或上下文、设备、参数为空 | 看 `DmaBufferPrivateDataSize` 与调用栈 | 上下文创建参数或系统调用异常；查 `ddi.c` 的 `RKG_USRCTX_PRIVATE_DATA_SIZE` |
+| `… -> 0x… (private data too small)`、`(missing present arguments)`、`(missing DMA buffer)` 或 `(no context / device)` | 私有数据不足 336 字节，或上下文、设备、参数为空 | 看 `DmaBufferPrivateDataSize` 与调用栈 | 上下文创建参数或系统调用异常；查 `ddi_ctx.c` 的 `RKG_USRCTX_PRIVATE_DATA_SIZE` |
 | `W ddi: Present #N (blt/fill) … -> 0xc01e0001 (insufficient DMA buffer)` | `DmaSize` 小于 16 字节 | 看 Present 行与空上下文创建日志里的 `ContextInfo dma` | DDI 约定：系统换更大的 DMA 缓冲后重试；持续出现时查空上下文的 DMA 配置 |
 | `no-op, retired in order` 且 `head` 第一项低 32 位是 `544c4244`（`'DBLT'`） | 私有数据里有记录，但提交没有按记录执行；记录不完整时另有 `private data head is 'DBLT' but …` 行 | 看 `dma … size` 是否为 0、有没有同 fence 的 `disp.blt: exec` | Present 应写 16 字节 DMA 标记，`RkgSubmitNull` 按记录执行；`size` 应为 16 |
 
@@ -118,6 +118,6 @@ Present 成功只说明 DMA 标记与记录都写好了；像素在 `RkgSubmitNu
 - Present 行由 `RkgObs(RKG_OBS_PRESENT)` 限频：前 16 条逐条、之后每 256 条一条。
 - 执行行单独限频：前 8 条逐条、之后每 256 条一条。
 - 普通上下文的拒绝详情行（`ddi: app-context blt`）只记前 8 条，之后只计数；计数是停设备那行的 `blt_app_ctx`。
-- 空提交的“头是 `'DBLT'` 却没执行”原因行由 `RkgObs(RKG_OBS_BLT_REC_SKIP)` 限频：前 16 条逐条、之后每 256 条一条。
+- 空提交的“头是 `'DBLT'` 却没执行”原因行由 `driver/hwq_exec.c` 的 `RkgHwqGdiRecSkipObs` 计数限频（判据同 `RkgObs`）：前 16 条逐条、之后每 256 条一条。
 - GPU 拷贝路线的帧级日志由 `RkgDispPBltSeq` 限频：前 8 条逐条、之后每 256 条一条。
 - 计数不受限频影响。`W ddi: Present` 一条都没有但 `disp present counts` 的 `rejected` 非 0，可能是被限频，也可能是执行失败；看 `disp.blt: exec` 与 `rejected` 的差值。

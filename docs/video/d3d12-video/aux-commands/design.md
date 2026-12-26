@@ -30,7 +30,7 @@
 
 能力位：驱动在 1006 类回答的 `WriteBufferImmediateQueueFlags` 里报出哪些队列类型的列表能录立即写入，取值是 DDI 的队列位 `D3D12DDI_COMMAND_QUEUE_FLAGS`。三类视频各一位：解码 `D3D12DDI_COMMAND_QUEUE_FLAG_0022_VIDEO_DECODE`（0x10）、处理 `_0022_VIDEO_PROCESS`（0x20）、编码 `_0053_VIDEO_ENCODE`（0x40）[SDK: um/d3d12umddi.h:1438-1445]。运行时把这组位换成 `D3D12_COMMAND_LIST_SUPPORT_FLAGS`，经 `D3D12_FEATURE_D3D12_OPTIONS3` 的 `WriteBufferImmediateSupportFlags` 交给应用：视频三位同值；DDI 的 3D、COMPUTE、COPY（0x1、0x2、0x4）换成 API 的 DIRECT 加 BUNDLE、COMPUTE、COPY（0x1、0x2、0x4、0x8）。开发板实测：DDI 回答 0x7 时应用读到 0xf。
 
-- 某一类的"已实现"常量（`d3d12_video_rules.h` 的 `D3D12_VIDEO_IMPLEMENTED_*`）为 1 时报它的位，为 0 时不报并写一行原因。三类都为 1，DDI 回答是 0x77（3D、COMPUTE、COPY 的 0x7 加视频三位），应用读到 0x7f。判定在 `d3d12_caps.c` 的 `caps_wbi_queue_flags`，常量的生效值经 `d3d12_video_caps_implemented` 取，与三类判定同一来源。
+- 某一类的"已实现"常量（`d3d12_video_rules.h` 的 `D3D12_VIDEO_IMPLEMENTED_*`）为 1 时报它的位，为 0 时不报并写一行原因。三类都为 1，DDI 回答是 0x77（3D、COMPUTE、COPY 的 0x7 加视频三位），应用读到 0x7f。判定在 `d3d12_caps_options.c` 的 `caps_wbi_queue_flags`，常量的生效值经 `d3d12_video_caps_implemented` 取，与三类判定同一来源。
 - 只按常量，不按设备的视频能力：能力回答发生在适配器上，那时还没有设备上的三类判定。解码与编码两类没有能力时，建这两类队列被拒绝（`d3d12_queue.c` 的 `pfnCreateCommandQueue` 按视频事实与三类判定核对），多报的那一位不改变任何调用的结果。处理队列的创建不经这项核对；处理一类按常量报出时，处理列表的立即写入由视频表的 `pfnWriteBufferImmediate` 执行。
 - 实验开关 `RK_D3D12_VIDEO_CAPS=1` 不改这一组位：三类常量都为 1，开关能多报出的类，它们的位都已报出。
 
@@ -67,7 +67,7 @@
 
 1. 用 CPU 等那一帧的作业栅栏：栅栏到点只说明作业结束，内核的判定另经转义取回。
 2. 按角色从上下文组取该帧实际所在的内核上下文句柄。
-3. 取设备的 kmod 设备（`d3d12_panvk_kmod_device`），经 `pan_wddm_kmod_video_dec_result_dev` 的转义 `0xE0B`，按上下文句柄与用户序号取内核写下的一项结果。转义发往这台设备，不按上下文句柄反查设备：上下文句柄只在一台设备内唯一，同一进程另一台 D3D12 设备的视频上下文可能同号，按句柄反查时无法判定设备而拒绝。取不到 kmod 设备时不发转义，按结果不可得写这一项（原因 `noDevice`）。
+3. 经设备后端表的 `kmod_device_get` 取设备的 kmod 设备（真后端装 `d3d12_panvk_kmod_device`；后端表或这一项为空时按取不到处理），经 `pan_wddm_kmod_video_dec_result_dev` 的转义 `0xE0B`，按上下文句柄与用户序号取内核写下的一项结果。转义发往这台设备，不按上下文句柄反查设备：上下文句柄只在一台设备内唯一，同一进程另一台 D3D12 设备的视频上下文可能同号，按句柄反查时无法判定设备而拒绝。取不到 kmod 设备时不发转义，按结果不可得写这一项（原因 `noDevice`）。
 4. 按判定写统计堆的那一项。
 
 解码提交的私有数据是 3096 字节（`RKG_VID_SUB_DEC_PRIV`：3088 字节的写表加 8 字节用户序号）。内核接受 3088 与 3096 两种长度；3096 要求用户序号非 0，判定与硬件读数写进该上下文的 16 项结果环。

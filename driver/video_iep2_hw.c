@@ -16,7 +16,7 @@
 //   视频单元任一在运行时按 STATUS_DEVICE_BUSY 拒绝，IEP2 已失效时按 STATUS_INVALID_DEVICE_STATE 拒绝。
 //   上电链（RkgVidIep2ChainUp）、下电链（RkgVidIep2LifeDown）、中断分支（RkgVidIep2Isr）、单元复位入口
 //   （RkgVidIep2Reset）与引擎侧的回调（RkgVidIep2Window / RkgVidIep2Switch / RkgVidIep2MaskOn /
-//   RkgVidIep2EngUnitReset，vdec.c 的引擎描述引用它们）在本文件的后半段，单元描述里的两条链入口指向它们；运行时电源按组件
+//   RkgVidIep2EngUnitReset，本文件末尾的引擎描述 RkgVidEngDescIep2 引用它们）在本文件的后半段，单元描述里的两条链入口指向它们；运行时电源按组件
 //   直接调用描述里的 ChainUp / ChainDown，整设备下电走 RkgVidLifeDown。上电链在 IEP2 节点按需上电时、下电链在整设备下电的最前调用，
 //   两处都经公共段与低速段（RkgVidVdpuGet → 能否上电 →
 //   RkgVidVdpuLowGet → 上电表 → 能否访问 → 通路核对 → 强制复位并打开一组分页 → 置"在运行" → 建本引擎的超时定时器与
@@ -29,29 +29,19 @@
 //   寄存器位与写协议见 docs\video\platform\power-clock\platform.md 的 IEP2 一节，步骤表与判定见同目录 design.md 的
 //   IEP2 一节与 docs\video\platform\reset\design.md 的 IEP2 一节，探测的流程与日志行见
 //   docs\video\platform\diagnostics\reference.md。
+//   文件末尾是本单元的引擎适配段（从 vdec.c 迁来）：作业路径上按引擎不同的读数、日志行与引擎描述 RkgVidEngDescIep2。
 // 文档：VID-PLAT-PWR
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
 #include "video.h"
+#include "video_eng.h"     // 引擎描述 RKG_VID_ENG_DESC、作业结构与日志表的类型，vdec 一族给适配函数的入口（文件末尾的适配段用）
 
 static BOOLEAN vidIep2ProbeBody(PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG_VID_USNAP *Vdec0On,
                                 rkgpu_esc_video_probe_out *Out);
 // 单元描述里的两条链（运行时电源按组件直接调用）：实现在本文件后部
 static BOOLEAN vidIep2ChainUp(PGPU_DEVICE Dev);
 static BOOLEAN vidIep2ChainDown(PGPU_DEVICE Dev);
-
-// 运行期电源切换的序列起点落盘：运行期按需切换（含第 1 次）只叫醒落盘线程（同步写穿把每次 F0 拖长约 100 ms），
-//   冷启动、失败回退与复位（RkgVidSeqSyncPersist 为 1）照常同步写穿。D 行是否省略另由 RkgVidSeqQuiet 决定
-static VOID
-vidPersistForSeq (PGPU_DEVICE Dev)
-{
-  if (RkgVidSeqSyncPersist(Dev) == 0u) {
-    (VOID)GpuLogPersistAsync();
-  } else {
-    GpuLogPersist();
-  }
-}
 
 // ---- IEP2 的单元描述 -------------------------------------------------------------------------------------------------
 // 序列的四个回调、快照的读、判定拒绝的原因行、上电与下电的入口都是 video_hw.c 的公共实现，本单元只给出描述。
@@ -92,6 +82,8 @@ const RKG_VID_UNIT_DESC RkgVidUnitDescIep2 = {
   .CanPowerOn = vidIep2CanPowerOn, .CanAccess = vidIep2CanAccess,
   .SeqPowerOn = vidIep2SeqUp, .SeqPowerOff = vidIep2SeqDown,
   .ChainUp = vidIep2ChainUp, .ChainDown = vidIep2ChainDown,
+  // IEP2 没有自己的 DPC 入口：待处理位只由 vdec.c 的 RkgVidJobDpc 里的 vidIep2JobDpc 取走
+  .Isr = RkgVidIep2Isr, .Dpc = NULL, .LifeDown = RkgVidIep2LifeDown, .ReadCores = NULL,
   .SwName = L"VideoIep", .SwNameA = "VideoIep", .SwUnit = "the iep2 unit",
   // 缺省开：值不存在时按 1 处理，节点照报、第一次用到时上电。VideoIep 为 1 不代表这一次一定上电：资源表的视频
   //   中断路数不足、窗口没有映射或单元已失效时整条链不执行
@@ -125,7 +117,7 @@ vidIep2FillCru (const RKG_VID_IEP2_SNAP *S, uint32_t *Dst)
 static VOID
 vidIep2MmuRead (PGPU_DEVICE Dev, uint32_t *Dte, uint32_t *Status, uint32_t *IntMask, uint32_t *Gating)
 {
-  volatile UCHAR *Win = Dev->Vid.Iep2;
+  volatile UCHAR *Win = Dev->Vid->Iep2;
   uint32_t        Base = RKG_VID_IEP2_MMU_BASE + RKG_VID_IEP2_MMU_GROUP * 0x40u;
 
   *Dte = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_DTE_ADDR));
@@ -188,7 +180,7 @@ static NTSTATUS
 vidIep2UnitPowerOn (PGPU_DEVICE Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_SEQ_FAIL *Roll)
 {
   const RKG_VID_UNIT_DESC *U = RkgVidUnitDescOf(RKG_VID_UNIT_IEP2);
-  RKG_VID_UNIT_ST         *S = &Dev->Vid.Unit[RKG_VID_UNIT_IEP2];
+  RKG_VID_UNIT_ST         *S = &Dev->Vid->Unit[RKG_VID_UNIT_IEP2];
   RKG_VID_USNAP            Snap;
   RKG_VID_CHK              Chk;
   RKG_VID_SEQ_CTX          Ctx;
@@ -217,7 +209,7 @@ vidIep2UnitPowerOn (PGPU_DEVICE Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_SEQ_FAIL *R
     RkgVidUnitChkLog(Dev, RKG_VID_UNIT_IEP2, U->ChkPowerOn, &Chk);
     return STATUS_DEVICE_NOT_READY;
   }
-  vidPersistForSeq(Dev);
+  RkgVidPersistForSeq(Dev);
   RkgVidSeqCtxInit(&Ctx, Dev, RKG_VID_UNIT_IEP2, U->SeqUp, 0u);
   Ctx.Up = 1u;
   RtlZeroMemory(&FailUp, sizeof(FailUp));
@@ -246,7 +238,7 @@ static NTSTATUS
 vidIep2UnitPowerOff (PGPU_DEVICE Dev, ULONG Flags, RKG_VID_SEQ_FAIL *Fail)
 {
   const RKG_VID_UNIT_DESC *U = RkgVidUnitDescOf(RKG_VID_UNIT_IEP2);
-  RKG_VID_UNIT_ST         *S = &Dev->Vid.Unit[RKG_VID_UNIT_IEP2];
+  RKG_VID_UNIT_ST         *S = &Dev->Vid->Unit[RKG_VID_UNIT_IEP2];
   RKG_VID_SEQ_CTX          Ctx;
   RKG_VID_SEQ_FAIL         FailDown;
 
@@ -269,7 +261,7 @@ vidIep2UnitPowerOff (PGPU_DEVICE Dev, ULONG Flags, RKG_VID_SEQ_FAIL *Fail)
   if ((Flags & RKG_VID_PWR_EVEN_BROKEN) != 0u) {
     GpuLogPersist();
   } else {
-    vidPersistForSeq(Dev);
+    RkgVidPersistForSeq(Dev);
   }
   RkgVidSeqCtxInit(&Ctx, Dev, RKG_VID_UNIT_IEP2, U->SeqDown, 0u);
   RtlZeroMemory(&FailDown, sizeof(FailDown));
@@ -340,25 +332,25 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     return FALSE;
   }
   // 模式 1 与 2 要读写 IEP2 的窗口与它的 IOMMU：资源表里没有时不为一次必然失败的读写上电，不执行任何阶段
-  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL)) {
+  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL)) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_NOWIN_IEP2, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_NOT_READY;
     return FALSE;
   }
   // IEP2 已失效（上一次的回退、下电或复位失败）时按状态拒绝，不执行任何阶段
-  if (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].State == RKG_VID_ST_BROKEN) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].State == RKG_VID_ST_BROKEN) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BROKEN_IEP2, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_INVALID_DEVICE_STATE;
     return FALSE;
   }
   // 视频单元任一在运行时三种模式都按"设备忙"拒绝：三种模式的前提都是 PD_VDPU 已断电，运行中的单元不能再上电一次
-  if (RkgVidIsRunning(Dev) || Dev->Vid.Unit[RKG_VID_UNIT_AV1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running || Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_JPEGE2].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGE3].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_RGA3_0].Running || Dev->Vid.Unit[RKG_VID_UNIT_RGA3_1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running) {
+  if (RkgVidIsRunning(Dev) || Dev->Vid->Unit[RKG_VID_UNIT_AV1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running || Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_JPEGE2].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGE3].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_RGA3_0].Running || Dev->Vid->Unit[RKG_VID_UNIT_RGA3_1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BUSY_IEP2, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_BUSY;
     return FALSE;
@@ -442,11 +434,11 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
       // 模式 1 只读：第一笔读之前写一行 D 并落盘
       GpuLog('D', "video: %sprobe: reading window", RkgVidUnitDescIep2.Tag);
       GpuLogPersist();
-      Out->Iep2.WorkMode = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_WORK_MODE));
-      Out->Iep2.Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_STATUS));
-      Out->Iep2.IntSts = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_INT_STS_REG));
-      Out->Iep2.IntRaw = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_INT_RAW_REG));
-      Out->Iep2.Version = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_VERSION));
+      Out->Iep2.WorkMode = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_WORK_MODE));
+      Out->Iep2.Status = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_STATUS));
+      Out->Iep2.IntSts = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_INT_STS_REG));
+      Out->Iep2.IntRaw = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_INT_RAW_REG));
+      Out->Iep2.Version = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_VERSION));
       vidIep2MmuRead(Dev, &Out->Iep2.MmuPreDte, &Out->Iep2.MmuPreStatus, &Out->Iep2.MmuPreIntMask,
                      &Out->Iep2.MmuPreAutoGating);
       GpuLog('I', "video: probe unit %lu mode %lu readings: work 0x%08x status 0x%08x int_sts 0x%08x int_raw 0x%08x "
@@ -458,7 +450,7 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     }
     // 模式 2：通路核对 → 强制复位并打开一组分页 → 打开之后的 IOMMU 读数 → 软复位 → CRU 复位 → 关闭分页
     GpuLogPersist();                   // 第一笔读写 IEP2 窗口的寄存器之前落盘
-    Ver = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_VERSION));
+    Ver = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_VERSION));
     Out->Iep2.Version = Ver;
     if (RkgVidIep2IdOk(Ver) == 0u) {
       GpuLog('W', "video: %sprobe: version 0x%08x is not a 2.x device (major %lu); the window path check is refused",
@@ -514,8 +506,8 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
     vidIep2MmuRead(Dev, &Out->Iep2.MmuOnDte, &Out->Iep2.MmuOnStatus, &Out->Iep2.MmuOnIntMask,
                    &Out->Iep2.MmuOnAutoGating);
     // 软复位之前：STATUS 与 IOMMU 的 DTE_ADDR
-    Out->Iep2.StatusPreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_STATUS));
-    Out->Iep2.DtePreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_MMU_BASE +
+    Out->Iep2.StatusPreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_STATUS));
+    Out->Iep2.DtePreSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE +
                                                                    RKG_VID_IEP2_MMU_GROUP * 0x40u +
                                                                    RKG_VID_MMU_DTE_ADDR));
     // 软复位表：IEP_CONFIG0 ← bit21，再轮询 STATUS 的 bit0（上限 RKG_VID_IEP2_RST_POLLS）。轮询次数与结果都记下；
@@ -529,11 +521,11 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
       //   因此这里不改 Result、不填失败阶段（CRU 复位在它之后照做，读数照样进出参）
       RkgVidSeqLogFail("iep2-soft-reset", &Fail);
     }
-    Out->Iep2.StatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_STATUS));
-    Out->Iep2.DtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_MMU_BASE +
+    Out->Iep2.StatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_STATUS));
+    Out->Iep2.DtePostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE +
                                                                     RKG_VID_IEP2_MMU_GROUP * 0x40u +
                                                                     RKG_VID_MMU_DTE_ADDR));
-    Out->Iep2.MmuStatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_MMU_BASE +
+    Out->Iep2.MmuStatusPostSoftRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE +
                                                                           RKG_VID_IEP2_MMU_GROUP * 0x40u +
                                                                           RKG_VID_MMU_STATUS));
     // CRU 复位表（7 个子步）：拉住 A、H、CORE 三根复位线，延时 5 µs，再依次撤销
@@ -546,13 +538,13 @@ vidIep2ProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG
         Failed = TRUE;
       }
     }
-    Out->Iep2.DtePostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_MMU_BASE +
+    Out->Iep2.DtePostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE +
                                                                 RKG_VID_IEP2_MMU_GROUP * 0x40u +
                                                                 RKG_VID_MMU_DTE_ADDR));
-    Out->Iep2.StatusPostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_MMU_BASE +
+    Out->Iep2.StatusPostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE +
                                                                    RKG_VID_IEP2_MMU_GROUP * 0x40u +
                                                                    RKG_VID_MMU_STATUS));
-    Out->Iep2.VerPostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_VERSION));
+    Out->Iep2.VerPostRst = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_VERSION));
     GpuLog('I', "video: %sprobe mode 2 readings: force reset done after %lu dte polls; soft reset %lu poll(s) ok %u; "
            "before the cru reset dte 0x%08x status 0x%08x, after it dte 0x%08x status 0x%08x version 0x%08x",
            RkgVidUnitDescIep2.Tag, (ULONG)Polls, (ULONG)Out->Iep2.SoftPolls, Out->Iep2.SoftOk,
@@ -694,7 +686,7 @@ static uint32_t vidIep2EngIrqMask(PGPU_DEVICE Dev, PCSTR Seq, uint32_t Val, RKG_
 VOID
 RkgVidIep2ChainUp (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_IEP2];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_IEP2];
   RKG_VID_USNAP    Snap;
   RKG_VID_CHK      Chk;
   RKG_VID_SEQ_FAIL Fail;
@@ -719,20 +711,20 @@ RkgVidIep2ChainUp (struct _GPU_DEVICE *Dev)
 
   // 资源表的视频中断少于 RKG_VID_IRQ_RES_IEP2 路（没有 IEP2 的那一路）时整条不执行：认领与清除它的中断做不到，上电并
   //   打开使能之后中断无人认领、电平线保持。原因行只在第一次写，之后只计数（与 VDPU121、RGA3 的同一做法）
-  if (Dev->Vid.IrqResCount < RKG_VID_IRQ_RES_IEP2) {
-    Dev->Vid.Iep2IrqRefused++;
-    if (Dev->Vid.Iep2IrqRefused == 1u) {
+  if (Dev->Vid->IrqResCount < RKG_VID_IRQ_RES_IEP2) {
+    Dev->Vid->Iep2IrqRefused++;
+    if (Dev->Vid->Iep2IrqRefused == 1u) {
       GpuLog('W', "video: iep2 power-on chain skipped: the resource table has fewer than %lu video interrupt lines (irq "
-             "lines %lu); the iep2 unit stays off", (ULONG)RKG_VID_IRQ_RES_IEP2, Dev->Vid.IrqResCount);
+             "lines %lu); the iep2 unit stays off", (ULONG)RKG_VID_IRQ_RES_IEP2, Dev->Vid->IrqResCount);
     }
     return;
   }
   // 窗口没有映射与状态为失效两项各写一行 W（同一原因只在第一次写，之后只计数）；已在运行（重复的 D0）静默返回
-  if (Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL) {
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: iep2 power-on chain skipped: the iep2 window is not mapped (window 0x%08llx, mapped %p); the "
-             "iep2 unit stays off", (unsigned long long)Dev->Vid.Iep2Phys.QuadPart, Dev->Vid.Iep2);
+             "iep2 unit stays off", (unsigned long long)Dev->Vid->Iep2Phys.QuadPart, Dev->Vid->Iep2);
     }
     return;
   }
@@ -747,7 +739,7 @@ RkgVidIep2ChainUp (struct _GPU_DEVICE *Dev)
     return;
   }
   // 1：取公共段的引用（先取再判定：判定要求公共段已上电，见本段头注）
-  vidPersistForSeq(Dev);
+  RkgVidPersistForSeq(Dev);
   RtlZeroMemory(&Fail, sizeof(Fail));
   RtlZeroMemory(&Roll, sizeof(Roll));
   Res = RkgVidVdpuGet(Dev, RKG_VID_UNIT_IEP2, &Fail, &Roll);
@@ -789,8 +781,8 @@ RkgVidIep2ChainUp (struct _GPU_DEVICE *Dev)
     goto Unwind;
   }
   // 6：通路核对（读 IEP_VERSION_INFO 一次）。这是第一笔读 IEP2 窗口的寄存器，读之前落盘一次
-  vidPersistForSeq(Dev);
-  Ver = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_VERSION));
+  RkgVidPersistForSeq(Dev);
+  Ver = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_VERSION));
   if (RkgVidIep2IdOk(Ver) == 0u) {
     GpuLog('W', "video: iep2 power-on chain: version 0x%08x is not a 2.x device (major %lu); the window path check is "
            "refused", Ver, (ULONG)(Ver >> 28));
@@ -954,7 +946,7 @@ Unwind:
 VOID
 RkgVidIep2ChainDown (struct _GPU_DEVICE *Dev)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_IEP2];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_IEP2];
   RKG_VID_SEQ_CTX  Ctx;
   RKG_VID_SEQ_FAIL Fail;
   RKG_VID_MMU_RUN  MmuRun;
@@ -972,13 +964,13 @@ RkgVidIep2ChainDown (struct _GPU_DEVICE *Dev)
   }
   // 窗口已经解映射：关中断、停单元、关闭分页与下电表都要访问窗口，一笔都不写，只清标志（ISR 另判窗口为空），写一行
   //   原因。清掉标志之后本次加载期间不会再进这个分支（上电链要求窗口已映射），这一行至多写一次
-  if (Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_IEP2, FALSE);
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: iep2 power-off chain skipped: the iep2 window is not mapped (window 0x%08llx, mapped %p); "
              "the unit is left as it is and its power state is checked by the next power-on check",
-             (unsigned long long)Dev->Vid.Iep2Phys.QuadPart, Dev->Vid.Iep2);
+             (unsigned long long)Dev->Vid->Iep2Phys.QuadPart, Dev->Vid->Iep2);
     }
     return;
   }
@@ -1007,7 +999,7 @@ RkgVidIep2ChainDown (struct _GPU_DEVICE *Dev)
   if (!KeepRun) {
     RkgVidUnitSetRunning(Dev, RKG_VID_UNIT_IEP2, FALSE);
   }
-  // 4：停单元（vdec.c 的 RkgVidEngPowerDownStop，与 vdec0、AV1、编码核、VDPU121、rkjpegd、VEPU121、RGA3 的下电链同一
+  // 4：停单元（vid_reset.c 的 RkgVidEngPowerDownStop，与 vdec0、AV1、编码核、VDPU121、rkjpegd、VEPU121、RGA3 的下电链同一
   //    段）：清本引擎的整队（被中止的作业按失败上报完成）；清掉了已经启动、还没报完成的队首，或本引擎还有扣留时，
   //    先复位本单元（引擎描述的 UnitReset，即 RkgVidIep2Reset——它把复位做完、把"在运行"恢复成进入时的值：第 3 步
   //    清过时为 0，屏蔽没写成而保留着时为 1）。复位失败时本单元可能仍在访存：不关闭分页、不下电、两段引用不放，
@@ -1064,10 +1056,10 @@ RkgVidIep2ChainDown (struct _GPU_DEVICE *Dev)
   S->DownCount++;
   // I 行带中断的认领次数（ISR 认领这一路的次数）；DPC 一侧只有页错误计数（IrqIep2MmuCount），不在这一行
   GpuLog('I', "video: iep2 power-off chain done (chains up %lu, down %lu; irq isr %lu)", S->UpCount, S->DownCount,
-         Dev->Vid.IrqIep2IsrCount);
+         Dev->Vid->IrqIep2IsrCount);
 }
 
-// 对外入口（video_hw.c 的 RkgVidLifeDown 调它）：下电链不读开关（下电只看"在运行"与已标的状态），直接转链体
+// 对外入口（video_hw.c 的 RkgVidLifeDown 按 RkgVidDownOrder 经单元描述的 LifeDown 槽调它，排第一）：下电链不读开关（下电只看"在运行"与已标的状态），直接转链体
 VOID
 RkgVidIep2LifeDown (struct _GPU_DEVICE *Dev)
 {
@@ -1081,15 +1073,15 @@ static BOOLEAN
 vidIep2ChainUp (PGPU_DEVICE Dev)
 {
   RkgVidIep2ChainUp(Dev);
-  return (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running != FALSE) ? TRUE : FALSE;
+  return (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running != FALSE) ? TRUE : FALSE;
 }
 
 static BOOLEAN
 vidIep2ChainDown (PGPU_DEVICE Dev)
 {
   RkgVidIep2ChainDown(Dev);
-  return ((Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running == FALSE) &&
-          (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
+  return ((Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running == FALSE) &&
+          (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;
 }
 
 // ---- 复位入口（VID-PLAT-RST，docs\video\platform\reset\design.md 的 IEP2 一节）----------------------------------------
@@ -1108,7 +1100,7 @@ vidIep2ChainDown (PGPU_DEVICE Dev)
 NTSTATUS
 RkgVidIep2Reset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk, uint32_t *Done)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_IEP2];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_IEP2];
   RKG_VID_SEQ_CTX  Ctx;
   RKG_VID_SEQ_FAIL FailRst;
   RKG_VID_SEQ_FAIL FailMmu;
@@ -1131,12 +1123,12 @@ RkgVidIep2Reset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fai
   if (Done != NULL) {
     *Done = 0u;
   }
-  if (Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL) {
     // 窗口：软复位与重新打开分页都要写它。没有映射时不写任何寄存器，也不标失效（主机的资源问题）
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: iep2 reset refused: the iep2 window is not mapped (window 0x%08llx, mapped %p); not a single "
-             "register is written", (unsigned long long)Dev->Vid.Iep2Phys.QuadPart, Dev->Vid.Iep2);
+             "register is written", (unsigned long long)Dev->Vid->Iep2Phys.QuadPart, Dev->Vid->Iep2);
     }
     return STATUS_DEVICE_NOT_READY;
   }
@@ -1241,8 +1233,8 @@ RkgVidIep2Reset (struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fai
 }
 
 // ---- 中断分派（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 IEP2 一节）------------------------------------
-// 一路电平中断（SPI 117，索引 26），同时是 IEP2 与它的 IOMMU 的中断。hw.c 的 RkgDxgkInterruptRoutine 在 RGA3 的两路
-//   之后调用 RkgVidIep2Isr（一行调用）。"IEP2 在运行"为假或窗口没有映射时立即返回 FALSE、一笔寄存器都不读；为真时
+// 一路电平中断（SPI 117，索引 26），同时是 IEP2 与它的 IOMMU 的中断。video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经
+//   单元描述的 Isr 槽调用 RkgVidIep2Isr，排在 RGA3 的两路之后、表的最后。"IEP2 在运行"为假或窗口没有映射时立即返回 FALSE、一笔寄存器都不读；为真时
 //   先按一组 IOMMU 的 Bank 调 RkgVidMmuIsrGroup（读 INT_STATUS、记下故障地址与状态、按现行规则屏蔽与清除），再读
 //   INT_STS：RkgVidIep2Claim（0x33）为真时存下读数、把读数写回 INT_CLR（写 1 清，只清这次读到的位）、把读数并进
 //   待处理位；RkgVidIep2Pend（0x31）为真时置起"有待处理"位。两个来源任一认领即认领这一路，计数后返回 TRUE。认领照
@@ -1269,36 +1261,37 @@ RkgVidIep2Isr (PGPU_DEVICE Dev)
   uint32_t St;
   uint32_t Claimed = 0u;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid->Iep2 == NULL) {
     return FALSE;                                  // IEP2 没有上电、正在下电，或窗口没有映射：一笔寄存器都不读
   }
   // 先处理 IOMMU 一组：故障地址与状态只能从它读，先读它故障信息不丢
-  if (RkgVidMmuIsrGroup(Dev->Vid.Iep2, vidIep2MmuIsrBase, RKG_VID_IEP2_MMU_GROUP, &Dev->Vid.IrqPendIep2Mmu,
-                        &Dev->Vid.IrqIep2Iova, &Dev->Vid.IrqIep2Status) != 0u) {
+  if (RkgVidMmuIsrGroup(Dev->Vid->Iep2, vidIep2MmuIsrBase, RKG_VID_IEP2_MMU_GROUP, &Dev->Vid->IrqPendIep2Mmu,
+                        &Dev->Vid->IrqIep2Iova, &Dev->Vid->IrqIep2Status) != 0u) {
     Claimed = 1u;
   }
   // 再读 INT_STS：认领时存下原值（ISR 清源之后读不回），把读数写回 INT_CLR 撤电平线（只清读到的位）；只有 0x31 的位
   //   才置待处理位
-  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_INT_STS_REG));
+  St = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_INT_STS_REG));
   if (RkgVidIep2Claim(St) != 0u) {
-    Dev->Vid.IrqIep2IntSts = St;
-    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid.Iep2 + RKG_VID_IEP2_INT_CLR_REG), St);
+    Dev->Vid->IrqIep2IntSts = St;
+    WRITE_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_INT_CLR_REG), St);
     if (RkgVidIep2Pend(St) != 0u) {
-      InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendIep2, (LONG)St);
+      InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendIep2, (LONG)St);
     }
     Claimed = 1u;
   }
   if (Claimed == 0u) {
     return FALSE;                                  // 两个来源都是 0：不是 IEP2 的中断，交给后面的 GPU 三路判断
   }
-  InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqIep2IsrCount);
+  InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqIep2IsrCount);
   (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
   return TRUE;
 }
 
-// ---- 引擎回调（vdec.c 的 vidEngDesc 的 RKG_VID_ENGINE_IEP2 项引用）----------------------------------------------------------------------
+// ---- 引擎回调（本文件末尾的引擎描述 RkgVidEngDescIep2 引用）---------------------------------------------------------
 // IEP2 是一个主引擎（RKG_VID_ENGINE_IEP2）与一个视频处理节点 "IEP2"：窗口、切换页目录、屏蔽补写与单元复位在这里，
-//   作业路径的日志行与故障解码在 vdec.c（VID_ENG_LOG 的行文读 ISR 存下的读数，不读窗口）。作业描述 RkgVidJobIep2 在
+//   作业路径的日志行在本文件末尾的引擎适配段，故障解码在 vdec.c（vidEngIep2Fault；VID_ENG_LOG 的行文读 ISR 存下的
+//   读数，不读窗口）。作业描述 RkgVidJobIep2 在
 //   video_iep2_calc.h；待处理位的取走者只有一个（vdec.c 的 RkgVidJobDpc 里的 vidIep2JobDpc）。
 
 // 窗口回调：本单元的窗口映射。不在运行或窗口没有映射时返回 NULL：启动作业的第一道判定因此不写任何寄存器（VDPU121、
@@ -1306,10 +1299,10 @@ RkgVidIep2Isr (PGPU_DEVICE Dev)
 volatile UCHAR *
 RkgVidIep2Window (PGPU_DEVICE Dev)
 {
-  if (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL) {
     return NULL;
   }
-  return Dev->Vid.Iep2;
+  return Dev->Vid->Iep2;
 }
 
 // 一组 INT_MASK 的一笔写与读回（打开 RKG_VID_IRQ_MASK_ON / 屏蔽 RKG_VID_IRQ_MASK_OFF）。上电链的末步、它的回退与复位
@@ -1363,7 +1356,7 @@ RkgVidIep2MaskOn (struct _GPU_DEVICE *Dev)
 {
   RKG_VID_SEQ_FAIL Fail;
 
-  if (Dev->Vid.Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid.HaveIep2 == FALSE || Dev->Vid.Iep2 == NULL) {
+  if (Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running == FALSE || Dev->Vid->HaveIep2 == FALSE || Dev->Vid->Iep2 == NULL) {
     return STATUS_DEVICE_NOT_READY;
   }
   if (vidIep2EngIrqMask(Dev, "iep2-irq-mask-on", RKG_VID_IRQ_MASK_ON, &Fail) == 0u) {
@@ -1456,3 +1449,205 @@ RkgVidIepResultSnap (PGPU_DEVICE Dev, uint32_t Fence, uint32_t Verdict, uint32_t
 
 
 
+
+// ---- 引擎适配（VID-ENG-JOB）：IEP2（引擎 13）在作业路径上按引擎不同的部分 ----
+//   窗口、切换页目录、单元复位、页错误的状态与故障解码、结果锁存、日志行与本单元的引擎描述对象（video_eng.h 声明，
+//   vdec.c 的指针表按引擎号排）。公共的判定与动作在 vdec 一族（vdec.c、vid_reset.c），这里只放读数、行文与描述；
+//   行文逐字沿用，探针与开发板判据按行首找行
+
+// IEP2 的页错误行与事件的状态字段：它的 ISR 记下的那一组 STATUS（只有一组）
+static uint32_t
+vidEngIep2PfStatus (PGPU_DEVICE Dev, uint32_t Group, const RKG_VID_MMU_FAULT *F)
+{
+  UNREFERENCED_PARAMETER(Group);
+  UNREFERENCED_PARAMETER(F);
+  return Dev->Vid->IrqIep2Status;
+}
+
+// IEP2 的窗口缺失（在运行标志为真而窗口先没了）：一笔寄存器都没有写、没有步号与读数。回非 0 的原因，调用者因此不再
+//   补写"page directory switch, no step was written"
+static uint32_t
+vidEngIep2NoWindow (PGPU_DEVICE Dev, const RKG_VID_JOB *J, LONG Fails)
+{
+  if (Fails <= RKG_VID_SW_LOG_FIRST) {
+    GpuLog('E', "video: iep2 job %u failed (window): pid %p, dir %llx: the window (0xFDBB0000) is not mapped (%p); no "
+           "register is written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, (PVOID)Dev->Vid->Iep2, Fails);
+    (VOID)GpuLogPersistAsync();
+  }
+  return 1u;
+}
+
+// IEP2 的结果环写入回调（引擎 13；≤ DISPATCH_LEVEL）：
+//   判定之后、上报之前经 RkgVidIepResultSnap（video_iep2_hw.c）读回检测寄存器并按用户序号写进所属上下文的结果环。
+//   Read 为真、IEP2 在运行且窗口已映射时每作业读 42～58 个检测寄存器（0x400～0x434、2 × min(区数, 8) 个 OSD 寄存器、
+//   0x480～0x4EC），否则一笔寄存器都不读、ReadOk 为 0（判定照填）。不取 CtlLock：读的是本单元窗口，写的是内存里的环。
+//   未包含用户序号（提交私有数据不足 16408 字节）或 UserSeq 为 0 时照旧写环（序号 0 的项查不到），与编码一侧相同。
+static VOID
+vidEngIep2ResultPut (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Verdict, uint32_t Read, const uint32_t *IsrStatus)
+{
+  rkgpu_video_iep_result Res;
+
+  RtlZeroMemory(&Res, sizeof(Res));
+  RkgVidIepResultSnap(Dev, (uint32_t)J->FenceId, Verdict, Read, IsrStatus, &Res);
+  RkgVidIepResPut(Dev, J->Ctx, J->VmSeq, J->RingSeq, J->UserSeq, &Res);
+}
+
+// ---- IEP2（引擎 13）的日志行：状态读数是 0x028 的 INT_STS（ISR 在清源之前存下的值），组只有一组（窗口内 +0x800）。
+//      页错误之后不立刻复位（描述的 PfWaitEnd 为 TRUE，照厂商）：两组屏蔽由 ISR 写 0，作业执行到硬件超时之后按失败
+//      上报，再复位；因此写"记录现场"与"硬件看门狗结束作业"两行（与编码核同一支）。越界与上报两行与 vdec0 共用
+//      （行文不读窗口，组号与地址由现场给）；生命周期四行用引擎号与节点序的那一套
+static VOID
+vidEngIep2MmuSnap (PGPU_DEVICE Dev, VID_MMU_SNAP *S)
+{
+  uint32_t G;
+
+  for (G = 0u; G < RKG_VID_MMU_GROUPS; G++) {
+    S->Status[G] = 0xFFFFFFFFu;
+    S->Raw[G] = 0xFFFFFFFFu;
+    S->Mask[G] = 0xFFFFFFFFu;
+    S->Iova[G] = 0xFFFFFFFFu;
+    S->Dte[G] = 0xFFFFFFFFu;
+  }
+  if ((Dev->Vid->Unit[RKG_VID_UNIT_IEP2].Running == FALSE) || (Dev->Vid->Iep2 == NULL)) {
+    return;
+  }
+  S->Status[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE + RKG_VID_MMU_STATUS));
+  S->Raw[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE + RKG_VID_MMU_INT_RAWSTAT));
+  S->Mask[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE + RKG_VID_MMU_INT_MASK));
+  S->Iova[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE + RKG_VID_MMU_PAGE_FAULT));
+  S->Dte[0] = READ_REGISTER_ULONG((volatile ULONG *)(Dev->Vid->Iep2 + RKG_VID_IEP2_MMU_BASE + RKG_VID_MMU_DTE_ADDR));
+}
+
+static VOID
+vidLogIep2Start (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换页目录之前那一组的 IOMMU 状态：上一个作业留下的页错误或停顿在这里就能看到。第二组不存在，各项是 0xFFFFFFFF */
+  vidEngIep2MmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: iep2 job %u start: pid %p, %u entry(ies), dir %llx (dte 0x%08x), %u step(s); iommu status "
+         "0x%08x raw 0x%08x mask 0x%08x dte 0x%08x", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->Count, J->ShadPa,
+         RkgVidMmuEnt(J->ShadPa, RKG_VID_MMU_ENT_VALID), Steps, Mmu.Status[0], Mmu.Raw[0], Mmu.Mask[0], Mmu.Dte[0]);
+}
+
+static VOID
+vidLogIep2SwFail (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)
+{
+  VID_MMU_SNAP Mmu;
+
+  vidEngIep2MmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: iep2 job %u failed (page directory switch): pid %p, dir %llx dte 0x%08x: group %u step %u (%s) "
+         "reg 0x%x expected 0x%08x last 0x%08x after %u read(s); iommu status 0x%08x dte 0x%08x; the start bit is not "
+         "written (n=%ld)", J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, Dte, Sw->Group, Sw->Seq.Step,
+         RkgVidMmuSwitchStepName(Sw->Seq.Step), Sw->Seq.Off, Sw->Seq.Expect, Sw->Seq.Last, Sw->Seq.Polls, Mmu.Status[0],
+         Mmu.Dte[0], Fails);
+}
+
+static VOID
+vidLogIep2Switched (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte, const RKG_VID_MMU_SW_RUN *Sw)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换之后的读回：组的 DTE_ADDR 应为写值去掉低 4 位，STATUS 的 bit0 为 1、bit2 为 0（分页打开、不在停顿中） */
+  vidEngIep2MmuSnap(Dev, &Mmu);
+  GpuLog('D', "video: iep2 job %u page directory switched: dte 0x%08x read back 0x%08x, iommu status 0x%08x; paging "
+         "was off on group mask 0x%x, pending fault acknowledged on group mask 0x%x", J->FenceId, Dte, Mmu.Dte[0],
+         Mmu.Status[0], Sw->PagingOff, Sw->FaultAck);
+}
+
+// 失败行写 INT_STS 的读数（ISR 存下的）、置起的错误位与那一组 IOMMU 的读数。IEP2 没有可读的出错状态字
+static VOID
+vidLogIep2Fail (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status, uint32_t FailBits,
+                const RKG_VID_DEC_ERR *Err)
+{
+  VID_MMU_SNAP Mmu;
+
+  UNREFERENCED_PARAMETER(Err);
+  vidEngIep2MmuSnap(Dev, &Mmu);
+  GpuLog('E', "video: iep2 job %u failed (%s): pid %p, int_sts 0x%08x, fail bits 0x%08x; iommu status 0x%08x raw "
+         "0x%08x mask 0x%08x fault addr 0x%08x; the iep2 unit is reset before the next job", S->FenceId,
+         RkgVidJobVerdictName(Verdict), (PVOID)(ULONG_PTR)S->Pid, Status, FailBits, Mmu.Status[0], Mmu.Raw[0],
+         Mmu.Mask[0], Mmu.Iova[0]);
+}
+
+// 页错误之后不立刻复位（PfWaitEnd 为 TRUE）：一组的 INT_MASK 已由 ISR 写 0，作业照常执行到硬件超时（每个作业都写了
+//   0x83FFFFFF），之后按失败上报并复位。这一行写现场，与编码核的同一支同形
+static VOID
+vidLogIep2PfScene (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, const RKG_VID_MMU_FAULT *F, uint32_t Group,
+                   uint32_t Status, uint32_t PfStatus)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  GpuLog('E', "video: iep2 page fault group %lu addr 0x%08x%s (STATUS 0x%08x, int_sts 0x%08x): pid %p ctx %p fence "
+         "%u; the group is masked and the job is left to the hardware timeout, then the iep2 unit is reset",
+         (ULONG)Group, F->Iova, (F->Write != 0u) ? " write" : " read", PfStatus, Status, (PVOID)(ULONG_PTR)S->Pid,
+         S->Ctx, S->FenceId);
+}
+
+static VOID
+vidLogIep2PfEnd (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Status, ULONG Group, ULONG Iova)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  GpuLog('E', "video: iep2 job %u ended by the hardware timeout after a page fault (int_sts 0x%08x, group %lu addr "
+         "0x%08x): pid %p; reported failed, the iep2 unit is reset before the next job and the page fault is "
+         "reported after that", S->FenceId, Status, Group, Iova, (PVOID)(ULONG_PTR)S->Pid);
+}
+
+static VOID
+vidLogIep2PfNoJob (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('W', "video: iep2 iommu group %u addr 0x%08x with no job in flight: counted, not reported (there is no fence "
+         "to attribute it to); the iep2 unit is reset to reopen paging and unmask the group", Group, F->Iova);
+}
+
+static VOID
+vidLogIep2PfInReset (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  UNREFERENCED_PARAMETER(EngIx);
+  GpuLog('D', "video: iep2 iommu group %u addr 0x%08x while the iep2 unit is being reset: counted, not reported",
+         Group, F->Iova);
+}
+
+// IEP2 的日志行：开始、切换失败与切换完成、失败、页错误的现场/结束/没有作业/复位期间各行用本单元自己的（vidLogIep2*）；
+//   越界与上报两行与 vdec0 共用（行文不读窗口，组号与地址由现场给）；生命周期四行用引擎号与节点序的那一套。队列就绪
+//   一行在本单元没有上电时不写（与编码核、VDPU121、rkjpegd、VEPU121、RGA3 同一做法）
+static const VID_ENG_LOG vidLogIep2 = {
+  .ShadWord = "dir ", .Start = vidLogIep2Start, .SwFail = vidLogIep2SwFail, .Switched = vidLogIep2Switched,
+  .Fail = vidLogIep2Fail, .PfHit = NULL, .PfNoJob = vidLogIep2PfNoJob, .PfRange = vidLogVdec0PfRange,
+  .PfScene = vidLogIep2PfScene, .PfInReset = vidLogIep2PfInReset, .PfEnd = vidLogIep2PfEnd,
+  .PfReport = vidLogVdec0PfReport,
+  .QueueReady = vidLogVencQueueReady, .RstFlag = vidLogEngRstFlag, .RstWorkFail = vidLogEngRstWorkFail,
+  .RstWorkKept = vidLogEngRstWorkKept,
+};
+
+// ---- IEP2（引擎 13）-----------------------------------------------------------------------------------------------------------
+//   IEP2 是去隔行单元，主引擎是它自己（"IEP2" 视频处理节点，节点类型 PROC，接在 RGA3 节点之后）。单元号 8；窗口
+//   0xFDBB0000 与它的一组 IOMMU（同一窗口 +0x800）均由本描述提供，窗口回调在单元不在运行或未映射时返回 NULL。作业
+//   描述是 video_iep2_calc.h 的 RkgVidJobIep2（固定三笔 WORK_MODE ← 1、TIMEOUT_CFG ← 0x83FFFFFF、INT_EN ← 0x33，
+//   60 个配置寄存器，启动笔 0x000 ← 1；判定的结束位 0x31、完成位 bit0、错误位 bit4/5、硬件超时 bit5）。切换页目录
+//   用一组的 Bank（RkgVidMmuBankIep2）；单元复位是 video_iep2_hw.c 的 RkgVidIep2Reset，屏蔽补写是 RkgVidIep2MaskOn。
+//   复位原因名用 RkgVidProcRstWhyName 与 vidProcRstPurgeWhy：错误位一档写 unit error，不写解码单元的 decoder error。
+//   PfMasked 与 PfWaitEnd 取 TRUE（ISR 屏蔽这一组的中断，作业由硬件超时收尾之后再复位，
+//   与编码核相同）；JudgeAfterStart 取 FALSE（用户段不写启动寄存器，启动前没有残留的启动位）。结果环照编码核：
+//   UserSeqOff 是 RKG_VID_SUB_ENC_PRIV.UserSeq 的偏移（16400，单元 8 与编码共用提交私有数据），ResultPut 是
+//   vidEngIep2ResultPut——判定之后读检测寄存器（0x400～0x4EC），填一项 rkgpu_video_iep_result 写进上下文的结果环，
+//   用户态按用户的序号经 Escape 0xE0C 取（共享头 rk3588gpu_wddm.h）。没有 SRAM 行缓冲；Sys 写 process、日志行首 "video: iep2 "
+const RKG_VID_ENG_DESC RkgVidEngDescIep2 = {
+  .Unit = RKG_VID_SUB_UNIT_IEP2, .PwrUnit = RKG_VID_UNIT_IEP2, .Window = RkgVidIep2Window,
+  .Job = &RkgVidJobIep2,
+  .SwitchDir = RkgVidIep2Switch, .UnitReset = RkgVidIep2EngUnitReset,
+  .MaskOn = RkgVidIep2MaskOn, .MmuSnap = vidEngIep2MmuSnap, .RstLine = "video: iep2 engine reset",
+  .RstWhyName = RkgVidProcRstWhyName, .RstPurgeWhy = vidProcRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqIep2IsrCount),
+  .MmuCountOff = FIELD_OFFSET(GPU_VIDEO, IrqIep2MmuCount), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: iep2", .FaultDecode = vidEngIep2Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = TRUE, .NoWindow = vidEngIep2NoWindow, .DecErrSnap = NULL, .JobSoftReset = NULL,
+  .ResultPut = vidEngIep2ResultPut,
+  .PfStatus = vidEngIep2PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogIep2, .Sys = &RkgVidEngSysIep2, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 去隔行的节点没有 SRAM
+};

@@ -6,6 +6,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_rasterizer_vk.c
   - mesa:src/panfrost/d3d12/tests/d3d12_rasterizer_vk_test.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/d3d12_state_objects.h
 ---
 # 光栅化
@@ -41,7 +42,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_rasterizer_vk.h` | 输出的两个结构、Vulkan 枚举与位标志的镜像常量、翻译入口的声明 |
 | mesa 的 `src/panfrost/d3d12/d3d12_rasterizer_vk.c` | 校验、逐项映射、深度偏移的单位换算、线光栅化与拒绝原因 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_rasterizer_vk_test.c` | 单测 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记（父级）与单测登记（`tests/meson.build`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_state_objects.h` | 光栅化状态对象与描述查询函数的声明（只读） |
 
 ## 本目录的文件

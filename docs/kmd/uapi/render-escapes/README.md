@@ -7,6 +7,7 @@ paths:
   - driver/rk3588gpu_uapi.h
   - driver/render.h
   - driver/ddi.c
+  - driver/ddi_ctx.c
   - driver/dispout_calc.c
   - driver/engine.c
   - driver/vm.c
@@ -35,7 +36,7 @@ paths:
 |---|---|---|---|
 | 入口、码表与放行 | `KMD-UAPI-RESC-ENTRY` | 信封校验、查码表、权限判定、虚拟机进程放行、安全虚拟机的分类、按段分发；引擎入口门槛 | `driver/escape.c` 的 `RkgDxgkEscape`、`RkgEscFind`、`RkgEscSegIndex`、`RkgEscEngineEnter`、`RkgEscEngineLeave`、`RkgEscVmAllowed`、`RkgEscVmProcs`、`RkgEscCallerSecure`、`RkgEscSecureKnownEscape`；`driver/vmpolicy.h` 的 `RkgPvEscGuestAllowed`、`RkgPvEscCallerIsVm`、`RkgPvEscSecureAction` |
 | 查询与状态 | `KMD-UAPI-RESC-QUERY` | 7 个查询与状态码的数据来源、就绪门槛、对象定位与校验 | `driver/escape.c` 的 `RkgEscRender` 中这 7 个码的分支；`driver/engine.c` 的 `RkgIo_PANTHOR_DEV_QUERY`、`RkgIo_VERSION`、`RkgIo_DEVICE_INFO`、`RkgEngineQueryInfo`、`RkgQueryTimestamp`；`driver/vm.c` 的 `RkgVmEscGetState`；`driver/group.c` 的 `RkgGroupEscGetState`；`driver/heap.c` 的 `RkgHeapEscCreate`、`RkgHeapEscDestroy`、`RkgHeapCreate`、`RkgHeapDestroyLocked`；`driver/jobseq.c` 的 `JsHeapCheckCreate`；`driver/ureq.c` 的偏移助手 |
-| 呈现拷贝登记 | `KMD-UAPI-RESC-PBLT` | 载荷校验、覆盖与清除、副本存放与释放、计数 | `driver/escape.c` 的 `RkgEscPresentBltReg`、`RkgEscPBltReasonName`；`driver/dispout_calc.c` 的 `RkgDispCalcPBltRegCheck`、`RkgDispCalcPBltRegField`、`RkgDispCalcPBltGroupOk`、`RkgDispCalcPBltFmtOk`、`RkgDispCalcPBltFmt10`、`RkgDispCalcPBltConvVa`、`RkgDispCalcPBltConvReady`；`driver/ddi.c` 的 `RkgContextDestroy` |
+| 呈现拷贝登记 | `KMD-UAPI-RESC-PBLT` | 载荷校验、覆盖与清除、副本存放与释放、计数 | `driver/escape.c` 的 `RkgEscPresentBltReg`、`RkgEscPBltReasonName`；`driver/dispout_calc.c` 的 `RkgDispCalcPBltRegCheck`、`RkgDispCalcPBltRegField`、`RkgDispCalcPBltGroupOk`、`RkgDispCalcPBltFmtOk`、`RkgDispCalcPBltFmt10`、`RkgDispCalcPBltConvVa`、`RkgDispCalcPBltConvReady`；`driver/ddi_ctx.c` 的 `RkgContextDestroy` |
 | 引擎启停 | `KMD-UAPI-RESC-ENG` | 3 个子操作的结果、故障注入与致命错误推迟两个测试钩子、有界等待 | `driver/escape.c` 的 `RkgEscRender` 中 `ENGINE_CTL` 分支；`driver/engine.c` 的 `RkgIo_ENGINE_CTL`、`RkgEngineStartLocked`、`RkgEngineStopLocked`、`RkgResetManual`；`driver/group.c` 的 `RkgSchedDeferFatalArm` |
 
 呈现时长查询（`0xC42`）没有单独的微模块：载荷校验与转发在 `RkgEscPresentDurationQuery`，两个最接近值的计算在[呈现时长与 48 Hz 刷新](../../../display/scanout/present-duration/README.md)。
@@ -62,7 +63,7 @@ paths:
 | `driver/rk3588gpu_wddm.h` | §1 信封；§2 码表 `RKGPU_ESC_TABLE` 与属性位；`RKGPU_WDDM_ABI_VERSION`；§5 渲染段说明 |
 | `driver/rk3588gpu_uapi.h` | §4～§6 参数结构（与 panthor 的 UAPI 逐字段相同）；§7 呈现 GPU 拷贝的登记载荷 `RKG_PRESENT_BLT_REG`；§7.1 呈现时长的查询载荷 `RKG_PRESENT_DURATION_QUERY`；§2 的 `RKGPU_ST_*` 结果码 |
 | `driver/render.h` | `RKG_CONTEXT` 的登记副本 `PBltReg`、`PBltValid`、`PBltLock`；登记计数记在 `RKG_WSTAT` 的 `PBlt*` 字段 |
-| `driver/ddi.c` | `RkgCreateUserContext`、`RkgContextDestroy` 里登记副本的释放；停设备时输出 `present blt reg counts` 行 |
+| `driver/ddi.c`、`driver/ddi_ctx.c` | `RkgCreateUserContext`、`RkgContextDestroy` 里登记副本的释放（`ddi_ctx.c`）；停设备时输出 `present blt reg counts` 行（`ddi.c`） |
 | `driver/dispout_calc.c` | 核登记载荷的纯函数 `RkgDispCalcPBltRegCheck`、原因名 `RkgDispCalcPBltReasonName`、模板选择与转换模板地址派生 |
 | `driver/engine.c` | `RkgIo_PANTHOR_DEV_QUERY`（拷入拷出）与 `RkgEngineQueryInfo`（应答内容）、`RkgIo_VERSION`、`RkgIo_DEVICE_INFO`、`RkgIo_ENGINE_CTL` |
 | `driver/vm.c`、`driver/group.c`、`driver/heap.c` | `RkgVmEscGetState`、`RkgGroupEscGetState`、`RkgHeapEscCreate`、`RkgHeapEscDestroy` |

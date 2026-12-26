@@ -11,7 +11,7 @@
 1. 经 `d3d12_cmd_list_recording_target` 按转换表核对录制态并取设备与当前命令缓冲（[命令列表的设计](../command-lists/design.md)的"状态转换"）。已建与已关闭写一行原因、跳过；出错态按"忽略"接受：不写行、状态与已存的指针都不动。
 2. 目的与源各按缓冲对象的只读查询核对：句柄为空或对象没有建出写一行原因、跳过这一次调用，不进入出错态。
 3. 区间核对（见下节）。
-4. 经设备后端表的 `cmd_copy_buffer` 录一次拷贝（两端的后端缓冲句柄由 `d3d12_resource_backend_buffer` 取，`d3d12_device.h` 的"命令"一节）。后端缺失或失败按录制中的失败处理：进入出错态，并经 `pfnSetCommandListErrorCb` 每张列表每次录制报一次。
+4. 经设备后端表的 `cmd_copy_buffer` 录一次拷贝（两端的后端缓冲句柄由 `d3d12_resource_backend_buffer` 取，`d3d12_cmd_backend.h` 的 cmd 子表，"命令"一节的总说明在主表 `d3d12_device_backend.h`）。后端缺失或失败按录制中的失败处理：进入出错态，并经 `pfnSetCommandListErrorCb` 每张列表每次录制报一次。
 
 ## 区间核对
 

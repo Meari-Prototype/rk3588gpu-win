@@ -5,7 +5,7 @@ paths:
   - driver/dispout_dpaux.c
   - driver/dispout_dp.h
   - driver/dispout_dp.c
-  - driver/ddi.c
+  - driver/ddi_misc.c
   - test/hosttest_dp.c
   - test/run-dp.ps1
 ---
@@ -32,7 +32,7 @@ paths:
 | `driver/dispout_dpaux.c` | 五个 DDI：`RkgDpAuxiQueryDPCaps`、`RkgDpAuxiGetDPAddress`、`RkgDpAuxiAuxIoTransmission`、`RkgDpAuxiI2cIoTransmission`、`RkgDpAuxiSbmTransmission`；入口的共同核对、缓存回答与拒绝日志 |
 | `driver/dispout_dp.h` | 入参核对与请求序列的纯函数（`RkgDpCalcAuxIoCheck`、`RkgDpCalcI2cIoCheck`、`RkgDpCalcI2cIoPlan`）、原因码与名字、`RKG_DP` 的 `AuxiCalls`、`AuxiReasonSeen`、`AuxiReasonCount` 三个计数（主机单测与驱动共用） |
 | `driver/dispout_dp.c` | 两个通用入口 `RkgDpAuxRead`、`RkgDpI2cTransfer`，整段持 `AuxLock` |
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 的一支：核对版本、大小、空指针与 `PortMask`，填表 |
+| `driver/ddi_misc.c` | `RkgDxgkQueryInterface` 的一支：核对版本、大小、空指针与 `PortMask`，填表 |
 | `test/hosttest_dp.c`、`test/run-dp.ps1` | 主机单测（`DPA-OUT-AUXI` 组）与运行脚本 |
 
 ## 依赖

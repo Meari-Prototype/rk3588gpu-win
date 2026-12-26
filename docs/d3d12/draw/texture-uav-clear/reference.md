@@ -15,7 +15,7 @@
 
 GPU 句柄不用：本驱动按 CPU 句柄取回 16 字节视图参数（`d3d12_descriptor_view_from_cpu_handle`）。视图类别决定分派：`D3D12_DESCRIPTOR_VIEW_UAV_TEXTURE`（取值 9）走本模块的纹理分支，原始、结构化与类型化视图走缓冲分支（[缓冲 UAV 清除](../../commands/uav-clear/reference.md)），视图参数全零（类别 0）时两个分支都不处理。
 
-参数不合法写一行原因、忽略这一次调用，不进入出错态；后端缺失与后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报告一次（公共入口在 `d3d12_cmd_list.c`，见[命令列表的参考](../../commands/command-lists/reference.md)）。矩形个数非 0 而数组为空时写原因、整张不清。
+参数不合法写一行原因、忽略这一次调用，不进入出错态；后端缺失与后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报告一次（公共入口在 `d3d12_cmd_list_state.c`，见[命令列表的参考](../../commands/command-lists/reference.md)）。矩形个数非 0 而数组为空时写原因、整张不清。
 
 ## 视图参数
 
@@ -69,7 +69,7 @@ PanVK 一侧的 `panvk_d3d12_internal_cmd_clear_color_image` 核对四项后经�
 
 | 接口 | 位置 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list.c` | 按转换表核对录制态，交出设备与当前命令缓冲；结束开着的渲染通道并兑现待清 |
+| `d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list_state.c` | 按转换表核对录制态，交出设备与当前命令缓冲；结束开着的渲染通道并兑现待清 |
 | `d3d12_descriptor_view_from_cpu_handle` | `d3d12_descriptor_heap.c` | 由 CPU 句柄取视图参数 |
 | `d3d12_resource_is_created`、`d3d12_resource_desc` | `d3d12_resource.h` | 资源的建成标记与描述（`ResourceType`、`Format`、宽高、mip、层数） |
 | `d3d12_texture_rules_mip_levels`、`d3d12_texture_rules_layer_count`、`d3d12_texture_view_mip_depth` | `d3d12_texture_rules.h`、`d3d12_texture_view.h` | 资源的 mip 级数、层数与三维 mip 的 z 片数 |

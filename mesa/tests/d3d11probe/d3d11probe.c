@@ -130,7 +130,9 @@
  *     用全屏三角着色器（vs_full 的 SV_VertexID 全屏三角 + ps_color 常量色）画一个三角、Present(1,0)，
  *     逐帧打印 hr（失败早停），缺省 120 帧。三项为 window_create / swapchain / window_frames。
  *     最后一帧交出、DwmFlush 之后从整屏 DC 取左上 1/4 中心（三角色）与右下 1/4 中心（清屏色）两点，
- *     两点都与最后一帧实际画的颜色相符（±4）时 window_frames 才 PASS。三角仅画进左上 1/4 视口：
+ *     两点都与最后一帧实际画的颜色相符（±4）时 window_frames 才 PASS。建窗前设 per-monitor DPI 感知（同
+ *     -dflip），窗口、客户区与取点都按物理像素，主显示器缩放不是 100% 时 DWM 也不放大窗口；取点那一行末尾
+ *     打 GetDpiForWindow（96 = 100%，取不到接口时 0）。三角仅画进左上 1/4 视口：
  *     全屏三角取满视口时清屏色看不见，也无法判断是否翻转。GetDC(hwnd) 读的两点仍打印，标 reference only
  *     （Blt 模型下它读的是驱动 GDI 重定向的位图，GPU 交帧路线下可能不再更新）。之后保持窗口 holdsec
  *     秒（缺省 5）供截图。随后以同样的窗口与画面各建一条 FLIP_SEQUENTIAL 与 FLIP_DISCARD 交换链
@@ -143,7 +145,8 @@
  *     撤窗口时先隐藏、再释放交换链与 DirectComposition 对象，窗口不会在 DestroyWindow 之前退回白底。
  *     可见画面禁止写为频闪：闪烁会诱发光敏性癫痫，这是 P0 安全规则，见 docs/testing/display-safety.md。
  *     -winsize <宽>x<高>：客户区、交换链与视口尺寸（16～8192，缺省 256×256）。尺寸大于屏幕时系统会
- *       把窗口限制在屏幕大小，所以给了 -winsize 时窗口过程放宽最大尺寸。
+ *       把窗口限制在屏幕大小，所以给了 -winsize 时窗口过程放宽最大尺寸（外框按窗口自己的 DPI 算，
+ *       AdjustWindowRectExForDpi + GetDpiForWindow，窗口所在显示器的 DPI 与系统 DPI 不同时客户区也不被压小）。
  *     -10bit：BitBlt 模型一项的交换链后备缓冲改用 R10G10B10A2_UNORM（ANGLE 在开发板上建的 10 位
  *       色深后备缓冲），flip 两项仍走 B8G8R8A8。画面、帧数与判据项不变，屏上取点的期望值按 10 位缩
  *       8 位的规则换算（win_expect8：v10 = round(v × 1023)，v8 = round(v10 × 255 ÷ 1023)，与用户态
@@ -354,7 +357,8 @@
  *     画面与屏上取点同 d3d9probe 的 -tri：256×256 置顶窗口固定在 (64,64)，出现即深灰；BitBlt 模型
  *     交换链（B8G8R8A8、2 缓冲、DISCARD）；深灰底上依次绿、蓝、黄三个三角形各一幅，每幅仅交一帧、
  *     保持约 1.1 秒；每次 Present 后约 300 ms、DwmFlush 三次，从整屏 DC 取三角形中心 (128,145) 与
- *     客户区角 (8,8)（±4）。判据 one_window、one_draw1..3、one_scr_in1..3、one_scr_bg1..3。
+ *     客户区角 (8,8)（±4）。判据 one_window、one_draw1..3、one_scr_in1..3、one_scr_bg1..3。DPI 感知与
+ *     取点行末的 GetDpiForWindow 同 -window（d3d9probe -tri 不设 DPI 感知，两者只在缩放 100% 时同构）。
  *   -mpo：叠加平面的屏上探针。在指定显示器正中开不盖满屏的无边框窗口，翻页模型交换链 3 缓冲、
  *     B8G8R8A8_UNORM、FLIP_DISCARD、窗口化；-scaled 时交换链取窗口的一半大小并用 DXGI_SCALING_STRETCH。
  *     先逐个输出记 IDXGIOutput2::SupportsOverlays 与 IDXGIOutput3::CheckOverlaySupport(B8G8R8A8_UNORM)
@@ -537,7 +541,7 @@ typedef LONG NTSTATUS; /* d3dkmthk.h 要 NTSTATUS（windows.h 不给） */
  * 不把 tests\common 加进 include 路径，因此这里按相对路径 include。 */
 #include "../common/adapterpick.h"
 
-#define PROBE_VERSION "1.59 (fl101 -ms16)"
+#define PROBE_VERSION "1.61 (winsize max per window dpi)"
 #define RT_SIZE 64u
 #define CHECK_TOL 1 /* 每通道容差 /255（Clear 的值应精确，留 ±1 给驱动内部舍入） */
 
@@ -4283,19 +4287,23 @@ run_displayable(ID3D11Device *dev, const LUID *luid)
 
 #define WIN_SIZE 256u /* -dcomp 的窗口边长；-window 的缺省尺寸（g_win_w / g_win_h 的初值同它） */
 
+static void win_adjust_rect(HWND hwnd, RECT *r); /* 定义在 win_dpi 之后 */
+
 static LRESULT CALLBACK
 win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
    if (msg == WM_GETMINMAXINFO && g_win_size_given) {
       /* 系统缺省把窗口限制在屏幕大小：-winsize 1920x1080 在 1080p 屏上客户区会被压矮、交换链帧被拉伸。
-       * 因此放宽最大尺寸，让客户区与交换链同尺寸（仅在给了 -winsize 时，缺省窗口不受影响） */
+       * 因此放宽最大尺寸，让客户区与交换链同尺寸（仅在给了 -winsize 时，缺省窗口不受影响）。
+       * 外框按窗口自己的 DPI 算（win_adjust_rect）：per-monitor 感知时窗口所在显示器的 DPI 可能与系统 DPI 不同，
+       * 按系统 DPI 算的边框偏小，最大尺寸会把客户区压小几个像素 */
       MINMAXINFO *mm = (MINMAXINFO *)lp;
       RECT r;
       r.left = 0;
       r.top = 0;
       r.right = (LONG)g_win_w;
       r.bottom = (LONG)g_win_h;
-      AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+      win_adjust_rect(hwnd, &r);
       if (mm->ptMaxTrackSize.x < r.right - r.left) {
          mm->ptMaxTrackSize.x = r.right - r.left;
       }
@@ -4441,6 +4449,91 @@ win_present_report(const char *item, const win_ptime *pt, HWND hwnd)
 static void dwm_settle(void);
 static COLORREF screen_px(HWND hwnd, int cx, int cy);
 static int rgb_near(COLORREF c, int r, int g, int b, int tol);
+static int dpi_aware_per_monitor(DWORD *gle);
+
+/* -window、-oneframe：建窗口之前设 per-monitor DPI 感知（同 -dflip、-hwfq）。不设时窗口所在显示器的缩放不是 100%，
+ * DWM 把窗口放大，screen_px 的 ClientToScreen 给逻辑坐标，整屏 DC 的 GetPixel 却按物理像素取，两点落到客户区别处
+ * （12-24 主显示器缩放 150% 时 bg 点落进了三角形）。设了之后窗口、交换链与取点都按物理像素，DWM 不放大窗口。
+ * 进程级设置只能设一次：只在第一次调用时真的设并打印一行，之后回同一结果（-window 的 flip 两项再调不重复打印）。
+ * 返回值同 dpi_aware_per_monitor：2 = per-monitor V2，1 = system，0 = 都没设成。退回 SetProcessDPIAware（system 感知，
+ * 只有 Win10 1703 以前的系统会走到，现有板子与主机都不会）时窗口所在显示器的 DPI 与系统 DPI 不同仍会落偏；那时
+ * 日志是 'window dpi system aware' 一行，取点行的 GetDpiForWindow 是系统 DPI（1607 以前取不到接口，打 0）。 */
+static int
+win_dpi_aware(void)
+{
+   static int done;
+   static int lvl;
+   if (!done) {
+      DWORD gle = 0;
+      done = 1;
+      lvl = dpi_aware_per_monitor(&gle);
+      if (lvl == 2) {
+         printf("    window dpi per-monitor aware (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)\n");
+      } else if (lvl == 1) {
+         printf("    window dpi system aware (SetProcessDPIAware fallback, gle=%lu)\n", (unsigned long)gle);
+      } else {
+         printf("    window dpi n/a (gle=%lu)\n", (unsigned long)gle);
+      }
+   }
+   return lvl;
+}
+
+/* 窗口的 DPI（GetDpiForWindow，Win10 1607 起有；按名字取，取不到回 0）。per-monitor 感知时是窗口所在显示器的
+ * DPI（100% 缩放 = 96），不感知时恒为 96。屏上取点那一行带上它，缩放不对一眼能看出来。 */
+static unsigned
+win_dpi(HWND hwnd)
+{
+   typedef UINT(WINAPI * PFN_GETDPIFORWINDOW)(HWND);
+   static PFN_GETDPIFORWINDOW f;
+   static int tried;
+   if (!tried) {
+      HMODULE u = GetModuleHandleA("user32.dll");
+      tried = 1;
+      f = u ? (PFN_GETDPIFORWINDOW)(void *)(uintptr_t)GetProcAddress(u, "GetDpiForWindow") : NULL;
+   }
+   return f != NULL && hwnd != NULL ? (unsigned)f(hwnd) : 0u;
+}
+
+/* 把客户区矩形 *r 扩成 WS_OVERLAPPEDWINDOW 窗口的外框，按窗口 hwnd 自己的 DPI 算：AdjustWindowRectExForDpi
+ * （Win10 1607 起有；按名字取）配 win_dpi(hwnd)。不感知 DPI 或 system 感知时窗口的 DPI 就是系统 DPI，结果与
+ * AdjustWindowRect 相同；只有 per-monitor 感知、窗口所在显示器的 DPI 与系统 DPI 不同时才不一样。取不到接口、
+ * 窗口 DPI 为 0 或调用失败时退回 AdjustWindowRect（按系统 DPI）。 */
+static void
+win_adjust_rect(HWND hwnd, RECT *r)
+{
+   typedef BOOL(WINAPI * PFN_ADJUSTFORDPI)(LPRECT, DWORD, BOOL, DWORD, UINT);
+   static PFN_ADJUSTFORDPI f;
+   static int tried;
+   const RECT in = *r;
+   const unsigned dpi = win_dpi(hwnd);
+   if (!tried) {
+      HMODULE u = GetModuleHandleA("user32.dll");
+      tried = 1;
+      f = u ? (PFN_ADJUSTFORDPI)(void *)(uintptr_t)GetProcAddress(u, "AdjustWindowRectExForDpi") : NULL;
+   }
+   if (f != NULL && dpi != 0u && f(r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi)) {
+      return;
+   }
+   *r = in;
+   AdjustWindowRect(r, WS_OVERLAPPEDWINDOW, FALSE);
+}
+
+/* 把还没显示的窗口的客户区校成 w x h。AdjustWindowRect 按进程的系统 DPI 算边框；设了 per-monitor 感知之后，
+ * 窗口所在显示器的 DPI 与系统 DPI 不同时（登录之后换过主显示器或缩放），实际边框与算的不一样，客户区就不是
+ * w x h。按实际的客户区与外框之差补一次；相同时什么也不做。 */
+static void
+win_fit_client(HWND hwnd, uint32_t w, uint32_t h)
+{
+   RECT cr, wr;
+   if (!GetClientRect(hwnd, &cr) || !GetWindowRect(hwnd, &wr)) {
+      return;
+   }
+   if (cr.right - cr.left == (LONG)w && cr.bottom - cr.top == (LONG)h) {
+      return;
+   }
+   SetWindowPos(hwnd, NULL, 0, 0, (wr.right - wr.left) + ((LONG)w - (cr.right - cr.left)),
+                (wr.bottom - wr.top) + ((LONG)h - (cr.bottom - cr.top)), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
 
 /* 屏上取点期望值的一个通道。r10 = 0（后备缓冲是 8 位两族）时按 8 位换算：
  * (int)(v × 255 + 0.5)。r10 = 1（-10bit，后备缓冲是 R10G10B10A2_UNORM）时通道先按后备缓冲的存法量化到
@@ -4506,6 +4599,7 @@ run_window(ID3D11Device *dev, ID3D11DeviceContext *ctx)
       /* -10bit 单测先运行，后面任何一步失败也能看到换算函数的对错。 */
       win_expect8_selfcheck();
    }
+   win_dpi_aware(); /* 建窗口之前：屏上取点按物理像素（见该函数注释） */
 
    snprintf(wname, sizeof(wname), "window: %ux%u window", g_win_w, g_win_h); /* 窗口名：宽 x 高 */
    step_begin(wname);
@@ -4534,6 +4628,7 @@ run_window(ID3D11Device *dev, ID3D11DeviceContext *ctx)
       hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d11probe-window", "d3d11probe -window", WS_OVERLAPPEDWINDOW, 64, 64,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, hi, NULL);
       if (hwnd != NULL) {
+         win_fit_client(hwnd, g_win_w, g_win_h); /* 显示之前校客户区，不出现可见的尺寸变化 */
          win_show_dark(hwnd);
          win_pump();
          step_ok();
@@ -4779,6 +4874,7 @@ frames_out:
       } else {
          printf("screen px readback: CLR_INVALID");
       }
+      printf("; GetDpiForWindow=%u", win_dpi(hwnd)); /* 96 = 100%；0 = 取不到这个接口 */
       screen_ok = rgb_near(c1, tr, tg, tb, 4) && rgb_near(c2, br, bgc, bbc, 4);
       if (screen_ok) {
          step_ok();
@@ -4893,7 +4989,9 @@ done:
 /* ---- -window 的 flip 模型两项 + -donotwait ---------------------------------------------------------- */
 
 /* 开一个 w x h（客户区）置顶窗口（位置与样式同 run_window）；失败返回 NULL。-dcomp 固定 256x256，
- * -window 的 flip 两项按 -winsize */
+ * -window 的 flip 两项按 -winsize。-oneframe、-dcomp、-longwin 也经这里开窗口，win_fit_client 对它们
+ * 同样生效：只在窗口所在显示器的 DPI 与系统 DPI 不同、客户区因此不是 w x h 时才改尺寸，且在显示之前，
+ * 看不到尺寸变化 */
 static HWND
 win_open(const char *title, uint32_t w, uint32_t h)
 {
@@ -4920,6 +5018,7 @@ win_open(const char *title, uint32_t w, uint32_t h)
    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d11probe-window", title, WS_OVERLAPPEDWINDOW, 64, 64, r.right - r.left,
                           r.bottom - r.top, NULL, NULL, hi, NULL);
    if (hwnd != NULL) {
+      win_fit_client(hwnd, w, h); /* 显示之前校客户区（per-monitor 感知时边框可能与算的不同），见该函数注释 */
       win_show_dark(hwnd);
       win_pump();
    }
@@ -5005,6 +5104,7 @@ run_window_flip(ID3D11Device *dev, ID3D11DeviceContext *ctx, DXGI_SWAP_EFFECT ef
    memset(&k, 0, sizeof(k));
    memset(&pt, 0, sizeof(pt));
 
+   win_dpi_aware(); /* 建窗口之前；-window 已在 Blt 一项设过，这里只回同一结果、不再打印 */
    snprintf(sname, sizeof(sname), "flip window: %s", item);
    step_begin(sname);
    hwnd = win_open(item, g_win_w, g_win_h);
@@ -5063,6 +5163,9 @@ run_window_flip(ID3D11Device *dev, ID3D11DeviceContext *ctx, DXGI_SWAP_EFFECT ef
       step_fail("flip-model swapchain / GetBuffer / RTV failed");
       goto out;
    }
+   /* 交换链、后备缓冲与 RTV 都建成：清掉步骤名，否则只是屏上取点不对时 out: 会打出
+    * 'CreateRenderTargetView failed, hr=0x00000000' 这样的假报错。后面的步骤失败时各自重设。 */
+   what = "";
 
    ks = kit_ready(&k, dev, ctx);
    if (ks < 0) {
@@ -5142,6 +5245,7 @@ run_window_flip(ID3D11Device *dev, ID3D11DeviceContext *ctx, DXGI_SWAP_EFFECT ef
       } else {
          printf("screen px readback: CLR_INVALID");
       }
+      printf("; GetDpiForWindow=%u", win_dpi(hwnd)); /* 96 = 100%；0 = 取不到这个接口 */
       pass = rgb_near(c1, tr, tg, tb, 4) && rgb_near(c2, br, bgc, bb_, 4);
       if (pass) {
          step_ok();
@@ -5288,6 +5392,7 @@ run_oneframe(ID3D11Device *dev, ID3D11DeviceContext *ctx)
 
    memset(&k, 0, sizeof(k));
 
+   win_dpi_aware(); /* 建窗口之前：屏上取点按物理像素，同 -window */
    step_begin("oneframe: window + swapchain");
    hwnd = win_open("d3d11probe -oneframe", WIN_SIZE, WIN_SIZE);
    if (hwnd == NULL) {
@@ -5453,13 +5558,14 @@ run_oneframe(ID3D11Device *dev, ID3D11DeviceContext *ctx)
       ClientToScreen(hwnd, &pcorner);
       if (ci != CLR_INVALID && cb != CLR_INVALID) {
          printf("    one_screen[%d]: %u ms after Present, screen px in=(%d,%d)@(%ld,%ld) = %u,%u,%u want ~%d,%d,%d; "
-                "corner=(%d,%d)@(%ld,%ld) = %u,%u,%u want ~%d,%d,%d (tol %d)\n",
+                "corner=(%d,%d)@(%ld,%ld) = %u,%u,%u want ~%d,%d,%d (tol %d); GetDpiForWindow=%u\n",
                 g, ONE_SCREEN_MS, ONE_IN_X, ONE_IN_Y, (long)pin.x, (long)pin.y, GetRValue(ci), GetGValue(ci),
                 GetBValue(ci), groups[g].r, groups[g].g, groups[g].b, ONE_CORNER_X, ONE_CORNER_Y, (long)pcorner.x,
-                (long)pcorner.y, GetRValue(cb), GetGValue(cb), GetBValue(cb), ONE_BG, ONE_BG, ONE_BG, ONE_TOL);
+                (long)pcorner.y, GetRValue(cb), GetGValue(cb), GetBValue(cb), ONE_BG, ONE_BG, ONE_BG, ONE_TOL,
+                win_dpi(hwnd));
       } else {
-         printf("    one_screen[%d]: screen px readback: CLR_INVALID (in %s, corner %s)\n", g,
-                ci == CLR_INVALID ? "invalid" : "ok", cb == CLR_INVALID ? "invalid" : "ok");
+         printf("    one_screen[%d]: screen px readback: CLR_INVALID (in %s, corner %s); GetDpiForWindow=%u\n", g,
+                ci == CLR_INVALID ? "invalid" : "ok", cb == CLR_INVALID ? "invalid" : "ok", win_dpi(hwnd));
       }
       count(rgb_near(ci, groups[g].r, groups[g].g, groups[g].b, ONE_TOL), in_nm);
       count(rgb_near(cb, ONE_BG, ONE_BG, ONE_BG, ONE_TOL), bg_nm);

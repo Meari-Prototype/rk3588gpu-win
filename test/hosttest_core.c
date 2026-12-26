@@ -87,7 +87,7 @@
 //       原因变化时重写"的判定（RkgVidChkLogAgain，video_hw.c 写拒绝行前调用）同组核对。输入按 docs\video\platform\
 //       power-clock\testing.md 的表：Windows 冷启动的 PMU、Linux 空闲时的 PMU 与 CRU、Windows 运行中的 rphys 读数，
 //       另加全开、全关两组设想值。快照结构固定 23 个寄存器，字段顺序就是诊断出参的平铺顺序。
-//   VID-PLAT-PWR seq（电源域与时钟，header-only video_calc.h）：vdec0 的上电与下电步骤表、执行器与回退——
+//   VID-PLAT-PWR seq（电源域与时钟，header-only video_calc.h 与 video_seq_calc.h）：vdec0 的上电与下电步骤表、执行器与回退——
 //       上电 18 笔（内存复位走到时 22 笔）与下电 10 笔写的偏移、写值与写使能逐笔对照 design.md 的表，上电 12 个
 //       与下电 6 个轮询点的超时、读回核对失败、三种回退范围与"失效"。用模拟寄存器跑驱动同一份表与执行器。
 //   VID-PLAT-PWR vdpu（VDPU 公共段与引用计数，header-only video_calc.h）：原表拆出的公共段表（上电 20、下电 9 个
@@ -96,7 +96,7 @@
 //       重复取放不变）、公共段上电与下电（10 笔与 6 笔写）逐笔对照、vdec0 段的上电与下电（8 笔与 4 笔写）逐笔
 //       对照、两条完整场景（单元从掩码 0 取放到掩码回 0；vdec0 在别的单元占着公共段时取放）与公共段上电的
 //       失败与回退（第 1～3 步与第 5～8 步失败各一例、回退也失败的"失效"一例）。用模拟寄存器跑驱动同一份表。
-//   VID-MMU-RKMMU（瑞芯微 IOMMU 第 2 版，header-only video_calc.h）：表项编码与解码（4 GiB 以上两个地址、
+//   VID-MMU-RKMMU（瑞芯微 IOMMU 第 2 版，header-only rk_iommu_v2.h）：表项编码与解码（4 GiB 以上两个地址、
 //       4 GiB 以下一个地址，编码后解码回原值）、打开分页 11 个子步与关闭分页 11 个子步逐行对照 design.md 的表、
 //       两组各按同一张表（先组 0 后组 1、关闭相反）、七处命令轮询点的超时与重发（连写 4 次、每次 10000 下；
 //       打开分页第 2 步只写一次、只轮询一轮，不重发）、

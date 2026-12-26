@@ -22,7 +22,7 @@
 | `pan_wddm_kmod_group_hw_queue_present` | 带进度值的呈现：在组的第 0 条硬件队列上按提交的取号规则取号，调用调用方给的呈现函数，系统接受（返回 0）后才把进度值存回计数器 | 取号、呈现与存回在设备 `hwq_lock` 的同一个临界区里，拒绝时计数器不变；呈现函数在锁内被调用，不得再调本设备的提交、栅栏或建拆组函数。未打开、组已拆或没有队列、参数无效时回 false 且不调呈现函数。见 [硬件队列的设计](../hwq-native/design.md#次选呈现的进度值) |
 | `pan_wddm_kmod_dev_get_hdevice` | 取设备的 D3DKMT 句柄 | 回调传输的设备恒回 0（句柄在传输上下文里），见 `pan_wddm_kmod_submit.c` 的 `pan_wddm_kmod_dev_get_hdevice` |
 
-- 两条查询都收 D3D12 的回调传输：`pan_wddm_kmod_group_runtime_handle` 按传输分派，D3D12 的传输经 `pan_wddm_xport_d3d12_ctx_lookup` 查内嵌回调传输的同一张组句柄表；`pan_wddm_kmod_group_hw_queue` 不按传输分派，硬件队列记录按组号索引，两条回调路线共用一套记录。呈现取两个句柄用它们，见[硬件队列的设计](../hwq-native/design.md#UMC-KMOD-HWQ-PRESENT%20呈现)。
+- 两条查询都收 D3D12 的回调传输：`pan_wddm_kmod_group_runtime_handle` 按传输表的 `ctx_lookup` 槽查，D3D12 的传输经 `pan_wddm_xport_d3d12_ctx_lookup` 查内嵌回调传输的同一张组句柄表；`pan_wddm_kmod_group_hw_queue` 不按传输分派，硬件队列记录按组号索引，两条回调路线共用一套记录。呈现取两个句柄用它们，见[硬件队列的设计](../hwq-native/design.md#UMC-KMOD-HWQ-PRESENT%20呈现)。
 
 ## 传输层函数表
 

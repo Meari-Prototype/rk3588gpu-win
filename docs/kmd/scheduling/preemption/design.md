@@ -3,8 +3,8 @@
 ## 1. 入口与分流
 
 - `RkgDxgkPreemptCommand` 遇到 `hAdapter` 或 `pPreemptCommand` 为空时返回 `STATUS_INVALID_PARAMETER`。
-- 按节点序分派（`driver/wddmif.h` 的纯函数 `RkgPreemptRoute`）：节点 0 走下面的 3D 路径；上报给系统的视频节点（1 = vdec0，2 = AV1）交 `driver/vdec.c` 的 `RkgVidPreempt`，在该引擎当前作业结束时应答，见[视频作业 › 抢占](../../../video/engine/jobs/design.md#抢占)；节点序不小于上报给系统的节点数时返回 `STATUS_INVALID_PARAMETER`，第一次写出节点序与节点数。抢占应答的载荷属于请求所在的节点 `[SDK: shared/d3dkmddi.h:1015-1020]`，节点 2 的请求不进 3D 的调度线程。
-- 三种节点完成通知（`DMA_COMPLETED`、`DMA_PREEMPTED`、`DMA_PAGE_FAULTED`）只经 `driver/ddi.c` 的每节点上报器 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` 送出：`DMA_PREEMPTED` 的 `LastCompletedFenceId` 由上报器在该节点的上报锁内取该节点的最后上报值。
+- 按节点序分派（`driver/wddmif.h` 的纯函数 `RkgPreemptRoute`）：节点 0 走下面的 3D 路径；上报给系统的视频节点（1 = vdec0，2 = AV1）交 `driver/vid_mcore.c` 的 `RkgVidPreempt`，在该引擎当前作业结束时应答，见[视频作业 › 抢占](../../../video/engine/jobs/design.md#抢占)；节点序不小于上报给系统的节点数时返回 `STATUS_INVALID_PARAMETER`，第一次写出节点序与节点数。抢占应答的载荷属于请求所在的节点 `[SDK: shared/d3dkmddi.h:1015-1020]`，节点 2 的请求不进 3D 的调度线程。
+- 三种节点完成通知（`DMA_COMPLETED`、`DMA_PREEMPTED`、`DMA_PAGE_FAULTED`）只经 `driver/report.c` 的每节点上报器 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` 送出：`DMA_PREEMPTED` 的 `LastCompletedFenceId` 由上报器在该节点的上报锁内取该节点的最后上报值。
 - 引擎有调度线程且状态不是 `OFF` 时，DDI 只做一件事：调 `RkgSchedPreemptRequest` 记请求，然后写日志、返回成功。`RkgSchedPreemptRequest` 在 `RetireLock` 下成组记 `PreemptReqGen`（= 当前 `PreemptGen`）、`PreemptFenceId` 并置 `PreemptReq`，放锁后计 `WStat.PreemptReq`、唤醒调度线程。
 - 单引擎复位清表时 `PreemptGen` 加一，并撤掉等待中与未取走的抢占。请求带的是复位前的代数，取请求处会丢弃它并写一行日志；复位之后的新请求带的就是新代数，能正常取走。
 - 这条路径只取 `EvtLock` 自旋锁和 `KeSetEvent`，可在 DISPATCH 调用。

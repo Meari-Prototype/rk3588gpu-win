@@ -28,7 +28,7 @@
 2. 直接运行程序，查看逐项输出：
 
    ```
-   mesa\build\x64\src\panfrost\vulkan\panvk_cond_render_test.exe
+   mesa\build\x64\src\panfrost\vulkan\tests\panvk_cond_render_test.exe
    ```
 
    结果：末行 `RESULT pass (0 failure(s))`；失败时逐项打印 `FAIL <文件>:<行>` 与期望值。

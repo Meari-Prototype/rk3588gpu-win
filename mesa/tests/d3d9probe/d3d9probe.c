@@ -86,6 +86,14 @@
  *      tri_scr_bg1..4  同一时刻取客户区左上角内 (8,8)，应是深灰底（±4）。窗口置顶并固定在 (64,64)，
  *                      不被控制台盖住（同 d3d11probe -window）。
  *      tri_read1..4    三角形内一点 (128,145) 是本组颜色、外一点 (24,40) 是深灰底；失败打两个取值。
+ *      另打三种记录行，不进本程序的 TEST 与 RESULT：窗口显示之后、建设备与第一帧 Present 之前一行
+ *      tri_screen_pre:（2.17 起），整屏 DC 取客户区角点 (8,8)，对上类画刷的深灰（±4）写 live=1、对不上写
+ *      live=0，判桌面合成在不在工作，开发板判据拿它作 -tri 这一步的前提（live=0 时判 INVALID，不把 DWM
+ *      没在合成误判成呈现回归）；
+ *      建好设备后一行 tri_display:（活动路径数、主显示器与窗口所在显示器的有效 DPI、
+ *      主显示器的物理与逻辑尺寸、窗口 DPI；本程序不设 DPI 感知，缩放不是 100% 时屏上取点会落偏）；每幅保持结束、
+ *      读回之前再取一次屏上两点，打 tri_late[n]:，verdict 为 on-time / late（300 ms 没上屏、保持末尾上了）/
+ *      never-prev（整段保持仍是上一幅）/ never / lost，用来分开"晚到"与"这一帧始终没上屏"。
  *   5. -ff（可与 -warp/-9on12 同用）：256x256 可见窗口（会话 1），固定深灰底，
  *      不给任何着色器，用固定功能（FVF 顶点 + 纹理阶段状态 + 渲染状态）画同一位置的三角形四幅，
  *      每幅 Present 后保持约 1.1 秒并读回三角形内外各一点。四相各只开被测的一项（互不叠加，
@@ -300,8 +308,9 @@
  * 防闪烁：缺省、-9on12、-warp、-wpftier 都不显示窗口（焦点窗口建好从不 ShowWindow），没有任何可见画面；
  *   -share、-mpo、-ropt、-removed、-usermem 与 -pointclip 也不显示窗口。
  *   -clear 是唯一的红色画面：256x256 红色窗口，出现即是红，保持约 2 秒，期间没有别的变化。
- *   -tri 的画面：窗口出现即是深灰（类背景刷），之后绿、蓝、黄、白四个三角形依次各一幅，每幅约 1.1 秒，
- *   每秒至多一次换幅，没有红色、没有整屏换色。屏上取点只读像素，不新增画面；窗口置顶在 (64,64)。
+ *   -tri 的画面：窗口出现即是深灰（类背景刷；第一幅之前静止至多约 1 秒，其间取角点判桌面合成），之后绿、蓝、
+ *   黄、白四个三角形依次各一幅，每幅约 1.1 秒，每秒至多一次换幅，没有红色、没有整屏换色。屏上取点只读像素，
+ *   不新增画面；窗口置顶在 (64,64)。
  *   -ff 的画面：同一深灰窗口，绿、青、蓝、橙四个三角形依次各一幅（固定功能，无着色器），每幅约
  *   1.1 秒，每秒至多一次换幅，没有红色、没有整屏换色。
  *   -states 的画面：同一深灰窗口，二十一幅静止画面依次各一幅：上半绿三角形（Alpha 测试保留区）、
@@ -392,7 +401,7 @@
 
 #include "../../../driver/rk3588gpu_wddm.h" /* -fsblack：Escape 信封与 0xE03 DISP_STATE 的出参结构 */
 
-#define PROBE_VERSION "2.13 (share FP16 and sRGB)"
+#define PROBE_VERSION "2.17 (tri compositor premise)"
 
 enum {
    EXIT_PASS = 0,
@@ -419,6 +428,10 @@ enum {
 #define TRI_CORNER_X 8
 #define TRI_CORNER_Y 8
 #define TRI_SCREEN_TOL 4
+/* -tri 首帧之前的角点取样（tri_screen_pre）：每 50 ms 泵一次消息、DwmFlush 三次再取，对上深灰即停，最多等 1 秒。
+   窗口出现时系统可能放一段显示动画，动画里角点是窗口与背后内容的混合色，所以不只取一次。 */
+#define TRI_PRE_STEP_MS 50
+#define TRI_PRE_MS 1000
 
 static const char *volatile g_step = "startup";
 static uint32_t g_timeout_ms = 20000;
@@ -753,6 +766,88 @@ screen_px_near(COLORREF c, unsigned long want, int tol)
    return abs((int)GetRValue(c) - (int)((want >> 16) & 0xFF)) <= tol &&
           abs((int)GetGValue(c) - (int)((want >> 8) & 0xFF)) <= tol &&
           abs((int)GetBValue(c) - (int)(want & 0xFF)) <= tol;
+}
+
+/* 屏上取色写成 "r,g,b"，取不到写 "invalid" */
+static const char *
+screen_px_str(COLORREF c, char *buf, size_t n)
+{
+   if (c == CLR_INVALID)
+      snprintf(buf, n, "invalid");
+   else
+      snprintf(buf, n, "%u,%u,%u", GetRValue(c), GetGValue(c), GetBValue(c));
+   return buf;
+}
+
+/* -tri 的显示环境一行（只记录，不进判据）：活动路径数（QueryDisplayConfig 的 QDC_ONLY_ACTIVE_PATHS，扩展双屏是 2）、
+   主显示器的物理与逻辑尺寸和有效 DPI、窗口所在显示器的有效 DPI、窗口自己的 DPI。本程序不设 DPI 感知（d3d11probe
+   -window 自 1.60 起设），窗口按 96 DPI 由 DWM 缩放，取点按逻辑坐标：缩放不是 100% 时屏上取点会落到客户区别处，
+   这一行用来把这种情况与上屏滞后分开。不感知的线程问显示器 DPI 一律得 96，所以问之前把本线程临时切到
+   per-monitor V2（SetThreadDpiAwarenessContext，Win10 1607 起），问完切回；切不了时物理尺寸与 DPI 记 0。
+   DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4 [SDK: shared/windef.h]；MDT_EFFECTIVE_DPI = 0
+   [SDK: um/shellscalingapi.h]。三个接口都按名字取，不改链接库。 */
+static void
+tri_display_line(HWND w)
+{
+   typedef HANDLE(WINAPI * PFN_SETTHREADDPICTX)(HANDLE);
+   typedef UINT(WINAPI * PFN_GETDPIFORWINDOW)(HWND);
+   typedef HRESULT(WINAPI * PFN_GETDPIFORMONITOR)(HMONITOR, int, UINT *, UINT *);
+   HMODULE u = GetModuleHandleA("user32.dll");
+   HMODULE sh = LoadLibraryA("shcore.dll");
+   PFN_SETTHREADDPICTX set_ctx =
+      u ? (PFN_SETTHREADDPICTX)(void *)(uintptr_t)GetProcAddress(u, "SetThreadDpiAwarenessContext") : NULL;
+   PFN_GETDPIFORWINDOW dpi_win = u ? (PFN_GETDPIFORWINDOW)(void *)(uintptr_t)GetProcAddress(u, "GetDpiForWindow") : NULL;
+   PFN_GETDPIFORMONITOR dpi_mon =
+      sh ? (PFN_GETDPIFORMONITOR)(void *)(uintptr_t)GetProcAddress(sh, "GetDpiForMonitor") : NULL;
+   const POINT origin = { 0, 0 };
+   HMONITOR prim = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+   HMONITOR wmon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+   MONITORINFO lmi, pmi;
+   UINT pdpi = 0, wdpi = 0, dy = 0;
+   long paths = -1;
+   LONG qrc;
+   UINT32 np = 0, nm = 0;
+
+   /* 活动路径数：先取缓冲大小，再真的查一次（大小只是上限） */
+   qrc = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm);
+   if (qrc == ERROR_SUCCESS) {
+      DISPLAYCONFIG_PATH_INFO *pa = (DISPLAYCONFIG_PATH_INFO *)calloc(np ? np : 1, sizeof(*pa));
+      DISPLAYCONFIG_MODE_INFO *ma = (DISPLAYCONFIG_MODE_INFO *)calloc(nm ? nm : 1, sizeof(*ma));
+      if (pa != NULL && ma != NULL) {
+         qrc = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, pa, &nm, ma, NULL);
+         if (qrc == ERROR_SUCCESS)
+            paths = (long)np;
+      }
+      free(pa);
+      free(ma);
+   }
+
+   /* 逻辑尺寸：本线程不感知 DPI 时 GetMonitorInfo 给的就是缩放后的 */
+   memset(&lmi, 0, sizeof(lmi));
+   lmi.cbSize = sizeof(lmi);
+   GetMonitorInfoA(prim, &lmi);
+   memset(&pmi, 0, sizeof(pmi));
+   pmi.cbSize = sizeof(pmi);
+   {
+      HANDLE old = set_ctx != NULL ? set_ctx((HANDLE)(intptr_t)-4) : NULL;
+      if (old != NULL) {
+         GetMonitorInfoA(prim, &pmi);
+         if (dpi_mon != NULL) {
+            if (FAILED(dpi_mon(prim, 0, &pdpi, &dy)))
+               pdpi = 0;
+            if (FAILED(dpi_mon(wmon, 0, &wdpi, &dy)))
+               wdpi = 0;
+         }
+         set_ctx(old);
+      }
+   }
+   printf("  tri_display: active_paths=%ld primary_dpi=%u primary_px=%ldx%ld primary_logical=%ldx%ld "
+          "window_monitor_dpi=%u window_monitor=%s window_dpi=%u (qdc=%ld; record only, not judged)\n",
+          paths, pdpi, (long)(pmi.rcMonitor.right - pmi.rcMonitor.left), (long)(pmi.rcMonitor.bottom - pmi.rcMonitor.top),
+          (long)(lmi.rcMonitor.right - lmi.rcMonitor.left), (long)(lmi.rcMonitor.bottom - lmi.rcMonitor.top), wdpi,
+          wmon == prim ? "primary" : "other", dpi_win != NULL ? (unsigned)dpi_win(w) : 0u, (long)qrc);
+   if (sh != NULL)
+      FreeLibrary(sh);
 }
 
 /* 保持期间照常泵消息，窗口才不会被系统标成未响应；到时返回 */
@@ -1285,6 +1380,37 @@ skip_tri_groups(void)
    }
 }
 
+/* -tri 首帧之前的屏上取点，只打一行 tri_screen_pre:，不进 TEST 判据（开发板判据拿它作 -tri 这一步的前提）。
+   窗口刚显示、还没有任何 Present 时，客户区是窗口类画刷的深灰 64,64,64：GDI 把它画进窗口的重定向位图，经 DWM
+   合成上屏，与 D3D 无关（取样在 CreateDeviceEx 之前，设备建不建得成都不影响这一行）。这时整屏 DC 的客户区角点
+   (8,8) 对上深灰（容差同 tri_screen 的 ±4）即桌面合成在工作，live=1；对不上即 DWM 没在把窗口合成到屏上，live=0，
+   后面 tri_scr_in/bg 的失败不是本驱动的呈现回归，开发板判据判这一步 INVALID 而不是 FAIL。
+   由来：开发板上同一批前一片的手动整卡慢复位（gpudiag engine reset）把 dwm 的组置 DEAD，dwm 交的帧全被
+   作废、收不到设备丢失，直到下次重启 GPU 设备；那段时间里 -tri 四幅读回全对、屏上 8 个点连窗口角点都是 0,0,0。
+   画面不变（静止的深灰窗口多显示至多 1 秒），不加闪烁。 */
+static void
+tri_screen_pre(HWND w)
+{
+   const DWORD t0 = GetTickCount();
+   LONG x = 0, y = 0;
+   COLORREF c = CLR_INVALID;
+   int live = 0, tries = 0;
+   char s[16];
+   for (;;) {
+      pump_for_ms(TRI_PRE_STEP_MS);
+      dwm_settle();
+      c = screen_px(w, TRI_CORNER_X, TRI_CORNER_Y, &x, &y);
+      tries++;
+      live = screen_px_near(c, TRI_BG, TRI_SCREEN_TOL);
+      if (live || GetTickCount() - t0 >= TRI_PRE_MS)
+         break;
+   }
+   printf("  tri_screen_pre: corner=(%d,%d)@(%ld,%ld) = %s want ~%lu,%lu,%lu (tol %d, %d tries in %lu ms, before the "
+          "first Present) live=%d\n",
+          TRI_CORNER_X, TRI_CORNER_Y, (long)x, (long)y, screen_px_str(c, s, sizeof(s)), (TRI_BG >> 16) & 0xFF,
+          (TRI_BG >> 8) & 0xFF, TRI_BG & 0xFF, TRI_SCREEN_TOL, tries, (unsigned long)(GetTickCount() - t0), live);
+}
+
 /* ---- -tri：四组着色器画三角形并读回 --------------------------------------------------------------- */
 static void
 run_tri(IDirect3D9Ex *d9)
@@ -1323,6 +1449,10 @@ run_tri(IDirect3D9Ex *d9)
       printf("ERROR: CreateWindowExA for the visible window failed gle=%lu\n", (unsigned long)GetLastError());
    } else {
       D3DPRESENT_PARAMETERS pp;
+      /* 第一帧 Present 之前先判桌面合成在不在：角点应是类画刷的深灰（见 tri_screen_pre 的注释） */
+      g_step = "tri_screen_pre";
+      tri_screen_pre(w);
+      g_step = "tri_window";
       memset(&pp, 0, sizeof(pp));
       pp.Windowed = TRUE;
       /* COPY：Present 之后后备缓冲内容保留，GetRenderTargetData 读回才有定义（DISCARD 不保证） */
@@ -1346,6 +1476,7 @@ run_tri(IDirect3D9Ex *d9)
       result(EXIT_FAIL, n);
       return;
    }
+   tri_display_line(w); /* 活动路径数与 DPI，只记录（见该函数注释） */
 
    /* 顶点声明：一个 FLOAT4 POSITION 元素。vs_1_1 按固定映射 POSITION 落 v0，vs_2_0/3_0 按字节码
       dcl_position 落 v0，四组共用。八份着色器一并建成，任何一个失败 tri_decl 记 FAIL。 */
@@ -1377,6 +1508,8 @@ run_tri(IDirect3D9Ex *d9)
 
    for (int g = 0; g < TRI_GROUPS; g++) {
       char draw_nm[16], read_nm[16];
+      DWORD t_present = 0;  /* 这一幅 Present 返回的时刻（GetTickCount），保持末尾那次取点按它算毫秒 */
+      int early_in_ok = 0;  /* 300 ms 那次三角形中心对上了本组颜色 */
       snprintf(draw_nm, sizeof(draw_nm), "tri_draw%d", g + 1);
       snprintf(read_nm, sizeof(read_nm), "tri_read%d", g + 1);
 
@@ -1395,6 +1528,7 @@ run_tri(IDirect3D9Ex *d9)
                          : h6;
          HRESULT h8 = SUCCEEDED(h7) ? dev->lpVtbl->EndScene(dev) : h7;
          HRESULT h9 = SUCCEEDED(h8) ? dev->lpVtbl->Present(dev, NULL, NULL, NULL, NULL) : h8;
+         t_present = GetTickCount();
          printf("  tri[%d] %s color=0x%08lx: Begin/Clear/Decl/Vs/Ps/Cull/Draw/End/Present = "
                 "0x%08lx 0x%08lx 0x%08lx 0x%08lx 0x%08lx 0x%08lx 0x%08lx 0x%08lx 0x%08lx\n",
                 g, g_tri_groups[g].name, TRI_BG, (unsigned long)h1, (unsigned long)h2, (unsigned long)h3,
@@ -1421,6 +1555,7 @@ run_tri(IDirect3D9Ex *d9)
          cb = screen_px(w, TRI_CORNER_X, TRI_CORNER_Y, &bx, &by);
          in_ok = screen_px_near(ci, g_tri_groups[g].match, TRI_SCREEN_TOL);
          bg_ok = screen_px_near(cb, TRI_BG, TRI_SCREEN_TOL);
+         early_in_ok = in_ok;
          if (ci != CLR_INVALID && cb != CLR_INVALID) {
             printf("  tri_screen[%d]: %u ms after Present, screen px in=(%d,%d)@(%ld,%ld) = %u,%u,%u want ~%lu,%lu,%lu; "
                    "corner=(%d,%d)@(%ld,%ld) = %u,%u,%u want ~%lu,%lu,%lu (tol %d)\n",
@@ -1440,6 +1575,35 @@ run_tri(IDirect3D9Ex *d9)
 
       g_step = "tri_hold";
       pump_for_ms(TRI_HOLD_MS - TRI_SCREEN_MS);
+
+      /* 诊断，只打印、不进判据：保持结束、读回之前再取一次屏上两点（同样先 DwmFlush 三次）。300 ms 那次没对上时，
+         这里对上 = 这一帧晚到（late）；仍是上一幅的颜色 = 这一帧整段保持里都没上屏（never-prev，第 1 幅的"上一幅"
+         是深灰底）；两样都不是 = never。300 ms 那次对上了是 on-time，这次反而不对是 lost。画面不变，不加闪烁。 */
+      g_step = "tri_screen_late";
+      {
+         LONG lx = 0, ly = 0, lbx = 0, lby = 0;
+         const unsigned long want = g_tri_groups[g].match;
+         const unsigned long prev = g > 0 ? g_tri_groups[g - 1].match : TRI_BG;
+         COLORREF li, lb;
+         int late_ok, late_prev;
+         char s_in[16], s_bg[16];
+         const char *verdict;
+         dwm_settle();
+         li = screen_px(w, TRI_IN_X, TRI_IN_Y, &lx, &ly);
+         lb = screen_px(w, TRI_CORNER_X, TRI_CORNER_Y, &lbx, &lby);
+         late_ok = screen_px_near(li, want, TRI_SCREEN_TOL);
+         late_prev = !late_ok && screen_px_near(li, prev, TRI_SCREEN_TOL);
+         if (early_in_ok)
+            verdict = late_ok ? "on-time" : "lost";
+         else
+            verdict = late_ok ? "late" : (late_prev ? "never-prev" : "never");
+         printf("  tri_late[%d]: ms=%lu in=(%d,%d)@(%ld,%ld) px=%s want=%lu,%lu,%lu prev=%lu,%lu,%lu "
+                "corner=(%d,%d)@(%ld,%ld) px=%s early=%s late=%s verdict=%s (diagnostic only, not judged)\n",
+                g, (unsigned long)(GetTickCount() - t_present), TRI_IN_X, TRI_IN_Y, (long)lx, (long)ly,
+                screen_px_str(li, s_in, sizeof(s_in)), (want >> 16) & 0xFF, (want >> 8) & 0xFF, want & 0xFF,
+                (prev >> 16) & 0xFF, (prev >> 8) & 0xFF, prev & 0xFF, TRI_CORNER_X, TRI_CORNER_Y, (long)lbx, (long)lby,
+                screen_px_str(lb, s_bg, sizeof(s_bg)), early_in_ok ? "ok" : "miss", late_ok ? "ok" : "miss", verdict);
+      }
 
       g_step = "tri_read";
       {
@@ -11917,6 +12081,8 @@ main(int argc, char **argv)
                 "           ~1.1 s, readback compare inside/outside the\n"
                 "           triangle; ~300 ms after each Present also reads the screen (DWM-composed\n"
                 "           desktop DC) at the triangle center and a window corner (tri_scr_in/bg);\n"
+                "           before the first Present it reads the window corner (tri_screen_pre, live=1\n"
+                "           when it shows the dark-gray class brush, i.e. the desktop compositor runs);\n"
                 "           topmost window at (64,64); mutually exclusive with -clear; combinable with\n"
                 "           -9on12/-warp\n"
                 "  -ff      visible 256x256 window (session 1) on a fixed dark-gray background; no shaders,\n"

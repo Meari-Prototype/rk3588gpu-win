@@ -6,12 +6,17 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_polygon_mode_gs.c
   - mesa:src/panfrost/vulkan/panvk_shader.h
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_device.h
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
+  - mesa:src/panfrost/vulkan/panvk_vX_internal_gs.c
   - mesa:src/panfrost/vulkan/panvk_instance.h
   - mesa:src/panfrost/vulkan/panvk_instance.c
   - mesa:src/panfrost/vulkan/panvk_polygon_mode_draw.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_trace.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/libpan/geometry.cl
@@ -19,6 +24,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
   - mesa:src/panfrost/vulkan/tests/panvk_polygon_mode_gs_test.c
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/vulkan/tests/meson.build
 ---
 # 线框与点填充
 
@@ -43,7 +49,7 @@ Mali 没有填充模式。应用把 `polygonMode` 设成 `VK_POLYGON_MODE_LINE`�
 |---|---|---|---|
 | 多边形模式几何着色器 | `VK-RAST-FILL-GS` | 键的哈希与比较、屏幕朝向算式、按剔除状态丢弃、深度偏移、线（线带或对照的线段列表）与点输出、线的顶点序、poly 拆出的动态形状 | `panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_gs_output_prim`、`panvk_polygon_mode_gs_output_corner`、`panvk_polygon_mode_gs_vertex_stride`；`panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_gs_key_init`、`load_viewport_params`、`screen_area_sign`、`depth_bias_offset`、`biased_position`、`line_strip_input_order`、`panvk_nir_polygon_mode_gs`、`move_outputs`；`panvk_polygon_mode_gs.h` 的 `panvk_polygon_mode_depth_bias_init`、`panvk_polygon_mode_odd_strip_vertex`、`panvk_polygon_mode_line_app_order`、`panvk_polygon_mode_swapped_flags`；`src/panfrost/libpan/geometry.cl` 的 `pan_gs_unroll_restart`（图元重启的索引带展开时另存对调标志） |
 | 朝向槽与固定槽 | `VK-RAST-FILL-SLOT` | 朝向输出占 `VARYING_SLOT_FACE`、进固定槽掩码、绘制侧描述符加同一位 | `panvk_polygon_mode_gs.h` 的 `PANVK_POLYGON_MODE_GS_FACING_SLOT`、`panvk_polygon_mode_fixed_varying_mask`；`panvk_vX_shader.c`；`csf/panvk_vX_cmd_draw.c` |
-| 绘制时的选路与输出图元 | `VK-RAST-FILL-DRAW` | 绑定条件、按填充画的日志、选路的诊断行、软件顶点变体、绘制模式与线宽、点大小、关闭硬件二次剔除与硬件深度偏移 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_polygon_mode`、`polygon_mode_route_diag`、`cmd_gs_bind_passthrough`；`panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_diag_format`、`panvk_polygon_mode_diag_slot`；`csf/panvk_vX_cmd_draw.c` 的 `prepare_dcd`、`prepare_ds`；`panvk_vX_shader.c` |
+| 绘制时的选路与输出图元 | `VK-RAST-FILL-DRAW` | 绑定条件、按填充画的日志、选路的诊断行、软件顶点变体、绘制模式与线宽、点大小、关闭硬件二次剔除与硬件深度偏移 | `csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_polygon_mode`、`polygon_mode_route_diag`、`cmd_gs_bind_passthrough`；`panvk_polygon_mode_gs.c` 的 `panvk_polygon_mode_diag_format`、`panvk_polygon_mode_diag_slot`；`csf/panvk_vX_cmd_draw.c` 的 `prepare_dcd`、`prepare_ds`；`panvk_vX_shader.c` |
 | 片元朝向开关 | `VK-RAST-FILL-FS` | `gl_FrontFacing` 改成"开关 ? 朝向槽 : 硬件值"、开关 sysval 的填充 | `panvk_polygon_mode_gs.c` 的 `panvk_nir_lower_fs_polygon_facing`；`panvk_vX_cmd_draw.c` |
 
 ## 代码位置
@@ -56,10 +62,10 @@ Mali 没有填充模式。应用把 `polygonMode` 设成 `VK_POLYGON_MODE_LINE`�
 | `src/panfrost/vulkan/panvk_polygon_mode_gs.c` | 键的哈希与比较；朝向算式、剔除、深度偏移、线与点输出的 NIR 生成；片元着色器 `gl_FrontFacing` 的朝向开关 |
 | `src/panfrost/vulkan/panvk_shader.h` | 图形 sysval 里的 `polygon_mode`（cullMode 与正面方向）、`polygon_mode_depth_bias`（深度偏移的参数）、`polygon_mode_restart.swapped_flags`（展开内核存了对调标志的开关）与 `fs_polygon_mode.facing`（朝向开关）；着色器上的 `is_polygon_mode` 标志 |
 | `src/panfrost/vulkan/panvk_vX_shader.c` | 固定槽掩码的 fillModeNonSolid 位；片元朝向开关的编译调用；软件顶点着色器变体在 fillModeNonSolid 打开时也编 |
-| `src/panfrost/vulkan/panvk_device.h`、`panvk_vX_device.c` | 设备级按键缓存（`polygon_mode_gs`）与 `get_polygon_mode_gs`；选路诊断行已写过的状态组合位图 |
+| `src/panfrost/vulkan/panvk_device.h`、`panvk_vX_internal_gs.c` | 设备级按键缓存（`polygon_mode_gs`）与 `get_polygon_mode_gs`；选路诊断行已写过的状态组合位图 |
 | `src/panfrost/vulkan/panvk_instance.h`、`panvk_instance.c` | 环境变量 `PANVK_DEBUG` 的 `polygon_mode` 一位：打开选路的诊断行；`polygon_mode_line_list` 一位：线模式改画线段列表；`polygon_mode_fifo_basic` 一位：线模式的位置 FIFO 格式退回 `Basic`；位置记录、绘制转储、对照变体与读回位置 FIFO 的各位（见 [testing.md](testing.md)） |
 | `src/panfrost/vulkan/panvk_polygon_mode_draw.h` | 几何着色器输出图元到 `TILER_FLAGS` 的 `draw_mode` 的映射 `panvk_gs_rast_draw_mode`（绘制路径与离线单测共用）；绘制转储的布局 |
-| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c` | 选路 `cmd_gs_bind_polygon_mode`：绑定条件、按填充画的日志、与直通几何着色器的绑定槽共用；`cmd_gs_launch_chain` 发图元重启的展开内核时按 `panvk_polygon_mode_swapped_flags` 要对调标志，`gs_heap_bound_ok` 把标志区计入 heap 用量 |
+| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c`、`panvk_vX_cmd_gs.c` | 选路 `cmd_gs_bind_polygon_mode` 在 `panvk_vX_cmd_gs_bind.c`：绑定条件、按填充画的日志、与直通几何着色器的绑定槽共用；`cmd_gs_launch_chain` 发图元重启的展开内核时按 `panvk_polygon_mode_swapped_flags` 要对调标志，`gs_heap_bound_ok` 把标志区计入 heap 用量（在 `panvk_vX_cmd_gs.c`） |
 | `src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c` | 绘制入口的选路调用；固定槽掩码与总槽数；绑定多边形模式 GS 时关闭 DCD 二次剔除与 `DEPTH_STENCIL` 描述符的深度偏移；绘制模式、线宽与点大小 |
 | `src/panfrost/vulkan/panvk_vX_cmd_draw.c` | `cmd_prepare_draw_sysvals` 填剔除状态、深度偏移参数、对调标志的开关与朝向开关的 sysval |
 | `src/panfrost/libpan/geometry.cl` | 图元重启的展开内核 `panlib_gs_unroll_restart`：入参 `swapped_flags` 不为 0 时为每个展开出来的图元另存一个字节的对调标志。改这个文件要重出预编译产物，见[预编译着色器](../../../umd-common/shader-compiler/precompiled/README.md) |
@@ -67,7 +73,7 @@ Mali 没有填充模式。应用把 `polygonMode` 设成 `VK_POLYGON_MODE_LINE`�
 | `src/panfrost/vulkan/panvk_vX_physical_device.c` | `fillModeNonSolid` 能力位 |
 | `src/panfrost/vulkan/tests/panvk_polygon_mode_gs_test.c` | 离线单测，直接在 NIR 上运行同一段生成与拆段编译 |
 
-单测由 `src/panfrost/vulkan/meson.build` 注册为 `panvk_polygon_mode_gs`，只在 x86_64 主机、开了单测时编。
+单测由 `src/panfrost/vulkan/tests/meson.build` 注册为 `panvk_polygon_mode_gs`，只在 x86_64 主机、开了单测时编。
 
 ## 限制
 

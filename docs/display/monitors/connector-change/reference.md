@@ -12,7 +12,7 @@
 | `RkgDispConnChangeWantedAtLoad` | `driver/dispout.h` 的连接变化一节 | `DriverEntry` 读 `Parameters\ConnChange`，取值记下并返回；PASSIVE，只读注册表 |
 | `RkgDispConnChangeSetHooked` | 同上 | `ddi.c` 写下两个槽位挂不挂的结论（只写一次，之后只读） |
 | `RkgDispConnChangeHooked` | 同上 | 挂不挂；`RkgDispCreate` 抄进 `RkgDispHpdIndicate` 判的那一格 |
-| `RkgDispCalcConnChangeHook` | `driver/dispout_calc.h` | 开关取值与 `SetTimings` 的挂接结论合成"挂不挂"：两个都非 0 才回 1；纯函数 |
+| `RkgDispCalcConnChangeHook` | `driver/dispout_calc_decls.h` | 开关取值与 `SetTimings` 的挂接结论合成"挂不挂"：两个都非 0 才回 1；纯函数 |
 | `RkgDispCalcCchgInit` | 同上 | 队列清零、编号从 1 起、每目标记录清成"没有入过队"；纯函数 |
 | `RkgDispCalcCchgPush` | 同上 | 入队一条：校验目标与状态、合并同目标同类、给编号、写每目标记录；回结果码，`*OutId` 给编号；纯函数 |
 | `RkgDispCalcCchgPop` | 同上 | 取编号最小的一条并删去；队列空回 0；纯函数 |

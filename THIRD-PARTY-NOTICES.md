@@ -1,10 +1,12 @@
 # 第三方组件与许可
 
+[English](THIRD-PARTY-NOTICES.en.md)
+
 本项目原创的代码与文档按 MIT 许可证发布，全文见 `LICENSE`。仓库与驱动包里还有下列第三方的代码、数据与二进制，它们按各自的许可证发布。
 
 - 许可证正文在 `LICENSES/`，文件名是 SPDX 标识符；SPDX 没有收录的许可以 `LicenseRef-` 开头。
 - 单个源文件的许可以文件头的 `SPDX-License-Identifier` 为准；从第三方取来的部分在文件头保留原权利人的版权行。
-- 驱动包根目录带 `LICENSE`、本文件与 `LICENSES/` 的副本。
+- 驱动包根目录带 `LICENSE`、本文件（中文版 `THIRD-PARTY-NOTICES.md` 与英文版 `THIRD-PARTY-NOTICES.en.md`）与 `LICENSES/` 的副本。
 - “Mesa 树”指本项目派生的 Mesa 26.0.8 源码树，维护在派生仓库 [rk3588gpu-mesa](https://github.com/Meari-Prototype/rk3588gpu-mesa)，不在本仓库中（构建前由 `mesa/fetch-mesa.ps1` 按 `mesa/mesa-source.txt` 拉取）；用户态驱动由它构建。
 - `docs/` 中的少量原文引用（微软文档、DirectX 规范、Khronos 规范、芯片手册等）都在引用处标明出处，版权归原权利人。
 
@@ -19,8 +21,8 @@
 | Mesa 的 `panthor_drm.h` | Collabora Ltd. | `test/compat/panthor_drm.h` | Mesa 26.0.8 `include/drm-uapi/panthor_drm.h` 的原样副本（文件头 `SPDX-License-Identifier: MIT`），供主机单测核对 `driver/rk3588gpu_uapi.h` 的结构布局 |
 | Linux DRM 的 `drm.h` | Precision Insight, Inc.、VA Linux Systems, Inc. | `driver/rk3588gpu_uapi.h` | syncobj 与 gem_close 的结构布局 |
 | Linux DRM 的 `drm_edid.c`、`drm_eld.h` | Luc Verhaegen、Intel Corporation、Red Hat, Inc. | `driver/dispout_eld.h` | 由 EDID 构造 ELD；出处与改动见 `docs/display/audio/eld/README.md` |
-| virtio-win-mesa 的 D3D9 前端 | Ake Rehnman | Mesa 树 `src/gallium/frontends/d3d10umd/` 的 `D3D9*` 文件 | 原样导入后按本项目修改 |
-| Gallium Nine 的着色器翻译 | Joakim Sindholt、Christoph Bumiller | Mesa 树 `src/gallium/frontends/d3d10umd/D3D9NineShader.c` | 文件头保留原版权与许可 |
+| virtio-win-mesa 的 D3D9 前端 | Ake Rehnman | Mesa 树 `src/gallium/frontends/d3d10umd/d3d9/` 与 `video/` 的 `D3D9*` 文件 | 原样导入后按本项目修改 |
+| Gallium Nine 的着色器翻译 | Joakim Sindholt、Christoph Bumiller | Mesa 树 `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c` | 文件头保留原版权与许可 |
 | 瑞芯微 MPP 的 H.264 CABAC 表 | Rockchip Electronics Co., Ltd. | Mesa 树 `src/rockchip/vcodec/vcodec_h264_cabac.c` | 上游许可是 `Apache-2.0 OR MIT`，本项目按 MIT 使用 |
 | Godot Engine 4.7 的 Forward+ 着色器 | Godot Engine contributors、Juan Linietsky、Ariel Manzur | Mesa 树 `src/panfrost/vulkan/tests/godot_spv/godot_*_spv.h`（35 个） | 由 Godot 首次编译出的 SPIR-V 原样收录，作为管线编译与派发的测试输入；文件头保留 Godot 的版权行 |
 | SPIR-V 头文件 | The Khronos Group Inc.（"Copyright: 2014-2024 The Khronos Group Inc."） | Mesa 树 `src/compiler/spirv/`；dxil-spirv、dxbc-spirv、SPIRV-Tools 构建时用的同类头文件 | 头文件自注 `License: MIT`；枚举与语法表编进用户态驱动 |

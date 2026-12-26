@@ -374,6 +374,10 @@ function Invoke-AgentProcess([hashtable]$Step) {
   $psi.RedirectStandardError = $true
   $psi.RedirectStandardInput = $true
   $psi.UseShellExecute = $false
+  # script 只来自 lc-agent-run.ps1 -Wrap，运行的是电脑一侧生成的步骤脚本（board-exec.ps1 的 New-BoardStepScript）：
+  # 它把输出编码设成 UTF-8 再写，这里按 UTF-8 解。缺省按本代理控制台的代码页解，中文系统（936）上非 ASCII 的行会坏。
+  # exe 一路（合批与 -Wrap 以外）照旧按控制台代码页解：那些程序按控制台代码页写。
+  if ($scriptPath) { $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false) }
   if ($workdir -and (Test-Path -LiteralPath $workdir -PathType Container)) { $psi.WorkingDirectory = $workdir }
   if ($Step.ContainsKey('env') -and $Step['env'] -is [Collections.IDictionary]) {
     foreach ($ek in $Step['env'].Keys) {

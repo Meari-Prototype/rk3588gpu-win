@@ -8,6 +8,7 @@ paths:
   - driver/group.c
   - driver/render.h
   - driver/ddi.c
+  - driver/ddi_ctx.c
   - test/hosttest_core.c
 ---
 # 调度日志
@@ -112,7 +113,7 @@ SDK 只定义状态名称与数值，没有进一步注释。下面的映射是�
 | `driver/hwq_calc.c` | 入参判定、编码解码、环形游标与原因名 |
 | `driver/group.c` | 上槽、离槽、空闲与就绪的状态变化点 |
 | `driver/render.h` | 引擎的缓冲与计数、组的上下文句柄与去重状态 |
-| `driver/ddi.c` | 普通上下文的日志句柄；`HwSch` 为 1 时挂 DDI |
+| `driver/ddi.c`、`driver/ddi_ctx.c` | 普通上下文的日志句柄（`ddi_ctx.c`）；`HwSch` 为 1 时挂 DDI（`ddi.c`） |
 | `test/hosttest_core.c` | KMD-HWS-LOG 一节 |
 
 ## 测试

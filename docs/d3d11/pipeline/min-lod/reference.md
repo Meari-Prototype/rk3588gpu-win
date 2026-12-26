@@ -39,7 +39,7 @@
 
 ## 软件档
 
-软件屏（`screen_cookie` 为空，softpipe）不调 panfrost 的口：softpipe 的采样没有资源级 min LOD，调用只记日志、不改采样，日志行带 `panfrost=0`。纯软件构建没有 panfrost 符号，经 `/alternatename` 落到空实现。探针的 `min_lod` 子测试在软件档上只能走"资源值不生效"分支；参照设备带 `RESOURCE_CLAMP` 时按语义生效，两档各自判、不要求一致。
+软件屏（`screen_cookie` 为空，softpipe）不调 panfrost 的口：softpipe 的采样没有资源级 min LOD，调用只记日志、不改采样，日志行带 `panfrost=0`。纯软件构建没有 panfrost 符号，链接的是 meson 只在这一档编入的 `PanfrostStubs.c` 空实现。探针的 `min_lod` 子测试在软件档上只能走"资源值不生效"分支；参照设备带 `RESOURCE_CLAMP` 时按语义生效，两档各自判、不要求一致。
 
 ## 日志行
 

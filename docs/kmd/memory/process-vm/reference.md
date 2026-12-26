@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `RkgVmGet` / `RkgVmPut` | 加/放 VM 引用 | 组、内核 BO、Escape | 放最后一个引用会释放 VM |
 | `RkgVmCreateForProcess` | 建本进程的 VM | `paging.c` 的 `CreateProcess` | 引用计数 1 归进程 |
-| `RkgVmProcessDestroy` | 进程销毁时的 VM 收尾 | `paging.c` 的 `DestroyProcess` | 置已销毁位、放 AS、销毁堆池、放进程引用 |
+| `RkgVmProcessDestroy` | 进程销毁时的 VM 收尾 | `ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `paging.c` 的 `RkgPgDestroyBegin`） | 置已销毁位、放 AS、销毁堆池、放进程引用 |
 | `RkgVmSetRoot` | 记根表物理地址与项数 | `paging.c` 的 DDI 与 Level 3 观察 | "来自 DDI"决定谁优先 |
 | `RkgVmActive` | 绑槽时激活 AS | `group.c` 的绑槽路径 | 无空槽返回 `STATUS_DEVICE_BUSY`；根表未到返回 `STATUS_DEVICE_NOT_READY` |
 | `RkgVmIdle` | 下槽时把 VM 放进 LRU | `group.c` 的解绑路径 | 不关 AS |
@@ -16,7 +16,7 @@
 | `RkgVmFlushRange` | 分页写 PTE 后刷新 AS | `paging.c` | 不占 AS 时 `Flushed = FALSE` |
 | `RkgVmMapKernel` | 把内核 BO 映进预留区或 MCU 窗口 | `gem.c` 的内核 BO 创建 | 成功取一个 BO 引用 |
 | `RkgVmUnmapKernel` | 解除内核映射 | `gem.c` 的内核 BO 销毁 | 清 PTE 后才放 BO 引用 |
-| `RkgVmHandleFaults` | 处理一批 MMU 故障位 | 调度线程 | 用户 AS 的现场写进输出数组；AS0 只排复位 |
+| `RkgVmFaultHwOk`、`RkgVmFaultScanVms`、`RkgVmPfScanClaim`、`RkgVmFaultsTake`、`RkgVmFaultDiag` | 页错误的分段入口：门的判定、现场扫描取 VM 与登记、读现场并关 AS、归属行与扫描行 | `group.c` 的 `RkgSchedHandleMmuFaults`（调度线程） | 原型与锁的前提在 `driver/vmfault.h`；`RkgVmFaultsTake` 把用户 AS 的现场写进输出数组，AS0 只排复位 |
 | `RkgVmReleaseAllAs` | 收回全部用户 AS | 引擎停止、TDR 复位 | `TouchHw` 决定是否关 AS 寄存器 |
 | `RkgVmSuspendAllAs` | 引擎挂起时解绑全部用户 AS | 休眠进入 | 返回解绑的槽数 |
 | `RkgVmResumeAllAs` | 恢复时清残余 AS 槽 | 休眠恢复 | 不重新启用任何 VM |

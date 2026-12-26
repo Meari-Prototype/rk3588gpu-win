@@ -103,7 +103,7 @@ pan_wddm_fence: repair signal <已排队最大值> on fence 0x<句柄> was refus
 - 副本的使用期限与句柄相同，`destroy` 之后不再使用任何副本。按句柄与映射临时拼出的快照（内核模块内部的分页栅栏、视频栅栏的读值快照）`queued_max` 为 NULL，不记账；对它们的信号只靠第 2 条。
 - 打开得到的是本进程的新句柄，记账从 0 起，别处排进去的值看不到，靠第 2 条。
 
-`pan_wddm_fence_submitted_max` 读这个值，供 gallium 的缓存有界等待判一个完成点是否已提交（`pan_bo.c`）。
+`pan_wddm_fence_submitted_max` 读这个值，供 gallium 的缓存有界等待判一个完成点是否已提交（`pan_bo_wddm.c`）。
 
 #### GPU 等待与信号
 

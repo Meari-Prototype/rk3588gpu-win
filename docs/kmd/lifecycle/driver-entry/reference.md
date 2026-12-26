@@ -32,7 +32,7 @@
 | `DxgkDdiDpcRoutine` | `RkgDxgkDpcRoutine`（不套包装） | `hw.c` | [中断与 DPC](../../hw-access/interrupts/README.md) |
 | `DxgkDdiQueryAdapterInfo` | `RkgDxgkQueryAdapterInfo`（自己记日志） | `qai.c` | [适配器能力报告](../adapter-caps/README.md) |
 | `DxgkDdiCreateProcess` | `RkgLogCreateProcess` | `paging.c` | [进程地址空间](../../memory/process-vm/README.md) |
-| `DxgkDdiDestroyProcess` | `RkgLogDestroyProcess` | `paging.c` | [进程地址空间](../../memory/process-vm/README.md) |
+| `DxgkDdiDestroyProcess` | `RkgLogDestroyProcess` | `ddi.c`（前半在 `paging.c` 的 `RkgPgDestroyBegin`） | [进程地址空间](../../memory/process-vm/README.md) |
 | `DxgkDdiCreateDevice` | `RkgLogCreateDevice` | `ddi.c` | [上下文与任务组](../../scheduling/contexts/README.md) |
 | `DxgkDdiDestroyDevice` | `RkgLogDestroyDevice` | `ddi.c` | [上下文与任务组](../../scheduling/contexts/README.md) |
 | `DxgkDdiCreateContext` | `RkgLogCreateContext` | `ddi.c` | [上下文与任务组](../../scheduling/contexts/README.md) |
@@ -71,10 +71,10 @@ B 类多数只返回一个固定码。挂上它们是为了进 DDI 计数与失�
 | `DxgkDdiGetStandardAllocationDriverData` | `RkgLogGetStandardAllocationDriverData` | `alloc.c` | [标准分配](../../memory/standard-allocations/README.md) |
 | `DxgkDdiCalibrateGpuClock` | `RkgLogCalibrateGpuClock` | `ddi.c` | [性能数据与时钟校准](../../diagnostics/perf-data/README.md) |
 | `DxgkDdiFormatHistoryBuffer` | `RkgLogFormatHistoryBuffer` | `ddi.c` | [性能数据与时钟校准](../../diagnostics/perf-data/README.md) |
-| `DxgkDdiSetStablePowerState` | `RkgDxgkSetStablePowerState`（不套包装） | `ddi.c` | [运行频率](../../power/clock-rate/README.md) |
+| `DxgkDdiSetStablePowerState` | `RkgDxgkSetStablePowerState`（不套包装） | `ddi_misc.c` | [运行频率](../../power/clock-rate/README.md) |
 | `DxgkDdiSetVirtualMachineData` | `RkgLogSetVirtualMachineData` | `ddi.c` | [虚拟化](../../../virtualization/kmd-pv/caps/README.md) |
 | `DxgkDdiDispatchIoRequest` | `RkgLogDispatchIoRequest` | `ddi.c` | [显示输出](../../../display/README.md) |
-| `DxgkDdiControlEtwLogging` | `RkgDxgkControlEtwLogging`（不套包装） | `ddi.c` | [ETW 事件与诊断报告](../../diagnostics/etw/README.md) |
+| `DxgkDdiControlEtwLogging` | `RkgDxgkControlEtwLogging`（不套包装） | `ddi_misc.c` | [ETW 事件与诊断报告](../../diagnostics/etw/README.md) |
 | `DxgkDdiQueryInterface` | `RkgLogQueryInterface` | `ddi.c` | [接口版本升级与特性接口](../ddi-upgrade/README.md)、[受保护内容](../../../display/protected/README.md) |
 | `DxgkDdiCancelCommand` | `RkgLogCancelCommand` | `ddi.c` | [调度与提交](../../scheduling/README.md) |
 | `DxgkDdiNotifyAcpiEvent`（只计算变体不挂） | `RkgLogNotifyAcpiEvent` | `ddi.c` | [GPU 电源管理](../../power/README.md) |
@@ -166,7 +166,7 @@ B 类多数只返回一个固定码。挂上它们是为了进 DDI 计数与失�
 |---|---|---|---|---|
 | `RkgDdiLevel`（编译期属性） | `27`、`29`、`30`、`31`、`32`；`tools\build.ps1 -DdiLevel` 透传 | `tools\build.ps1` 与工程文件都是 `30` | `driver/rk3588gpu.vcxproj` | 编译时；改后要重新生成驱动包 |
 | `Parameters\NewDdiStubs` | `REG_DWORD`；0 = 只挂三个已实现的 3.0 槽位，其余新槽位为 `NULL`；1 = 其余新槽位另挂记录桩；其它值按 0 处理并写原因 | 0 | `driver/ddi.c` 的 `RkgNewDdiStubsReadSwitch` | 驱动加载时读一次；改后要重载驱动 |
-| `HwSch` | `REG_DWORD`；0 = 不声明，1 = 声明并询问系统，2 = 一次性打开（读到后把 0 写回持久状态键，这一次加载按 1 处理），3 = 只询问不声明；其它值按 0 处理并写原因。先读持久状态键、没有再读 `Parameters` | 0 | `driver/ddi.c` 的 `RkgHwSchReadSwitch` | 驱动加载时读一次；改后要重载驱动 |
+| `HwSch` | `REG_DWORD`；0 = 不声明，1 = 声明并询问系统，2 = 一次性打开（读到后把 0 写回持久状态键，这一次加载按 1 处理），3 = 只询问不声明；其它值按 0 处理并写原因。先读持久状态键、没有再读 `Parameters` | 0 | `driver/feature.c` 的 `RkgHwSchReadSwitch` | 驱动加载时读一次；改后要重载驱动 |
 | `Parameters\FeatureProbe` | `REG_DWORD`；0 = 特性表只按 `HwSch` 报 `HWSCH`，1 = 额外声明 `NATIVE_FENCE` 支持并在 `StartDevice` 查询一次系统；其它值按 0 处理并写原因 | 0 | `driver/feature.c` | 驱动加载时读一次；改后要重载驱动 |
 | `Parameters\GpuDisplay` | `REG_DWORD`，非 0 = 挂显示 DDI | 1 | `driver/dispout_core.c` | 驱动加载时读一次；改后要重载驱动 |
 | `Parameters\SetTimings` | `REG_DWORD`，非 0 = 显示段挂 `DxgkDdiSetTimingsFromVidPn`，0 = 不挂 | 1 | `driver/dispout_core.c` | 驱动加载时读一次（与 `GpuDisplay` 同处）；改后要重载驱动 |

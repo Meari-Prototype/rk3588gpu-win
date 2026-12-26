@@ -62,15 +62,15 @@ RkgDispVop2WriteReg (_In_ void *Ctx, _In_ uint32_t Off, _In_ uint32_t Val)
   WRITE_REGISTER_ULONG(&Disp->Vop2[Off / sizeof(ULONG)], (ULONG)Val);
   Slot = RkgDispCalcVop2CacheSlot(Off);
   if (Slot != RKG_DISP_VOP2_CACHE_NONE) {
-    (VOID)InterlockedExchange64(&Disp->Vop2Cache[Slot], (LONG64)RkgDispCalcVop2CacheEntry(Val));
+    (VOID)InterlockedExchange64(&Disp->Vop2Io.Vop2Cache[Slot], (LONG64)RkgDispCalcVop2CacheEntry(Val));
   }
   // 两个层序寄存器记下最后写入的值（RkgDispVop2OvlRead）：生效之前读回旧值，层序计划以写入值为底。
   if (Off == RKG_DISP_VOP2_OVL_LAYER_SEL) {
-    Disp->OvlLayerSel = Val;
-    Disp->OvlValid |= 1u;
+    Disp->Vop2Io.OvlLayerSel = Val;
+    Disp->Vop2Io.OvlValid |= 1u;
   } else if (Off == RKG_DISP_VOP2_OVL_PORT_SEL) {
-    Disp->OvlPortSel = Val;
-    Disp->OvlValid |= 2u;
+    Disp->Vop2Io.OvlPortSel = Val;
+    Disp->Vop2Io.OvlValid |= 2u;
   }
 }
 
@@ -103,11 +103,11 @@ RkgDispVop2ReadCached (_In_ void *Ctx, _In_ uint32_t Off)
   if (Slot == RKG_DISP_VOP2_CACHE_NONE) {
     return (uint32_t)READ_REGISTER_ULONG(&Disp->Vop2[Off / sizeof(ULONG)]);
   }
-  if (RkgDispCalcVop2CacheHit((uint64_t)ReadAcquire64(&Disp->Vop2Cache[Slot]), &Val) != 0u) {
+  if (RkgDispCalcVop2CacheHit((uint64_t)ReadAcquire64(&Disp->Vop2Io.Vop2Cache[Slot]), &Val) != 0u) {
     return Val;
   }
   Hw = (uint32_t)READ_REGISTER_ULONG(&Disp->Vop2[Off / sizeof(ULONG)]);
-  Prev = InterlockedCompareExchange64(&Disp->Vop2Cache[Slot], (LONG64)RkgDispCalcVop2CacheEntry(Hw), 0);
+  Prev = InterlockedCompareExchange64(&Disp->Vop2Io.Vop2Cache[Slot], (LONG64)RkgDispCalcVop2CacheEntry(Hw), 0);
   return (RkgDispCalcVop2CacheHit((uint64_t)Prev, &Val) != 0u) ? Val : Hw;
 }
 
@@ -145,9 +145,9 @@ RkgDispVop2CacheDrop (_Inout_ PRKG_DISP Disp)
     return;
   }
   for (I = 0; I < RKG_DISP_VOP2_CACHE_SLOTS; I++) {
-    (VOID)InterlockedExchange64(&Disp->Vop2Cache[I], 0);
+    (VOID)InterlockedExchange64(&Disp->Vop2Io.Vop2Cache[I], 0);
   }
-  Disp->OvlValid = 0u;
+  Disp->Vop2Io.OvlValid = 0u;
 }
 
 // ---- PASSIVE 写组与翻页串行 ----
@@ -237,7 +237,7 @@ RkgDispVop2Reject (_In_ ULONG Port, _In_ ULONG64 Pa, _In_opt_ const RKG_DISP_WRI
 static ULONG
 RkgDispVop2DeskWin (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  return (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->DeskWin[Port] : 0u;
+  return (Disp != NULL && Port < RKG_DISP_PORT_COUNT) ? Disp->Desk.DeskWin[Port] : 0u;
 }
 
 // ---- 只写扫描地址的写清单 -----------------------------------------------------------------------------------------
@@ -359,7 +359,7 @@ RkgDispVop2TimerFire (PEX_TIMER Timer, PVOID Context)
   if (Context == NULL) {
     return;
   }
-  (VOID)KeSetEvent(&((PRKG_DISP)Context)->Vop2Tick, IO_NO_INCREMENT, FALSE);
+  (VOID)KeSetEvent(&((PRKG_DISP)Context)->Vop2Io.Vop2Tick, IO_NO_INCREMENT, FALSE);
 }
 
 // 等两步之间 5 ms。KeDelayExecutionThread 的到期时刻按系统时钟节拍取整（缺省 15.6 ms），开发板实测一次 5 ms 的等待
@@ -370,15 +370,15 @@ RkgDispVop2Sleep (_In_ PRKG_DISP Disp)
 {
   LARGE_INTEGER T;
 
-  if (Disp->Vop2Timer == NULL) {
+  if (Disp->Vop2Io.Vop2Timer == NULL) {
     T.QuadPart = -(LONGLONG)(RKG_DISP_VOP2_POLL_INTERVAL_MS * 10000u);
     (VOID)KeDelayExecutionThread(KernelMode, FALSE, &T);
     return;
   }
-  KeClearEvent(&Disp->Vop2Tick);
-  (VOID)ExSetTimer(Disp->Vop2Timer, -(LONGLONG)(RKG_DISP_VOP2_POLL_INTERVAL_MS * 10000u), 0, NULL);
+  KeClearEvent(&Disp->Vop2Io.Vop2Tick);
+  (VOID)ExSetTimer(Disp->Vop2Io.Vop2Timer, -(LONGLONG)(RKG_DISP_VOP2_POLL_INTERVAL_MS * 10000u), 0, NULL);
   T.QuadPart = -(LONGLONG)(RKG_DISP_VOP2_TIMER_WAIT_MS * 10000u);
-  (VOID)KeWaitForSingleObject(&Disp->Vop2Tick, Executive, KernelMode, FALSE, &T);
+  (VOID)KeWaitForSingleObject(&Disp->Vop2Io.Vop2Tick, Executive, KernelMode, FALSE, &T);
 }
 
 // *Last 回最后一次读到的值（CFG：CFG_DONE；MST：MST；HOLD：INT_RAW）。判据成立返回 TRUE，超时返回 FALSE。
@@ -531,9 +531,9 @@ RkgDispDeskClose (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN Wait, _O
   }
   // 桌面窗口关掉了：清"上一次写进桌面窗口的层 0 几何"（只由翻页一侧读写的记录，这是它唯一的翻页之外的一笔）。
   // 下一笔翻页因此重写整张表，把关掉的窗口按当前几何重新打开（整张表每帧都写使能位时是同一保证）。
-  InterlockedIncrement(&Disp->DeskL0Seq[Port]);
-  Disp->DeskL0[Port].Valid = 0u;
-  InterlockedIncrement(&Disp->DeskL0Seq[Port]);
+  InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
+  Disp->Desk.DeskL0[Port].Valid = 0u;
+  InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
   return TRUE;
 }
 
@@ -598,14 +598,14 @@ RkgDispDeskGeomPublish (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ const 
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  (VOID)InterlockedIncrement(&Disp->DeskGeomSeq[Port]);    // 奇数：正在改写
+  (VOID)InterlockedIncrement(&Disp->Desk.DeskGeomSeq[Port]);    // 奇数：正在改写
   if (Geom != NULL) {
-    Disp->DeskGeom[Port] = *Geom;
-    Disp->DeskGeomValid[Port] = 1u;
+    Disp->Desk.DeskGeom[Port] = *Geom;
+    Disp->Desk.DeskGeomValid[Port] = 1u;
   } else {
-    Disp->DeskGeomValid[Port] = 0u;
+    Disp->Desk.DeskGeomValid[Port] = 0u;
   }
-  (VOID)InterlockedIncrement(&Disp->DeskGeomSeq[Port]);    // 偶数：写完
+  (VOID)InterlockedIncrement(&Disp->Desk.DeskGeomSeq[Port]);    // 偶数：写完
 }
 
 // 读记录的三个结论 RKG_DISP_DESK_GEOM_* 在 dispout_calc.h（怎样用由纯函数 RkgDispCalcDeskGeomUse 定）。
@@ -619,10 +619,10 @@ RkgDispDeskGeomRead (_In_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ RKG_DISP_WIN_GE
   LONG  After;
   ULONG Valid;
 
-  Before = InterlockedCompareExchange(&Disp->DeskGeomSeq[Port], 0, 0);
-  *Out = Disp->DeskGeom[Port];
-  Valid = Disp->DeskGeomValid[Port];
-  After = InterlockedCompareExchange(&Disp->DeskGeomSeq[Port], 0, 0);
+  Before = InterlockedCompareExchange(&Disp->Desk.DeskGeomSeq[Port], 0, 0);
+  *Out = Disp->Desk.DeskGeom[Port];
+  Valid = Disp->Desk.DeskGeomValid[Port];
+  After = InterlockedCompareExchange(&Disp->Desk.DeskGeomSeq[Port], 0, 0);
   *Seq = After;
   if ((Before & 1) != 0 || Before != After) {
     return RKG_DISP_DESK_GEOM_BUSY;
@@ -1173,16 +1173,8 @@ RkgDispVpPollCfgDone (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_opt_ ULONG *
 // VP 级四项不记进入前值、撤回不写回：参考在每次启用时按状态从 0 拼 DSP_CTRL 与背景色，停用只写 standby
 // [参考: ext-src/linux-mainline-vop2/rockchip_drm_vop2.c:1033-1044、1643-1680、1846-1856、1945-1947]。
 //
-// 状态在 Disp->VpEntry[口]（RKG_DISP_VP_ENTRY 与 RKG_DISP_VP_ST_* 在 dispout.h）。
-
-// 本口是否在出时序：VP 时序已写且没有进待机撤回。撤回第 1 步进了待机就清 ST_VP，即使后面的接口位或 CRU 因为映射
-// 失败没还原，翻页、中断与绑定也不再把待机中的口当成在出帧（剩下的 Stage 位只用来拒绝重复点亮）。
-BOOLEAN
-RkgDispVpLit (_In_ PRKG_DISP Disp, _In_ ULONG Port)
-{
-  return (Disp != NULL && Port < RKG_DISP_PORT_COUNT && (Disp->VpEntry[Port].Stage & RKG_DISP_VP_ST_VP) != 0) ? TRUE
-                                                                                                                : FALSE;
-}
+// 状态在 Disp->Desk.VpEntry[口]（RKG_DISP_VP_ENTRY 与 RKG_DISP_VP_ST_* 在 dispout.h；按它判"在出时序"的 RkgDispVpLit 是
+// dispout.h 里的内联）。
 
 // VP 级四项（DSP_CTRL 整字，OVL_CTRL 本 VP 位、DSP_BG、DSP_CLK_CTRL 的 core 分频）按编码、位深、Standby 与隔行排进
 // 写表 Out，回排了几笔（RKG_DISP_VP_LEVEL_WRITES；Max 不够时返回 0、一笔不排）。DSP_CTRL 只有本层的位按状态算
@@ -1246,8 +1238,8 @@ RkgDispVpStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN WaitHold
   if (Port == RKG_DISP_PORT1) {
     RkgDispIrqPort1(Disp, FALSE);
   } else if (Port == RKG_DISP_PORT0) {
-    (VOID)InterlockedExchange(&Disp->Port0VpStandby, 1);
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET0);
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 1);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IsrPending, (LONG)~(ULONG)RKG_DISP_PEND_TARGET0);
   }
   if (WaitHold) {
     // 先清本口的"待机已生效"原始状态，免得读到上一轮的置位
@@ -1379,7 +1371,7 @@ RkgDispVpLightUp (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_E
     *Why = "no mode";
     return FALSE;
   }
-  E = &Disp->VpEntry[Port];
+  E = &Disp->Desk.VpEntry[Port];
   if (E->Stage != 0) {
     // 没撤回就再点亮会覆盖进入前值，之后撤回恢复不回去；先撤回再点亮。
     *Why = "the port is already lit or not fully restored";
@@ -1560,7 +1552,7 @@ RkgDispVpLightUp (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ const RKG_DISP_E
   if (Port == RKG_DISP_PORT1) {
     RkgDispIrqPort1(Disp, TRUE);
   } else if (Port == RKG_DISP_PORT0) {
-    (VOID)InterlockedExchange(&Disp->Port0VpStandby, 0);
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 0);
   }
   // 本口有周期帧通知时开行标志 1：比较行已经在上面的写组里按这一组新时序写好，这里只置镜像的位并按镜像写 INT_EN
   // （放在帧开始（场）的开关之后：口已开着，Apply 只改行标志 1 那一位）。没有通知时一笔不碰。
@@ -1645,10 +1637,10 @@ RkgDispVpYuvVpSet (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Encodi
 uint32_t
 RkgDispWireEncodingNow (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->Wire.Port[Port].Valid == 0) {
+  if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->Output.Wire.Port[Port].Valid == 0) {
     return RKG_DISP_WIRE_RGB;
   }
-  return (uint32_t)Disp->Wire.Port[Port].Encoding;
+  return (uint32_t)Disp->Output.Wire.Port[Port].Encoding;
 }
 
 // 撤回本口的视频端口。PASSIVE，调用者持 Disp->Lock。顺序是点亮的逆序，印在日志里便于对照。
@@ -1667,11 +1659,11 @@ RkgDispVpRestore (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN WaitHold
   ULONG                  Rb;
   BOOLEAN                Held;
 
-  if (Disp == NULL || Disp->Vop2 == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->VpEntry[Port].Stage == 0 ||
+  if (Disp == NULL || Disp->Vop2 == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->Desk.VpEntry[Port].Stage == 0 ||
       RkgDispCalcVpPortParam(Port, &Prm) == 0u) {
     return;                                   // 没点亮 / 已撤回：空操作
   }
-  E = &Disp->VpEntry[Port];
+  E = &Disp->Desk.VpEntry[Port];
   GpuLog('I', RKG_DISP_LOG_VOP2 " port %lu restore (stage 0x%lx, wait hold %lu): vp -> interface -> cru", Port,
          (ULONG)E->Stage, (ULONG)WaitHold);
 
@@ -1737,7 +1729,7 @@ VOID
 RkgDispVpForget (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 {
   if (Disp != NULL && Port < RKG_DISP_PORT_COUNT) {
-    RtlZeroMemory(&Disp->VpEntry[Port], sizeof(Disp->VpEntry[Port]));
+    RtlZeroMemory(&Disp->Desk.VpEntry[Port], sizeof(Disp->Desk.VpEntry[Port]));
   }
 }
 
@@ -1762,7 +1754,7 @@ RkgDispVpWake (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   New = Cur & ~RKG_DISP_VOP2_VP_STANDBY;
   RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_VP_DSP_CTRL(Vp), New);
   if (Port == RKG_DISP_PORT0) {
-    (VOID)InterlockedExchange(&Disp->Port0VpStandby, 0);
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 0);
   }
   GpuLog('I', RKG_DISP_LOG_VOP2 " port %lu standby cleared: dsp_ctrl 0x%08x -> 0x%08x (committed with the next cfg_done)",
          Port, Cur, New);
@@ -1781,7 +1773,7 @@ RkgDispVpWake (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 // → PRE_SCAN_HTIMING，连同本口 CFG_DONE 经中断同步一笔写完（RkgDispVop2CommitSync），与 DIRQL 的翻页串行。除最后两笔外
 // 都是影子寄存器，由那一笔 CFG_DONE 一起提交，组内顺序不影响结果。
 //
-// 写入前的状态记在 Disp->LayerEntry（RKG_DISP_LAYER_ENTRY）：撤回要把窗口的 REGION0_CTRL 写回。
+// 写入前的状态记在 Disp->Desk.LayerEntry（RKG_DISP_LAYER_ENTRY）：撤回要把窗口的 REGION0_CTRL 写回。
 
 // 窗口 11 笔写的名字，顺序与 dispout_calc.c 的 RkgDispCalcLayerWindowWrites 相同（只用于日志）。
 static const PCSTR RkgDispLayerWriteName[RKG_DISP_LAYER_WRITES] = {
@@ -1907,17 +1899,17 @@ RkgDispVop2OvlRead (_Inout_ PRKG_DISP Disp, _In_ uint32_t Off)
   } else {
     return RkgDispVop2ReadReg(Disp, Off);
   }
-  if ((Disp->OvlValid & Bit) == 0u) {
+  if ((Disp->Vop2Io.OvlValid & Bit) == 0u) {
     uint32_t Hw = RkgDispVop2ReadReg(Disp, Off);
 
     if (Bit == 1u) {
-      Disp->OvlLayerSel = Hw;
+      Disp->Vop2Io.OvlLayerSel = Hw;
     } else {
-      Disp->OvlPortSel = Hw;
+      Disp->Vop2Io.OvlPortSel = Hw;
     }
-    Disp->OvlValid |= Bit;
+    Disp->Vop2Io.OvlValid |= Bit;
   }
-  return (Bit == 1u) ? Disp->OvlLayerSel : Disp->OvlPortSel;
+  return (Bit == 1u) ? Disp->Vop2Io.OvlLayerSel : Disp->Vop2Io.OvlPortSel;
 }
 
 // 层序与 port mux 的写法，按 Linux rk3568_vop2_setup_layer_mixer 的次序 [参考:
@@ -2076,8 +2068,8 @@ RkgDispVpSlotsSplitApply (_Inout_ PRKG_DISP Disp)
   In.PortSel = PortSel;
   In.NoTopology = 1u;                          // 启动时还没有提交过拓扑：目标 2 一定不在
   In.DpPort = Disp->DpPort;
-  In.DeskWin = Disp->DeskWin[RKG_DISP_PORT1];
-  In.DeskCluster = Disp->DeskCluster;
+  In.DeskWin = Disp->Desk.DeskWin[RKG_DISP_PORT1];
+  In.DeskCluster = Disp->Desk.DeskCluster;
   if (RkgDispCalcMpoSlotSplit(&In, &Split) == 0u) {
     GpuLog('I', "disp.vop2: slot partition kept as the firmware left it: cluster0 is not in the window table; "
            "ovl_layer_sel 0x%08lx, ovl_port_sel 0x%08lx", (ULONG)LayerSel, (ULONG)PortSel);
@@ -2088,12 +2080,12 @@ RkgDispVpSlotsSplitApply (_Inout_ PRKG_DISP Disp)
            "order of the second port cannot be arranged (%s) with the desktop record %lu (DeskCluster %lu); "
            "ovl_layer_sel 0x%08lx (target 0x%08lx) and ovl_port_sel 0x%08lx (target 0x%08lx) keep the firmware values, "
            "so cluster0 keeps its owner and the second port keeps the firmware layout", Disp->DpPort,
-           RkgDispCalcMpoLayerOrderName(Split.OrderResult), Disp->DeskWin[RKG_DISP_PORT1], Disp->DeskCluster,
+           RkgDispCalcMpoLayerOrderName(Split.OrderResult), Disp->Desk.DeskWin[RKG_DISP_PORT1], Disp->Desk.DeskCluster,
            (ULONG)LayerSel, (ULONG)Split.NewLayerSel, (ULONG)PortSel, (ULONG)Split.NewPortSel);
     return;
   }
   if (Split.Changed == 0u) {
-    Disp->Cl0Vp = RkgDispCalcLayerWinOwner(PortSel, RKG_DISP_WIN_CLUSTER0);
+    Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner(PortSel, RKG_DISP_WIN_CLUSTER0);
     GpuLog('I', "disp.vop2: slot partition is already the one for target 2 not in the committed topology: vp0 has no "
            "slot, vp1 slots 0..3, vp2 slots 4..7, cluster0 belongs to the second port; ovl_layer_sel 0x%08lx, "
            "ovl_port_sel 0x%08lx", (ULONG)LayerSel, (ULONG)PortSel);
@@ -2150,7 +2142,7 @@ RkgDispVpSlotsSplitApply (_Inout_ PRKG_DISP Disp)
   (VOID)RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_OVL_CTRL, OvlOld);     // bit28 恢复写前的值
   if (RbPort != Split.NewPortSel || RbLayer != Split.NewLayerSel) {
     // 两笔是同一组影子寄存器的两格：任一没生效就丢掉两格的记录，下一次从硬件取。
-    Disp->OvlValid &= ~3u;
+    Disp->Vop2Io.OvlValid &= ~3u;
     GpuLog('W', "disp.vop2: slot partition (DpPort %lu) TIMEOUT: ovl_port_sel 0x%08lx -> 0x%08lx read back 0x%08lx, "
            "ovl_layer_sel 0x%08lx -> 0x%08lx read back 0x%08lx after %lu us; ovl_ctrl [31:30] %lu (the vp whose frame "
            "sync is selected), bit28 %lu -> 1, written 0x%08lx, restored 0x%08lx; no vp is taking the shadow registers, "
@@ -2159,12 +2151,12 @@ RkgDispVpSlotsSplitApply (_Inout_ PRKG_DISP Disp)
            (ULONG)RbLayer, WaitUs, (ULONG)(OvlOld >> 30), (ULONG)((OvlOld >> 28) & 1u), (ULONG)OvlImd, (ULONG)OvlOld);
     return;
   }
-  Disp->Cl0Vp = RkgDispCalcLayerWinOwner(RbPort, RKG_DISP_WIN_CLUSTER0);
+  Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner(RbPort, RKG_DISP_WIN_CLUSTER0);
   GpuLog('I', "disp.vop2: slot partition (DpPort %lu) for target 2 not in the committed topology: vp0 has no slot, vp1 "
          "slots 0..3, vp2 slots 4..7, cluster0 belongs to vp %lu (the second port); ovl_layer_sel 0x%08lx -> 0x%08lx "
          "(readback 0x%08lx), ovl_port_sel 0x%08lx -> 0x%08lx (readback 0x%08lx); both took effect immediately with "
          "ovl_ctrl bit28, ovl_ctrl 0x%08lx -> 0x%08lx -> 0x%08lx",
-         Disp->DpPort, (ULONG)Disp->Cl0Vp, (ULONG)LayerSel, (ULONG)Split.NewLayerSel, (ULONG)RbLayer,
+         Disp->DpPort, (ULONG)Disp->Desk.Cl0Vp, (ULONG)LayerSel, (ULONG)Split.NewLayerSel, (ULONG)RbLayer,
          (ULONG)PortSel, (ULONG)Split.NewPortSel, (ULONG)RbPort, (ULONG)OvlOld, (ULONG)OvlImd, (ULONG)OvlOld);
 }
 
@@ -2189,7 +2181,7 @@ RkgDispCluster0MoveRecordOwner (_Inout_ PRKG_DISP Disp)
 {
   uint32_t PortSel = (uint32_t)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_OVL_PORT_SEL);
 
-  Disp->Cl0Vp = RkgDispCalcLayerWinOwner(PortSel, RKG_DISP_WIN_CLUSTER0);
+  Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner(PortSel, RKG_DISP_WIN_CLUSTER0);
 }
 
 BOOLEAN
@@ -2224,13 +2216,13 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
     Where = "?";
   }
   if (RkgDispCalcLayerWindow(RKG_DISP_WIN_CLUSTER0, &Cl0) == 0u) {
-    Disp->Cl0LastResult = RKG_DISP_CL0_PARAM;
+    Disp->Desk.Cl0LastResult = RKG_DISP_CL0_PARAM;
     GpuLog('W', "disp.vop2: cluster0 move (%s) rejected: the window table has no cluster0; no writes", Where);
     return FALSE;
   }
   if (RkgDispPwrWindowBlocked(Disp, RKG_DISP_PWR_SKIP_MPO)) {
-    Disp->Cl0LastResult = RKG_DISP_CL0_PARAM;
-    Count = InterlockedIncrement(&Disp->Cl0MoveRejects[RKG_DISP_CL0_REJ_CLOSE]);
+    Disp->Desk.Cl0LastResult = RKG_DISP_CL0_PARAM;
+    Count = InterlockedIncrement(&Disp->Desk.Cl0MoveRejects[RKG_DISP_CL0_REJ_CLOSE]);
     if (Count == 1) {
       GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) rejected: the cluster power domains are off or switching, so the "
              "window block is not accessible (win_ctrl0 @0x%04lx); ovl_port_sel and ovl_layer_sel keep their values",
@@ -2256,10 +2248,10 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
   Split.PortSel = In.PortSel;
   Split.NoTopology = (ToVp0 != FALSE) ? 0u : 1u;
   Split.DpPort = Disp->DpPort;
-  Split.DeskWin = Disp->DeskWin[RKG_DISP_PORT1];
-  Split.DeskCluster = Disp->DeskCluster;
+  Split.DeskWin = Disp->Desk.DeskWin[RKG_DISP_PORT1];
+  Split.DeskCluster = Disp->Desk.DeskCluster;
   if (RkgDispCalcMpoSlotSplit(&Split, &Slot2) == 0u) {
-    Disp->Cl0LastResult = RKG_DISP_CL0_PARAM;
+    Disp->Desk.Cl0LastResult = RKG_DISP_CL0_PARAM;
     GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) rejected: cluster0 is not in the window table; nothing is written "
            "(ovl_layer_sel 0x%08lx, ovl_port_sel 0x%08lx)", Where, (ToVp0 != FALSE) ? "vp0" : "the second port",
            (ULONG)In.LayerSel, (ULONG)In.PortSel);
@@ -2269,22 +2261,22 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
   In.TargetPortSel = Slot2.NewPortSel;
   In.OrderResult = Slot2.OrderResult;
   if (RkgDispCalcCluster0MovePlan(&In, &Plan) != RKG_DISP_CL0_OK) {
-    Disp->Cl0LastResult = Plan.Result;
+    Disp->Desk.Cl0LastResult = Plan.Result;
     GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) rejected: %s (ovl_layer_sel 0x%08lx -> 0x%08lx, ovl_port_sel "
            "0x%08lx -> 0x%08lx, cluster0 win_en %lu, second port layer 1 is cluster0 %lu, desktop record %lu, DeskCluster "
            "%lu, DpPort %lu, layer order result %s); nothing is written and no cluster0 window is touched", Where,
            (ToVp0 != FALSE) ? "vp0" : "the second port", RkgDispCalcCluster0MoveName(Plan.Result), (ULONG)In.LayerSel,
            (ULONG)In.TargetLayerSel, (ULONG)In.PortSel, (ULONG)In.TargetPortSel, (ULONG)In.Cl0On, (ULONG)In.Layer1IsCl0,
-           (ULONG)Disp->DeskWin[RKG_DISP_PORT1], (ULONG)Disp->DeskCluster, (ULONG)Disp->DpPort,
+           (ULONG)Disp->Desk.DeskWin[RKG_DISP_PORT1], (ULONG)Disp->Desk.DeskCluster, (ULONG)Disp->DpPort,
            RkgDispCalcMpoLayerOrderName(Plan.OrderResult));
     return FALSE;
   }
-  Disp->Cl0LastResult = Plan.Result;
+  Disp->Desk.Cl0LastResult = Plan.Result;
   if (Plan.Changed == 0u) {
-    Disp->Cl0Vp = RkgDispCalcLayerWinOwner(In.PortSel, RKG_DISP_WIN_CLUSTER0);
+    Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner(In.PortSel, RKG_DISP_WIN_CLUSTER0);
     GpuLog('I', "disp.vop2: cluster0 move (%s, to %s): already the target values, nothing written; ovl_layer_sel 0x%08lx, "
            "ovl_port_sel 0x%08lx, cluster0 belongs to vp %lu, win_ctrl0 0x%08lx (win_en %lu)", Where,
-           (ToVp0 != FALSE) ? "vp0" : "the second port", (ULONG)In.LayerSel, (ULONG)In.PortSel, (ULONG)Disp->Cl0Vp,
+           (ToVp0 != FALSE) ? "vp0" : "the second port", (ULONG)In.LayerSel, (ULONG)In.PortSel, (ULONG)Disp->Desk.Cl0Vp,
            (ULONG)Ctrl, (ULONG)In.Cl0On);
     return TRUE;
   }
@@ -2294,7 +2286,7 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
     switch (Plan.Step[I]) {
       case RKG_DISP_CL0_STEP_CLOSE:
         if (!RkgDispMpoPoolCloseWindow(Disp, RKG_DISP_PORT1, RKG_DISP_WIN_CLUSTER0)) {
-          Count = InterlockedIncrement(&Disp->Cl0MoveRejects[RKG_DISP_CL0_REJ_CLOSE]);
+          Count = InterlockedIncrement(&Disp->Desk.Cl0MoveRejects[RKG_DISP_CL0_REJ_CLOSE]);
           if (Count == 1) {
             GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) failed at the close step: win_ctrl0 @0x%04lx 0x%08lx (win_en "
                    "%lu) could not be cleared or the commit did not self clear; ovl_port_sel 0x%08lx and ovl_layer_sel "
@@ -2310,7 +2302,7 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
       case RKG_DISP_CL0_STEP_WRITE:
         N = 0;
         if (!RkgDispVop2OvlApply(Disp, RKG_DISP_PORT1, Plan.NewPortSel, Plan.NewLayerSel, G, &N)) {
-          Count = InterlockedIncrement(&Disp->Cl0MoveRejects[RKG_DISP_CL0_REJ_WRITE]);
+          Count = InterlockedIncrement(&Disp->Desk.Cl0MoveRejects[RKG_DISP_CL0_REJ_WRITE]);
           if (Count == 1) {
             GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) failed at the port mux step: ovl_port_sel 0x%08lx -> 0x%08lx "
                    "did not read back 0x%08lx; the layer order follows the written values (0x%08lx) and no cluster0 window "
@@ -2340,8 +2332,8 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
         RbPort = RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_OVL_PORT_SEL);
         RbLayer = RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_OVL_LAYER_SEL);
         if (!Settle.Ok || RbPort != Plan.NewPortSel || RbLayer != Plan.NewLayerSel) {
-          Disp->OvlValid &= ~3u;
-          Count = InterlockedIncrement(&Disp->Cl0MoveRejects[RKG_DISP_CL0_REJ_ORDER]);
+          Disp->Vop2Io.OvlValid &= ~3u;
+          Count = InterlockedIncrement(&Disp->Desk.Cl0MoveRejects[RKG_DISP_CL0_REJ_ORDER]);
           if (Count == 1) {
             GpuLog('W', "disp.vop2: cluster0 move (%s, to %s) failed at the layer order step: ovl_layer_sel 0x%08lx -> "
                    "0x%08lx read back 0x%08lx, ovl_port_sel 0x%08lx -> 0x%08lx read back 0x%08lx, cfg_done %s (polls %lu "
@@ -2358,15 +2350,15 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
       case RKG_DISP_CL0_STEP_ENABLE:
         RkgDispMpoPoolEnable(Disp, RKG_DISP_PORT1);
         // 池把 CLUSTER0 认成第二个口的叠加窗口时才记了启用记录；没记上说明池这条布局报不出它（原因行由池自己写）。
-        if (Disp->MpoOverlayOn[RKG_DISP_PORT1][0] == 0 ||
-            (uint32_t)Disp->MpoOverlayWin[RKG_DISP_PORT1][0] != RKG_DISP_WIN_CLUSTER0) {
-          Count = InterlockedIncrement(&Disp->Cl0MoveRejects[RKG_DISP_CL0_REJ_ENABLE]);
+        if (Disp->Plane.MpoOverlayOn[RKG_DISP_PORT1][0] == 0 ||
+            (uint32_t)Disp->Plane.MpoOverlayWin[RKG_DISP_PORT1][0] != RKG_DISP_WIN_CLUSTER0) {
+          Count = InterlockedIncrement(&Disp->Desk.Cl0MoveRejects[RKG_DISP_CL0_REJ_ENABLE]);
           if (Count == 1) {
             GpuLog('W', "disp.vop2: cluster0 move (%s, to %s): the pool did not take cluster0 as an overlay window of the "
                    "second port (port 1 slot 0 record on %lu window %lu, cluster0 %lu); the owner and the layer order are "
                    "written, the window stays closed until a flip opens it", Where,
                    (ToVp0 != FALSE) ? "vp0" : "the second port",
-                   (ULONG)Disp->MpoOverlayOn[RKG_DISP_PORT1][0], (ULONG)Disp->MpoOverlayWin[RKG_DISP_PORT1][0],
+                   (ULONG)Disp->Plane.MpoOverlayOn[RKG_DISP_PORT1][0], (ULONG)Disp->Plane.MpoOverlayWin[RKG_DISP_PORT1][0],
                    (ULONG)RKG_DISP_WIN_CLUSTER0);
           }
         }
@@ -2375,12 +2367,12 @@ RkgDispCluster0Move (_Inout_ PRKG_DISP Disp, _In_ BOOLEAN ToVp0, _In_ PCSTR Wher
         break;
     }
   }
-  Disp->Cl0Vp = RkgDispCalcLayerWinOwner(RbPort, RKG_DISP_WIN_CLUSTER0);
+  Disp->Desk.Cl0Vp = RkgDispCalcLayerWinOwner(RbPort, RKG_DISP_WIN_CLUSTER0);
   GpuLog('I', "disp.vop2: cluster0 moved (%s, to %s): ovl_layer_sel 0x%08lx -> 0x%08lx (readback 0x%08lx), ovl_port_sel "
          "0x%08lx -> 0x%08lx (readback 0x%08lx), cluster0 belongs to vp %lu, second port layer 1 closed %lu, layer 1 mixer "
          "written %lu (%lu write(s) in the group)", Where, (ToVp0 != FALSE) ? "vp0" : "the second port",
          (ULONG)In.LayerSel, (ULONG)Plan.NewLayerSel, (ULONG)RbLayer, (ULONG)In.PortSel, (ULONG)Plan.NewPortSel,
-         (ULONG)RbPort, (ULONG)Disp->Cl0Vp, (ULONG)((Closed && Plan.Layer1Closed != 0u) ? 1u : 0u),
+         (ULONG)RbPort, (ULONG)Disp->Desk.Cl0Vp, (ULONG)((Closed && Plan.Layer1Closed != 0u) ? 1u : 0u),
          (ULONG)Plan.MixWrites, (ULONG)N);
   // 池与层的数目跟着两个共享寄存器的现值变：按新的两笔再写一行每个口的结论（格式同启动那一行），切片按它判。
   RkgDispMpoPoolLogPorts(Disp);
@@ -2516,7 +2508,7 @@ RkgDispLayerBindCommon (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Po
   // 绑定与换窗的 AFBC 打开计划仍按整幅处理，要比的是缓冲与窗口取数的源（Geom.SrcW/SrcH），不是本口有效区：
   // 带缩放时两者不同，缓冲仍是整幅的源。当前布局是线性（含未记录 0）时按线性表打开。第二个口的缓冲宽高由
   // RkgDispPort1Bind 传源提交的模式；别的调用方传 0 时按"不知道"处理，AFBC 下一律等下一帧。
-  CurState = (uint32_t)InterlockedCompareExchange(&Disp->DeskState[Port], 0, 0);
+  CurState = (uint32_t)InterlockedCompareExchange(&Disp->Desk.DeskState[Port], 0, 0);
   CurLayout = RKG_DISP_DESK_LAYFMT_LAYOUT(CurState);
   CurFormat = RKG_DISP_DESK_LAYFMT_FORMAT(CurState);
   WidthEqual = (BufW != 0u && BufW == Geom.SrcW) ? 1u : 0u;
@@ -2698,10 +2690,10 @@ RkgDispLayerBindCommon (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Po
   N++;
 
   // 从写组起，撤回就要先把窗口关掉；写入前的 REGION0_CTRL 留给 Unbind 写回。
-  Disp->LayerEntry.Window = (uint32_t)Window;
-  Disp->LayerEntry.Port = (uint32_t)Port;
-  Disp->LayerEntry.EntryCtrl = Ctrl;
-  Disp->LayerEntry.On = TRUE;
+  Disp->Desk.LayerEntry.Window = (uint32_t)Window;
+  Disp->Desk.LayerEntry.Port = (uint32_t)Port;
+  Disp->Desk.LayerEntry.EntryCtrl = Ctrl;
+  Disp->Desk.LayerEntry.On = TRUE;
 
   GpuLog('I', RKG_DISP_LOG_VOP2 " layer: writing window %lu (%lu regs in one write group with cfg_done, %s conversion)",
          Window, N, RkgDispCalcYuvName(YuvEnc));
@@ -2721,7 +2713,7 @@ RkgDispLayerBindCommon (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Po
   // 线性打开（Esmart 11 笔、Cluster 13 笔都写 ARGB8888）记录"线性、ARGB8888"（21），不记 0（未记录）。
   // 同时记下这次写窗口用的窗口几何：翻页之后写整张表时按它填源矩形、目标矩形与缩放。
   if (Ok && (uint32_t)Window == RkgDispVop2DeskWin(Disp, Port)) {
-    InterlockedExchange(&Disp->DeskState[Port],
+    InterlockedExchange(&Disp->Desk.DeskState[Port],
                         UseAfbc ? RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_AFBC, Format)
                                 : RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
     RkgDispDeskGeomPublish(Disp, Port, &Geom);
@@ -2792,8 +2784,8 @@ RkgDispLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Port)
   // 否则绑定过的窗口在这里对不上号，谁也关不掉。
   Window = RkgDispCalcBindWindow(Port, Window, RkgDispVop2DeskWin(Disp, Port));
   if (RkgDispCalcLayerWindow(Window, &Win) == 0 ||
-      !Disp->LayerEntry.On || Disp->LayerEntry.Window != (uint32_t)Window ||
-      Disp->LayerEntry.Port != (uint32_t)Port) {
+      !Disp->Desk.LayerEntry.On || Disp->Desk.LayerEntry.Window != (uint32_t)Window ||
+      Disp->Desk.LayerEntry.Port != (uint32_t)Port) {
     GpuLog('I', RKG_DISP_LOG_VOP2 " layer unbind (window %lu port %lu): not bound, nothing to do", Window, Port);
     return;
   }
@@ -2827,7 +2819,7 @@ RkgDispLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Port)
            Window, Port, (ULONG)ClOld[0], (ULONG)ClNew[0], (ULONG)ClOld[1], (ULONG)ClNew[1],
            Ok ? "confirmed" : "TIMEOUT", Polls, ElapsedMs, (ULONG)Rb0, (ULONG)(Rb0 & RKG_DISP_LAYER_WIN_EN),
            (ULONG)Rb1);
-    Disp->LayerEntry.On = FALSE;             // 窗口已关：再调一次就是空操作
+    Disp->Desk.LayerEntry.On = FALSE;             // 窗口已关：再调一次就是空操作
     return;
   }
 
@@ -2835,10 +2827,10 @@ RkgDispLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Port)
   Off = Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF;
   Mask = RKG_DISP_LAYER_WIN_EN | RKG_DISP_LAYER_FMT_MASK;
   Ctrl = RkgDispVop2ReadCached(Disp, Off);
-  Wrote = (Ctrl & ~Mask) | (Disp->LayerEntry.EntryCtrl & Mask);
+  Wrote = (Ctrl & ~Mask) | (Disp->Desk.LayerEntry.EntryCtrl & Mask);
   EsW.Off = Off;
   EsW.Mask = Mask;
-  EsW.Val = Disp->LayerEntry.EntryCtrl;
+  EsW.Val = Disp->Desk.LayerEntry.EntryCtrl;
   // 关窗一笔与本口 CFG_DONE 在中断同步里整笔做，与 DIRQL 的翻页串行
   (VOID)RkgDispVop2Settle(Disp, Port, &EsW, 1u, 0u, 0u, NULL, NULL, &S);
   Ok = S.Ok;
@@ -2849,7 +2841,7 @@ RkgDispLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Window, _In_ ULONG Port)
          "0x%08lx, commit %s (polls %lu %lu ms), readback 0x%08lx (win_en %lu); slots and port mux kept",
          Window, Port, (ULONG)Ctrl, (ULONG)Wrote, Ok ? "confirmed" : "TIMEOUT", Polls, ElapsedMs, (ULONG)Rb,
          (ULONG)(Rb & RKG_DISP_LAYER_WIN_EN));
-  Disp->LayerEntry.On = FALSE;               // 窗口已关：再调一次就是空操作
+  Disp->Desk.LayerEntry.On = FALSE;               // 窗口已关：再调一次就是空操作
 }
 
 // ---- 光标图层 -------------------------------------------------------------------------------------------------------
@@ -2880,7 +2872,7 @@ static const PCSTR RkgDispCursorAlphaName[RKG_DISP_MIX_ALPHA_REGS] = {
 static BOOLEAN
 RkgDispCursorLayerFirst (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR Text)
 {
-  PRKG_DISP_CURSOR_LAYER L = &Disp->CursorLayer[Port];
+  PRKG_DISP_CURSOR_LAYER L = &Disp->Pointer.CursorLayer[Port];
 
   return (L->Failed == 0u || L->LastWhy != Text) ? TRUE : FALSE;
 }
@@ -2888,7 +2880,7 @@ RkgDispCursorLayerFirst (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR Text)
 static BOOLEAN
 RkgDispCursorLayerReject (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR Text)
 {
-  PRKG_DISP_CURSOR_LAYER L = &Disp->CursorLayer[Port];
+  PRKG_DISP_CURSOR_LAYER L = &Disp->Pointer.CursorLayer[Port];
 
   L->Rejects++;
   if (RkgDispCursorLayerFirst(Disp, Port, Text)) {
@@ -2934,10 +2926,10 @@ RkgDispCursorLayerBind (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   BOOLEAN                 Ok;
 
   if (Disp == NULL || Disp->Vop2 == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->HwCursor == 0 ||
-      Disp->CursorPa == 0) {
+      Disp->Pointer.CursorPa == 0) {
     return FALSE;                               // 开关关着或没有光标缓冲：不叠光标图层
   }
-  L = &Disp->CursorLayer[Port];
+  L = &Disp->Pointer.CursorLayer[Port];
   if (L->Bound != 0u) {
     return TRUE;
   }
@@ -3040,7 +3032,7 @@ RkgDispCursorLayerBind (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   IdIn.UvId = UvId;
   IdIn.Bus = Bus;
   if (RkgDispCalcMpoEnableIds(&IdIn, &IdOut) != RKG_DISP_MPO_R_OK ||
-      RkgDispCalcCursorWindowWritesWin(Plan.Window, Disp->CursorPa, NULL, RKG_DISP_CURSOR_WR_BIND, Wn,
+      RkgDispCalcCursorWindowWritesWin(Plan.Window, Disp->Pointer.CursorPa, NULL, RKG_DISP_CURSOR_WR_BIND, Wn,
                                        RKG_DISP_LAYER_WRITES) != RKG_DISP_LAYER_WRITES) {
     return RkgDispCursorLayerReject(Disp, Port, "the cursor window has no usable write table");
   }
@@ -3139,7 +3131,7 @@ RkgDispCursorLayerBind (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   GpuLog('I', RKG_DISP_LOG_VOP2 " cursor layer bound: window %lu on port %lu slot %lu above the desktop window %lu (slot "
          "%lu), buffer pa 0x%08lx, mixer %lu at 0x%03lx (writes and readback match); the window stays closed until a "
          "pointer shape and position open it", (ULONG)Plan.Window, Port, (ULONG)Plan.Layer.Slot, (ULONG)DeskWin,
-         (ULONG)Plan.DeskSlot, (ULONG)(uint32_t)Disp->CursorPa, (ULONG)Plan.Mixer, (ULONG)Plan.AlphaOff);
+         (ULONG)Plan.DeskSlot, (ULONG)(uint32_t)Disp->Pointer.CursorPa, (ULONG)Plan.Mixer, (ULONG)Plan.AlphaOff);
   return TRUE;
 }
 
@@ -3168,7 +3160,7 @@ RkgDispCursorLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (Disp == NULL || Disp->Vop2 == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  L = &Disp->CursorLayer[Port];
+  L = &Disp->Pointer.CursorLayer[Port];
   Window = RkgDispCalcCursorWindowOf(Port);
   if ((L->Bound == 0u && L->Ctrl1Saved == 0u) || RkgDispCalcLayerWindow(Window, &Win) == 0u) {
     return;                                     // 没绑、也没有要写回的读通道号：空操作
@@ -3211,8 +3203,8 @@ RkgDispCursorLayerUnbind (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
            "Port0VpStandby %ld): window %lu %s, %s alpha @0x%03lx written back %08lx %08lx %08lx %08lx, ctrl1 read ids %s "
            "(-> 0x%08lx) written to shadow without waiting for cfg_done (readback region0_ctrl 0x%08lx, takes effect when "
            "vp2 wakes); the layer order is kept",
-           Port, Disp->PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-           InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0), Window,
+           Port, Disp->Mon.PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0), Window,
            WasBound ? "close written" : "was already closed by the write back",
            WasBound ? "mixer" : "no mixer,", L->AlphaOff,
            WasBound ? L->AlphaOld[0] : 0u, WasBound ? L->AlphaOld[1] : 0u,
@@ -3242,7 +3234,7 @@ RkgDispCursorLayerForget (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  Disp->CursorLayer[Port].Bound = 0u;
+  Disp->Pointer.CursorLayer[Port].Bound = 0u;
   RkgDispCursorPortClosed(Disp, Port);
 }
 
@@ -3260,14 +3252,14 @@ RkgDispCursorLayerForget (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
 static VOID
 RkgDispPort0DeskRecord (_Inout_ PRKG_DISP Disp, _In_ ULONG Dir, _In_ uint32_t Result)
 {
-  InterlockedIncrement(&Disp->DeskSwTries[Dir]);
+  InterlockedIncrement(&Disp->Desk.DeskSwTries[Dir]);
   if (Result == RKG_DISP_DESK_R_OK) {
-    InterlockedIncrement(&Disp->DeskSwOk[Dir]);
+    InterlockedIncrement(&Disp->Desk.DeskSwOk[Dir]);
   }
-  InterlockedExchange(&Disp->DeskSwLastDir, (LONG)Dir);
-  InterlockedExchange(&Disp->DeskSwLastResult, (LONG)Result);
-  (VOID)RtlStringCbCopyNA(Disp->DeskSwLastWhy, sizeof(Disp->DeskSwLastWhy), RkgDispCalcDeskSwName(Result),
-                          sizeof(Disp->DeskSwLastWhy) - 1);
+  InterlockedExchange(&Disp->Desk.DeskSwLastDir, (LONG)Dir);
+  InterlockedExchange(&Disp->Desk.DeskSwLastResult, (LONG)Result);
+  (VOID)RtlStringCbCopyNA(Disp->Desk.DeskSwLastWhy, sizeof(Disp->Desk.DeskSwLastWhy), RkgDispCalcDeskSwName(Result),
+                          sizeof(Disp->Desk.DeskSwLastWhy) - 1);
 }
 
 // 快照里 ESMART2 的 REGION0_CTRL（窗口块槽 3，按块号与块内序号查表：项表在表尾追加 GRF 两项之后，
@@ -3280,16 +3272,16 @@ RkgDispPort0DeskSnapCtrl (_In_ PRKG_DISP Disp, _Out_ uint32_t *Val, _Out_ uint32
 
   *Val = 0;
   *Mask = 0;
-  if (Disp->Port0Snap.Valid == 0) {
+  if (Disp->Post.Port0Snap.Valid == 0) {
     return FALSE;
   }
   if (RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_WIN, 3u, &It) == 0u) {
     return FALSE;
   }
-  if (Disp->Port0Snap.Win[3].Off == 0u || Disp->Port0Snap.Win[3].Off != It.Off) {
+  if (Disp->Post.Port0Snap.Win[3].Off == 0u || Disp->Post.Port0Snap.Win[3].Off != It.Off) {
     return FALSE;
   }
-  *Val = Disp->Port0Snap.Win[3].Val;
+  *Val = Disp->Post.Port0Snap.Win[3].Val;
   *Mask = It.Mask;
   return TRUE;
 }
@@ -3473,12 +3465,12 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
   if (Fwd) {
     // 正向的四条前置（接管、VP2 出图、快照完整、开关 bit0）在这里判：StartDevice 是唯一调用点，Standby 同时检查
     // 接管读回的 DSP_CTRL bit31 与端口 0 不出帧态（含 Port0VpStandby，覆盖 PHY0 未输出像素时钟的情形）。
-    Standby = (((Disp->Timing.DspCtrl & RKG_DISP_VOP2_VP_STANDBY) != 0) ||
+    Standby = (((Disp->Post.Timing.DspCtrl & RKG_DISP_VOP2_VP_STANDBY) != 0) ||
                RkgDispPort0NotScanning(Disp))
                   ? 1u
                   : 0u;
-    Plan = RkgDispCalcPort0DeskFwdPlan(1u, Standby, Disp->Port0Snap.Valid, Disp->Port0Snap.ClusterValid,
-                                       Disp->DeskCluster, RkgDispVop2DeskWin(Disp, RKG_DISP_PORT0), &Why);
+    Plan = RkgDispCalcPort0DeskFwdPlan(1u, Standby, Disp->Post.Port0Snap.Valid, Disp->Post.Port0Snap.ClusterValid,
+                                       Disp->Desk.DeskCluster, RkgDispVop2DeskWin(Disp, RKG_DISP_PORT0), &Why);
     if (Plan != RKG_DISP_DESK_R_OK) {
       RkgDispPort0DeskRecord(Disp, Dir, Plan);
       if (Plan != RKG_DISP_DESK_R_OFF) {
@@ -3491,7 +3483,7 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
       RkgDispPort0DeskRecord(Disp, Dir, RKG_DISP_DESK_R_NOSNAP);
       GpuLog('W', RKG_DISP_LOG_VOP2 " port 0 desktop switch skipped (%s): the snapshot has no value for esmart2 "
              "region0_ctrl 0x%04lx (snapshot valid %lu); no rollback basis, no writes", Tag,
-             (ULONG)(E2Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF), Disp->Port0Snap.Valid);
+             (ULONG)(E2Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF), Disp->Post.Port0Snap.Valid);
       return FALSE;
     }
     // 几何与地址取 ESMART2 当前的读回：MST 是正在扫描的缓冲，ACT_INFO/VIR 是正在扫的窗口。
@@ -3509,10 +3501,10 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
     }
     // 本口当前布局是 AFBC 时，只有缓冲宽高等于新几何才按 AFBC 表打开；不等时不开图层、等下一帧并写原因。
     // 这里"缓冲"是 ESMART2 正在扫的那一块（ACT_INFO/VIR 读回），"新几何"是端口 0 当前桌面窗口的记录 Port0Win。
-    CurState = (uint32_t)InterlockedCompareExchange(&Disp->DeskState[RKG_DISP_PORT0], 0, 0);
+    CurState = (uint32_t)InterlockedCompareExchange(&Disp->Desk.DeskState[RKG_DISP_PORT0], 0, 0);
     CurLayout = RKG_DISP_DESK_LAYFMT_LAYOUT(CurState);
     CurFormat = RKG_DISP_DESK_LAYFMT_FORMAT(CurState);
-    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0Win, 0, 0), &CurW, &CurH, &CurP);
+    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0.Port0Win, 0, 0), &CurW, &CurH, &CurP);
     WidthEqual = (CurW != 0u && CurW == Ww) ? 1u : 0u;
     HeightEqual = (CurH != 0u && CurH == Wh) ? 1u : 0u;
     OpenHow = RkgDispCalcDeskOpenPlan(CurLayout, WidthEqual, HeightEqual, RKG_DISP_PORT0);
@@ -3583,16 +3575,16 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
     // （缺省配置）时不读任何寄存器，写组逐笔不变。
     ClDown = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, Tag);
     if (NoScan || ClDown) {
-      LivePa = RkgDispCalcPort0DeskBackMst(1u, 0u, Disp->FwScanPa);
+      LivePa = RkgDispCalcPort0DeskBackMst(1u, 0u, Disp->Post.FwScanPa);
     } else {
       uint32_t ClMst = RkgDispVop2ReadReg(Disp, ClWin.Offset + RKG_DISP_MPO_CL_YRGB_MST_OFF);
 
       if (RkgDispCalcScanAddrUsable(ClMst) == 0u) {
         GpuLog('W', RKG_DISP_LOG_VOP2 " port 0 desktop switch back (%s): cluster2 mst 0x%08lx is not a usable scan "
                "address; the mst write falls back to the firmware framebuffer 0x%08llx", Tag, (ULONG)ClMst,
-               (ULONGLONG)Disp->FwScanPa);
+               (ULONGLONG)Disp->Post.FwScanPa);
       }
-      LivePa = RkgDispCalcPort0DeskBackMst(0u, ClMst, Disp->FwScanPa);
+      LivePa = RkgDispCalcPort0DeskBackMst(0u, ClMst, Disp->Post.FwScanPa);
     }
     E2Ctrl = RkgDispVop2ReadReg(Disp, E2Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF);
     if (SnapOk != 0u) {
@@ -3670,9 +3662,9 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
     RkgDispPort0ExtraReadback(Disp, Tag, W, NTab, N, Wrote);
     if (Ok && Bad == 0u) {
       // 成功：提交确认之后才改记录。翻页的写点与中断读回从下一帧起按 CLUSTER2 的 MST（0x1410）。
-      InterlockedExchange((volatile LONG *)&Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
+      InterlockedExchange((volatile LONG *)&Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
       // CLUSTER2 按线性表打开时记录"线性、ARGB8888"（21）；按 AFBC 表打开时记录 AFBC 与格式。
-      InterlockedExchange(&Disp->DeskState[RKG_DISP_PORT0],
+      InterlockedExchange(&Disp->Desk.DeskState[RKG_DISP_PORT0],
                           UseAfbc ? RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_AFBC, Format)
                                   : RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
       RkgDispPort0DeskRecord(Disp, Dir, RKG_DISP_DESK_R_OK);
@@ -3729,16 +3721,16 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
   // 反向：端口 0 处于不出帧态时影子寄存器与软件缓存已写入，不读回未生效的活动寄存器，直接迁移桌面记录并记 I 说明。
   // 端口 0 在出帧时按写入值逐笔读回比对；失败也把记录搬回 ESMART2（W 行带读回值），使整组写回与交回都按 ESMART2 寻址。
   if (NoScan) {
-    InterlockedExchange((volatile LONG *)&Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
-    InterlockedExchange(&Disp->DeskState[RKG_DISP_PORT0],
+    InterlockedExchange((volatile LONG *)&Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
+    InterlockedExchange(&Disp->Desk.DeskState[RKG_DISP_PORT0],
                         RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
     RkgDispPort0DeskRecord(Disp, Dir, RKG_DISP_DESK_R_OK);
     GpuLog('I', RKG_DISP_LOG_VOP2 " port 0 desktop switch back to esmart2 (%s): port 0 is not scanning "
            "(PortPowerOff %lu, Port0LeftOff %ld, Port0VpStandby %ld), %lu write(s) written to shadow without waiting "
            "for cfg_done (readback esmart2 mst 0x%08lx, takes effect when vp2 wakes); the write back and the handover "
            "address esmart2 again",
-           Tag, Disp->PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-           InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0), (ULONG)N,
+           Tag, Disp->Mon.PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0), (ULONG)N,
            (ULONG)RkgDispVop2ReadReg(Disp, E2Win.Offset + RKG_DISP_WIN_YRGB_MST_OFF));
     return TRUE;
   }
@@ -3747,9 +3739,9 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
     RkgDispPort0ExtraReadback(Disp, Tag, W, NTab, N, Wrote);
   }
   if (Ok && Bad == 0u) {
-    InterlockedExchange((volatile LONG *)&Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
+    InterlockedExchange((volatile LONG *)&Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
     // ESMART2 按线性表打开，布局记录回到"线性、ARGB8888"（21），不记 0（未记录）。
-    InterlockedExchange(&Disp->DeskState[RKG_DISP_PORT0],
+    InterlockedExchange(&Disp->Desk.DeskState[RKG_DISP_PORT0],
                         RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
     RkgDispPort0DeskRecord(Disp, Dir, RKG_DISP_DESK_R_OK);
     GpuLog('I', RKG_DISP_LOG_VOP2 " port 0 desktop moved back to esmart2 (%s): cfg_done confirmed (polls %lu %lu ms), "
@@ -3759,9 +3751,9 @@ RkgDispPort0DeskSwitchTo (_Inout_ PRKG_DISP Disp, _In_ ULONG ToWin, _In_ PCSTR W
     return TRUE;
   }
   RkgDispPort0DeskRecord(Disp, Dir, Ok ? RKG_DISP_DESK_R_MISMATCH : RKG_DISP_DESK_R_TIMEOUT);
-  InterlockedExchange((volatile LONG *)&Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
+  InterlockedExchange((volatile LONG *)&Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_ESMART2);
   // 记录搬回 ESMART2，布局记录也回到"线性、ARGB8888"（21），不记 0（未记录）。
-  InterlockedExchange(&Disp->DeskState[RKG_DISP_PORT0],
+  InterlockedExchange(&Disp->Desk.DeskState[RKG_DISP_PORT0],
                       RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
   // CLUSTER2 的域关着时不读它的两个寄存器，行里写 0 并注明。
   GpuLog('W', RKG_DISP_LOG_VOP2 " port 0 desktop switch back to esmart2 NOT confirmed (%s): cfg_done %s (polls %lu "
@@ -3811,7 +3803,7 @@ RkgDispPort0DeskClosedFirst (_Inout_ PRKG_DISP Disp, _In_ uint32_t Result)
 {
   LONG Bit = (LONG)(1u << (Result & 31u));
 
-  return ((InterlockedOr(&Disp->DeskClosedSeen, Bit) & Bit) == 0) ? TRUE : FALSE;
+  return ((InterlockedOr(&Disp->Desk.DeskClosedSeen, Bit) & Bit) == 0) ? TRUE : FALSE;
 }
 
 // 与翻页并发时的版本（RkgDispPort0DeskToClusterLive）用的同步例程（DIRQL，持中断锁）：写组与本口 CFG_DONE 写进去之后，
@@ -3824,10 +3816,10 @@ RkgDispPort0DeskLiveRun (_In_ PVOID Ctx)
   RKG_DISP_VOP2_COMMIT *C = (RKG_DISP_VOP2_COMMIT *)Ctx;
 
   (VOID)RkgDispVop2CommitRun(C);
-  InterlockedIncrement(&C->Disp->DeskL0Seq[RKG_DISP_PORT0]);
-  C->Disp->DeskL0[RKG_DISP_PORT0].Valid = 0u;
-  InterlockedIncrement(&C->Disp->DeskL0Seq[RKG_DISP_PORT0]);
-  InterlockedExchange((volatile LONG *)&C->Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
+  InterlockedIncrement(&C->Disp->Desk.DeskL0Seq[RKG_DISP_PORT0]);
+  C->Disp->Desk.DeskL0[RKG_DISP_PORT0].Valid = 0u;
+  InterlockedIncrement(&C->Disp->Desk.DeskL0Seq[RKG_DISP_PORT0]);
+  InterlockedExchange((volatile LONG *)&C->Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
   return TRUE;
 }
 
@@ -3877,11 +3869,11 @@ RkgDispPort0DeskToCluster (_Inout_ PRKG_DISP Disp, _In_opt_ const RKG_DISP_WIN_G
   Power = RkgDispCalcMpoClusterPower(RKG_DISP_WIN_CLUSTER2, RkgDispReadSysStatus0(Disp));
   // 接管时还没有提交过的几何：此后枚举、核对与提交都按记录取窗口类别，系统提交的缩放本来就在 Cluster 能做的范围里。
   Scale = (Geom != NULL) ? RkgDispCalcScaleGeomFits(RKG_DISP_SCALE_WIN_CLUSTER, Geom) : RKG_DISP_SCALE_OK;
-  Plan = RkgDispCalcPort0DeskClosedPlan(Disp->DeskCluster, RkgDispCalcScanAddrUsable(Disp->FwScanPa),
-                                        (Disp->Port0Snap.Valid != 0 && RkgDispPort0DeskSnapCtrl(Disp, &SnapVal, &SnapMask))
+  Plan = RkgDispCalcPort0DeskClosedPlan(Disp->Desk.DeskCluster, RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa),
+                                        (Disp->Post.Port0Snap.Valid != 0 && RkgDispPort0DeskSnapCtrl(Disp, &SnapVal, &SnapMask))
                                             ? 1u
                                             : 0u,
-                                        Disp->Port0Snap.ClusterValid, RKG_DISP_WIN_ESMART2,
+                                        Disp->Post.Port0Snap.ClusterValid, RKG_DISP_WIN_ESMART2,
                                         (Power == RKG_DISP_MPO_CL_PD_OK) ? 1u : 0u, Scale, &Why);
   if (Plan != RKG_DISP_DESK_R_OK) {
     if (Plan != RKG_DISP_DESK_R_OFF) {
@@ -3891,8 +3883,8 @@ RkgDispPort0DeskToCluster (_Inout_ PRKG_DISP Disp, _In_opt_ const RKG_DISP_WIN_G
                "address 0x%016llx, snapshot valid %lu cluster items %lu, cluster2 power %s, window %lux%lu -> rect "
                "%lux%lu on cluster: %s); the dwm primary surface stays linear and the source modes have no 10-bit "
                "format; later calls with the same reason only count", Tag,
-               (Why != NULL) ? Why : RkgDispCalcDeskSwName(Plan), Disp->DeskCluster, (ULONGLONG)Disp->FwScanPa,
-               Disp->Port0Snap.Valid, Disp->Port0Snap.ClusterValid, RkgDispCalcMpoClPowerName(Power),
+               (Why != NULL) ? Why : RkgDispCalcDeskSwName(Plan), Disp->Desk.DeskCluster, (ULONGLONG)Disp->Post.FwScanPa,
+               Disp->Post.Port0Snap.Valid, Disp->Post.Port0Snap.ClusterValid, RkgDispCalcMpoClPowerName(Power),
                (Geom != NULL) ? (ULONG)Geom->SrcW : 0ul, (Geom != NULL) ? (ULONG)Geom->SrcH : 0ul,
                (Geom != NULL) ? (ULONG)Geom->Plan.DstW : 0ul, (Geom != NULL) ? (ULONG)Geom->Plan.DstH : 0ul,
                (Geom != NULL) ? RkgDispCalcScaleName(Scale) : "no geometry yet");
@@ -3945,19 +3937,19 @@ RkgDispPort0DeskToCluster (_Inout_ PRKG_DISP Disp, _In_opt_ const RKG_DISP_WIN_G
       RkgDispPort0ExtraReadback(Disp, Tag, W, NTab, N, Wrote);
     }
     // 两个窗口都关了：清"上一次写进桌面窗口的层 0 几何"，下一笔翻页因此写整张表打开 CLUSTER2（同 RkgDispDeskClose）。
-    InterlockedIncrement(&Disp->DeskL0Seq[RKG_DISP_PORT0]);
-    Disp->DeskL0[RKG_DISP_PORT0].Valid = 0u;
-    InterlockedIncrement(&Disp->DeskL0Seq[RKG_DISP_PORT0]);
-    InterlockedExchange((volatile LONG *)&Disp->DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
+    InterlockedIncrement(&Disp->Desk.DeskL0Seq[RKG_DISP_PORT0]);
+    Disp->Desk.DeskL0[RKG_DISP_PORT0].Valid = 0u;
+    InterlockedIncrement(&Disp->Desk.DeskL0Seq[RKG_DISP_PORT0]);
+    InterlockedExchange((volatile LONG *)&Disp->Desk.DeskWin[RKG_DISP_PORT0], (LONG)RKG_DISP_WIN_CLUSTER2);
     RkgDispPort0DeskRecord(Disp, 0u, RKG_DISP_DESK_R_OK);
     if (NoScan) {
       GpuLog('I', RKG_DISP_LOG_VOP2 " port 0 desktop record moved to cluster2 (%s): port 0 is not scanning "
              "(PortPowerOff %lu, Port0LeftOff %ld, Port0VpStandby %ld), %lu write(s) (esmart2 and cluster2 closed, "
              "cluster2 layer order) written to shadow without waiting for cfg_done, they take effect with the first "
              "cfg_done once vp2 scans out; the flip after the mode set writes the whole cluster2 table, afbc scanout "
-             "and the 10-bit source modes are reported from now on", Tag, Disp->PortPowerOff[RKG_DISP_PORT0],
-             InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-             InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0), (ULONG)N);
+             "and the 10-bit source modes are reported from now on", Tag, Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
+             InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+             InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0), (ULONG)N);
     } else {
       GpuLog('I', RKG_DISP_LOG_VOP2 " port 0 desktop record moved to cluster2 (%s): esmart2 and cluster2 are both "
              "closed, cfg_done confirmed (polls %lu %lu ms, %lu write(s)); the next flip writes the whole cluster2 table "
@@ -4002,18 +3994,18 @@ RkgDispDeskStateFill (_In_ PRKG_DISP Disp, _Out_ RKG_DISP_DESK_STATE *Out)
   if (Disp == NULL) {
     return;                                   // 没有显示上下文：整块留 0
   }
-  Out->DeskCluster = Disp->DeskCluster;
+  Out->DeskCluster = Disp->Desk.DeskCluster;
   Out->Port0Win = RkgDispVop2DeskWin(Disp, RKG_DISP_PORT0);
   Out->Port1Win = RkgDispVop2DeskWin(Disp, RKG_DISP_PORT1);
-  Out->FwdTries = (ULONG)InterlockedCompareExchange(&Disp->DeskSwTries[0], 0, 0);
-  Out->FwdOk = (ULONG)InterlockedCompareExchange(&Disp->DeskSwOk[0], 0, 0);
-  Out->BackTries = (ULONG)InterlockedCompareExchange(&Disp->DeskSwTries[1], 0, 0);
-  Out->BackOk = (ULONG)InterlockedCompareExchange(&Disp->DeskSwOk[1], 0, 0);
-  Dir = InterlockedCompareExchange(&Disp->DeskSwLastDir, 0, 0);
+  Out->FwdTries = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskSwTries[0], 0, 0);
+  Out->FwdOk = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskSwOk[0], 0, 0);
+  Out->BackTries = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskSwTries[1], 0, 0);
+  Out->BackOk = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskSwOk[1], 0, 0);
+  Dir = InterlockedCompareExchange(&Disp->Desk.DeskSwLastDir, 0, 0);
   Out->LastDir = (Dir < 0) ? 0xFFu : (ULONG)Dir;
-  Result = InterlockedCompareExchange(&Disp->DeskSwLastResult, 0, 0);
+  Result = InterlockedCompareExchange(&Disp->Desk.DeskSwLastResult, 0, 0);
   Out->LastResult = (ULONG)Result;
-  (VOID)RtlStringCbCopyNA(Out->LastWhy, sizeof(Out->LastWhy), Disp->DeskSwLastWhy, sizeof(Out->LastWhy) - 1);
+  (VOID)RtlStringCbCopyNA(Out->LastWhy, sizeof(Out->LastWhy), Disp->Desk.DeskSwLastWhy, sizeof(Out->LastWhy) - 1);
 }
 
 // =====================================================================================================================
@@ -4530,7 +4522,7 @@ RkgDispDpLightUp (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *Mode, _
     uint32_t PfnLine = 0u;
 
     RkgLockAcquire(&Disp->Lock);
-    if (Disp->Pfn.Used[RKG_DISP_TGT_DP] != 0u && Disp->DpAppliedValid != 0 &&
+    if (Disp->Pfn.Used[RKG_DISP_TGT_DP] != 0u && Disp->DpTgt.DpAppliedValid != 0 &&
         RkgDispPfnLineForTarget(Disp, RKG_DISP_TGT_DP, (uint32_t)Mode->ClockKhz, (uint32_t)Mode->HTotal, Vnom,
                                 &PfnLine) != FALSE) {
       if (RkgDispPfnWriteLine(Disp, RKG_DISP_TGT_DP, PfnLine) != FALSE) {

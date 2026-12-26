@@ -12,6 +12,13 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_device_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_rt_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_sparse_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_present_backend.h
 ---
 # 内部设备
 
@@ -44,6 +51,13 @@ paths:
 | 七步的次序（后端六步加预留地址范围）、失败收尾、GPU 参数与未释放计数的日志 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` |
 | 本模块的单测 | mesa 的 `src/panfrost/d3d12/tests/d3d12_panvk_device_test.c`；设备模块一侧用假后端表核对次序，见 `src/panfrost/d3d12/tests/d3d12_fake_backend.c` |
 | 上面几个文件的编译登记（新文件单独编成一份静态库，不并进 `libpanvk`） | mesa 的 `src/panfrost/d3d12/meson.build` |
+| 内部接口的"设备"与"着色器能力"两节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_address_reserve`、`panvk_d3d12_internal_enabled_features`、`panvk_d3d12_internal_gfx_caps`、`panvk_d3d12_internal_gpu_info`、`panvk_d3d12_internal_instance_create`、`panvk_d3d12_internal_instance_destroy`等 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_device.h` |
+| 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `adapter_hw`、`address_reserve`、`binding_layouts_get`、`device_lost`、`gfx_caps`、`gpu_info`等 | mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` |
+| 设备后端表的 cmd 子表 `struct d3d12_cmd_backend`：本模块的 `cmd_bind_heap_sets`、`cmd_dispatch_indirect`、`cmd_push_root` | mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` |
+| 设备后端表的 shader 子表 `struct d3d12_shader_backend`：本模块的 `gfx_shader_compile`、`gfx_shader_pair_interface`、`pipeline_describe`、`shader_compile`、`shader_destroy` | mesa 的 `src/panfrost/d3d12/d3d12_shader_backend.h` |
+| 设备后端表的 rt 子表 `struct d3d12_rt_backend` | mesa 的 `src/panfrost/d3d12/d3d12_rt_backend.h` |
+| 设备后端表的 sparse 子表 `struct d3d12_sparse_backend` | mesa 的 `src/panfrost/d3d12/d3d12_sparse_backend.h` |
+| 设备后端表的 present 子表 `struct d3d12_present_backend`：本模块的 `cmd_blit_image`、`cmd_present_order`、`display_adapter`、`present_blt_register`、`queue_present_handles` | mesa 的 `src/panfrost/d3d12/d3d12_present_backend.h` |
 
 - 表中路径相对 mesa 源码树的根目录。
 

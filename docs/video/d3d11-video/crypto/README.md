@@ -2,8 +2,8 @@
 id: VID-D11V-CRYPT
 title: 加密会话与认证通道
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/VideoCrypto.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCrypto.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
 ---
 # 加密会话与认证通道
 

@@ -3,6 +3,7 @@ id: VID-ENG-SFMT
 title: 视频提交格式
 paths:
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - test/hosttest1.c
   - test/hosttest_core.c
 ---

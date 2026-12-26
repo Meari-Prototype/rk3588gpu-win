@@ -211,7 +211,7 @@
 | 结构 | 字段 | 取值 |
 |---|---|---|
 | `d3d12_cache_compiler_id` | `build_id[32]` | `PACKAGE_VERSION`（mesa 根 `meson.build` 的全局 `-D`，内容为 `VERSION` 文件），定长区尾部写 0 |
-|  | `dxil_spirv_version[3]` | `DXIL_SPV_API_VERSION_MAJOR`、`MINOR`、`PATCH`（本档 2、77、0） |
+|  | `dxil_spirv_version[3]` | 取自生成头 `d3d12_dxil_spirv_version.h` 的 `D3D12_DXIL_SPV_API_VERSION_MAJOR`、`MINOR`、`PATCH`（`d3d12/meson.build` 配置时从翻译库头 `dxil_spirv_c.h` 的三个 `DXIL_SPV_API_VERSION_*` 宏取出；本档 2、77、0） |
 | `d3d12_cache_device_id` | `arch`、`gpu_id`、`variant`、`reserved` | 建设备时读下的 GPU 参数；架构号由 `d3d12_arch_from_gpu_id` 换算；保留位写 0 |
 
 - 编译器标识的两项任何一项变化都不命中。PanVK 着色器二进制自己的格式版本不在这一项：序列化的着色器前面有运行时的头，读回时另核一遍。
@@ -251,7 +251,7 @@
 
 ## 后端表的三个入口
 
-命中时着色器对象由反序列化建出，编译摘要要另取；两段的接口供配对判定用。设备后端表有三项（`d3d12_device.h`）：
+命中时着色器对象由反序列化建出，编译摘要要另取；两段的接口供配对判定用。设备后端表的 shader 子表有三项（`d3d12_shader_backend.h`）：
 
 | 入口 | 作用 | 返回 |
 |---|---|---|
@@ -274,8 +274,8 @@
 | `pfnSetExtendedFeatureCallbacks: device <地址> stored D3D12DDI_SHADERCACHE_CALLBACKS_0118: pfnShaderCacheGetValueCb=<set 或 NULL> pfnShaderCacheStoreValueCb=<set 或 NULL> pfnShaderCacheUnusedValueCb=<set 或 NULL>, Table=10 TableSize=24` | 第一次收下版本 3 的回调表 | 设备、三个函数指针是否为空、表类型、表大小 |
 | `pfnShaderCacheGetCaps: device <地址> gpu_id=0x<号>: family "Mali-G610", ABI <数>..<数>, compiler version 0x<版本>, application profile 0 (0118 structure, <字节数> bytes)` 与 `0118 structure` 换成 `0114 structure` 的同形行 | 第一次回答 ABI 能力，两版结构各一行 | 设备、GPU 号、族名、ABI 范围、编译器版本、结构大小 |
 | `pfnEnableExtendedFeature: device <地址> Feature=<号> Version=<版本>: feature is not registered`（另有 `feature is not reported by this device`、`version is not one of the supported versions`）、`pfnSetExtendedFeatureCallbacks: device <地址> Table=<表类型> TableSize=<字节数> pTable=<指针>: no feature registers this callback table type`、`pfnSetExtendedFeatureCallbacks: invalid argument: device <地址> Table=10 … Expected>=(<字节数>) …`，都以 `return E_INVALIDARG (0x80070057)` 结尾 | 拒绝时同一原因第一次 | 特性号、版本、表类型、表大小、返回值 |
-| `shader cache hit: stage compute key <…>`、`shader cache miss: stage compute key <…>` | 计算路径每次建管线状态 | 阶段、键的前 8 字节（16 位十六进制） |
-| `shader cache hit: stage vertex key <…>`、`shader cache hit: stage pixel key <…>`；`shader cache miss: stage vertex key <…>`、`shader cache miss: stage pixel key <…>` | 图形路径每次建管线状态 | 同上 |
+| `shader cache hit: stage compute key <…>`、`shader cache miss: stage compute key <…>` | 计算路径建管线状态：每个"阶段 + 结果"的键本进程前 8 次写关键行，之后详细开关下写详细行，计数行 `shader cache:compute hit x<次数> so far, …` 一类与汇总给次数（`d3d12_log_first_n`） | 阶段、键的前 8 字节（16 位十六进制） |
+| `shader cache hit: stage vertex key <…>`、`shader cache hit: stage pixel key <…>`；`shader cache miss: stage vertex key <…>`、`shader cache miss: stage pixel key <…>` | 图形路径建管线状态：同上，键是 `vertex hit`、`vertex miss`、`pixel hit`、`pixel miss` | 同上 |
 | `pfnCreatePipelineState: graphics pipeline state <管线状态>: the cached vertex stage (key <…>) and pixel stage (key <…>) do not pair: NOPERSPECTIVE, noperspective vertex 0x<掩码> pixel 0x<掩码> (the vertex stage was compiled with another pixel stage); treated as a cache miss, both stages are translated and compiled together` | 两段都命中、顶点段固化的掩码与像素段的不同，第一次 | 管线状态、两段键的前 8 字节、两边的掩码 |
 | `pfnCreatePipelineState: graphics pipeline state <管线状态>: the cached vertex stage (key <…>) and pixel stage (key <…>) do not pair: SLOT_WIDTH, slot VAR<n> vertex <位宽>-bit pixel <位宽>-bit; treated as a cache miss, both stages are translated and compiled together` | 两段都命中、共用槽的位宽不同，第一次 | 管线状态、两段键的前 8 字节、槽号、两边的位宽 |
 | `pfnCreatePipelineState: graphics pipeline state <管线状态>: the pairing record of the cached vertex stage (key <…>, pixel stage key <…>) has pairing kind <十进制> (0x<十六进制>), not one of 0 (none), 1 (dynamic mask) or 2 (fixed mask), noperspective 0x<掩码>; BAD_RECORD, the entry is damaged or from another format, treated as a cache miss, both stages are translated and compiled together` | 判定返回 `BAD_RECORD`，第一次 | 管线状态、两段键、记录里的种类与掩码 |

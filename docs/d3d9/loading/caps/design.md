@@ -76,7 +76,7 @@ D3D9 的 DDI 在运行时的应用线程进来，两个线程同时命中同一�
 `D3D9Adapter.cpp` 的 `D3D9BuildFormatTable` 逐行处理：
 
 1. 映射为 `PIPE_FORMAT_NONE` 的行整行去掉。
-2. `D3D9PanSupport` 从 v10 表读支持位：`pan_pipe_format_v10[f].hw` 的索引位（硬件能表示）、bind 位（采样、深度模板）、`pan_blendable_formats_v10[f].internal`（可混色）、块大小（用于计算 tile buffer 占用）。编入 panfrost 以外的档时没有 v10 表，全部按支持回答，退回满配口径。
+2. `D3D9PanSupport` 经 C 桥 `d3d10umd_pan10_format_row`（`PanFormatBridge.c`，直接包含 `pan_format.h`）从 v10 表读支持位：`pan_pipe_format_v10[f].hw` 的索引位（硬件能表示）、bind 位（采样、深度模板）、`pan_blendable_formats_v10[f].internal`（可混色），另取块大小（用于计算 tile buffer 占用）。编入 panfrost 以外的档（前端宏 `D3D10UMD_HAVE_PANFROST` 未定义）时没有 v10 表，全部按支持回答，退回满配口径。
 3. `TrimOperations` 按绑定收窄 Operations：不能采样清纹理类位，不能混色清渲染目标类位，不能当深度模板清 Z 类位，硬件不能表示的行裁成 0；裁成 0 的整行去掉。
 4. `TrimMsTypes` 计算该格式的采样位，与 WARP 信封取交集。
 

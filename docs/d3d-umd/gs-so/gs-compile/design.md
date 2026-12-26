@@ -185,7 +185,7 @@ v10 的硬件顶点着色会为无效索引投机执行。顶点着色器写存�
 
 判定里保留了两个防御分支：间接绘制和拓扑不一致。D3D 运行时会拦下拓扑不一致的绘制，D3D 用户态驱动只有直接绘制入口，这两种情况在现有入口下发不出。
 
-补丁拓扑的绘制不经过这个入口：它由细分链接管，同样的三件事各判一次。目标槽这一条在细分链另有一处 `panfrost_gs_tess_so_targets_ok`（`pan_cmdstream.c` 的 `panfrost_tess_draw_vbo`，进两遍之前），判据与上面同一条：声明用到的槽要有绑着的目标。细分链原先只按 `ctx->streamout.num_targets` 整笔拒，而声明了流输出、一个目标都没绑时那个数是 0，判不出来，`panfrost_gs_plan_upload` 会按 `so_used` 逐个取 `pan_so_target(ctx->streamout.targets[b])` 解引用空指针。
+补丁拓扑的绘制不经过这个入口：它由细分链接管，同样的三件事各判一次。目标槽这一条在细分链另有一处 `panfrost_gs_tess_so_targets_ok`（`pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo`，进两遍之前），判据与上面同一条：声明用到的槽要有绑着的目标。细分链原先只按 `ctx->streamout.num_targets` 整笔拒，而声明了流输出、一个目标都没绑时那个数是 0，判不出来，`panfrost_gs_plan_upload` 会按 `so_used` 逐个取 `pan_so_target(ctx->streamout.targets[b])` 解引用空指针。
 
 ## D3D-GSSO-GS-PLAN 数量与缓冲计算
 
@@ -293,7 +293,7 @@ heap 里的缓冲跨绘制复用，随批次释放。
 | 索引在 GPU 上取，图元重启在 GPU 上展开 | 照 Asahi 与 PanVK：poly 的顶点参数带索引缓冲地址、宽度与范围，几何链按原拓扑取行；切断值由 libpan 的展开内核处理。CPU 不读索引，不等写者 | CPU 读索引拆顶点表（要等写者、受表大小限制） | `pan_gs.c` 的 `panfrost_gs_vs_sw_nir`、`panfrost_gs_plan_upload`；`pan_csf.c` 的 `csf_gs_setup` |
 | 剩下无法识别的内部指令时创建失败 | 这类指令进了编译器是断言，板上驱动进程会停止响应。因此在创建阶段判掉，返回失败。 | 携带未知指令继续编译 | `pan_gs.c` 的 `panfrost_gs_unsupported_intrinsic` |
 | 跳过按原因分别限次 | 一种形态不支持时会每帧重复出现。每次绘制都记会让日志刷屏，完全不记又看不出第一次。因此每个原因前 4 次、之后每 1024 次记一条。 | 每次绘制都记 | `pan_gs.c` 的 `pan_gs_skip` |
-| 丢弃判定不看顶点描述符 | 新批次里顶点描述符要到后面才发出，取批次时值是 0。用它判断会让整条链在第一步返回，绘制被静默丢弃。因此只判光栅化丢弃与裁剪全部命中。 | 沿用带顶点描述符判断的函数 | `pan_cmdstream.c` 的 `panfrost_gs_single_draw` |
+| 丢弃判定不看顶点描述符 | 新批次里顶点描述符要到后面才发出，取批次时值是 0。用它判断会让整条链在第一步返回，绘制被静默丢弃。因此只判光栅化丢弃与裁剪全部命中。 | 沿用带顶点描述符判断的函数 | `pan_cmdstream_gs.c` 的 `panfrost_gs_single_draw` |
 | 软件变体只在有索引时读索引缓冲 | 选择指令两边都求值。非索引绘制的索引缓冲地址是 0，读 0 照样发出，板上触发页错误、故障地址 0。poly 的 `poly_nir_load_vertex_id` 把读放进"索引宽度非 0"的分支 | 用选择指令在索引与线程号之间取值 | `src/poly/nir/poly_nir_lower_vs.c` |
 | 写外部内存的顶点阶段绑内部直通几何着色器 | 软件变体按派发网格取顶点号，每个顶点每个实例（带索引时每个索引）写一次；硬件顶点着色会为无效索引投机执行，写多算 | 照旧走硬件顶点着色器：副作用多执行，应用查不出来 | `pan_sidefx.h`；`pan_gs.c` 的 `panfrost_gs_passthrough_state` |
 | 直通几何着色器与应用的几何着色器共用拆分与编译 | 两者都是几何着色器 NIR，拆分、四段编译与失败判定不需要第二套 | 另写一条只有软件变体加 rast 的短链：要复制形状判定与参数上传 | `pan_gs.c` 的 `pan_gs_build_programs` |

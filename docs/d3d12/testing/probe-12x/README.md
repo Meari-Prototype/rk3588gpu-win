@@ -4,6 +4,10 @@ title: 探针：12_x
 paths:
   - mesa/tests/d3d12probe/d3d12probe_sm6.h
   - mesa/tests/d3d12probe/d3d12probe.c
+  - mesa/tests/d3d12probe/d3d12probe_priv.h
+  - mesa/tests/d3d12probe/d3d12probe_core.c
+  - mesa/tests/d3d12probe/d3d12probe_device.c
+  - mesa/tests/d3d12probe/d3d12probe_usage.c
   - mesa/tests/d3d12probe/d3d12probe_sm6_dxil.h
   - mesa/tests/d3d12probe/d3d12probe_ebar.h
   - mesa/tests/d3d12probe/d3d12probe_ebar_dxil.h
@@ -570,7 +574,7 @@ D12P-RTP a<n> test=rtp_caps tier=<0|10|11> max_sm=0x<hr> opt5_hr=0x<hr> sm_hr=0x
 | `mesa/tests/d3d12probe/hlsl/rq_*.hlsl` | `-rq` 组的四份着色器源码 |
 | `mesa/tests/d3d12probe/hlsl/rtp_lib.hlsl` | `-rtp` 组的 DXIL 库源码（十一个导出；同一份源码另按 `lib_6_5` 编出层级 1.1 的那一份） |
 | `mesa/tests/d3d12probe/gen-pso-dxil.ps1` | `-Set sm6`、`-Set ebar`、`-Set tile`、`-Set rq`、`-Set rtp` 与 `-Set rtp11` 六套的名单与编译参数 |
-| `mesa/tests/d3d12probe/d3d12probe.c` | `-sm6`、`-ebar`、`-tile`（含 `-tier2`）、`-rtas`、`-rq` 与 `-rtp` 的参数解析、用法说明与分派 |
+| `mesa/tests/d3d12probe/d3d12probe.c` | `-sm6`、`-ebar`、`-tile`（含 `-tier2`）、`-rtas`、`-rq` 与 `-rtp` 的参数解析与分派（共用辅助与用法说明已拆到 `d3d12probe_core.c`、`d3d12probe_device.c`、`d3d12probe_usage.c` 与 `d3d12probe_priv.h`） |
 
 ## 本目录的文件
 

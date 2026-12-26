@@ -392,6 +392,45 @@
         @{ Id = 'dumphead'; From = 'fault:klog'; Kind = 'info'; Pattern = 'pfdump #1: ' }
       )
     }
+    # 现场扫描（Parameters\PfScan = 1）的处置次序（testing.md 2.3 节末条）：同 pfdump-kmt 用 kmtsmoke -Fault 确定地触发一次
+    # 用户 AS 页错误。开关由运行器设置并重启 GPU 设备、切片结束时删掉并重启（中途失败也清）；设置时的那次重启就是本片的
+    # 新启动，pfscan #1 是这次启动的第 1 个。
+    # 判据：启动行核对开关生效；子队列现场 pfscan #1 cs 在页错误行之前（driver/group.c 的 RkgSchedHandleMmuFaults 在停用
+    # 地址空间之前写）；扫描完成行 pfscan #1 done 与页错误行同 vm、同一出错地址，在归属行 vm: fault va 之后、杀组行
+    # FATAL_FAULT 之前；第二次 kmtsmoke 设备仍可用，没有超时恢复，页错误本身的 mmu:、vm: 行之外没有 E 级行。
+    # 收尾不另核启动行：开关清掉之后 PfScan、PfFirst 都回到 0，GpuReadStartParams 不写那一行。
+    @{
+      Name     = 'pfscan-kmt'
+      Minutes  = 3
+      Seconds  = 150
+      Why      = 'diagnostic: the PfScan switch is read at device start, so the runner restarts the GPU device when it sets the switch and again when it clears it (about 20 s each, up to 50 s with the kernel log read); kmtsmoke -Fault and a plain kmtsmoke take about 10 s each; budget 150 s.'
+      Switches = @(
+        @{ Name = 'PfScan'; Value = 1; Scope = 'Parameters'; Restart = 'gpu-device' }
+      )
+      Steps    = @(
+        @{ Name = 'fault'; Session = 'service'; Exe = '{pkg}\kmtsmoke-arm64.exe'; Args = @('-Fault'); TimeoutSec = 60; KernelLog = $true }
+        @{ Name = 'again'; Session = 'service'; Exe = '{pkg}\kmtsmoke-arm64.exe'; Args = @('-Timeout', '10000'); TimeoutSec = 60; KernelLog = $true }
+        @{ Name = 'device'; Action = 'pnp-check' }
+      )
+      Extract  = @(
+        @{ Name = 'pf'; From = 'fault:klog'; Pattern = 'E vm: unhandled page fault in AS\d+ \(vm (?<vm>\d+)\) at va 0*(?<va>[0-9a-f]+): ' }
+        @{ Name = 'scan'; From = 'fault:klog'; Join = 'pf'; On = 'va'; Pattern = 'W pfscan #1 done \(vm (?<svm>\d+) fault va (?<va>[0-9a-f]+)\)' }
+      )
+      Checks   = @(
+        @{ Id = 'switch'; From = 'restart.on:klog'; Kind = 'match'; Pattern = 'start device: PfScan 1, PfFirst 0 ' }
+        @{ Id = 'result'; From = 'fault'; Kind = 'match'; Pattern = '^RESULT PASS mode=fault' }
+        @{ Id = 'scan.vm'; ForEach = 'scan'; Kind = 'value'; Value = '{svm}'; Equals = '{vm}' }
+        @{ Id = 'scene.order'; From = 'fault:klog'; Kind = 'order'; Before = 'W pfscan #1 cs'; After = 'E vm: unhandled page fault in AS' }
+        @{ Id = 'scan.order'; From = 'fault:klog'; Kind = 'order'; Before = 'W vm: fault va '; After = 'W pfscan #1 done ' }
+        @{ Id = 'scan.kill'; From = 'fault:klog'; Kind = 'order'; Before = 'W pfscan #1 done '; After = 'FATAL_FAULT' }
+        @{ Id = 'faulted'; From = 'fault:klog'; Kind = 'match'; Pattern = 'FATAL_FAULT' }
+        @{ Id = 'notdr'; From = 'fault:klog'; Kind = 'absent'; Pattern = 'tdr: ResetFromTimeout' }
+        @{ Id = 'elog'; From = 'fault:klog'; Kind = 'absent'; Pattern = '\] E (?!mmu: |vm: )' }
+        @{ Id = 'usable'; From = 'again'; Kind = 'match'; Pattern = '^RESULT PASS' }
+        @{ Id = 'hits'; From = 'fault:klog'; Kind = 'info'; Pattern = 'pfscan #1 hits ' }
+        @{ Id = 'scene'; From = 'fault:klog'; Kind = 'info'; Pattern = 'pfscan #1 cs' }
+      )
+    }
     # 测 PanVK 录的流里的时间戳链与子队列上下文（user syncobjs、chain ts / ts_done、peer 行）的那一片已删去：
     # 它只能靠 glbench -s fill 的片元页错误自然复现，没有像 pfdump-kmt 那样的确定触发手段（GL 一侧没有注入接口，
     # kmtsmoke -Fault 的流不是 PanVK 录的，没有子队列上下文）。理由与被 pfdump-kmt 覆盖的读数见 testing.md
@@ -454,6 +493,51 @@
         @{ Id = 'chain.lines'; From = 'pf:klog'; Kind = 'info'; Pattern = 'pfdump #1 chain ' }
         @{ Id = 'heap'; From = 'pf:klog'; Kind = 'info'; Pattern = 'pfheap #1 ' }
         @{ Id = 'dumphead'; From = 'pf:klog'; Kind = 'info'; Pattern = 'pfdump #1: ' }
+      )
+    }
+    # 文明 6 页错误的一次性探针（定因后删）：五类合成 D3D12 负载复现"UMD 私有 BO 释放早于
+    # GPU 完成/提交"。判据只用 info：五类的 phase=end/RESULT/ERR 行与内核日志的页错误/CS_FATAL 行
+    # 都只记读数，不阻断同批其它切片。读数判读：
+    # 通过 = 每类 errors=0 selftest_fail=0 selftest=pass removed=0x00000000，RESULT fail=0 exit=0，
+    # 内核日志没有 unhandled page fault / CS_FATAL / DMA_PAGE_FAULTED / pagefault: 行。
+    # 步骤按 arm64 与 x64 各跑一遍（x64 是文明 6 实际经 ARM64X 调用的 x64 用户态驱动）。
+    @{
+      Name    = 'x-synth'
+      Minutes = 2
+      Visible = 'static'
+      Screen  = 'A 64x64 dark grey window (RGB 64,64,64) at (32,32), static; every presented frame is cleared to the same colour and the swap chain is rebuilt every 256 frames.'
+      Needs   = @(
+        @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (x-synth -present opens its 64x64 static window there)' }
+      )
+      Seconds = 120
+      Why     = '一次性探针，定因后删；5 类 × 6 秒约 30 秒一架构，两个架构（arm64、x64）约 60 秒，加上设备建拆、控制台会话转场与内核日志采集估计 90～110 秒，预算 120 秒；未在开发板上实测'
+      Steps   = @(
+        @{ Name = 'synth'; Session = 'console'; PerArch = $true; Arches = @('arm64', 'x64')
+           Upload = '{arch}/x-iss-umc-kmod-t564-synth.exe'
+           Exe = '{stage}\{arch}\x-iss-umc-kmod-t564-synth.exe'
+           Args = @('-all', '-seconds', '6', '-threads', '4'); Env = @{ RK_D3D12 = '1' }
+           TimeoutSec = 150; KernelLog = $true }
+      )
+      Checks  = @(
+        # 判据全部是 info（一次性探针，定因后删）：命中行写进证据目录，不判 PASS/FAIL，也不阻断同批其它切片。
+        @{ Id = '{arch}.result'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 RESULT ' }
+        @{ Id = '{arch}.end'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=\S+ phase=end ' }
+        @{ Id = '{arch}.mt'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=mt phase=end ' }
+        @{ Id = '{arch}.reset'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=reset phase=end ' }
+        @{ Id = '{arch}.upload'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=upload phase=end ' }
+        @{ Id = '{arch}.xq'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=xq phase=end ' }
+        @{ Id = '{arch}.present'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 class=present phase=end ' }
+        @{ Id = '{arch}.probe.err'; ForEach = 'arch'; From = 'synth-{arch}'; Kind = 'info'
+          Pattern = '^X-ISS-UMC-KMOD-T564 ERR ' }
+        @{ Id = '{arch}.pf'; ForEach = 'arch'; From = 'synth-{arch}:klog'; Kind = 'info'
+          Pattern = 'unhandled page fault|CS_FATAL|DMA_PAGE_FAULTED|\bpagefault:' }
       )
     }
   )

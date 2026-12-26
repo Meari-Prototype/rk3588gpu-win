@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "hosttest_disp.h"
-#include "ratapprox.h"   // D158：最佳分数逼近（纯头）
+#include "../../common/ratapprox.h"   // D158：最佳分数逼近（纯头）
 
 // 路径字段的接受口径（旋转、缩放、Gamma、颜色基准）
 static uint32_t
@@ -706,7 +706,7 @@ TestVop2Base (void)
         "port table: port 0 MST 0x1C14 + cfg_done 0x00048004, port 1 MST 0x1814 + cfg_done 0x00028002");
 
   // 非法端口：一律零写入。记录值传各口的缺省桌面（开关 0 时的记录），DeskWin 用窗口编号表达
-  //（与驱动的 RKG_DISP.DeskWin 同一取值），由 RkgDispCalcDeskMstOff 换成偏移。
+  //（与驱动的 RKG_DISP.Desk.DeskWin 同一取值），由 RkgDispCalcDeskMstOff 换成偏移。
   for (i = 0; i < 2; i++) {
     Vop2Reset();
     Wrote = (int)BaseEmit(&gVop2Fake, NULL, BadPorts[i], RKG_DISP_WIN_ESMART2, 0x3E000000ull);
@@ -3763,7 +3763,7 @@ TestPllSdiv (void)
 }
 
 // =====================================================================================================================
-// DSP-HDMI-PHY ratapprox：分子、分母有上限时的最佳分数逼近（driver/ratapprox.h，锁相环与 HDMI 输入音频时钟共用）
+// DSP-HDMI-PHY ratapprox：分子、分母有上限时的最佳分数逼近（common/ratapprox.h，锁相环与 HDMI 输入音频时钟共用）
 // =====================================================================================================================
 // 固定案例核对边界与取舍规则；再用两万组伪随机输入对照穷举：逐个分母取最近的两个分子，结果的误差必须等于穷举的最小
 // 误差，且分子、分母都不超过上限。误差按整数交叉相乘比较：输入小于 2^32、上限不超过 300，乘积在 64 位之内。

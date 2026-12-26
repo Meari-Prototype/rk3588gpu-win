@@ -6,8 +6,8 @@
 // Copyright (c) 2026 Meari
 //
 // 本头只含标准整数类型与 static __inline 函数，不含任何内核头：内核一侧 aud_driver.c、aud_circuit.c 与
-// aud_stream.c 经 aud.h 包含它，主机单测 test/hosttest_hrx.c 以相对路径直接包含（节名
-// audio prepare、audio ep、audio level 与 audio format list）。
+// aud_stream.c 经 aud.h 包含它，主机单测的共用头 test/hrx/hosttest_hrx.h 以相对路径直接包含（用例在
+// test/hrx/test_audio.c 的 audio prepare、audio ep、audio level 与 audio format list 各节）。
 //
 // 录音流的两块内存（内核一侧的唯一使用者是 aud_stream.c）：
 //   - ACX 的包（RtPacket）：音频引擎在 EvtAcxStreamAllocateRtPackets 给出包数（1 或 2）与

@@ -26,11 +26,11 @@
 | `d3d10umd_shared_desc::PlanOf` | `SharedDesc.h` | 描述块按 `pan_wddm_shared_desc_check` 逐字段核（布局类别 4 即 D3D12 之间按同一组建图参数重建的布局，收深度模板、一维、三维与多采样四类形状，在这一步按专门的原因拒绝，字段 `layout_class`、原值 4），再调 `pan_wddm_shared_desc_d3d11_check`（依次要求带资源、二维、单采样、单平面、`CROSS_API`、不带深度模板、跨适配器与受保护内容标志），拒 AFBC 带 UAV，换算 `BindFlags` 与 `MiscFlags` |
 | `DestroyResource` | 运行时的设备 DDI 表 | 共享资源先 flush；按本进程对该分配句柄的引用定这一档（`OWNED` / `DISOWN` / `BORROWED`）后放引用，再让 kmod 忘掉即将回收的运行时资源句柄（两侧都导入过的自有 BO 在那里交还归属） |
 | `pfnAllocateCb` | 运行时的适配器回调表 | 建 KMT 分配，返回 `hAllocation` |
-| `panfrost_wddm_shared_linear_layout` | panfrost（`pan_resource.c`） | 线性隐式布局的总大小与第 0 级行距；创建方按它定分配大小 |
-| `panfrost_afbc_primary_layout` | panfrost（`pan_resource.c`） | AFBC 的 WSI 行距、头长、数据区偏移与总长；创建方与打开方各算一遍，打开方按它核行距与总长 |
+| `panfrost_wddm_shared_linear_layout` | panfrost（`pan_resource_wddm.c`） | 线性隐式布局的总大小与第 0 级行距；创建方按它定分配大小 |
+| `panfrost_afbc_primary_layout` | panfrost（`pan_resource_wddm.c`） | AFBC 的 WSI 行距、头长、数据区偏移与总长；创建方与打开方各算一遍，打开方按它核行距与总长 |
 | `pan_wddm_kmod_shared_priv_check_d3d_open` | kmod（`pan_wddm_kmod.c`） | 资源级私有数据的字段核对（D3D 打开档，多 mip、多层放行） |
 | `SharedSyncBeforeCpuAccess` | 本模块内部 | `ResourceMap` 与 `UpdateSubresource` 访问跨进程共享资源之前的屏障；带 `DONOTWAIT` 时先按 `NowaitPoll` 复用未到点的信号包（没到点不排包、直接按忙返回） |
-| `d3d10umd_sync::NowaitPoll` / `NowaitIssued` / `NowaitReused` / `NowaitPassed` | `SharedSync.h` | `DONOTWAIT` 轮询的三选一：排新包 `SHARED_SYNC_NOWAIT_ISSUE`、复用未到点的包 `SHARED_SYNC_NOWAIT_REUSE`（按忙返回）、复用判到点 `SHARED_SYNC_NOWAIT_PASSED`（放行）。包里记排队时刻与当时的提交点 / 完成点；`SHARED_SYNC_NOWAIT_REISSUE_NS`（32 ms）给包数一个上界。状态每个上下文一份（`SharedSync.cpp` 的 `NowaitStateFor`） |
+| `d3d10umd_sync::NowaitPoll` / `NowaitIssued` / `NowaitReused` / `NowaitPassed` | `SharedSync.h` | `DONOTWAIT` 轮询的三选一：排新包 `SHARED_SYNC_NOWAIT_ISSUE`、复用未到点的包 `SHARED_SYNC_NOWAIT_REUSE`（按忙返回）、复用判到点 `SHARED_SYNC_NOWAIT_PASSED`（放行）。包里记排队时刻与当时的提交点 / 完成点；`SHARED_SYNC_NOWAIT_REISSUE_NS`（32 ms）给包数一个上界。状态每台设备一份（`State.h` 的 `Device::nowait`，随设备建立与销毁） |
 | `d3d10umd_shared_desc::OwnRefAdd` / `OwnRefDrop` / `OwnOfOpen` / `OwnReleaseOf` | `SharedDesc.h` | 同进程共享分配句柄的引用登记与归属判定（纯逻辑，定长 32 槽）：建资源登记创建方、打开登记打开方，销毁前判这一次怎么落（`OWN_RELEASE_OWNED` 按 `hRTResource` 发 `Deallocate2` / `OWN_RELEASE_DISOWN` 交还归属 / `OWN_RELEASE_BORROWED` 只放引用），打开时判这个句柄是不是本进程建的（`OWN_OPEN_SELF`）。调用点是 `Resource.cpp` 的 `CreateSharedResource`（登记创建方）、两处 `OpenResource`（认出自有 + 登记打开方）与 `DestroyResource`（定档 + 放这一档）；交还归属的实做在 kmod：`pan_wddm_kmod_bo_note_import`（两侧计数）与 `pan_wddm_kmod_dev_forget_rt_resource`（两侧都导入过的自有 BO 改为借来） |
 | `PresentSyncBeforePresentCb` | 本模块内部 | 交帧前的诊断与实验开关 |
 
@@ -86,7 +86,7 @@
 | `OwnHandles #n: 32 handle slots are full, allocation 0x… (creator\|opened) is not recorded; …` | 定长 32 槽的句柄表满了，这个句柄没记上：打开自己建的分配时认不出来，退回到 kmod 现有的归属处置 |
 | `pan_wddm: allocation handle=0x… is imported as owned and opened by this process at the same time (N owned, M opened imports); …` | kmod 记下这块 BO 两侧都导入过（只写第一次，mesa 日志出口） |
 | `pan_wddm_kmod: allocation handle=0x… (S bytes) was created and opened by this process (N owned imports, M opened imports); the runtime resource handle … its ownership is given up: the last release only unlocks the allocation and does not Deallocate2 it (#n)` | 创建方销毁时把这块自有 BO 交还归属（改为借来），最后一次放只 `Unlock2`。前 8 条全写，之后每 256 条一条 |
-| `SharedSync #n (入口): hAllocation=0x… MiscFlags=0x… BindFlags=0x… opened=0\|1 barrier on group=… fence=0x… value=… -> ret=… wait=… ms (ctx vm point=… completed=…) \| n=… blocked(>=0.5ms)=… timeouts=… reused=… passed=… errors=… nosys=… max=… ms` | 一次屏障。`MiscFlags`、`BindFlags` 与 `opened` 是判为跨进程共享的依据；`value` 是本上下文屏障 fence 的第几次信号，每次加 1；`ret=-138` 是 `-ETIMEDOUT`（MSVC 的取值）。竖线后是累计值：`n` 是排包次数，`reused` 是 `DONOTWAIT` 复用未到点的包（没排包）的轮询次数，`passed` 是由复用判到点、就此放行的次数 |
+| `SharedSync #n (入口): hAllocation=0x… MiscFlags=0x… BindFlags=0x… opened=0\|1 barrier on group=… fence=0x… value=… -> ret=… wait=… ms (ctx vm point=… completed=…) \| n=… blocked(>=0.5ms)=… timeouts=… reused=… passed=… errors=… nosys=… max=… ms` | 一次屏障。`MiscFlags`、`BindFlags` 与 `opened` 是判为跨进程共享的依据；`value` 是本上下文屏障 fence 的第几次信号，每次加 1；`ret=-138` 是 `-ETIMEDOUT`（MSVC 的取值）。竖线后是本设备的累计值（`Device::sync_stats`，每台设备一份）：`n` 是排包次数，`reused` 是 `DONOTWAIT` 复用未到点的包（没排包）的轮询次数，`passed` 是由复用判到点、就此放行的次数 |
 | `SharedSync nowait reuse #n (入口): hAllocation=0x… pending packet value=… issued … us ago still not reached (ctx point=… completed=…) -> still drawing, no new packet \| n=… reused=… timeouts=…` | `DONOTWAIT` 的一次轮询复用了未到点的信号包：没排新包、没访问，调用方报 `DXGI_DDI_ERR_WASSTILLDRAWING`。`issued … us ago` 是这个包排进去多久了；`ctx point`/`completed` 是这次读到的本上下文时间线 |
 | `SharedSync nowait reuse #n (入口): hAllocation=0x… pending packet reached (value=…, ctx point=… completed=…, waited … ms) -> access allowed, no new packet \| n=… reused=… passed=…` | 复用的那个包已被队列走到（本上下文时间线栅栏走过了排队时的提交点）：这次 `DONOTWAIT` 的 CPU 访问放行，仍不排新包。`waited` 是从排包到放行的总时长 |
 | `SharedSync skip #n (入口): hAllocation=0x… MiscFlags=0x… BindFlags=0x… opened=0: created by this process without MISC_SHARED/SHARED_KEYEDMUTEX/BIND_PRESENT, not shared across processes; no context barrier, …` | 资源是 KMT 分配（例如视频格式资源）、但不是跨进程共享的，不做屏障；映射按资源各自的访问记录判忙 |
@@ -106,7 +106,7 @@
 | 共享请求的拒绝行（`shared resource rejected`） | 每个原因前 8 条全打，之后每 256 条一条，原因之间互不挤占（`Resource.cpp` 的 `SharedRejectLog`，计数器按原因各一份） |
 | kmod D3D 打开档的拒绝行 | 前 8 次全打，之后每 256 次一次（`pan_wddm_kmod.c` 的 `wddm_d3d_priv_log_due`）；NT 导入档不限频 |
 | `resource_from_handle` 的模板路线拒绝行 | 前 8 次全打，之后每 1000 次一次（`pan_resource.c` 的 `refuse_count`） |
-| 屏障行、`DONOTWAIT` 的两条 `nowait reuse` 行（三者共用一个计数器）、不做屏障的 `SharedSync skip` 行、交帧行与 `DONOTWAIT` 的"还在画"行 | 各自计数，前 3 次，之后详细模式每 60 次、缺省每 1024 次（`Debug.h` 的 `d3d10umd_log_slot`） |
+| 屏障行、`DONOTWAIT` 的两条 `nowait reuse` 行（三者共用一个计数器）、不做屏障的 `SharedSync skip` 行、交帧行与 `DONOTWAIT` 的"还在画"行 | 各自计数（进程内各设备共用、原子自增），前 3 次，之后详细模式每 60 次、缺省每 1024 次（`SharedSync.cpp` 的 `LogSlotAtomic`，口径同 `Debug.h` 的 `d3d10umd_log_slot`） |
 | `OpenResource` 的"打开自己建的分配"行、`DestroyResource` 的档位行、`OwnHandles` 的满表行 | 各一个计数器，前 8 次全打、之后每 256 次一次（`Resource.cpp` 的 `SharedLogSlot`） |
 | kmod 的"两侧都导入过"行 | 只写第一次（`pan_wddm_kmod.c` 的 `wddm_log_now`） |
 | 屏障与交帧的出错行 | 另记前 8 条，之后只看累计值 |

@@ -3,6 +3,8 @@ id: VID-PLAT-PWR
 title: 电源域与时钟
 paths:
   - driver/video_calc.h
+  - driver/video_life_calc.h
+  - driver/video_seq_calc.h
   - driver/video_hw.c
   - driver/video.h
   - driver/device.c
@@ -28,8 +30,8 @@ paths:
 |---|---|---|---|---|
 | 寄存器定义与只读快照 | `VID-PLAT-PWR-REG` | 23 个寄存器的快照、解码、"能否上电"与"能否访问"判定 | `RkgVidSnapRdTab`（按单元的寄存器表读快照，三个单元同一份）、`RkgVidUnitSnapRead`、`RkgVidSnapLog`、`RkgVidSnapshot`（读快照与两行日志）；`RkgVidPdState`、`RkgVidPdIdleReq`、`RkgVidPdIdleAck`、`RkgVidPdMemOn`、`RkgVidGateOn`、`RkgVidRstHeld`（解码）；`RkgVidGpll`、`RkgVidClks`（GPLL 与时钟）；`RkgVidCanPowerOn`、`RkgVidCanAccess`（两项判定） | `driver/video_calc.h`、`driver/video_hw.c` |
 | 选源与分频 | `VID-PLAT-PWR-CLK` | 各时钟的目标值与 GPLL 核对 | `RkgVidGpll`（GPLL 核对）；各时钟的目标选源与分频写进上电步骤表第 2 步（`RkgVidSeqUp`） | `driver/video_calc.h` |
-| 上电与下电序列 | `VID-PLAT-PWR-SEQ` | 步骤表、执行器、轮询与超时、回退 | `RkgVidSeqRun`（执行器）、`RkgVidSeqPowerOn`、`RkgVidSeqPowerOff`（含回退，纯函数）；单元描述 `RKG_VID_UNIT_DESC` 与三个单元同一份的实现：`RkgVidSeqCb`（MMIO 回调与写前落盘）、`RkgVidSeqStepName`（写前通知的序列名，纯函数）、`RkgVidUnitPowerOn`、`RkgVidUnitPowerOff`（判定、序列与"失效"状态）、`RkgVidUnitChkLog`（判定拒绝的原因行）、`RkgVidUnitBroken`（标失效） | `driver/video_calc.h`、`driver/video_hw.c` |
-| 调用者与开关 | `VID-PLAT-PWR-EN` | 诊断探测、启动设备、D0、D3 与停止设备的调用点；`VideoEnable` | `RkgVidLifeUp`、`RkgVidLifeDown`（开关换算、上电链与下电链）；`RkgVidUnitSetRunning`、`RkgVidIsRunning`（"在运行"标志）；调用点在 `device.c` 的启动设备、D0、`GpuShutdownTeardown`、D3 与启动设备失败时的撤销 | `driver/video_hw.c`、`driver/device.c` |
+| 上电与下电序列 | `VID-PLAT-PWR-SEQ` | 步骤表、执行器、轮询与超时、回退 | `RkgVidSeqRun`（执行器）、`RkgVidSeqPowerOn`、`RkgVidSeqPowerOff`（含回退，纯函数）；单元描述 `RKG_VID_UNIT_DESC` 与三个单元同一份的实现：`RkgVidSeqCb`（MMIO 回调与写前落盘）、`RkgVidSeqStepName`（写前通知的序列名，纯函数）、`RkgVidUnitPowerOn`、`RkgVidUnitPowerOff`（判定、序列与"失效"状态）、`RkgVidUnitChkLog`（判定拒绝的原因行）、`RkgVidUnitBroken`（标失效） | `driver/video_seq_calc.h`、`driver/video_calc.h`、`driver/video_hw.c` |
+| 调用者与开关 | `VID-PLAT-PWR-EN` | 诊断探测、启动设备、D0、D3 与停止设备的调用点；`VideoEnable` | `RkgVidSwitchesRead`（启动设备与 D0 只读开关与核掩码，一个单元都不上电）、`RkgVidLifeDown`（整设备下电：按 `RkgVidDownOrder` 经单元描述调各单元的下电链，最后关 vdec0）；`RkgVidUnitSetRunning`、`RkgVidIsRunning`（"在运行"标志）；调用点在 `device.c` 的启动设备、D0、`GpuShutdownTeardown`、D3 与启动设备失败时的撤销 | `driver/video_hw.c`、`driver/device.c` |
 
 ## 代码位置
 
@@ -37,10 +39,11 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/video_calc.h` | 寄存器偏移与位、快照结构 `RKG_VID_SNAP`、解码与两项判定、目标分频、上电与下电的步骤表（`RkgVidSeqUp`、`RkgVidSeqDown`）与执行器（`RkgVidSeqRun`，纯函数，主机单测与驱动共用）；开关 `VideoEnable` 的换算（`RkgVidSwitchPlan`）与上电链失败之后要关什么（`RkgVidUpFailPlan`） |
-| `driver/video_hw.c` | 三个视频单元共用的一份实现：执行器的 MMIO 回调与写前落盘 `RkgVidSeqCb`、失败行 `RkgVidSeqLogFail`、读快照 `RkgVidUnitSnapRead`、判定拒绝的原因行 `RkgVidUnitChkLog`、上电与下电入口 `RkgVidUnitPowerOn` / `RkgVidUnitPowerOff`、标失效 `RkgVidUnitBroken`、"在运行"标志 `RkgVidUnitSetRunning`、三个开关的读取；vdec0 的单元描述 `RkgVidUnitDescVdec0`、两行快照日志 `RkgVidSnapLog`；生命周期接线 `RkgVidLifeUp` / `RkgVidLifeDown` |
+| `driver/video_calc.h`（伞头）、`driver/video_life_calc.h` | 伞头保留寄存器偏移与位、快照结构 `RKG_VID_SNAP`、解码与两项判定、目标分频、上电与下电的步骤表（`RkgVidSeqUp`、`RkgVidSeqDown`，纯函数，主机单测与驱动共用）；开关 `VideoEnable` 的换算（`RkgVidSwitchPlan`）与上电链失败之后要关什么（`RkgVidUpFailPlan`）在 `driver/video_life_calc.h`（经伞头包含） |
+| `driver/video_seq_calc.h` | 执行器 `RkgVidSeqRun`（纯函数，主机单测与驱动共用）：寄存器组 `RKG_VID_SP_PMU` / `CRU` / `VDEC0`、子步结构 `RKG_VID_SEQ_STEP` 与操作码 `RKG_VID_SEQ_*`、回调 `RKG_VID_SEQ_CB`、失败步 `RKG_VID_SEQ_FAIL`、序列名表 `RkgVidSeqStepName` |
+| `driver/video_hw.c` | 三个视频单元共用的一份实现：执行器的 MMIO 回调与写前落盘 `RkgVidSeqCb`、失败行 `RkgVidSeqLogFail`、读快照 `RkgVidUnitSnapRead`、判定拒绝的原因行 `RkgVidUnitChkLog`、上电与下电入口 `RkgVidUnitPowerOn` / `RkgVidUnitPowerOff`、标失效 `RkgVidUnitBroken`、"在运行"标志 `RkgVidUnitSetRunning`、三个开关的读取；vdec0 的单元描述 `RkgVidUnitDescVdec0`、两行快照日志 `RkgVidSnapLog`；开关读取 `RkgVidSwitchesRead` 与整设备下电 `RkgVidLifeDown`（三张单元次序表 `RkgVidIsrOrder`、`RkgVidDpcOrder`、`RkgVidDownOrder` 也在这里） |
 | `driver/video.h` | 视频状态结构 `GPU_VIDEO`（每个单元一份 `RKG_VID_UNIT_ST`：开关换算结果、电源链状态、"在运行"标志、原因段与链的计数），挂在 GPU 设备对象上；单元描述 `RKG_VID_UNIT_DESC`、序列上下文 `RKG_VID_SEQ_CTX` 与 `video_hw.c` 的函数声明 |
-| `driver/device.c` | 五个调用点：启动设备与 D0 的 `RkgVidLifeUp`，`GpuShutdownTeardown`、D3 与启动设备失败时的撤销（`GpuStartUnwindHwLocked`）的 `RkgVidLifeDown`；另有启动设备成功后读一次快照的调用点（`RkgVidSnapshot`） |
+| `driver/device.c` | 五个调用点：启动设备与 D0 的 `RkgVidSwitchesRead`，`GpuShutdownTeardown`、D3 与启动设备失败时的撤销（`GpuStartUnwindHwLocked`）的 `RkgVidLifeDown`；另有启动设备成功后读一次快照的调用点（`RkgVidSnapshot`） |
 
 ## 验证
 

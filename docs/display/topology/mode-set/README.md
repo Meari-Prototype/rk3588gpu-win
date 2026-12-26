@@ -7,6 +7,7 @@ paths:
   - driver/dispout_calc.c
   - driver/dispout_regs.h
   - driver/dispout.h
+  - driver/dispout_mode_k.h
 ---
 # 模式设置
 
@@ -47,7 +48,7 @@ paths:
 | `driver/dispout_vidpn.c` | `CommitVidPn` 的本体（`RkgDispCommitVidPnBody`，两个提交入口共用）里第二个口的换模式入口与图层绑定入口 |
 | `driver/dispout_calc.c` | 后处理区、`LINE_FLAG`、生效模式选择、绑图层前的核对（纯函数） |
 | `driver/dispout_regs.h` | 前提核对用的寄存器偏移与位、绑定核对与生效模式的返回码 |
-| `driver/dispout.h` | 三个入口与前提核对的原型 |
+| `driver/dispout_mode_k.h` | 三个入口与前提核对的原型（`dispout_mode.c` 一节）；只经 `driver/dispout.h` 包含 |
 
 ## 依赖
 

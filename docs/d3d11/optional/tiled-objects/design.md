@@ -142,7 +142,7 @@ GPU 地址按 4 KiB 页映射，块的每一段都要是整页：段长 = 块覆
 
 | 内容 | 文件与函数 |
 |---|---|
-| 块形状、格式分类与采样数限制 | `src/gallium/frontends/d3d10umd/TileLayout.h` 的 `TileShapeFor`、`TileFormatForDxgi`、`TileFormatCompressed`、`TileFormatBitsPerPixel` |
+| 块形状、格式分类与采样数限制 | `src/gallium/frontends/d3d10umd/common/TileLayout.h` 的 `TileShapeFor`、`TileFormatForDxgi`、`TileFormatCompressed`、`TileFormatBitsPerPixel` |
 | mip 尺寸、块数、块坐标与边缘矩形 | 同文件的 `MipDimension`、`MipLevelsFor`、`TileCountForMip`、`TileCoordForPixel`、`PixelRectForTile` |
 | 打包 mip 的起点、打包块数与整份资源块序 | 同文件的 `FirstPackedMip`、`PackedBytesFromImageLayout`、`PackedTileCount`、`CheckTexture2DTilingShape`、`DescribeTexture2DTiling`、`SubresourceTilingFor` |
 | 缓冲块数 | 同文件的 `BufferTileCount` |
@@ -150,13 +150,13 @@ GPU 地址按 4 KiB 页映射，块的每一段都要是整页：段长 = 块覆
 | panfrost 实际布局的换算与核对 | 同文件的 `UinterleavedMicrotileFor`、`TiledMipLayoutFromParams`、`CheckTiledImageLayout`、`TileBlockFitsPoolBlock`；取值在 `Tiled.cpp` 的 `TiledQueryImageLayout` |
 | 块到 GPU 地址段 | 同文件的 `TileAddressSegmentsForTextureTile`、`TileAddressSegmentsForBuffer`、`TileAddressSegmentsForPackedTile` |
 | 板上格式族 | 同文件的 `TiledFormatPresentOnGpu`（v10 与 v12 的纹理特性位编号） |
-| 单元测试 | `src/gallium/frontends/d3d10umd/TileLayout_test.cpp`，注册在 `src/panfrost/lib/kmod/meson.build` |
+| 单元测试 | `src/gallium/frontends/d3d10umd/common/TileLayout_test.cpp`，注册在 `src/panfrost/lib/kmod/meson.build` |
 | 按资源预留 GPU 地址、建身份分配 | `src/panfrost/lib/kmod/pan_wddm_kmod.c` 的 `pan_wddm_kmod_bo_alloc_gpu_va` |
-| 只有 GPU 地址的 panfrost BO | `src/gallium/drivers/panfrost/pan_bo.c` 的 `panfrost_bo_create_gpu_va` |
+| 只有 GPU 地址的 panfrost BO | `src/gallium/drivers/panfrost/pan_bo_wddm.c` 的 `panfrost_bo_create_gpu_va` |
 | 视图地址与批次跟踪的两条判定 | `src/gallium/drivers/panfrost/pan_gpu_va_only.h`；调用方是 `pan_cmdstream.c` 的 `panfrost_create_sampler_view_bo`、`panfrost_emit_ssbos`、`panfrost_upload_ssbo_sysval` 与 `pan_job.c` 的 `panfrost_batch_uses_resource`；单测 `pan_gpu_va_only_test.c` |
-| 平铺资源的私有入口（固定布局、自定预留段长） | `src/gallium/drivers/panfrost/pan_resource.c` 的 `panfrost_resource_create_gpu_va`（纹理走 U 形布局，缓冲走线性布局）与采样平面步长的查询 `panfrost_resource_gpu_va_sample_stride` |
+| 平铺资源的私有入口（固定布局、自定预留段长） | `src/gallium/drivers/panfrost/pan_resource_wddm.c` 的 `panfrost_resource_create_gpu_va`（纹理走 U 形布局，缓冲走线性布局）与采样平面步长的查询 `panfrost_resource_gpu_va_sample_stride` |
 | 平铺池与平铺资源的建资源入口 | `src/gallium/frontends/d3d10umd/Resource.cpp` 的 `CreateTiledOrPoolResource` |
-| 平铺纹理的块号空间 | `src/gallium/frontends/d3d10umd/Tiled.cpp` 的 `TiledTextureLayoutFor` |
+| 平铺纹理的块号空间 | `src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp` 的 `TiledTextureLayoutFor` |
 | 预留段长 | panfrost 按自己的布局定，`Tiled.cpp` 经 `panfrost_wddm_tile_reservation_size` 取回 |
 | 平铺缓冲的块数与一维块号空间 | 同文件的 `TiledBufferLayoutFor` |
 | 调 panfrost 私有入口 | 同文件的 `TiledCreateTextureResource`、`TiledCreateBufferResource` |
@@ -165,7 +165,7 @@ GPU 地址按 4 KiB 页映射，块的每一段都要是整页：段长 = 块覆
 | 平铺资源的多重采样质量档 | `src/gallium/frontends/d3d10umd/Device.cpp` 的 `CheckTiledMultisampleQualityLevels` |
 | `FORMAT_SUPPORT_TILED` 的判据 | `UmdPolicy.h` 的 `TiledFormatSupportBit`；`Device.cpp` 的 `CheckFormatSupportCaps` |
 | 类型 136 的 Tier 1 应答 | `UmdPolicy.h` 的 `D3D11CapsAnswer`；`Adapter.cpp` 的 `GetCaps` |
-| 参数限制的纯函数与单测 | `UmdPolicy.h` 的 `TiledResourceVerdictFor`、`TilePoolVerdictFor`；`UmdPolicy_test.cpp` 第 42 节 |
+| 参数限制的纯函数与单测 | `UmdPolicy.h` 的 `TiledResourceVerdictFor`、`TilePoolVerdictFor`；`UmdPolicyCaps_test.cpp` 第 42 节 |
 
 ## 已知限制
 

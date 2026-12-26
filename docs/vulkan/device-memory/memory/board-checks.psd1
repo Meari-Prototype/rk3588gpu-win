@@ -21,8 +21,10 @@
     # memtypes：内存类型表。孔径段只报写合并映射时表只有 0x1 与 0x7 两项，Vulkan 视频的
     # 码流缓冲按 HOST_VISIBLE|HOST_COHERENT|HOST_CACHED 建，一致性测试因此报 "No compatible memory type found"
     # （186 条）。内核在光圈段分配上按私有标志报 Cached、kmod 报 WB_MMAP 之后，表里多出两种可缓存的类型：
-    # 第 1 项 DEVICE_LOCAL|HOST_VISIBLE|HOST_CACHED（不一致，上游语义）、第 3 项
+    # 第 2 项 DEVICE_LOCAL|HOST_VISIBLE|HOST_CACHED（不一致，上游语义）、第 3 项
     # DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT|HOST_CACHED（一致性由 VidMm 负责，视频的码流缓冲用这一项）。
+    # 第 1 项是写合并的 DEVICE_LOCAL|HOST_VISIBLE|HOST_COHERENT：Mesa 9ed629443 起缺省把它排在非一致
+    # HOST_CACHED 之前（panvk_memory_type_rules.h，反向开关 CACHED_BEFORE_COHERENT）。
     # 判据取 vkmini（驱动包 vulkan\ 下的 ARM64 一份）不带参数运行时打印的内存类型段，末行照它判设备与退出码。
     @{
       Name    = 'memtypes'
@@ -34,8 +36,8 @@
       )
       Checks  = @(
         @{ Id = 'types'; From = 'vkmini'; Kind = 'match'; Pattern = '^  memory types: 4$' }
-        @{ Id = 'cached'; From = 'vkmini'; Kind = 'match'; Pattern = '^    type\[1\] heap 0, flags DEVICE_LOCAL\|HOST_VISIBLE\|HOST_CACHED$' }
-        @{ Id = 'coherent'; From = 'vkmini'; Kind = 'match'; Pattern = '^    type\[2\] heap 0, flags DEVICE_LOCAL\|HOST_VISIBLE\|HOST_COHERENT$' }
+        @{ Id = 'coherent'; From = 'vkmini'; Kind = 'match'; Pattern = '^    type\[1\] heap 0, flags DEVICE_LOCAL\|HOST_VISIBLE\|HOST_COHERENT$' }
+        @{ Id = 'cached'; From = 'vkmini'; Kind = 'match'; Pattern = '^    type\[2\] heap 0, flags DEVICE_LOCAL\|HOST_VISIBLE\|HOST_CACHED$' }
         @{ Id = 'cached-coherent'; From = 'vkmini'; Kind = 'match'; Pattern = '^    type\[3\] heap 0, flags DEVICE_LOCAL\|HOST_VISIBLE\|HOST_COHERENT\|HOST_CACHED$' }
         @{ Id = 'result'; From = 'vkmini'; Kind = 'match'; Pattern = '^RESULT devices=[1-9][0-9]* mali=[1-9][0-9]* exit=0$' }
       )

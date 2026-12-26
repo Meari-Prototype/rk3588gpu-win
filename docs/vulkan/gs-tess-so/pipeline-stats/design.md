@@ -161,7 +161,7 @@ Mali-G610 不提供可直接读出的管线阶段计数寄存器。本项目由�
 
 ### 外壳补丁数
 
-直接绘制时补丁数由 CPU 算好：`panvk_tess_fill_direct_params` 的 `nr_patches` 就是每实例补丁数乘实例数，命令流对统计报告做一次装载、加常数、存储（`csf/panvk_vX_cmd_gs.c` 的 `tess_increment_tcs_patches`）。补丁数在 CPU 上已知，不值得为它加一个内核。
+直接绘制时补丁数由 CPU 算好：`panvk_tess_fill_direct_params` 的 `nr_patches` 就是每实例补丁数乘实例数，命令流对统计报告做一次装载、加常数、存储（`csf/panvk_vX_cmd_tess.c` 的 `tess_increment_tcs_patches`）。补丁数在 CPU 上已知，不值得为它加一个内核。
 
 间接绘制时数量在 GPU 上，由细分 setup 内核在取得 `unrolled_patches` 之后累加（`src/panfrost/libpan/tessellation.cl` 的 `panlib_tess_setup_indirect`）。同一个值也是细分器 WITH_COUNTS 的工作组数，两处取同一个数。绘制被丢弃（分配失败或参数超 32 位）时内核提前返回，不累加。
 

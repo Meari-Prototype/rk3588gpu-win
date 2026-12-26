@@ -98,7 +98,7 @@
 - 纯函数按单元生成步骤表。每一步是以下操作之一：写寄存器；轮询某些位等于目标值（带超时）；读回核对；延时；记录某一位供后续步骤判断。vdec0 的上电表是 `driver/video_calc.h` 的 `RkgVidSeqUp`（38 个子步，步号 1～15），下电表是 `RkgVidSeqDown`（16 个子步，步号 1～7）；子步带着 design 表里的步号，失败时按它回报。
 - 执行器 `RkgVidSeqRun`（同一头文件的纯函数）按表逐步执行，经回调读写 PMU 与 CRU。失败时停在该步，返回步号、寄存器组与偏移、掩码下的期望值、最后读数与轮询次数，再执行对应的回退表；`RkgVidSeqPowerOn`、`RkgVidSeqPowerOff` 在执行器外加上回退与结果（完成、失败但回退完成、失效）。
 - 轮询每 1 µs 读一次，超时取 10 ms，与 Linux 相同；10 ms 即至多 10000 次读。
-- 执行器的步骤种类（`driver/video_calc.h` 的 `RKG_VID_SEQ_*`）：
+- 执行器的步骤种类（`driver/video_seq_calc.h` 的 `RKG_VID_SEQ_*`）：
 
   | 种类 | 值 | 动作与判定 |
   |---|---|---|
@@ -130,6 +130,10 @@
 | `SnapRegs`、`CanPowerOn`、`CanAccess` | 快照的寄存器表与两项判定 | `RkgVidSnapRegs`、`RkgVidCanPowerOn`、`RkgVidCanAccess` / AV1 的三项 / 编码核的三项（访问判定取核 0） |
 | `SeqPowerOn`、`SeqPowerOff` | 上电（含回退）与下电的步骤表 | `RkgVidSeqPowerOn`、`RkgVidSeqPowerOff` / `RkgVidAv1SeqPowerOn`、`RkgVidAv1SeqPowerOff` / `RkgVidVenc0SeqPowerOn`、`RkgVidVenc0SeqPowerOff` |
 | `ChainUp`、`ChainDown` | 单元整条上电链与下电链的入口，返回单元是否进入目标状态（上电后"在运行"为真；下电后未标为失效且已断电）。运行时的节点上电与下电按它调用；`RkgVidLifeDown` 与运行时的节点上电、下电都调它，写序与起点逐笔相同 | vdec0 的上电链与拆出的下电链 / AV1、编码核 0、编码核 1、vdec1、VDPU121、rkjpegd 两条链的入口 |
+| `Isr` | 本单元的中断分支（DIRQL）。`driver/video_hw.c` 的 `RkgVidIsrAll`（`hw.c` 的 ISR 调它）按次序表 `RkgVidIsrOrder` 依次调，每个都调、不短路；不在表里的单元填 `NULL`。一族多核时整族一份的槽只填核 0（VEPU121 的分支自己循环四核；RGA3 两核各有一个适配函数，核号由描述决定） | `RkgVidIsr` / `RkgVidAv1Isr` / `RkgVidVencIsr` |
+| `Dpc` | 本单元的 DPC 计数入口（DISPATCH）。`RkgVidDpcAll`（`hw.c` 的 DPC 调它）先调 `RkgVidJobDpc`，再按 `RkgVidDpcOrder` 调；vdec1、RGA3 与 IEP2 没有自己的入口，填 `NULL` | `RkgVidDpc` / `RkgVidAv1Dpc` / `RkgVidVencDpc` |
+| `LifeDown` | 整设备下电时本单元（或本族）的下电链。`RkgVidLifeDown` 按 `RkgVidDownOrder` 调（表里另有一项停引擎 0、1 的超时定时器与复位工作项），最后是 vdec0 的尾段；一族多核时只填核 0（VEPU121 一起关四核、RGA3 一起关两核） | 无（vdec0 的下电是 `RkgVidLifeDown` 的尾段） / `RkgVidAv1LifeDown` / `RkgVidVencLifeDown` |
+| `ReadCores` | 本族共用的核掩码开关的读取。`RkgVidSwitchesRead` 在本族开关非 0 时经核 0 的描述调一次；只有 VEPU121 核 0（`RkgVidJpegeCoresRead`）与 RGA3 核 0（`RkgVidRgaCoresRead`）填 | 无 / 无 / 无 |
 | `SwName`、`SwNameA`、`SwUnit`、`SwOnWhen` | 上电开关的值名与开关行的单元名、"何时上电" | `VideoEnable` / `VideoAv1` / `VideoEnc` |
 | `Probe*` | 按需探测的分发（见[诊断](../diagnostics/reference.md)） | — |
 
@@ -286,7 +290,7 @@ vdec0 的链按掩码选表（`RkgVidUnitPowerOn` / `RkgVidUnitPowerOff` 经 vde
 | 4 | 下电序列（`RkgVidUnitPowerOff`，7 步） |
 | 5 | 写一行 `I` 级日志，带产品号、两组的 `STATUS` 与 `DTE_ADDR`，以及本模块与中断的计数 |
 
-五个单元（vdec0、AV1、编码核 0、vdec1 与编码核 1）的下电链在关闭分页之前都经过同一段"停单元"（`driver/vdec.c` 的 `RkgVidEngPowerDownStop`）：清本引擎的整队；清掉了已经启动、尚未报完成的队首（单元可能还在执行它），或本引擎还有扣留的影子页表（进程销毁清掉了队首、排的复位因下电没有执行）时，先做本引擎的单元复位（与复位体同一个入口），之后才关闭分页；关闭分页成功之后还本引擎的扣留（`RkgVidShadReleaseHeldEng`）。单元复位失败时单元可能仍在访存：不关闭分页、不下电、不还扣留，写一行 `E`。次序照厂商与主线：先停引擎、再复位、最后释放映射，主设备停下之后才关分页 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_common.c:2025-2031][参考: 同文件:2061-2071][参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1331-1338]`。
+五个单元（vdec0、AV1、编码核 0、vdec1 与编码核 1）的下电链在关闭分页之前都经过同一段"停单元"（`driver/vid_reset.c` 的 `RkgVidEngPowerDownStop`）：清本引擎的整队；清掉了已经启动、尚未报完成的队首（单元可能还在执行它），或本引擎还有扣留的影子页表（进程销毁清掉了队首、排的复位因下电没有执行）时，先做本引擎的单元复位（与复位体同一个入口），之后才关闭分页；关闭分页成功之后还本引擎的扣留（`RkgVidShadReleaseHeldEng`）。单元复位失败时单元可能仍在访存：不关闭分页、不下电、不还扣留，写一行 `E`。次序照厂商与主线：先停引擎、再复位、最后释放映射，主设备停下之后才关分页 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_common.c:2025-2031][参考: 同文件:2061-2071][参考: ext-src/linux-mainline-video/drivers/iommu/rockchip-iommu.c:1331-1338]`。
 
 - 顺序固定：先屏蔽、再清标志、然后关闭分页与下电。反过来的结果有两个：屏蔽之前的最后一路中断落在"没有运行"的状态里被丢掉；分页在中断还能到来时就被关闭。
 - 第 1 步写 vdec0 窗口的两处 `INT_MASK`（`0x71C`、`0x75C`）：上电链第 9 步打开了页错误与总线错两位，这一步在清标志之前把它们写回 0，之后不会再有新的视频中断。关闭分页的第 3 步还会再写一次 0。

@@ -30,7 +30,7 @@ mesa 的路径相对 `src/panfrost/d3d12/`，PanVK 一侧相对 `src/panfrost/vu
 
 | 函数 | 说明 |
 |---|---|
-| `d3d12_nir_lower_tiled` | 改写 NIR。`ssbo_addr_format` 是这次 `spirv_to_nir` 的 SSBO 地址格式，辅助数组按它建描述符下标与加载。有改动时返回真。签名与 `panvk_d3d12.h` 的 `panvk_d3d12_nir_lower_fn` 相同 |
+| `d3d12_nir_lower_tiled` | 改写 NIR。`ssbo_addr_format` 是这次 `spirv_to_nir` 的 SSBO 地址格式，辅助数组按它建描述符下标与加载。有改动时返回真。签名与 `panvk_d3d12.h`（子头 `panvk_d3d12_api_shader.h`）的 `panvk_d3d12_nir_lower_fn` 相同 |
 | `d3d12_tiled_axis_footprint` | 一个坐标轴的足迹（CPU 版） |
 | `d3d12_tiled_footprint_2d` | 二维足迹的块集合（CPU 版）：去重后按 (x, y) 升序，至多 9 项；任一轴无法确定时返回假 |
 | `d3d12_tiled_clamp_bias` | 隐式 LOD 的采样在逐采样钳制之后的偏置（CPU 版）：改写后的 LOD = max(`lod` + `bias`, `min_lod`) |
@@ -53,10 +53,10 @@ mesa 的路径相对 `src/panfrost/d3d12/`，PanVK 一侧相对 `src/panfrost/vu
 | `d3d12_tile_tier_mip_tail_bounds` | `d3d12_tile_rules.h` | 后端报 `residencyAlignedMipSize` 时，按层级 1 的打包起点给规则表每一项的 mip 尾起点上界 |
 | `d3d12_tile_sparse_report_for_arch` | `d3d12_tile_rules.h` | 按架构号取 PanVK 的稀疏特性表值；架构 10、12、13 之外返回假 |
 | `d3d12_tile_tier_cond_name`、`d3d12_tile_tier_cond_text` | `d3d12_tile_rules.h` | 条件的短名与原因句 |
-| `d3d12_caps_tiled_tier_inputs` | `d3d12_caps.c` | 适配器一侧的判定输入；没有适配器的快照时稀疏特性、mip 尾与功能等级按未知 |
+| `d3d12_caps_tiled_tier_inputs` | `d3d12_caps_options.c` | 适配器一侧的判定输入；没有适配器的快照时稀疏特性、mip 尾与功能等级按未知 |
 | `d3d12_reserved_tiled_tier` | `d3d12_reserved.c` | 设备一侧的层级：适配器的回答与后端报告重判两者取小，在设备上第一次读时定下 |
 | `d3d12_reserved_zero_pages_clear` | `d3d12_reserved.c` | 层级 2 时在本队列上清本批可能写到（带可写标志，或在本批各命令列表的 `reserved_writes` 里）、已绑过且有 NULL 块的保留资源的零页，同一份只清一次。调用方持本队列的提交锁 |
-| `d3d12_cmd_list_track_reserved_write` | `d3d12_cmd_list.c` | 层级 2 时把拷贝、解析、块拷贝与查询解析的写目的（保留资源）记进命令列表的小集合，去重；复位清空。内存不足时列表进入出错态、报 `E_OUTOFMEMORY` |
+| `d3d12_cmd_list_track_reserved_write` | `d3d12_cmd_list_state.c` | 层级 2 时把拷贝、解析、块拷贝与查询解析的写目的（保留资源）记进命令列表的小集合，去重；复位清空。内存不足时列表进入出错态、报 `E_OUTOFMEMORY` |
 
 ## 驻留表的表头
 

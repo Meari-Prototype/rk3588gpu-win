@@ -7,7 +7,10 @@ paths:
   - driver/video_venc_calc.h
   - driver/video.h
   - driver/device.c
+  - driver/video_hw.c
   - driver/dispout_regs.h
+  - driver/rk_res_desc.h
+  - driver/rk_hw_map.h
 ---
 # 视频资源并入 GPU 节点
 
@@ -29,7 +32,7 @@ GPU 设备节点的资源表给出视频单元的寄存器窗口与并入视频�
 - 同一基址出现多块时取第一个长度足够的，其余忽略（长度不足的块仍按上一条规则写 `W` 日志）。
 - 映射失败时只写一行 `W` 日志，GPU 设备仍然正常启动。
 - 识别成功时写 `I` 日志：`video: window vdec0 <pa>/<len> from the ACPI resource list`。
-- 拆除设备时，vdec0 窗口的映射与 GPU 寄存器窗口一起解除（`driver/device.c` 的 `GpuVidUnmap`）。
+- 拆除设备时，vdec0 窗口的映射与 GPU 寄存器窗口一起解除（`driver/video_hw.c` 的 `RkgVidUnmapAll`，由 `driver/device.c` 的拆除路径调）。
 - 没有第 8 块内存（一块的旧表与未加视频窗口的七块表）时，驱动不做视频识别，行为与并入前相同。
 
 ## 中断
@@ -37,7 +40,7 @@ GPU 设备节点的资源表给出视频单元的寄存器窗口与并入视频�
 - `_CRS` 在前四路中断（job 124、mmu 125、gpu 126、vop 188）之后给十路视频中断：GSIV 127（vdec0 的解码核，SPI 95）、GSIV 128（vdec0 的 IOMMU，SPI 96）、GSIV 140（AV1 解码器，SPI 108）、GSIV 141（AV1 的 IOMMU，SPI 109）、GSIV 133（编码核 0，SPI 101）、GSIV 131（编码核 0 的 IOMMU 组 0，SPI 99）、GSIV 132（编码核 0 的 IOMMU 组 1，SPI 100）、GSIV 136（编码核 1，SPI 104）、GSIV 134（编码核 1 的 IOMMU 组 0，SPI 102）与 GSIV 135（编码核 1 的 IOMMU 组 1，SPI 103）。写法与前四路相同（`Level`、`ActiveHigh`、`Exclusive`），`tools/build-ssdt.ps1` 逐路核对 GSIV 与属性。
 - 前三个进驱动的 `Irq[]`；vop 与这十路只登记资源信息，不进 `Irq[]`（`driver/device.c` 的 `GpuParseResources`）。原因：`Irq[]` 的三项带 GPU 的屏蔽镜像与计数，视频的屏蔽在 vdec0 的 function 段、两组 IOMMU 的 `INT_MASK` 与编码核自己的寄存器里。
 - 视频的寄存器地址不随中断号来：vdec0 用窗口基址，两组 IOMMU 用窗口的 `+0x700` 与 `+0x740`，AV1 的两路用 AV1 的两块窗口，编码核 0/1 用各自窗口基址，它们的 IOMMU 组 0/1 在各自 IOMMU 组窗口的 `+0x00` 与 `+0x40`。资源表只提供"有这几路中断"这一事实。
-- 驱动按 `I` 级写视频中断的登记（`driver/device.c` 的 `GpuVidIrqResLog`）：先写一行路数 `video: interrupt resources: <n> video interrupt(s) of <m> interrupt resource(s); one line per unit follows`，再按单元各写一行，例如 `video: interrupt resources: venc0 (index …): venc0 gsiv 133 (translated vector …, level), venc0 iommu0 gsiv 131 (translated vector …, level), venc0 iommu1 gsiv 132 (translated vector …, level)`。十路都给出时单元行依次是 `vdec0`、`av1`、`venc0`、`venc1`，`index` 后是该单元各路在视频中断登记数组里的首尾索引，依次为 0 至 1、2 至 3、4 至 6、7 至 9。按单元分行是因为全部各路写在一行（十二路时约 650 字符）会超过日志的单行上限 512 字节而被截断。行内的向量是系统给的翻译后向量，与 GSIV 不同时以这些行为准。
+- 驱动按 `I` 级写视频中断的登记（`driver/video_hw.c` 的 `RkgVidIrqResReport`）：先写一行路数 `video: interrupt resources: <n> video interrupt(s) of <m> interrupt resource(s); one line per unit follows`，再按单元各写一行，例如 `video: interrupt resources: venc0 (index …): venc0 gsiv 133 (translated vector …, level), venc0 iommu0 gsiv 131 (translated vector …, level), venc0 iommu1 gsiv 132 (translated vector …, level)`。十路都给出时单元行依次是 `vdec0`、`av1`、`venc0`、`venc1`，`index` 后是该单元各路在视频中断登记数组里的首尾索引，依次为 0 至 1、2 至 3、4 至 6、7 至 9。按单元分行是因为全部各路写在一行（十二路时约 650 字符）会超过日志的单行上限 512 字节而被截断。行内的向量是系统给的翻译后向量，与 GSIV 不同时以这些行为准。
 - 只给出 vdec0 一对（旧表）时只写路数行与 `vdec0` 一行；只给出 vdec0 与 AV1 的四路时写路数行与 `vdec0`、`av1` 两行。十二路的表再写 `vdec1` 一行，十六路的表再写 `vdpu121`、`jpegd` 各一行（见[中断分派的设计](../../../video/platform/interrupts/design.md)的"资源登记"一节）。没有视频中断的表不写登记行，设备正常启动；路数不是 2、4、10、12、16 的表写一行 `W`，写明收到的路数与最后一路的 GSIV。
 - ISR 读哪些寄存器、认领哪一路、上电与下电时屏蔽与标志的先后，见[中断分派的设计](../../../video/platform/interrupts/design.md)。ISR 接入之前这些路不会被认领；视频单元没有上电时这些路也不会有中断。
 
@@ -47,7 +50,7 @@ AV1 解码单元（VDPU981）与它的 Verisilicon IOMMU 各占一块寄存器�
 
 - 测试表的 `_CRS` 在 vdec0 窗口之后放第 9 块内存：`Memory32Fixed (ReadWrite, 0xFDC70000, 0x00000800)`，是 AV1 解码器的寄存器窗口；第 10 块：`Memory32Fixed (ReadWrite, 0xFDCA0000, 0x00000600)`，是它的 Verisilicon IOMMU 的寄存器窗口。基址与长度取设备树的 av1d 与 av1-iommu 节点 [参考: ext-src/linux-mainline-video/arch/arm64/boot/dts/rockchip/rk3588-base.dtsi:1464-1486]。
 - 两块窗口由 `driver/video_av1_calc.h` 的 `RkgVidAv1CalcWinFromRes` 识别（`driver/video_calc.h` 的已知窗口表登记两个基址，vdec0 的识别不把它们报为未知）。识别与忽略规则和 vdec0 相同：长度不足的块不识别、写一行 `W`（文案与 vdec0 的相同，实际长度在行里可见）；同一基址出现多块时取第一块长度足够的；基址不在已知窗口表里的块由 vdec0 的识别按未知块报出，这里不重复报。
-- 识别成立时按 vdec0 的写法映射（`MmMapIoSpaceEx`，NOCACHE，`driver/device.c`），各自写一行 `I` 日志：`video: window av1 <pa>/<len> from the ACPI resource list` 与 `video: window av1 iommu <pa>/<len> from the ACPI resource list`。映射失败只写一行 `W`，设备仍然正常启动。拆除设备时，两块映射与 GPU 寄存器窗口、vdec0 窗口一起解除（`driver/device.c` 的 `GpuVidUnmap`）。
+- 识别成立时按 vdec0 的写法映射（`MmMapIoSpaceEx`，NOCACHE，`driver/video_hw.c` 的 `RkgVidWinMapFromRes`），各自写一行 `I` 日志：`video: window av1 <pa>/<len> from the ACPI resource list` 与 `video: window av1 iommu <pa>/<len> from the ACPI resource list`。映射失败只写一行 `W`，设备仍然正常启动。拆除设备时，两块映射与 GPU 寄存器窗口、vdec0 窗口一起解除（`driver/video_hw.c` 的 `RkgVidUnmapAll`）。
 - 两路中断是 `_CRS` 里第 3、4 路视频中断（GSIV 140 与 141），登记进视频中断资源的第 3、4 项（`driver/video.h` 的 `RKG_VID_IRQ_AV1`、`RKG_VID_IRQ_AV1_MMU`，登记数组共十项）。表里只有 vdec0 一对时只登记两项，行为与并入 AV1 之前相同。
 - AV1 的两路中断在 ISR 分支接入之前不会被认领；AV1 单元没有上电时不会有中断。
 
@@ -57,7 +60,7 @@ AV1 解码单元（VDPU981）与它的 Verisilicon IOMMU 各占一块寄存器�
 
 - 测试表的 `_CRS` 在 AV1 的 VSI IOMMU 之后放第 11～14 块内存：编码核 0 `Memory32Fixed (ReadWrite, 0xFDBD0000, 0x00006000)`、编码核 0 的 IOMMU 组窗口 `Memory32Fixed (ReadWrite, 0xFDBDF000, 0x00000080)`、编码核 1 `Memory32Fixed (ReadWrite, 0xFDBE0000, 0x00006000)`、编码核 1 的 IOMMU 组窗口 `Memory32Fixed (ReadWrite, 0xFDBEF000, 0x00000080)`。组 0 与组 1 在窗口的 `+0x00` 与 `+0x40`，`0x80` 盖住两组。基址与长度取设备树的 venc0/venc1 与它们的 iommu 节点 [参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4916-4990]。`tools/build-ssdt.ps1` 核对这四块。
 - 四块窗口由 `driver/video_venc_calc.h` 的 `RkgVidVencCalcWinFromRes` 识别（`driver/video_calc.h` 的已知窗口表登记四个基址，vdec0 的识别不把它们报为未知）。识别与忽略规则和 vdec0 相同：长度不足的块不识别、写一行 `W`（文案与 vdec0 的相同，实际长度在行里可见）；同一基址出现多块时取第一块长度足够的；基址不在已知窗口表里的块由 vdec0 的识别按未知块报出，这里不重复报。
-- 识别成立时按 vdec0 的写法映射（`MmMapIoSpaceEx`，NOCACHE，`driver/device.c`），各自写一行 `I` 日志：`video: window venc0 <pa>/<len> from the ACPI resource list`、`video: window venc0 iommu …`、`video: window venc1 …` 与 `video: window venc1 iommu …`。映射失败只写一行 `W`，设备仍然正常启动。拆除设备时，四块映射与 GPU 寄存器窗口、vdec0 窗口、AV1 的两块窗口一起解除（`driver/device.c` 的 `GpuVidUnmap`）。
+- 识别成立时按 vdec0 的写法映射（`MmMapIoSpaceEx`，NOCACHE，`driver/video_hw.c` 的 `RkgVidWinMapFromRes`），各自写一行 `I` 日志：`video: window venc0 <pa>/<len> from the ACPI resource list`、`video: window venc0 iommu …`、`video: window venc1 …` 与 `video: window venc1 iommu …`。映射失败只写一行 `W`，设备仍然正常启动。拆除设备时，四块映射与 GPU 寄存器窗口、vdec0 窗口、AV1 的两块窗口一起解除（`driver/video_hw.c` 的 `RkgVidUnmapAll`）。
 - 六路中断是 `_CRS` 里第 5～10 路视频中断（GSIV 133、131、132、136、134、135），登记进视频中断资源的第 5～10 项（`driver/video.h` 的 `RKG_VID_IRQ_VENC0`、`RKG_VID_IRQ_VENC0_MMU0`、`RKG_VID_IRQ_VENC0_MMU1`、`RKG_VID_IRQ_VENC1`、`RKG_VID_IRQ_VENC1_MMU0`、`RKG_VID_IRQ_VENC1_MMU1`，登记数组共十项）。表里只有 vdec0 与 AV1 的四路时只登记四项，行为与并入编码核之前相同。
 - 编码核的六路中断在 ISR 分支接入之前不会被认领；编码单元没有上电时不会有中断。
 
@@ -108,8 +111,11 @@ AV1 解码单元（VDPU981）与它的 Verisilicon IOMMU 各占一块寄存器�
 | `driver/video_av1_calc.h` | AV1 两块窗口的识别（`RkgVidAv1CalcWinFromRes`） |
 | `driver/video_venc_calc.h` | 编码核 0/1 与两组 IOMMU 共四块窗口的识别（`RkgVidVencCalcWinFromRes`） |
 | `driver/video.h` | 视频状态字段（`GPU_VIDEO`：vdec0、AV1 与编码核的窗口映射、窗口在位标志、单元状态）与十路中断的登记字段（`IrqResCount`、`IrqGsiv`、`IrqLevel`、`IrqVector`） |
-| `driver/device.c` | `GpuParseResources` 的识别调用、映射与解除映射（`GpuVidUnmap`）、十路中断的登记（`GpuVidIrqResource`） |
+| `driver/device.c` | `GpuParseResources` 只做分派：视频中断逐路交 `RkgVidIrqResource`、循环前后调 `RkgVidIrqResBegin` 与 `RkgVidIrqResReport`、显示判定之后调 `RkgVidWinMapFromRes`；拆除路径调 `RkgVidUnmapAll` |
+| `driver/video_hw.c` | 识别之后的映射（`RkgVidWinMapFromRes`）与解除映射（`RkgVidUnmapAll`）、视频中断的登记（`RkgVidIrqResource`）与登记行（`RkgVidIrqResReport`） |
 | `driver/dispout_regs.h` | 前 7 块内存的显示窗口判定（`RkgDispCalcWinFromRes`） |
+| `driver/rk_res_desc.h` | 资源描述符 `RKG_DISP_RES` 与显示窗口总数 `RKG_DISP_RES_WIN_TOTAL`（视频识别从第 8 块内存起按基址查表） |
+| `driver/rk_hw_map.h` | DP0 与 `vop_mmu` 两块窗口的基址：视频识别把它们视为已知块，不记为未知块 |
 
 ## 依赖
 

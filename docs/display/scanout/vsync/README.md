@@ -12,6 +12,7 @@ paths:
   - driver/ddi.c
   - driver/dispout_core.c
   - driver/dispout.h
+  - driver/dispout_state.h
 ---
 # 垂直同步中断
 
@@ -58,7 +59,8 @@ paths:
 | `driver/hw.c` | 唯一的中断入口与 DPC，各有一处显示分支 |
 | `driver/ddi.c` | StartDevice 成功后初始化、StopDevice 先关中断、`ControlInterrupt` 挂表 |
 | `driver/dispout_core.c` | 第 4 个中断资源只登记信息；销毁时关源、排空 ISR 与 DPC 再解除映射 |
-| `driver/dispout.h` | 目标位图 `TargetMask`、三个待报位、上下文计数与开关名、VP0 的锁存序号 `MpoLatchDp` |
+| `driver/dispout.h` | 开关名 |
+| `driver/dispout_state.h` | 源记录的目标位图 `TargetMask`、三个待报位、上下文计数（`RKG_DISP` 的 `Irq` 子结构）、VP0 的锁存序号 `Plane.MpoLatchDp`；只经 `driver/dispout.h` 包含 |
 
 ## 依赖
 

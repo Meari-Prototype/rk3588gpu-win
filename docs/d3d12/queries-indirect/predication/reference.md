@@ -12,7 +12,7 @@
 | 区间的开始 | `bool d3d12_cmd_predicate_begin(struct d3d12_cmd_list *list, D3D12DDI_HCOMMANDLIST hCommandList, struct d3d12_device *dev, void *cmdbuf, bool cover_meta)` | 列表不是 Bundle 且有谓词时设上，回真；否则回假、不调后端 |
 | 区间的结束 | `void d3d12_cmd_predicate_end(D3D12DDI_HCOMMANDLIST hCommandList, struct d3d12_device *dev, void *cmdbuf, bool begun)` | `begun` 为真时传空缓冲清掉谓词 |
 | 有谓词与否 | `bool d3d12_cmd_predicate_active(const struct d3d12_cmd_list *list)` | 只读，不调后端；给整视图清除判断是否改走带矩形的分支 |
-| 列表的谓词状态 | `struct d3d12_cmd_predicate *d3d12_cmd_list_predicate_rw(struct d3d12_cmd_list *)`、`const struct d3d12_cmd_predicate *d3d12_cmd_list_predicate(const struct d3d12_cmd_list *)`、`void d3d12_cmd_list_predicate_clear(struct d3d12_cmd_list *)` | 状态在命令列表对象里（`d3d12_cmd_list.c`），复位与销毁时清空 |
+| 列表的谓词状态 | `struct d3d12_cmd_predicate *d3d12_cmd_list_predicate_rw(struct d3d12_cmd_list *)`、`const struct d3d12_cmd_predicate *d3d12_cmd_list_predicate(const struct d3d12_cmd_list *)`、`void d3d12_cmd_list_predicate_clear(struct d3d12_cmd_list *)` | 状态在命令列表对象里（对象定义在 `d3d12_cmd_list_state.h`，三个函数实现在 `d3d12_cmd_list_state.c`），复位与销毁时清空 |
 | 解析的读回（只供单测） | `bool d3d12_cmd_predicate_resolve_for_test(struct d3d12_cmd_predicate_resolve *out)` | 交出最近一次解析的 `src`、`dst`、`invert` 与结果所在的后端缓冲、偏移 |
 
 `struct d3d12_cmd_predicate` 三个字段：`active` 表示列表有谓词；`buffer` 与 `offset` 是命令池临时缓冲里那份 32 位解析结果（后端缓冲与其中的偏移）。`struct d3d12_cmd_predicate_resolve` 另含 `src`（谓词值的 GPU 地址）、`dst`（解析结果的 GPU 地址）与 `invert`（0 或 1）。
@@ -34,7 +34,7 @@ HRESULT (*cmd_set_predicate)(struct d3d12_device *dev, void *cmdbuf,
                              void *buffer, uint64_t offset, bool cover_meta);
 ```
 
-`buffer` 为空即清；非空时谓词是 `buffer` 加 `offset` 处的 32 位值，`cover_meta` 为真时拷贝、填充、清除与解析经的 meta 作业同样按谓词跳过。转接在 `d3d12_cmd_panvk.c`，PanVK 一侧的两个入口在 `panvk_d3d12.h` 的"命令"一节：
+`buffer` 为空即清；非空时谓词是 `buffer` 加 `offset` 处的 32 位值，`cover_meta` 为真时拷贝、填充、清除与解析经的 meta 作业同样按谓词跳过。转接在 `d3d12_cmd_panvk.c`，PanVK 一侧的两个入口在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_cmd.h`）的"命令"一节：
 
 | 入口 | 原型 | 说明 |
 |---|---|---|

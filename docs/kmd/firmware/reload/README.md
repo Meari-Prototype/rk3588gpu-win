@@ -5,7 +5,7 @@ paths:
   - driver/fw.c
   - driver/device.c
   - driver/reset.c
-  - driver/ddi.c
+  - driver/ddi_tdr.c
 ---
 # 固件重载
 
@@ -34,7 +34,7 @@ D0 另有一条温重启路径：D3 温断电保留了段、AS0 页表与池，D
 |---|---|
 | `driver/fw.c` | `GpuFwResetHalt`（复位前半段）、`GpuFwReloadAndStart`（复位后半段与温重启共用）、`GpuFwReloadSections`（全部段重拷）、`GpuFwLoadFromImageCopy`（D0 冷路径重装）、`GpuFwFreeImage`（释放副本） |
 | `driver/device.c` | `GpuTeardownLocked`（D3 冷拆除，副本保留）、`GpuBringupLocked`（D0 冷路径用 `FromFile = FALSE`）、`GpuWarmResumeLocked`（D0 温路径） |
-| `driver/reset.c`、`driver/ddi.c` | 两条调用者：调度线程的慢复位与 TDR 的 `ResetFromTimeout`／`RestartFromTimeout` |
+| `driver/reset.c`、`driver/ddi_tdr.c` | 两条调用者：调度线程的慢复位与 TDR 的 `ResetFromTimeout`／`RestartFromTimeout` |
 
 ## 依赖
 

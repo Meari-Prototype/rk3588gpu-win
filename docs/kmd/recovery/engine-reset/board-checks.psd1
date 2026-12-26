@@ -22,11 +22,21 @@
     #      一次普通 kmtsmoke、GPU 设备问题码 0。
     # 软件调度的前提：HwSch = 0（诊断用，组首写入并重启 GPU 设备，组末恢复）。硬件调度下系统调 ResetHwEngine，
     # 不调 ResetEngine，等不到快照行。
+    # TdrDelay 的前提：挂死要等系统在节点 TdrDelay（2 s）内没有进展时判超时、调 QueryDependentEngineGroup 与 ResetEngine，
+    # 这要求挂死期间节点 0 上没有别的上下文提交（桌面静止）：调度抢占的 DMA_PREEMPTED 推进节点进展，计时从那一刻重开，
+    # 桌面每秒呈现时系统一直不判超时，最后是驱动 5 s 的作业超时先杀组，等不到 ResetEngine
+    # （docs\kmd\scheduling\preemption\design.md 第 209、216 行：桌面静止时 2234 ms 判超时，有活动时 10015 ms 不判）。
+    # quiet 一步在电脑上读 hang 一步的内核日志（tools\host\tdr-quiet.ps1，读法同 KMD-RCV-TDR:softreset-fail-hard-reset），
+    # 写一行 TDR-QUIET tdr=<0|1> maxgap_ms=<n> preempts=<n> resubs=<n>。tdr=1 或 maxgap_ms 不小于 2000 时前提成立，照常判；
+    # tdr=0 且 maxgap_ms 小于 2000 时调度抢占每不到 2 s 就推进一次节点进展，TdrDelay 前提不成立（桌面有活动），本片判
+    # INVALID（Extract quiet 的 Premise）：done 不出行，reset 不取（aborted 出 SKIP）。上板读数（tools\ci\test\
+    # test-tdr-quiet.ps1 回放）：12-26 10:53 整板重启之后通过的一次 tdr=1 maxgap_ms=2052（最后一次重提交到
+    # QueryDependentEngineGroup）。
     @{
       Name     = 'last-aborted'
       Minutes  = 3
       Seconds  = 150
-      Why      = 'diagnostic: HwSch 0 forces software scheduling so the hang is reset through ResetEngine (HwSch is read at driver load: one GPU device restart to set it and one to restore it, about 20 s each); the hang step runs kmtsmoke -Hang (3 s hold, 10 s fence wait) and waits 15 s for the reset, then one plain kmtsmoke; about 90 s in all, budget 150 s.'
+      Why      = 'diagnostic: HwSch 0 forces software scheduling so the hang is reset through ResetEngine (HwSch is read at driver load: one GPU device restart to set it and one to restore it, about 20 s each); the hang step runs kmtsmoke -Hang (3 s hold, 10 s fence wait) and waits 15 s for the reset, a host-side reading of its kernel log for the TdrDelay premise takes about 2 s, then one plain kmtsmoke; about 90 s in all, budget 150 s.'
       Switches = @(
         @{ Name = 'HwSch'; Value = 0; Scope = 'Parameters'; Restart = 'gpu-device' }
       )
@@ -35,36 +45,46 @@
         @{ Name = 'hang'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 120; KernelLog = $true
            Args = @('-NoProfile', '-Command',
              '& ''{pkg}\kmtsmoke-arm64.exe'' -Hang -HoldMs 3000 -Timeout 10000 | Out-Null; Start-Sleep -Seconds 15; ''HANG-DONE''; exit 0') }
+        # TdrDelay 的前提读数（见上）：电脑侧读 hang 一步取回的内核日志，写一行 TDR-QUIET。
+        @{ Name = 'quiet'; Action = 'host-run'; Program = 'tdr-quiet.ps1'; Args = @('-Path', '{evidence}\hang-klog.txt'); TimeoutSec = 60 }
         @{ Name = 'again'; Session = 'service'; Exe = '{pkg}\kmtsmoke-arm64.exe'; Args = @('-Timeout', '10000'); TimeoutSec = 120; KernelLog = $true }
         @{ Name = 'device'; Action = 'pnp-check' }
       )
       Extract  = @(
-        # 只取真的终止了组的复位：行尾没有 "(unchanged, …)" 的说明。
+        # 前提成立（tdr=1，或 maxgap_ms 不小于 2000）时取到一项；取不到时判 INVALID premise.quiet。
+        @{ Name = 'quiet'; From = 'quiet'
+           Pattern = '^TDR-QUIET (?:tdr=1 maxgap_ms=\d+|tdr=0 maxgap_ms=(?:[2-9]\d{3}|[1-9]\d{4,})) preempts=(?<preempts>\d+) resubs=(?<resubs>\d+)'
+           Premise = 'TdrDelay premise: TDR-QUIET tdr=1 or maxgap_ms>=2000; otherwise scheduler preemption advanced node progress less than 2 s apart, so the TdrDelay premise does not hold (the desktop is active).' }
+        # 只取真的终止了组的复位：行尾没有 "(unchanged, …)" 的说明。TdrDelay 前提不成立时系统不调 ResetEngine，不取
+        # （aborted 出 SKIP，不判 extract.reset 的 FAIL）。
         @{ Name = 'reset'; From = 'hang:klog'
-           Pattern = 'I tdr: ResetEngine node (?<node>\d+): fences last completed (?<done>\d+), last submitted (?<sub>\d+), last aborted (?<ab>\d+), engine reset count \d+$' }
+           Pattern = 'I tdr: ResetEngine node (?<node>\d+): fences last completed (?<done>\d+), last submitted (?<sub>\d+), last aborted (?<ab>\d+), engine reset count \d+$'
+           SkipWhen = @{ From = 'quiet'; Absent = @('(?m)^TDR-QUIET (?:tdr=1 maxgap_ms=\d+|tdr=0 maxgap_ms=(?:[2-9]\d{3}|[1-9]\d{4,})) ')
+                         Text = 'the TdrDelay premise does not hold (see premise.quiet), so the OS did not reset the engine: no ResetEngine snapshot line to compare' } }
       )
       Checks   = @(
-        @{ Id = 'done'; From = 'hang:klog'; Kind = 'match'; Pattern = 'W tdr: ResetEngine node \d+: done in \d+ us: [1-9]\d* group\(s\) terminated, last aborted fence \d+ \(completed \d+\), firmware kept running' }
+        @{ Id = 'done'; ForEach = 'quiet'; From = 'hang:klog'; Kind = 'match'; Pattern = 'W tdr: ResetEngine node \d+: done in \d+ us: [1-9]\d* group\(s\) terminated, last aborted fence \d+ \(completed \d+\), firmware kept running' }
         @{ Id = 'aborted'; ForEach = 'reset'; Kind = 'value'; Value = '{ab}'; Equals = '{sub}' }
         @{ Id = 'noescalate'; From = 'hang:klog'; Kind = 'absent'; Pattern = 'tdr: ResetFromTimeout' }
         @{ Id = 'nofail'; From = 'hang:klog'; Kind = 'absent'; Pattern = 'tdr: ResetEngine node \d+ engine \d+ -> STATUS_UNSUCCESSFUL' }
         @{ Id = 'usable'; From = 'again'; Kind = 'match'; Pattern = '^RESULT PASS' }
+        @{ Id = 'quiet'; From = 'quiet'; Kind = 'info'; Pattern = '^TDR-QUIET ' }
         @{ Id = 'readings'; From = 'hang:klog'; Kind = 'info'; Pattern = 'tdr: ResetEngine node \d+: fences last completed ' }
         @{ Id = 'groups'; From = 'hang:klog'; Kind = 'info'; Pattern = 'sched: engine-reset group ' }
       )
     }
-    # 硬件调度下同一次挂起的驱动侧结论：系统先判挂起超时、调 ResetHwEngine，复位核心（ddi.c 的 RkgErRunReset）终止
+    # 硬件调度下同一次挂起的驱动侧结论：系统先判挂起超时、调 ResetHwEngine，复位核心（engreset.c 的 RkgEngineResetRun）终止
     # 挂住的组，再逐个作废受害组的硬件上下文（hwq.c 的 RkgDxgkResetHwEngine 与 DxgkCbInvalidateHwContext），系统随即
     # 把被作废上下文所在的设备标成出错。判三样：汇总行说这一次终止了组、作废了上下文、没有失败；逐组的作废行都报
     # STATUS_SUCCESS（作废数等于受害数）；GPU 设备仍回到问题码 0。复位核心写给 0x119 对账的两行、杀组与暂扣的行只记录：
     # 挂住的组由系统挂起超时终止，还是先被驱动的作业超时（5000 ms）杀掉、系统约 150 ms 之后补作废，两条路都不固定
     # （见 fault-detection/testing.md 第 8 步），所以作废行的来源两样都收。
     # 前提：硬件调度在这一次驱动加载里生效。本片不写开关，取驱动的缺省 Parameters\HwSch = 1（driver\rk3588gpu.inf 写
-    # 1；driver\ddi.c 的 RkgHwSchReadSwitch 在没有这个值或读不出来时也按 1），Needs 核对参数键为 1；是否真的生效另由
+    # 1；driver\feature.c 的 RkgHwSchReadSwitch 在没有这个值或读不出来时也按 1），Needs 核对参数键为 1；是否真的生效另由
     # 第一步探针自报的 step=chain_path path=hwqueue 判（kmtsmoke 按系统报的 HwSchEnabled 选路），不是时不跑后面的步骤、
     # 判 INVALID（前提不满足），不判 FAIL。
     # 不用一次性开关 2：驱动写回持久状态键的 0 只在参数键仍是 2 时作数，参数键不是 2 时用户态删不掉那个值，再写 2 会
-    # 一直被压成 0（同 KMD-HWS-SUSP:cleanup 的注释与 driver\ddi.c 的 RkgHwSchWriteBackZero）。
+    # 一直被压成 0（同 KMD-HWS-SUSP:cleanup 的注释与 driver\feature.c 的 RkgHwSchWriteBackZero）。
     @{
       Name     = 'hwctx-reset'
       Minutes  = 2

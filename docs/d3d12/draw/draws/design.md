@@ -10,7 +10,7 @@ D3D12 每次绘制用一整套对象描述图形状态：管线状态对象（�
 
 ## PanVK 一侧
 
-PanVK 一侧收八个入口（实现 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c` 与 `panvk_d3d12_draw_shader.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h` 的"绘制"一节）。八个入口都只往命令一节取出的正在录制的命令缓冲里写状态与录命令，不建 `VkPipeline`，不取用、不提交命令缓冲：
+PanVK 一侧收八个入口（实现 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c` 与 `panvk_d3d12_draw_shader.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"绘制"一节）。八个入口都只往命令一节取出的正在录制的命令缓冲里写状态与录命令，不建 `VkPipeline`，不取用、不提交命令缓冲：
 
 - `panvk_d3d12_internal_cmd_bind_gfx_shaders`：绑定图形各段着色器（顶点、外壳、域、几何与片元五段，外壳与域成对，缺席段传空）。对设备支持的全部图形阶段调一次 `shader_ops->cmd_bind_shaders`，没有的阶段传空（绑空解除该阶段上一份着色器），并置命令缓冲的 `pipeline_shader_stages`；支持哪个阶段按物理设备报告的特性判，与运行时绑图形管线（`vk_pipeline.c` 的 `vk_graphics_pipeline_cmd_bind`）同一判法 `[推断]`。各段着色器是[图形阶段编译](../../gfx-shaders/stage-compile/README.md)（`D12-GSH-COMP`）的编译入口编出的对象；绑定只把 `vk` 成员的地址交给命令缓冲，不增减引用。这一入口与命令一节的绑定计算着色器入口同一条路：PanVK 自己的着色器对象路径，不经分发表（本驱动不报 `VK_EXT_shader_object`）。实现文件读 `struct panvk_shader` 的布局，与 `panvk_d3d12_cmd_shader.c` 同一份按 `PAN_ARCH` 编译的静态库（`d3d12/meson.build` 的 `d3d12_panvk_dev_shader`）。
 - `panvk_d3d12_internal_cmd_set_gfx_state`：把一份 `VkGraphicsPipelineCreateInfo` 里的图形状态交给命令缓冲。写法照运行时建图形管线的那条路：`vk_graphics_pipeline_state_fill` 把 `info` 填进管线状态（后备存储由调用方在栈上交进），挂好顶点输入与采样位置两块存储后 `vk_dynamic_graphics_state_fill` 折成动态状态，再经 `shader_ops->cmd_set_dynamic_graphics_state` 交给命令缓冲 `[推断：与 vk_pipeline.c 建 VkPipeline 的填写次序相同]`。着色器不在这里：`info` 的 `pStages` 只有阶段位有用（模块为空），各段着色器走绑定入口。
@@ -24,7 +24,7 @@ PanVK 一侧收八个入口（实现 mesa 的 `src/panfrost/vulkan/panvk_d3d12_d
 
 ### 十二项动态状态
 
-设状态入口要求 `info` 的动态状态表恰好列出十二项：视口与裁剪框（按个数）、混合系数、模板参考值、拓扑、图元重启、顶点步长、深度写入、模板写掩码、补丁控制点数、深度偏移与深度偏移开关。这十二项 D3D12 的应用每次绘制都可以改：视口与裁剪框归 `RSSetViewports`、`RSSetScissorRects`，混合系数归 `OMSetBlendFactor`，模板参考值归 `OMSetStencilRef` 与 `OMSetFrontAndBackStencilRef`，拓扑与图元重启、顶点步长、补丁控制点数归输入装配（补丁控制点数取补丁拓扑每补丁的顶点数），深度写入与模板写掩码在只读 DSV 下还要被绘制路径压住，深度偏移与开关归 `RSSetDepthBias` 与换管线状态之后的那一次设置（见[其它 12_x 选项的设计](../../cmd-12x/options-12x/design.md)）。它们落进静态状态就会盖住绘制路径每次设的动态值，因此设状态在交状态之前核对，缺一项或另列别的项都拒绝 `[推断]`。清单只在 `panvk_d3d12.h` 的 `PANVK_D3D12_GFX_DYNAMIC_STATES` 写一次：前端（`d3d12_draw_panvk.c`）按它拼动态状态表，设状态入口（`panvk_d3d12_draw.c`）按它逐项核对，两侧不各写一份。
+设状态入口要求 `info` 的动态状态表恰好列出十二项：视口与裁剪框（按个数）、混合系数、模板参考值、拓扑、图元重启、顶点步长、深度写入、模板写掩码、补丁控制点数、深度偏移与深度偏移开关。这十二项 D3D12 的应用每次绘制都可以改：视口与裁剪框归 `RSSetViewports`、`RSSetScissorRects`，混合系数归 `OMSetBlendFactor`，模板参考值归 `OMSetStencilRef` 与 `OMSetFrontAndBackStencilRef`，拓扑与图元重启、顶点步长、补丁控制点数归输入装配（补丁控制点数取补丁拓扑每补丁的顶点数），深度写入与模板写掩码在只读 DSV 下还要被绘制路径压住，深度偏移与开关归 `RSSetDepthBias` 与换管线状态之后的那一次设置（见[其它 12_x 选项的设计](../../cmd-12x/options-12x/design.md)）。它们落进静态状态就会盖住绘制路径每次设的动态值，因此设状态在交状态之前核对，缺一项或另列别的项都拒绝 `[推断]`。清单只在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的 `PANVK_D3D12_GFX_DYNAMIC_STATES` 写一次：前端（`d3d12_draw_panvk.c`）按它拼动态状态表，设状态入口（`panvk_d3d12_draw.c`）按它逐项核对，两侧不各写一份。
 
 深度偏移与开关进动态状态的理由：这两项若留在静态状态，换管线状态后的"按管线状态设一次"与列表设过的值会互相盖住，应用看到的深度偏移随刷新时机变化。代价：每次换管线状态后多一次 `cmd_set_depth_bias`（两次命令缓冲写入），即使新旧管线状态的深度偏移相同。
 
@@ -101,7 +101,7 @@ D3D12 侧的槽位上限（32 个顶点缓冲槽）、"只刷管线状态引用�
 
 ### 公共次序与拒绝
 
-绘制一侧的解析是 `d3d12_cmd_list_draw_target`（`d3d12_cmd_list.c`）：按转换表核对录制态，取设备与当前命令缓冲，交出列表对象。它与派发、拷贝的公共解析同一规则与日志写法，但不结束开着的渲染通道：绘制落在通道里。已建（没有复位）、已关闭与没有建出的列表被拒；出错态按转换表"忽略"接受，不写行。
+绘制一侧的解析是 `d3d12_cmd_list_draw_target`（`d3d12_cmd_list_state.c`）：按转换表核对录制态，取设备与当前命令缓冲，交出列表对象。它与派发、拷贝的公共解析同一规则与日志写法，但不结束开着的渲染通道：绘制落在通道里。已建（没有复位）、已关闭与没有建出的列表被拒；出错态按转换表"忽略"接受，不写行。
 
 解析之后先核拒绝，全部在开通道之前完成：写一行原因、跳过这一次绘制，不进入出错态，已存的状态与开着的通道都不动。
 
@@ -177,7 +177,7 @@ D3D12 侧的槽位上限（32 个顶点缓冲槽）、"只刷管线状态引用�
 
 ## 后端表与转接
 
-命令列表一侧的前端不经 `panvk_d3d12.h`：输入装配的三个入口与动态状态十二项，以及两类绘制刷新用到的着色器绑定、状态设置、渲染通道、深度模板写入、属性格式替换与两类绘制，经设备后端表的"绘制"一节转接（后端表在 mesa 的 `src/panfrost/d3d12/d3d12_device.h` 的 `struct d3d12_device_backend`，换算在 `src/panfrost/d3d12/d3d12_draw_panvk.c`，原型与表项在 `d3d12_device_panvk.c`；渲染通道三项的转接见[渲染通道推断的设计](../../render-targets/pass-inference/design.md)的"后端表与转接"，管线状态两项的转接见下面的"管线状态交给 PanVK"一节）。换算的分量：
+命令列表一侧的前端不经 `panvk_d3d12.h`：输入装配的三个入口与动态状态十二项，以及两类绘制刷新用到的着色器绑定、状态设置、渲染通道、深度模板写入、属性格式替换与两类绘制，经设备后端表的"绘制"一节转接（后端表的这一节在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` 的 `struct d3d12_cmd_backend`，换算在 `src/panfrost/d3d12/d3d12_draw_panvk.c`，原型与表项在 `d3d12_device_panvk.c`；渲染通道三项的转接见[渲染通道推断的设计](../../render-targets/pass-inference/design.md)的"后端表与转接"，管线状态两项的转接见下面的"管线状态交给 PanVK"一节）。换算的分量：
 
 - `cmd_bind_vertex_buffers`、`cmd_bind_index_buffer`：顶点缓冲槽的四个数组（缓冲、偏移、大小、步长）按原样转交，缓冲按不透明指针传递（PanVK 的 `VkBuffer`），空缓冲是解除；索引大小只有两个常量 `D3D12_DRAW_INDEX_TYPE_UINT16` 与 `D3D12_DRAW_INDEX_TYPE_UINT32`（取值与 `VkIndexType` 相等，编译期断言核对），表外的取值在换算处写原因拒绝。
 - `cmd_set_topology`：拓扑是前端换好的 Vulkan 拓扑枚举原值（D3D12 拓扑的换算、表外取值的拒绝与条带切断的判定归前端的规则头，见上文"规则头"一节），转接不改取值。

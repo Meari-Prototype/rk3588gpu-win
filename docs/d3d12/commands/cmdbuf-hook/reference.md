@@ -4,7 +4,7 @@
 
 ## PanVK 一侧的二十个入口
 
-十九个实现都在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_cmd.c`，绑定计算着色器在 `src/panfrost/vulkan/panvk_d3d12_cmd_shader.c`；声明在 `src/panfrost/vulkan/panvk_d3d12.h` 的"命令"一节。这些入口都经内部逻辑设备的分发表调用 PanVK 自己的入口（建池、复位池、销毁池、分配与开始录制命令缓冲、结束录制、屏障、缓冲拷贝、缓冲更新、缓冲填充、建查询池、销毁查询池、在主机上复位查询池的一段、查询池初始化、复位并写时间戳、开始与结束一次查询、复制查询结果、直接派发、间接派发），不调 PanVK 的内部函数；绑定计算着色器经设备的 `shader_ops`（[design.md](design.md) 的"绑定计算着色器"）。
+十九个实现都在 mesa 的 `src/panfrost/vulkan/panvk_d3d12_cmd.c`，绑定计算着色器在 `src/panfrost/vulkan/panvk_d3d12_cmd_shader.c`；声明在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_cmd.h`）的"命令"一节。这些入口都经内部逻辑设备的分发表调用 PanVK 自己的入口（建池、复位池、销毁池、分配与开始录制命令缓冲、结束录制、屏障、缓冲拷贝、缓冲更新、缓冲填充、建查询池、销毁查询池、在主机上复位查询池的一段、查询池初始化、复位并写时间戳、开始与结束一次查询、复制查询结果、直接派发、间接派发），不调 PanVK 的内部函数；绑定计算着色器经设备的 `shader_ops`（[design.md](design.md) 的"绑定计算着色器"）。
 
 | 入口 | 入参 | 返回值 | 说明 |
 |---|---|---|---|
@@ -24,7 +24,7 @@
 
 ## 设备后端表的命令十九项
 
-表在 mesa 的 `src/panfrost/d3d12/d3d12_device.h` 的 `struct d3d12_device_backend` 末尾，实现是 `src/panfrost/d3d12/d3d12_cmd_panvk.c` 的十九个函数，原型与表项在 `src/panfrost/d3d12/d3d12_device_panvk.c`。前端（命令池、命令列表与查询、派发各命令的模块）经这张表调用，不直接引用 PanVK 的头。
+表在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h` 的 `struct d3d12_cmd_backend`（命令池、命令缓冲与各项录制；查询池三项与"命令"一节的总说明在主表 `d3d12_device_backend.h`），实现是 `src/panfrost/d3d12/d3d12_cmd_panvk.c` 的十九个函数，原型与表项在 `src/panfrost/d3d12/d3d12_device_panvk.c`。前端（命令池、命令列表与查询、派发各命令的模块）经这张表调用，不直接引用 PanVK 的头。
 
 | 表项 | 入参 | 返回值 | 说明 |
 |---|---|---|---|

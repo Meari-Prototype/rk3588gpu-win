@@ -17,7 +17,7 @@
 3. 读 `SYS0`、`SYS1` 的 `INT_EN` 与 `INT_STATUS`，给两组的 `INT_EN` 写低半字全部位的屏蔽值，再按读到的状态写
    `INT_CLR`。
 4. 给两组的 `INT_CLR` 写总线错误位 `BUS_ERRPR`（bit1）的清源值，再给 `INT_EN` 写它的使能值（都是 `0x00020002`）。
-5. 按 `RkgDispCalcIrqInitEnable(旧镜像)` 更新 `Disp->IrqEnable`：总置 `FS_FIELD`，旧镜像有 `RKG_DISP_IRQ_PORT1`
+5. 按 `RkgDispCalcIrqInitEnable(旧镜像)` 更新 `Disp->Irq.IrqEnable`：总置 `FS_FIELD`，旧镜像有 `RKG_DISP_IRQ_PORT1`
    或 `RKG_DISP_TGT_BIT_DP` 时保留那一位。
 6. 按镜像写三个 VP（见[镜像与三个 VP 的使能](#镜像与三个-vp-的使能)）：VP2 开；镜像含 `RKG_DISP_IRQ_PORT1` 时
    VP1 也开；含 `RKG_DISP_TGT_BIT_DP` 时 VP0 也开。
@@ -50,7 +50,7 @@
 整段持 `Disp->Lock`：
 
 1. 与初始化的第 1～4 步相同：屏蔽并清 VP0～VP3 的已知位与 `SYS0`/`SYS1` 的全部位，再开两组的总线错误位。
-2. 读镜像 `Disp->IrqEnable`。
+2. 读镜像 `Disp->Irq.IrqEnable`。
 3. 按镜像写三个 VP，开哪几个由 `RkgDispCalcIrqRearmPorts(镜像)` 决定：
 
    | 镜像 | 含义 | VP2 | VP1 | VP0（目标 2） |
@@ -71,7 +71,7 @@
 
 ## 镜像与三个 VP 的使能
 
-`Disp->IrqEnable` 是三个 VP `INT_EN` 的唯一依据：`FS_FIELD` 位是系统的 `CRTC_VSYNC` 开关，`RKG_DISP_IRQ_PORT1` 是
+`Disp->Irq.IrqEnable` 是三个 VP `INT_EN` 的唯一依据：`FS_FIELD` 位是系统的 `CRTC_VSYNC` 开关，`RKG_DISP_IRQ_PORT1` 是
 "第二个口在运行"，`RKG_DISP_TGT_BIT_DP`（位图 bit2）是"目标 2 在运行"，`RKG_DISP_IRQ_HWFQ_HOLD`（`0x80`）是"硬件翻转
 队列还有待回放的项"，位 8～10 是每个目标的行标志 1 是否在用（位号 8 加目标号，右移 8 位就是端口位图）。改它的有初始化、
 恢复重设、`RkgDispIrqPort1`（第二个口点亮与待机）、`ControlInterrupt` 与周期帧通知的建与毁；保持位的工作项也在锁内改
@@ -151,7 +151,7 @@
 2. 纯函数 `RkgDispCalcSysIrqClaim(SYS0, SYS1)` 回两组里总线错误位 `BUS_ERRPR` 置起的那几组；那几组的 `BusErrCount[组]`
    加 1，ISR 认领并排 DPC。别的位只清，不认领。
 3. DPC 第一次看到计数非 0 时写一行 W（`disp.irq: vop2 bus error (BUS_ERRPR): …`），之后只计数。计数也写在初始化与恢复
-   重设两行里；`RkgDispIrqStateFill` 把计数与最近的状态填成诊断块 `RKG_DISP_IRQ_STATE`（`driver/dispout.h`），由 0xE03
+   重设两行里；`RkgDispIrqStateFill` 把计数与最近的状态填成诊断块 `RKG_DISP_IRQ_STATE`（`driver/dispout_diagout.h`），由 0xE03
    的第 8 个追加块（出参偏移 1096）导出，`gpudiag disp` 打成 `vop2 irq` 一行。计数在显示上下文里，每次设备启动以来累计。
 
 总线错误说明 VOP2 取扫描缓冲或写回缓冲时 AXI 总线出错（地址不在映射里、从机报错）。参考在 ISR 里同样只报错、不做恢复
@@ -207,25 +207,25 @@
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->VsyncCount` | 第一个口帧开始（场）的次数 | 只有 ISR 写，0xE03 原子读 |
-| `Disp->PortVsync100ns[口]` | 本口最近一次同步的中断时间（`KeQueryInterruptTimePrecise`，100 ns 单位） | 只有 ISR 写，扫描行查询原子读 |
-| `Disp->PortPeriod100ns[口]` | 本口相邻两次同步的间隔（同上，100 ns 单位），一帧的长度 | 只有 ISR 写，扫描行查询、模式与 VidPn 原子读 |
-| `Disp->IsrCount` | 三个 VP 的 ISR 认领次数之和 | 只有 ISR 写，0xE03 原子读 |
-| `Disp->IsrPending` | 待 DPC 上报的位（目标 0、目标 1 各一位，由同号的端口置；目标 2 一位，由 VP0 置） | ISR 置、DPC 用 `InterlockedExchange` 取走 |
-| `Disp->IrqEnable` | `INT_EN` 已使能位的镜像：全局 `FS_FIELD`、第二个口在运行的 `IRQ_PORT1`、目标 2 在运行的 `RKG_DISP_TGT_BIT_DP` 与硬件翻转队列的保持位 `RKG_DISP_IRQ_HWFQ_HOLD` | 初始化、`ControlInterrupt`、`RkgDispIrqPort1` 在 `Disp->Lock` 内写，恢复接管时的重设在锁内读；保持位的工作项也在锁内写这一位；DPC 与翻页经 `RkgDispIrqVp0OnDemand` 只换目标 2 那一位；都不取锁读 |
+| `Disp->Irq.VsyncCount` | 第一个口帧开始（场）的次数 | 只有 ISR 写，0xE03 原子读 |
+| `Disp->Irq.PortVsync100ns[口]` | 本口最近一次同步的中断时间（`KeQueryInterruptTimePrecise`，100 ns 单位） | 只有 ISR 写，扫描行查询原子读 |
+| `Disp->Irq.PortPeriod100ns[口]` | 本口相邻两次同步的间隔（同上，100 ns 单位），一帧的长度 | 只有 ISR 写，扫描行查询、模式与 VidPn 原子读 |
+| `Disp->Irq.IsrCount` | 三个 VP 的 ISR 认领次数之和 | 只有 ISR 写，0xE03 原子读 |
+| `Disp->Irq.IsrPending` | 待 DPC 上报的位（目标 0、目标 1 各一位，由同号的端口置；目标 2 一位，由 VP0 置） | ISR 置、DPC 用 `InterlockedExchange` 取走 |
+| `Disp->Irq.IrqEnable` | `INT_EN` 已使能位的镜像：全局 `FS_FIELD`、第二个口在运行的 `IRQ_PORT1`、目标 2 在运行的 `RKG_DISP_TGT_BIT_DP` 与硬件翻转队列的保持位 `RKG_DISP_IRQ_HWFQ_HOLD` | 初始化、`ControlInterrupt`、`RkgDispIrqPort1` 在 `Disp->Lock` 内写，恢复接管时的重设在锁内读；保持位的工作项也在锁内写这一位；DPC 与翻页经 `RkgDispIrqVp0OnDemand` 只换目标 2 那一位；都不取锁读 |
 | `Disp->Hwfq.Clk[目标]` | 每个目标的帧开始 `KeQueryPerformanceCounter` 计数与相邻两次之差 | 只有 ISR 写；回放、到期判定与生效记账原子读 |
 | `Disp->Hwfq.IsrNow` | 这一次帧开始 ISR 取到的计数，作为已显示的日志时间戳 | ISR 写，生效记账原子读 |
 | `Disp->Hwfq.Layer[源][层]` | 日志环、中断目标与显示、取消、丢弃的计数 | 见[硬件翻转队列的数据归属](../hw-flip-queue/design.md#数据结构与归属) |
 | `Disp->Hwfq.WorkItem`、`WorkPending`、`WorkIdle` | 保持位的工作项与它的排队状态、空闲事件 | 只有 DPC 排队，工作项持锁执行；停设备等 `WorkIdle` 之后释放 |
 | `Src[i].TargetMask` | 该源接到的目标位图（bit0 目标 0、bit1 目标 1、bit2 目标 2） | Commit（PASSIVE）写，DPC 读 |
-| `Disp->VsyncReported[i]` | 该目标上一次记下的上报签名（源号、提供节拍的端口与源的位图打包；0 = 目标不在拓扑里） | 只在签名变化时记一行日志；DPC 写 |
-| `Disp->MpoLatchSeq[][]` | 每源每口最近一次锁存的写组发布序号（本口 `CFG_DONE` 位已自清时读到的序号；翻页的逐口确认用，见[翻页 › 生效确认](../flip/design.md#生效确认)） | 只有 ISR 写，`Interlocked*` 访问 |
-| `Disp->MpoLatchDp[]` | 每源在 VP0 的帧起点锁存的写组发布序号（`CFG_DONE` 的 VP0 位已自清时读到的序号；目标 2 的确认用） | 只有 ISR 写，`Interlocked*` 访问 |
-| `Disp->OffReported` | 上一次代报的关着的目标集合 | 只在集合变化时记一行日志；DPC 写 |
-| `Disp->FlipConfirmReported[i]` | 该源上一次记下的"需要确认的口"签名 | 只在签名变化时记一行日志；DPC 写 |
-| `Disp->BusErrCount[组]` | `SYS0`、`SYS1` 各自的总线错误次数（驱动加载以来） | 只有 ISR 写（`InterlockedIncrement`），DPC 与诊断查询原子读 |
-| `Disp->BusErrStatus[组]` | 最近一次读到的非 0 `INT_STATUS` | 只有 ISR 写（`InterlockedExchange`），DPC 与诊断查询原子读 |
-| `Disp->BusErrLogged` | 1 = 总线错误那一行已写过 | 只有 DPC 写 |
+| `Disp->Irq.VsyncReported[i]` | 该目标上一次记下的上报签名（源号、提供节拍的端口与源的位图打包；0 = 目标不在拓扑里） | 只在签名变化时记一行日志；DPC 写 |
+| `Disp->Plane.MpoLatchSeq[][]` | 每源每口最近一次锁存的写组发布序号（本口 `CFG_DONE` 位已自清时读到的序号；翻页的逐口确认用，见[翻页 › 生效确认](../flip/design.md#生效确认)） | 只有 ISR 写，`Interlocked*` 访问 |
+| `Disp->Plane.MpoLatchDp[]` | 每源在 VP0 的帧起点锁存的写组发布序号（`CFG_DONE` 的 VP0 位已自清时读到的序号；目标 2 的确认用） | 只有 ISR 写，`Interlocked*` 访问 |
+| `Disp->Irq.OffReported` | 上一次代报的关着的目标集合 | 只在集合变化时记一行日志；DPC 写 |
+| `Disp->Irq.FlipConfirmReported[i]` | 该源上一次记下的"需要确认的口"签名 | 只在签名变化时记一行日志；DPC 写 |
+| `Disp->Irq.BusErrCount[组]` | `SYS0`、`SYS1` 各自的总线错误次数（驱动加载以来） | 只有 ISR 写（`InterlockedIncrement`），DPC 与诊断查询原子读 |
+| `Disp->Irq.BusErrStatus[组]` | 最近一次读到的非 0 `INT_STATUS` | 只有 ISR 写（`InterlockedExchange`），DPC 与诊断查询原子读 |
+| `Disp->Irq.BusErrLogged` | 1 = 总线错误那一行已写过 | 只有 DPC 写 |
 
 ## 并发、IRQL 与加锁
 

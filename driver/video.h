@@ -1,10 +1,11 @@
-// video.h：视频单元平台的设备侧状态与硬件侧入口——嵌在 GPU_DEVICE 里的视频状态字段、vdec0 窗口映射，
+// video.h：视频单元平台的设备侧状态与硬件侧入口——GPU_DEVICE.Vid 指向的视频状态字段、vdec0 窗口映射，
 //   以及 video_hw.c 提供的函数声明。纯判定在 video_calc.h（主机单测直接包含）。
 // 文档：VID-PLAT
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #pragma once
 
+#include "rk3588gpu.h"    // 自足：ntddk 类型与 GPU_DEVICE 先于本头；rk3588gpu.h 不再包含本头，不成环
 #include "video_calc.h"   // RKG_VID_SNAP：快照结构与纯判定
 #include "video_av1_calc.h"   // GPU_VIDEO 的 AV1 中断计数数组按它的条数定长（RKG_VID_AV1_ST_COUNT、RKG_VID_AV1_MMU_KINDS）
 #include "video_venc_calc.h"  // GPU_VIDEO 的编码前置条件计数数组按它的条数定长（RKG_VID_VENC_SKIP_COUNT）
@@ -21,10 +22,6 @@
 // 编码单元复位入口的拒绝原因数（GPU_VIDEO 的 EncRstRefused[] 的长度）。原因与行文在 video_venc_hw.c 的
 //   VID_VENC_RST_REF_*：0 = 编码核 0 的窗口没有映射齐，1 = 编码已经是失效状态
 #define RKG_VID_ENC_RST_REF_COUNT 2u
-
-// 运行时电源两个 DDI 的计数槽（GPU_VIDEO 的 RtpmDdi）。对用户态的 0xE01 里 ddi[] 是 64 项、原有 63 项，只剩一个
-//   空位，两个 DDI 放不下；第一个占最后一个空位，第二个的计数放在这里，只进 StopDevice 的 "ddi counts" 日志行。
-#define RKG_VID_RTPM_DDI_SLOTS   2u
 
 // 单元的电源链状态（RKG_VID_UNIT_ST 的 State，读写都在 CtlLock 内；整卡复位那一条不持锁，独占由整卡复位的 HwGate
 //   保证）：
@@ -182,8 +179,8 @@ typedef struct _RKG_VID_UNIT_READY {
 #define RKG_VID_IRQ_RGA3_1      25u  // 索引：RGA3 核 1 与它的 IOMMU（一路两个来源），SPI 115
 #define RKG_VID_IRQ_IEP2        26u  // 索引：IEP2 与它的 IOMMU（一路两个来源），SPI 117
 #define RKG_VID_IRQ_COUNT       RKG_VID_IRQ_RES_IEP2  // 二十七路。路数只计视频中断的槽位，八个取值与按路数写哪一行
-#define RKG_VID_IRQ_COUNT_VDEC0 RKG_VID_IRQ_RES_VDEC0 //   在 video_calc.h 的 RKG_VID_IRQ_RES_*（GpuVidIrqResource
-#define RKG_VID_IRQ_COUNT_AV1   RKG_VID_IRQ_RES_AV1   //   登记、GpuParseResources 选行与主机单测用同一份）
+#define RKG_VID_IRQ_COUNT_VDEC0 RKG_VID_IRQ_RES_VDEC0 //   在 video_calc.h 的 RKG_VID_IRQ_RES_*（video_hw.c 的
+#define RKG_VID_IRQ_COUNT_AV1   RKG_VID_IRQ_RES_AV1   //   RkgVidIrqResource 登记、RkgVidIrqResReport 选行与主机单测用同一份）
 #define RKG_VID_GSIV_VDEC0  127u
 #define RKG_VID_GSIV_IOMMU  128u
 #define RKG_VID_GSIV_AV1    140u
@@ -216,13 +213,13 @@ typedef struct _RKG_VID_UNIT_READY {
 //   video_v121_hw.c）。bit1 是中断屏蔽位，不是状态，不进表
 #define RKG_VID_V121_ST_COUNT    8u
 
-// 视频状态字段（rk3588gpu.h 的 GPU_DEVICE 尾部）。Vdec0 与 AV1 两块窗口的映射都只建不访问：视频单元的电源域可能
+// 视频状态字段（GPU_DEVICE.Vid 指向，AddDevice 分配）。Vdec0 与 AV1 两块窗口的映射都只建不访问：视频单元的电源域可能
 // 断电，电源域断电时读写寄存器会阻塞总线，寄存器访问只发生在按需探测里（探测先做"能否访问"判定）。
 // 每个视频引擎的作业队列与计数（VID-ENG-JOB）：GPU_VIDEO 的 Eng[RKG_VID_ENGINE_COUNT]，0 = vdec0（节点 1），
 //   1 = AV1（节点 2），2 = 编码核 0（VEPU580，节点 1、2 或 3，由节点表按在运行的单元给出），3 = vdec1（VDPU381 的
 //   第二个解码核，节点 1 的第二引擎——两引擎节点的提交按上下文分派进它，见 GPU_VIDEO.McNode 的说明），4 = 编码核 1、
 //   5 = VDPU121、6 = rkjpegd（各自一个主引擎节点，接在编码节点之后）。作业的执行与完成
-//   （提交、入队、启动、完成、抢占应答、清队列）按引擎号在 vdec.c 执行；每个引擎自己有一把 VidJobLock、一个
+//   （提交、入队、启动、完成、抢占应答、清队列）按引擎号在 vdec 一族（vdec.c、vid_mcore.c、vid_reset.c）执行；每个引擎自己有一把 VidJobLock、一个
 //   VidJobs 与一套计数，各边的队首互不影响。字段名沿用原有的作业队列字段，每处引用按引擎号取 Eng[引擎号]。
 //   队列、在执行的作业与"等复位"标志由各自的 VidJobLock 护；ISR 不碰这几个字段（它只搬读数），因此这把锁只在
 //   PASSIVE 与 DISPATCH 之间用。VidJobLock 与 VidJobs 在第一个视频上下文建立时初始化（ddi.c 的 RkgCreateVideoContext
@@ -234,7 +231,7 @@ typedef struct _RKG_VID_JOB_ENG {
   volatile LONG      VidJobReady;  // 1 = VidJobLock 与 VidJobs 已初始化（发布在初始化之后）
   volatile LONG      VidJobInit;   // 1 = 有一个调用者正在初始化（第一个赢家）
   KSPIN_LOCK         VidJobLock;   // 队首指针、在执行的作业与下面几个计数的锁
-  LIST_ENTRY         VidJobs;      // 作业队列（RKG_VID_JOB，结构私有在 vdec.c）：队首是正在执行的作业
+  LIST_ENTRY         VidJobs;      // 作业队列（RKG_VID_JOB，结构在 video_eng.h，只给 vdec 一族与单元文件）：队首是正在执行的作业
   volatile LONG      VidJobStartRef;// 正在写寄存器的那一次启动（0 或 1）：清队列要等它归 0 才能释放作业
   volatile LONG      VidJobStartPid;// 那一次启动所属的进程号（只进日志）
   volatile LONG64    VidJobStartVmSeq;// 那一次启动所属进程 VM 的 RKG_VM.Seq（VidJobStartRef 非 0 时有效）：与计数在 VidJobLock
@@ -260,7 +257,7 @@ typedef struct _RKG_VID_JOB_ENG {
                                    //   上报之后减。非 0 时不应答抢占——应答之后再报这些栅栏号，系统已经把它们撤回
   volatile LONG      VidPreemptDropped;// 应答抢占时摘下、不报完成的未开始作业数（累计；两引擎节点记在主引擎上）
   volatile LONG      VidLastFence; // 本引擎所在节点最近上报的栅栏号：该节点上报器的"最后上报值"，只在
-                                   //   GPU_DEVICE.ReportLock[节点序] 下写（ddi.c），不与节点 0 混用
+                                   //   GPU_DEVICE.ReportLock[节点序] 下写（report.c），不与节点 0 混用
   volatile LONG      VidSubmit;    // 进入 RkgVidSubmit 的提交数
   volatile LONG      VidSubmitOk;  // 通过校验并进入队列要执行的作业数
   volatile LONG      VidJobStart;  // 启动作业的次数
@@ -380,7 +377,7 @@ typedef struct _RKG_VID_MC_NODE {
   volatile LONG      PreemptFirst;  // 最近一次应答的抢占栅栏号（RKG_VID_MC_PREEMPT_NONE = 还没有应答过）
   volatile LONG      PreemptLast;   // 应答时刻表里栅栏号不小于 PreemptFirst 的最大值（PreemptFirst-1 = 没有）
   RKG_VID_MC_CNT     Cnt;           // 节点计数（NodeInflightMax、PairStart、OrderHeld、OrderHeldMax）
-  volatile LONG      DbgShown;      // 已经写过分派诊断行的次数（vdec.c 的 vidMcDispatchLog 与
+  volatile LONG      DbgShown;      // 已经写过分派诊断行的次数（vid_mcore.c 的 vidMcDispatchLog 与
                                     //   RKG_VID_MC_LOG_FIRST 限次；启动设备时清零，与 Cnt 同一步）
 } RKG_VID_MC_NODE;
 
@@ -435,8 +432,9 @@ typedef struct _RKG_VID_RTPM_TIMER {
 } RKG_VID_RTPM_TIMER;
 
 // 诊断出参的取数（VIDEO_STATE 第 7 版）：RkgVidRtpmStateFill 在运行时电源的自旋锁下填视频各段，段 0 在开关
-//   GpuRtpm 不为 0 时随后不取锁改填整个 GPU 运行时电源的读数；escape.c 的 RkgEscVideoState 按它填出参。段序等于
-//   组件序，段数与 RKG_VID_RTPM_COMP_MAX（= 出参的 RKGPU_VIDEO_STATE_RTPM_COMPS）相同；没有的组件整段为 0。
+//   GpuRtpm 不为 0 时随后不取锁改填整个 GPU 运行时电源的读数；video_hw.c 的 RkgVidDiagFill（0xE08 的取数，由 escape.c 的
+//   RkgEscVideoState 转交）按它填出参。段序等于组件序，段数与 RKG_VID_RTPM_COMP_MAX（= 出参的
+//   RKGPU_VIDEO_STATE_RTPM_COMPS）相同；没有的组件整段为 0。
 typedef struct _RKG_VID_RTPM_SEG {
   uint32_t Node;         // 节点序
   uint32_t FState;       // 当前 F 状态（RKG_VID_RTPM_F0 / _F1）
@@ -835,22 +833,19 @@ typedef struct _GPU_VIDEO {
   volatile LONG      ClockRefused; // CalibrateGpuClock 传入非 0 引擎序的拒绝次数
   volatile LONG      VidCtxCount;  // 当前打开的视频上下文数（建加 1，销毁减 1）
   volatile LONG      ShadFail;     // 建视频上下文时影子页表建立失败的次数（目录页分配失败等）
-  // 运行时电源（VID-PLAT-RTPM，docs\video\platform\runtime-power）：开关 Parameters\VideoRtpm 的换算结果、组件表与
-  //   每个组件的状态与计数（RKG_VID_RTPM 的定义在 video_rtpm_calc.h）。组件表与节点表同处同次建立（qai.c 的
-  //   RkgVidNodesSet，启动设备时一次；停止设备清 NodeCount 即视为没有组件），一次启动设备之内不变；开关在启动
-  //   设备时读一次，回到 D0 不重读。开关为 0 或 2（缺省）时组件不报给系统：两种查询的回答、能力位与日志与没有
-  //   运行时电源时逐笔相同。RtpmSwShown 是开关拒绝的去重位（RKG_VID_RTPM_SW_BIT_*），只在启动设备读开关时写；
-  //   RtpmPc* 是 POWERCOMPONENTINFO 拒绝的计数与去重位，在查询里写（同一原因只在第一次写行，之后只计数）
-  RKG_VID_RTPM      Rtpm;           // 开关取值、组件数与组件表（组件 k 对应视频节点 k，组件 0 是节点 0）
-  ULONG             RtpmDispComp;   // 显示控制器的组件序（合表时定下；RKG_RTPM_INDEX_NONE = 没有报）；qai.c 的建表写，
-                                    //   显示上下文销毁时清。system 的 F 状态请求按它分派到显示一侧
+  // 运行时电源（VID-PLAT-RTPM，docs\video\platform\runtime-power）的视频执行端。组件表、显示组件序、控制请求记下的
+  //   电源管理状态、两个 DDI 的计数与两种查询拒绝的计数在 GPU_DEVICE 的 RtpmHub（rtpm_hub.c），这里只剩执行端的状态：
+  //   开关 Parameters\VideoRtpm 的原值（启动设备时读一次，回到 D0 不重读；组件表随节点表在 qai.c 的 RkgVidNodesSet 里
+  //   经 RkgRtpmHubBuild 建）、每组件的请求与计时器、工作项与锁。开关为 0 或 2（缺省）时组件不报给系统：两种查询的回答、
+  //   能力位与日志与没有运行时电源时逐笔相同。RtpmSwShown 是开关拒绝的去重位（RKG_VID_RTPM_SW_BIT_*），只在启动设备
+  //   读开关时写
+  uint32_t          RtpmMode;       // 开关 Parameters\VideoRtpm 的读出值（RKG_VID_RTPM_MODE_*；生效模式见 RkgVidRtpmModeEffective）
   ULONG             RtpmSwShown;    // 已经写过拒绝行的开关原因（RKG_VID_RTPM_SW_BIT_TYPE / _BIT_RANGE）
-  volatile LONG     RtpmPcRefused;  // POWERCOMPONENTINFO 的入参拒绝次数
-  volatile LONG     RtpmPcShown;    // 入参拒绝的原因位图（1 = 长度不足、2 = 组件序越界），置过的位不再写行
   // 运行时电源的节点切换（video_rtpm.c）：工作项、一把自旋锁与设备级的两个标志。锁护下面四个标志与每组件的请求；
   //   DDI 与 DPC 只在这把锁下记请求、排工作项（不取 CtlLock、不碰硬件），工作项在 PASSIVE 取 CtlLock 之后调用各
-  //   单元的链。Switching 是设备级的"切换进行中"，只由工作项在持 CtlLock 时置与清，链里读它不加锁
-  //   （vdec.c 的 RkgVidEngPowerDownStop 与 RkgVidRstInit 在持 CtlLock 的链里读它）。Quiet 为 1 时这一次切换的链不写
+  //   单元的链。Switching 是设备级的"切换进行中"，只由工作项在持 CtlLock 时置与清，一律经 RkgRtpmSwitchingSet 写（它同时
+  //   维护 GPU_DEVICE 的 RtpmHub.Quiet[RKG_RTPM_DOM_VID]，整卡复位按这个事件等切换结束），链里读它不加锁
+  //   （vid_reset.c 的 RkgVidEngPowerDownStop 与 RkgVidRstInit 在持 CtlLock 的链里读它）。Quiet 为 1 时这一次切换的链不写
   //   D 行、不落盘（每个组件的第 2 次切换起；第 1 次照常写，用来指出第一次上电挂死时停在哪一步）
   KSPIN_LOCK        RtpmLock;       // 护 RtpmQueued / RtpmStopping 与每组件的"要打开"；系统下发的请求记在另一处，
                                     //   读它的一方也用这把锁
@@ -868,37 +863,28 @@ typedef struct _GPU_VIDEO {
   volatile LONG     RtpmSwitchCount;// 成功完成的下电与上电次数（日志前 64 次写行，之后只计数）
   volatile LONG     RtpmBusyRefused; // 要下电但本节点忙（队列不空或有作业在执行）的次数
   volatile LONG     RtpmRefuseShown[RKG_VID_RTPM_COMP_MAX]; // 每个组件已写过的拒绝原因位图（同一原因只写第一次）
-  // 系统下发的 F 状态请求与完成协议（video_rtpm.c 的两个 DDI 与工作项）：SysPending 与 SysTarget 成对，在 RtpmLock
-  //   下写；SysPending 为 1 = 这个组件有一次系统请求的完成回调还没调。工作项在放掉 CtlLock 之后调用回调，调用之前
-  //   已在锁下清 SysPending（系统可能在回调返回后立刻下发同一个组件的下一次切换）。Requeue 是"DDI 在这一次工作项
-  //   执行期间排进来的新请求"：工作项收尾时看到它就再排一次。SwitchComp 是正在切换的组件序（整卡复位等不到时写进
-  //   E 行），没有切换时为 -1。
+  // 系统下发的 F 状态请求与完成协议（rtpm_hub.c 的 F 状态 DDI 经 RkgVidRtpmSysRequest 记请求，video_rtpm.c 的工作项
+  //   执行）：SysPending 与 SysTarget 成对，在 RtpmLock 下写；SysPending 为 1 = 这个组件有一次系统请求的完成回调还没调。
+  //   工作项在放掉 CtlLock 之后调用回调，调用之前已在锁下清 SysPending（系统可能在回调返回后立刻下发同一个组件的下一次
+  //   切换）。Requeue 是"DDI 在这一次工作项执行期间排进来的新请求"：工作项收尾时看到它就再排一次。SwitchComp 是
+  //   正在切换的组件序（整卡复位等不到时写进 E 行），没有切换时为 -1。
   volatile LONG     RtpmSysPending[RKG_VID_RTPM_COMP_MAX]; // 1 = 系统请求未完成（完成回调未调）
   volatile LONG     RtpmSysTarget[RKG_VID_RTPM_COMP_MAX];  // 系统请求的目标 F 状态（0、1），Pending 为 1 时有效
   volatile LONG     RtpmRequeue;    // 1 = 工作项执行期间又排进来了请求，收尾时再排一次
   volatile LONG     RtpmSwitchComp; // 正在切换的组件序；-1 = 没有切换
-  volatile LONG     RtpmPmState;    // 控制请求的三个 GUID 记下的电源管理状态：0 未收到、1 准备启动、2 已启动、3 已停止
-  volatile LONG     RtpmCtlCount;   // 控制请求的调用次数
-  volatile LONG     RtpmCtlKnown;   // 三个 dxgkrnl GUID 的次数（前 8 次写 I 行）
-  volatile LONG     RtpmCtlUnknown; // 其它 GUID 的次数
-  volatile LONG     RtpmCtlInvalid; // 空 GUID 的拒绝次数
-  volatile LONG     RtpmCtlShownCount;             // 下面的去重表里已写过 W 行的 GUID 数
-  RKG_VID_RTPM_GUID RtpmCtlShown[8];               // 已经写过 W 行的 GUID（同一 GUID 只写第一次；表满只计数）
-  volatile LONG     RtpmDdiBadComp;                // 组件序不小于报告的组件数的拒绝次数
-  volatile LONG     RtpmDdiBadF;                   // F 状态不小于状态数的拒绝次数
   volatile LONG     RtpmDdiSync;                    // 工作项没有分配或停止中、在 DDI 里同步完成的次数
   volatile LONG     RtpmStopCall;                   // 停止设备时补调完成回调的次数
   volatile LONG     RtpmStopSkip;                   // 停止设备时电源管理状态已是"已停止"、只清标记的次数
-  volatile LONG     RtpmDdi[RKG_VID_RTPM_DDI_SLOTS]; // 两个运行时电源 DDI 的调用次数（见 wddmif.h 的 RKG_DDI_*）
   // 驱动自管的空闲计时器与每组件的"要关闭"（video_rtpm.c 的空闲边沿，由 vdec.c 的 vidJobPump 与 RkgVidSubmit 调）：
   //   开关为 2 时每组件一个计时器，启动设备建表之后与 D0 之后各布置一次（此后一直不用的节点也会关闭）；作业完成、
   //   本节点各引擎都空时再布置，提交入队时取消。WantDown 只由计时器的 DPC 置、由工作项处理，两者在 RtpmLock 与互锁
   //   操作下进行。开关不为 2 时两个字段都不使用
   RKG_VID_RTPM_TIMER RtpmTimer[RKG_VID_RTPM_COMP_MAX];   // 每个视频组件一个空闲计时器与它的 DPC
   volatile LONG     RtpmWantDown[RKG_VID_RTPM_COMP_MAX]; // 每组件的"要关闭"（空闲计时器到期置，工作项按 Want = F1 处理）
-  // 作业执行与完成（VID-ENG-JOB，vdec.c）：按引擎的队列、计数、超时、复位与页错误（0 = vdec0 / 节点 1，1 = AV1 /
-  //   节点 2，2 = 编码核 0 / 节点 1、2 或 3）。每个引擎的字段见 RKG_VID_JOB_ENG 的定义；引擎描述表（单元号、节点序、
-  //   "在运行"标志、窗口、启动步骤、完成判定与切换页目录）在 vdec.c，vdec0 的描述指向现有的函数。下电、上电与进程
+  // 作业执行与完成（VID-ENG-JOB，vdec.c 与拆出的 vid_resring.c、vid_mcore.c、vid_reset.c）：按引擎的队列、计数、超时、复位与页错误（0 = vdec0 / 节点 1，1 = AV1 /
+  //   节点 2，2 = 编码核 0 / 节点 1、2 或 3）。每个引擎的字段见 RKG_VID_JOB_ENG 的定义；引擎描述（单元号、节点序、
+  //   "在运行"标志、窗口、启动步骤、完成判定与切换页目录）的类型在 video_eng.h：vdec0 的描述对象在 vdec.c，其余在各
+  //   单元文件，vdec.c 的指针表 vidEngDesc 按引擎号排。下电、上电与进程
   //   销毁的清队列对每个引擎各做一次。
   RKG_VID_JOB_ENG    Eng[RKG_VID_ENGINE_COUNT];
   // 两引擎节点的上报表（VID-ENG-MCORE，docs\video\engine\multicore\design.md 的 ORDER 一节）：按节点序一份
@@ -934,7 +920,7 @@ typedef struct _GPU_VIDEO {
 // ---- video_hw.c -------------------------------------------------------------------------------------------------------
 // 只读快照（design.md 的 VID-PLAT-PWR-REG）：读 PMU 与 CRU 的 23 个寄存器并解码成两行日志。PMU 与 CRU 在常开域，
 // 读快照在任何时机都安全；只读，不写任何寄存器，也不访问 vdec0 窗口。
-// 本头文件在 GPU_DEVICE 定义之前被 rk3588gpu.h 包含，设备指针按前置声明的结构标记。
+// 本头包含 rk3588gpu.h（GPU_DEVICE 先于本头定义）；原型里的设备指针照旧写结构标记 struct _GPU_DEVICE *。
 VOID RkgVidSnapLog(struct _GPU_DEVICE *Dev, const RKG_VID_SNAP *Snap);       // 两行 "video: snapshot"（I 级），格式见 diagnostics/reference.md
 VOID RkgVidSnapshot(struct _GPU_DEVICE *Dev, RKG_VID_SNAP *Snap);            // 读 + 写两行日志；没有映射时只写一行 W
 
@@ -977,7 +963,7 @@ typedef struct _RKG_VID_UNIT_DESC {
   PCSTR       ChkAccess;      // "能否访问"拒绝行的对象
   PCSTR       ChkPmuCru;      // 判定拒绝行里 PMU 与 CRU 的组名；NULL = 分写 pmu、cru
   PCSTR       CoreTag[2];     // 单元窗口写的 D 行前缀（按核）；NULL = 用序列名
-  const RKG_VID_SEQ_NAME *Names;   // 写前通知按步骤表取序列名（video_calc.h 的 RkgVidSeqStepName）
+  const RKG_VID_SEQ_NAME *Names;   // 写前通知按步骤表取序列名（video_seq_calc.h 的 RkgVidSeqStepName）
   uint32_t    NameCount;
   // 快照与两项判定
   const RKG_VID_SNAP_REG *SnapRegs;
@@ -993,6 +979,17 @@ typedef struct _RKG_VID_UNIT_DESC {
   //   一个单元都不上电。PASSIVE_LEVEL、调用者持 CtlLock
   BOOLEAN  (*ChainUp)(struct _GPU_DEVICE *Dev);
   BOOLEAN  (*ChainDown)(struct _GPU_DEVICE *Dev);
+  // 中断、DPC、整设备下电与核掩码的四个入口：video_hw.c 按它的三张单元次序表（RkgVidIsrOrder、RkgVidDpcOrder、
+  //   RkgVidDownOrder）经本描述调用，hw.c 与 video_hw.c 都不点名调各单元的函数。Isr 由 RkgVidIsrAll 按 RkgVidIsrOrder
+  //   依次调（每个都调、不短路），Dpc 由 RkgVidDpcAll 在 RkgVidJobDpc 之后按 RkgVidDpcOrder 调，LifeDown 由
+  //   RkgVidLifeDown 按 RkgVidDownOrder 调，ReadCores 由 RkgVidSwitchesRead 在本族的开关非 0 时调一次。不在对应表里的
+  //   单元填 NULL（表与描述的一致由 kshim 的 test_kmd_vidpwr 逐项核对，运行期不判 NULL）。一族多核时整族一份的槽只填
+  //   核 0 的描述，其余核填 NULL（与 ProbeBody 同一约定）：VEPU121 的 Isr 自己循环四核、LifeDown 一起关四核，RGA3 的
+  //   LifeDown 一起关两核；两族的 ReadCores 都只在核 0 上。签名不带核号：RGA3 两核各有描述，核号由描述决定
+  BOOLEAN  (*Isr)(struct _GPU_DEVICE *Dev);       // 本单元的中断分支（DIRQL）；NULL = 不在 RkgVidIsrOrder 里
+  VOID     (*Dpc)(struct _GPU_DEVICE *Dev);       // 本单元的 DPC 计数入口（DISPATCH）；NULL = 不在 RkgVidDpcOrder 里
+  VOID     (*LifeDown)(struct _GPU_DEVICE *Dev);  // 整设备下电时本单元（或本族）的下电链（PASSIVE、持 CtlLock）
+  ULONG    (*ReadCores)(struct _GPU_DEVICE *Dev); // 本族共用的核掩码开关的读取（PASSIVE、持 CtlLock）
   // 上电开关：注册表值名、进日志的同一个值名、日志里的单元名、取值 1 时"何时上电"的说明
   PCWSTR      SwName;
   PCSTR       SwNameA;
@@ -1125,15 +1122,20 @@ BOOLEAN  RkgVidIsRunning(struct _GPU_DEVICE *Dev);
 NTSTATUS RkgVidReset(struct _GPU_DEVICE *Dev, ULONG Hard, RKG_VID_SEQ_RST *Rst, RKG_VID_SEQ_FAIL *Fail);
 NTSTATUS RkgVidMmuOff(struct _GPU_DEVICE *Dev, RKG_VID_MMU_RUN *Run);  // 关闭两组分页，先组 1 后组 0
 // 释放设备级的空表页：vdec0 的空页目录与 AV1 空 VSI 目录的两页（PTA 页与目录，见 RkgVidUnitPowerOn）。
-//   拆除设备时由 device.c 的 GpuVidUnmap 调用；此后打开分页会重新分配
+//   拆除设备时由 RkgVidUnmapAll 调用；此后打开分页会重新分配
 VOID     RkgVidMmuDirFree(struct _GPU_DEVICE *Dev);
-
-// gem.c 表页缓存的 4 GiB 以下取页入口（VSI 的表页——PTA 页、目录与页表页——都必须在 4 GiB 以下：目录项与
-//   PTA 项只存 32 位物理地址；影子同步与节点 2 的页表页走同一入口）。页的契约与 RkgTablePageAlloc 相同
-//   （4 KiB、写合并映射、交出前已清零）。分配不到时写一行 E 并返回 STATUS_INSUFFICIENT_RESOURCES。
-//   Eng 是引擎上下文（render.h 的 RKG_ENGINE；这里只按标记前置声明，类型定义在那边）
-struct _RKG_ENGINE;
-NTSTATUS RkgTablePageAllocBelow4G(struct _RKG_ENGINE *Eng, PVOID *Cpu, ULONG64 *Pa);
+// 资源表（INS-ACPI-MVID，实现在 video_hw.c；device.c 的 GpuParseResources 与拆除路径调）：
+//   RkgVidUnmapAll       解除全部视频窗口的映射并还设备级空表页（GpuReleaseHwLocked 与 StartDevice 失败两处）
+//   RkgVidIrqResBegin    视频中断的登记清 0 路（GpuParseResources 开头、任何早退之前）
+//   RkgVidIrqResource    登记一路视频中断：Index 是视频中断序号（= _CRS 里从 0 数的中断序号减 4，即 RKG_VID_IRQ_*），
+//                        记 GSIV、触发方式与翻译后向量；Index 越界时什么都不做
+//   RkgVidIrqResReport   按登记路数写登记行（一行路数再按单元分行）或 ACPI 表遗漏视频中断的一行 W；Total 是中断资源数
+//   RkgVidWinMapFromRes  第 8 块内存起按基址识别视频窗口并逐块映射（只建映射、不访问），写每块的 I/W 行
+VOID     RkgVidUnmapAll(struct _GPU_DEVICE *Dev);
+VOID     RkgVidIrqResBegin(struct _GPU_DEVICE *Dev);
+VOID     RkgVidIrqResource(struct _GPU_DEVICE *Dev, ULONG Index, PCM_PARTIAL_RESOURCE_DESCRIPTOR Trans);
+VOID     RkgVidIrqResReport(struct _GPU_DEVICE *Dev, ULONG Total);
+VOID     RkgVidWinMapFromRes(struct _GPU_DEVICE *Dev, ULONG ResCount, const RKG_DISP_RES *Res);
 
 // ---- 生命周期接线与开关（docs\video\platform\power-clock\design.md 的 VID-PLAT-PWR-EN） ---------------------------------
 // 视频单元按需上电：启动设备与每次回到 D0 只读开关（RkgVidSwitchesRead：十个单元开关——VideoEnable 是 vdec0 的开关，VideoJpege 管四个核、VideoRga 管两个核——外加 VideoSramRcb 行缓冲），一个单元都
@@ -1204,13 +1206,18 @@ VOID    RkgVidRtpmSwitchRead(struct _GPU_DEVICE *Dev);
 //   与计时器到期竞争时由工作项自己的判定兜底（那一刻队列不空，按忙拒绝）。
 // RkgVidRtpmStateFill：诊断出参（VIDEO_STATE 第 7 版）取数。在运行时电源的自旋锁下把开关、组件数、电源管理状态与
 //   每组件的十项拷进 Out；锁内不碰硬件、不分配、不写日志。Out 先整块清零，组件数与段数按当时建出的表，其余为 0。
-//   段 0 在开关 GpuRtpm 不为 0 时随后不取锁改填整个 GPU 运行时电源的读数。escape.c 的 RkgEscVideoState 在填第 7 版的字段时调用。任何 IRQL
+//   段 0 在开关 GpuRtpm 不为 0 时随后不取锁改填整个 GPU 运行时电源的读数。video_hw.c 的 RkgVidDiagFill（0xE08 的取数，由 escape.c 的 RkgEscVideoState 转交）在填第 7 版的字段时调用。任何 IRQL
 // RkgVidSeqQuiet：这一次切换的链要不要省略 D 行诊断日志（不写 D 行）。链里的直接 D 行与执行器的 Quiet 按它跳过，
 //   与执行器的 Quiet 同一判据（RkgVidSeqCtxInit 在同样的条件下置 RKG_VID_SEQ_CTX.Quiet）。第 1 次切换仍写 D 行。
 // RkgVidSeqSyncPersist：这一次切换的链起点要不要同步写穿磁盘（1 = GpuLogPersist，0 = GpuLogPersistAsync）。
 //   只有非运行期路径（RtpmSwitching == 0：冷启动、探针、硬件失败回退与复位）为 1；运行期按需切换一律为 0（含第 1 次
 //   F1→F0 / F0→F1），与 RkgVidSeqQuiet 解耦。任何 IRQL
-// RkgVidUnitOfEngine：引擎号 → 电源单元号（RKG_VID_UNIT_*，实现在 vdec.c 的引擎描述表）；越界返回 RKG_VID_UNIT_COUNT。
+// RkgVidPersistForSeq：序列起点落盘的唯一实现（video_hw.c），按 RkgVidSeqSyncPersist 二选一：运行期按需切换
+//   （RtpmSwitching != 0，含该组件第 1 次 F1→F0 / F0→F1）只叫醒落盘线程（GpuLogPersistAsync；同步写穿把每次 F0 拖长
+//   约 100 ms），冷启动、探针、失败回退与复位（RkgVidSeqSyncPersist 为 1）照常同步写穿（GpuLogPersist）。D 行是否
+//   省略另由 RkgVidSeqQuiet 决定。各单元的上电链、探针与复位在第一笔访问本单元窗口之前调它，不再各写一份判据。
+//   PASSIVE_LEVEL（同步写穿那一支要求 PASSIVE；调用点都在持 CtlLock 的上电链、探针与复位里）
+// RkgVidUnitOfEngine：引擎号 → 电源单元号（RKG_VID_UNIT_*，实现在 vdec.c，按指针表 vidEngDesc 取各引擎描述的 PwrUnit）；越界返回 RKG_VID_UNIT_COUNT。
 VOID    RkgVidRtpmInit(struct _GPU_DEVICE *Dev);
 VOID    RkgVidRtpmOnDemandArm(struct _GPU_DEVICE *Dev);
 VOID    RkgVidRtpmSuspend(struct _GPU_DEVICE *Dev);
@@ -1232,8 +1239,20 @@ VOID    RkgVidRtpmIdleStart(struct _GPU_DEVICE *Dev);
 VOID    RkgVidRtpmIdleEdge(struct _GPU_DEVICE *Dev, ULONG Node);
 VOID    RkgVidRtpmIdleCancel(struct _GPU_DEVICE *Dev, ULONG Node);
 VOID    RkgVidRtpmStateFill(struct _GPU_DEVICE *Dev, RKG_VID_RTPM_SNAP *Out);
+// RkgVidRtpmSysRequest：系统对视频组件 K 的 F 状态请求（rtpm_hub.c 的 F 状态 DDI 核对过入参之后经登记表调用，不高于
+//   DISPATCH）：在 RtpmLock 下记目标与"未完成"、排一次工作项，完成回调由工作项在放掉全部锁之后调。工作项没有分配或
+//   设备正在停止时不动硬件，在这里同步调一次完成回调（锁外）并写一行 W（同一原因只写第一次）
+_IRQL_requires_max_(DISPATCH_LEVEL)
+VOID    RkgVidRtpmSysRequest(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG K, _In_ ULONG FState);
+// RkgVidRtpmTdrWait：整卡复位的视频一段（rtpm_hub.c 的 RkgRtpmHubTdrQuiesce 经登记表调用，已置 Tdr.Active、取 HwGate
+//   独占之前，PASSIVE）：不在切换中时直接返回；否则按 DeadlineUs（GpuNowUs 口径）等 RtpmHub.Quiet[RKG_RTPM_DOM_VID]，
+//   到截止时刻仍没结束写一行 E 并返回（复位照常继续）
+_IRQL_requires_(PASSIVE_LEVEL)
+VOID    RkgVidRtpmTdrWait(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG64 DeadlineUs);
 uint32_t RkgVidSeqQuiet(struct _GPU_DEVICE *Dev);
 uint32_t RkgVidSeqSyncPersist(struct _GPU_DEVICE *Dev);
+_IRQL_requires_(PASSIVE_LEVEL)
+VOID    RkgVidPersistForSeq(struct _GPU_DEVICE *Dev);
 ULONG   RkgVidUnitOfEngine(ULONG EngIx);
 
 // AV1 的开关与上电链（实现在 video_av1_hw.c，开关的读取在 video_hw.c）：RkgVidSwitchesRead 先读一次
@@ -1262,7 +1281,7 @@ VOID    RkgVidAv1LifeDown(struct _GPU_DEVICE *Dev);
 VOID    RkgVidVencLifeUp(struct _GPU_DEVICE *Dev);
 VOID    RkgVidVencLifeDown(struct _GPU_DEVICE *Dev);
 // 编码核 0 的复位入口（video_venc_hw.c）：屏蔽 → 清"编码在运行" → 软复位（等不到 0x02C 的 bit2 时 CRU 复位）→ 读
-//   0x000 核对 → 两组重新打开分页 → 置回标志与两组 INT_MASK ← 3。失败把编码标为失效。调用点是 vdec.c 的引擎 2 复位体。
+//   0x000 核对 → 两组重新打开分页 → 置回标志与两组 INT_MASK ← 3。失败把编码标为失效。调用点是 vid_reset.c 的复位体（经引擎 2 的描述）。
 //   Fail 与 Chk 填失败点与判定的拒绝项（可为 NULL）。PASSIVE_LEVEL。
 NTSTATUS RkgVidVencReset(struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk);
 // 编码核 0 判死之前停住它的中断（video_venc_hw.c；vdec.c 在整卡复位失败、把编码标为失效之前调用）：与复位入口的
@@ -1330,7 +1349,7 @@ NTSTATUS RkgVidMmuDirDte(struct _GPU_DEVICE *Dev, uint32_t *Dte);
 //   时表内先撤销复位线一次）→ 读 swreg0 核对 → swreg1 ← 0 → VSI 关闭分页 → 打开分页指向设备级空目录 → 清 VSI
 //   的 0x384 → 进入时标志为真且全部成功时置回。复位表、swreg0 核对与 VSI 打开分页失败把 AV1 标为失效并
 //   保持标志为假（ISR 不再读两块窗口）；设备级空 VSI 目录的表页分配失败不标失效（主机的资源问题）。复位失败
-//   不反序下电。调用点：vdec.c 的复位体 vidRecoverRun 经引擎 1 的描述调用（单引擎复位、作业超时、整卡复位与慢复位
+//   不反序下电。调用点：vid_reset.c 的复位体 vidRecoverRun 经引擎 1 的描述调用（单引擎复位、作业超时、整卡复位与慢复位
 //   都经由它；整卡复位那一支不持 CtlLock，独占由整卡复位的 HwGate 保证）、探测单元 2 的模式 2（持 CtlLock，进入时标志为假
 //   则全程不置标志）。PASSIVE_LEVEL。Fail 填复位表或 VSI 打开分页的失败步、Chk 填"能否访问
 //   AV1"判定的拒绝项（探测把失败点填进 Escape 出参），都可为 NULL。返回值：
@@ -1341,8 +1360,29 @@ NTSTATUS RkgVidMmuDirDte(struct _GPU_DEVICE *Dev, uint32_t *Dte);
 NTSTATUS RkgVidAv1Reset(struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk);
 
 
-// 视频的两路中断（docs\video\platform\interrupts\design.md）。hw.c 的 RkgDxgkInterruptRoutine 在显示分支之后、
-// HwOn 判断之前调用 RkgVidIsr（一行调用），RkgDxgkDpcRoutine 里调用 RkgVidDpc（一行调用）。
+// 视频单元的三张次序表与两个分派入口（video_hw.c 的"单元次序表"一节；表项是单元号 RKG_VID_UNIT_*）：
+//   RkgVidIsrOrder：hw.c 的 RkgDxgkInterruptRoutine 在显示分支之后、HwOn 判断之前调 RkgVidIsrAll，它按这张表依次调各
+//     单元描述的 Isr，每个都调、不因前面已认领而短路（各分支自己清自己的电平源），任一认领即返回 TRUE；
+//   RkgVidDpcOrder：hw.c 的 RkgDxgkDpcRoutine 在 RkgDispDpc 之后调 RkgVidDpcAll，它先调 vdec.c 的 RkgVidJobDpc（取走
+//     待处理位、判作业），再按这张表调各单元描述的 Dpc；
+//   RkgVidDownOrder：RkgVidLifeDown 按这张表调各单元描述的 LifeDown，表项 RKG_VID_ORDER_RST_STOP 处停引擎 0、1 的
+//     超时定时器与复位工作项（vid_reset.c 的 RkgVidRstDone），vdec0 的下电是 RkgVidLifeDown 的尾段、不进表。
+//   次序与理由逐项写在 video_hw.c 的表旁。表导出给 kshim 的黄金清单用例按 RKG_VID_*_ORDER_COUNT 遍历；声明不写长度：
+//   定义的长度由初始化器决定，video_hw.c 用 sizeof 与项数宏互相核对（声明若写了长度，定义少写一项时编译器补 0，
+//   sizeof 断言拦不住）
+#define RKG_VID_ISR_ORDER_COUNT  11u
+#define RKG_VID_DPC_ORDER_COUNT   7u
+#define RKG_VID_DOWN_ORDER_COUNT 10u
+#define RKG_VID_ORDER_RST_STOP   0xFFu   // RkgVidDownOrder 的一项：停引擎 0、1 的超时定时器与复位工作项（RkgVidRstDone）
+extern const uint8_t RkgVidIsrOrder[];    // 项数 RKG_VID_ISR_ORDER_COUNT（video_hw.c 用静态断言核对）
+extern const uint8_t RkgVidDpcOrder[];    // 项数 RKG_VID_DPC_ORDER_COUNT
+extern const uint8_t RkgVidDownOrder[];   // 项数 RKG_VID_DOWN_ORDER_COUNT
+BOOLEAN RkgVidIsrAll(struct _GPU_DEVICE *Dev);   // DIRQL：hw.c 的 ISR 在显示分支之后、HwOn 判断之前调
+VOID    RkgVidDpcAll(struct _GPU_DEVICE *Dev);   // DISPATCH：hw.c 的 DPC 在 RkgDispDpc 之后调
+
+// 视频的两路中断（docs\video\platform\interrupts\design.md）。由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经
+// 单元描述的 Isr 槽调用 RkgVidIsr（排第一），RkgVidDpcAll 按 RkgVidDpcOrder 经 Dpc 槽调用 RkgVidDpc（排在
+// RkgVidJobDpc 之后、各单元的 DPC 之前）。
 // RkgVidIsr 在"视频在运行"为假或窗口没有映射时立即返回 FALSE，一笔视频寄存器都不读；认领时读 vdec0 的 function 段
 // 0x380 与两组的 INT_STATUS、按 rk_iommu_irq 的顺序清源、把读数用原子操作并进待处理位，然后排 DPC 并返回 TRUE。
 // RkgVidDpc 在 DISPATCH 执行：取走待处理位，解码并按原因写日志与计数，同一原因只写第一次。两处都不访问 PMU 与
@@ -1350,9 +1390,10 @@ NTSTATUS RkgVidAv1Reset(struct _GPU_DEVICE *Dev, RKG_VID_SEQ_FAIL *Fail, RKG_VID
 BOOLEAN RkgVidIsr(struct _GPU_DEVICE *Dev);
 VOID    RkgVidDpc(struct _GPU_DEVICE *Dev);
 
-// AV1 的两路中断（VDPU981 的 SPI 108 与 VSI 的 SPI 109；interrupts/design.md 的 AV1 一节）。hw.c 的
-//   RkgDxgkInterruptRoutine 在 RkgVidIsr 之后调用 RkgVidAv1Isr（一行调用），RkgDxgkDpcRoutine 里在 RkgVidDpc
-//   之后调用 RkgVidAv1Dpc（一行调用）。RkgVidAv1Isr 在"AV1 在运行"为假或两块窗口没有映射齐时立即返回 FALSE，
+// AV1 的两路中断（VDPU981 的 SPI 108 与 VSI 的 SPI 109；interrupts/design.md 的 AV1 一节）。由 video_hw.c 的
+//   RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidAv1Isr，排在 RkgVidIsr 之后；RkgVidDpcAll 按
+//   RkgVidDpcOrder 经 Dpc 槽调用 RkgVidAv1Dpc，排在 RkgVidDpc 之后。
+//   RkgVidAv1Isr 在"AV1 在运行"为假或两块窗口没有映射齐时立即返回 FALSE，
 //   一笔寄存器都不读；认领时读 swreg1（bit8 或 bit12～bit18 任一为 1 时认领，写 swreg1 ← 0 清源）与 VSI 的
 //   0x384（& 7 非 0 时读 0x380 记故障 IOVA、写 0x384 ← 0），把读数用原子操作并进待处理位，然后排 DPC 并返回
 //   TRUE。RkgVidAv1Dpc 在 DISPATCH 执行：取走待处理位，按 video_av1_calc.h 的解码表写日志与计数，同一原因只写
@@ -1363,8 +1404,9 @@ VOID    RkgVidAv1Dpc(struct _GPU_DEVICE *Dev);
 
 
 // 编码核 0 的三路中断（编码核 SPI 101、它的 IOMMU 组 0/1 SPI 99/100；interrupts/design.md 的编码核一节）。
-//   hw.c 的 RkgDxgkInterruptRoutine 在 RkgVidAv1Isr 之后调用 RkgVidVencIsr（一行调用），RkgDxgkDpcRoutine 里在
-//   RkgVidAv1Dpc 之后调用 RkgVidVencDpc（一行调用）。RkgVidVencIsr 在"编码在运行"为假或该核的两块窗口没有映射齐
+//   由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidVencIsr，排在 RkgVidAv1Isr 之后；
+//   RkgVidDpcAll 按 RkgVidDpcOrder 经 Dpc 槽调用 RkgVidVencDpc，排在 RkgVidAv1Dpc 之后。
+//   RkgVidVencIsr 在"编码在运行"为假或该核的两块窗口没有映射齐
 //   时立即返回 FALSE，一笔寄存器都不读；认领时读 0x02C（非 0 即认领），写 0x028 ← 读数清源，bit8 置起时写
 //   0x024 ← 0x100（屏蔽看门狗，防中断风暴），再逐组读 INT_STATUS 与页错误的地址、状态并按第 2 版的顺序清源
 //   （与 vdec0 同一个函数 RkgVidMmuIsrGroup，基址换成编码组），把读数用原子操作并进待处理位，然后排 DPC 并返回
@@ -1374,11 +1416,14 @@ BOOLEAN RkgVidVencIsr(struct _GPU_DEVICE *Dev);
 VOID    RkgVidVencDpc(struct _GPU_DEVICE *Dev);
 
 // vdec1 的两路中断（vdec1 的解码核 SPI 97 与它的 IOMMU SPI 98；interrupts/design.md 的 vdec1 一节）。
-//   hw.c 的 RkgDxgkInterruptRoutine 在 RkgVidVencIsr 之后调用 RkgVidVdec1Isr（一行调用）。RkgVidVdec1Isr 在"vdec1 在运行"为假或窗口没有映射时立即
-//   返回 FALSE，一笔寄存器都不读；认领时读 vdec1 的 0x480（非 0 即认领，写 0 清源撤电平线）与两组的 INT_STATUS，
+//   由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidVdec1Isr，排在编码核 1 的
+//   RkgVidVenc1Isr 之后。
+//   RkgVidVdec1Isr 在"vdec1 在运行"为假或窗口没有映射时立即返回 FALSE，一笔寄存器都不读；
+//   认领时读 vdec1 的 0x480（非 0 即认领，写 0 清源撤电平线）与两组的 INT_STATUS，
 //   按 vdec0 的同一顺序清源（与 vdec0 同一个函数 RkgVidMmuIsrGroup，窗口换成 vdec1 的），把读数用原子操作并进
 //   待处理位，然后排 DPC 并返回 TRUE。DPC 一侧没有 vdec1 自己的入口：待处理位只由 vdec.c 的 RkgVidJobDpc 取走
-//   （RkgDxgkDpcRoutine 里的一行调用），交给引擎 3 的作业判定（vidJobDpcRun），随后按 vdec0 的同一张解码表
+//   （RkgVidDpcAll 在各单元的 DPC 之前调它；vdec1 描述的 Dpc 槽为 NULL，不在 RkgVidDpcOrder 里），
+//   交给引擎 3 的作业判定（vidJobDpcRun），随后按 vdec0 的同一张解码表
 //   （RkgVidVdec0StBits，同一 IP 位义相同）写日志与计数，同一原因只写第一次。取走之后才到的位留到下一次 DPC
 //   （ISR 每次认领都排 DPC）。两处都不访问 PMU 与 CRU，日志行见 diagnostics/reference.md。
 BOOLEAN RkgVidVdec1Isr(struct _GPU_DEVICE *Dev);
@@ -1411,9 +1456,10 @@ NTSTATUS RkgVidV121Reset(struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_F
 //   重新打开分页时把这一组写成 0，复位体的第 3 步用它写回。VDPU121 不在运行或窗口没有映射时不写，回
 //   STATUS_DEVICE_NOT_READY；读回不符返回 STATUS_IO_DEVICE_ERROR。PASSIVE_LEVEL、调用者持 CtlLock（复位体）
 NTSTATUS RkgVidV121MaskOn(struct _GPU_DEVICE *Dev);
-// VDPU121 的两路中断（解码核 SPI 119、它的 IOMMU SPI 118；interrupts/design.md 的 VDPU121 一节）。hw.c 的
-//   RkgDxgkInterruptRoutine 在 RkgVidVdec1Isr 之后调用 RkgVidV121Isr（一行调用），RkgDxgkDpcRoutine 里在
-//   RkgVidVenc1Dpc 之后调用 RkgVidV121Dpc（一行调用）。RkgVidV121Isr 在"VDPU121 在运行"为假或窗口没有映射时立即返回
+// VDPU121 的两路中断（解码核 SPI 119、它的 IOMMU SPI 118；interrupts/design.md 的 VDPU121 一节）。由 video_hw.c 的
+//   RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidV121Isr，排在 RkgVidVdec1Isr 之后；RkgVidDpcAll 按
+//   RkgVidDpcOrder 经 Dpc 槽调用 RkgVidV121Dpc，排在 RkgVidVenc1Dpc 之后。
+//   RkgVidV121Isr 在"VDPU121 在运行"为假或窗口没有映射时立即返回
 //   FALSE，一笔寄存器都不读；认领时读 `0x4DC`，bit0 为 0 时不认领，否则写 `0x4DC` ← 0 与 `0x4E4` ← `0x10`（厂商在
 //   中断里关解码时钟），再读一组 INT_STATUS 并按第 2 版的顺序清源（与 vdec0 同一个函数 RkgVidMmuIsrGroup，组基址
 //   0x800），把读数用原子操作并进待处理位，排 DPC 并返回 TRUE。RkgVidV121Dpc 在 DISPATCH 执行：待处理位的取走与
@@ -1461,9 +1507,10 @@ uint32_t RkgVidJpgdSwitch(struct _GPU_DEVICE *Dev, uint64_t DirPa, uint32_t *Dte
 //   STATUS_IO_DEVICE_ERROR（调用者据此报完成并按引擎错误排复位），成功只在第一次写一行 I。rkjpegd 不在运行或窗口
 //   没有映射时返回 STATUS_DEVICE_NOT_READY、一笔寄存器都不写。调用者持本引擎的 VidJobLock、DISPATCH
 NTSTATUS RkgVidJpgdJobSoftReset(struct _GPU_DEVICE *Dev);
-// rkjpegd 的两路中断（解码核 SPI 129、它的 IOMMU SPI 130；interrupts/design.md 的 rkjpegd 一节）。hw.c 的
-//   RkgDxgkInterruptRoutine 在 RkgVidV121Isr 之后调用 RkgVidJpgdIsr（一行调用），RkgDxgkDpcRoutine 里在
-//   RkgVidV121Dpc 之后调用 RkgVidJpgdDpc（一行调用）。RkgVidJpgdIsr 在"rkjpegd 在运行"为假或窗口没有映射时立即返回
+// rkjpegd 的两路中断（解码核 SPI 129、它的 IOMMU SPI 130；interrupts/design.md 的 rkjpegd 一节）。由 video_hw.c 的
+//   RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidJpgdIsr，排在 RkgVidV121Isr 之后；RkgVidDpcAll 按
+//   RkgVidDpcOrder 经 Dpc 槽调用 RkgVidJpgdDpc，排在 RkgVidV121Dpc 之后。
+//   RkgVidJpgdIsr 在"rkjpegd 在运行"为假或窗口没有映射时立即返回
 //   FALSE，一笔寄存器都不读；认领时读 0x004，bit6（原始中断）为 0 时不认领，否则写 0x004 ← 0（产品号小于
 //   0xdb1f0006 的单元只写这一笔，不写厂商对 VPU720 另写的清除掩码），再读一组 INT_STATUS 并按第 2 版的顺序清源
 //   （与 vdec0 同一个函数 RkgVidMmuIsrGroup，组基址 0x480），把读数用原子操作并进待处理位，排 DPC 并返回 TRUE。
@@ -1495,8 +1542,9 @@ VOID    RkgVidJpegeLifeDown(struct _GPU_DEVICE *Dev);
 NTSTATUS RkgVidJpegeReset(struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail,
                           RKG_VID_CHK *Chk);
 // VEPU121 四核的八路中断（四核 SPI 122/124/126/128 与各自 IOMMU 的 SPI 121/123/125/127；interrupts/design.md 的
-//   VEPU121 一节）。hw.c 的 RkgDxgkInterruptRoutine 在 RkgVidJpgdIsr 之后调用 RkgVidJpegeIsr（一行调用），
-//   RkgDxgkDpcRoutine 里在 RkgVidJpgdDpc 之后调用 RkgVidJpegeDpc（一行调用）。RkgVidJpegeIsr 按核号的表循环四核：
+//   VEPU121 一节）。由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经核 0 描述的 Isr 槽调用 RkgVidJpegeIsr（只调一次，
+//   核 1～3 的槽为 NULL），排在 RkgVidJpgdIsr 之后；RkgVidDpcAll 按 RkgVidDpcOrder 经核 0 描述的 Dpc 槽调用
+//   RkgVidJpegeDpc，排在 RkgVidJpgdDpc 之后、表的最后。RkgVidJpegeIsr 按核号的表循环四核：
 //   核 n 的"在运行"为假时跳过、不读它的窗口；为真时读 `0x1B4`，bit0（原状态）为 0 时不认领，为 1 时写 `0x1B4` ← 0
 //   并把读数并进该核的待处理位；再读该核一组 INT_STATUS，按 vdec0 的同一顺序清源（与 vdec0 同一个函数
 //   RkgVidMmuIsrGroup，组基址 0x800）。两处都没有认领时返回 FALSE。RkgVidJpegeDpc 在 DISPATCH 执行：四核待处理位的
@@ -1505,7 +1553,7 @@ NTSTATUS RkgVidJpegeReset(struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stag
 //   总线读错误计数），同一原因只写第一次
 BOOLEAN RkgVidJpegeIsr(struct _GPU_DEVICE *Dev);
 VOID    RkgVidJpegeDpc(struct _GPU_DEVICE *Dev);
-// VEPU121 四核的引擎回调（video_jpege_hw.c 按核号生成四份，核号是唯一的差别；vdec.c 的 vidEngDesc 的 RKG_VID_ENGINE_JPEGE0～3 项引用）。
+// VEPU121 四核的引擎回调（video_jpege_hw.c 按核号生成四份，核号是唯一的差别；video_jpege_hw.c 末尾的引擎描述 RkgVidEngDescJpege0～3 引用）。
 //   Window 在本核"在运行"为假或窗口没有映射时返回 NULL（启动作业的第一道判定不写任何寄存器，与编码核 0 的同一做法），
 //   其余时刻回本核的寄存器组基址（窗口基址 + 核号 × 0x4000）；SwitchDir 用本核的一组 Bank 切换页目录（第 2 版，
 //   RkgVidMmuSwitchRunBank，执行体 RkgVidSeqCbCru、上下文 Quiet——启动可能在 DPC 里，不写逐笔 D 行）；MaskOn 是复位体
@@ -1558,8 +1606,9 @@ VOID    RkgVidRga3LifeDown(struct _GPU_DEVICE *Dev);
 //   Stage 填内部失败段（可为 NULL），Fail 填失败点（可为 NULL）。PASSIVE_LEVEL、调用者持 CtlLock
 NTSTATUS RkgVidRga3Reset(struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail,
                          RKG_VID_CHK *Chk);
-// RGA3 两核的两路中断（核 0 SPI 114、核 1 SPI 115；interrupts/design.md 的 RGA3 一节）。hw.c 的
-//   RkgDxgkInterruptRoutine 按中断索引 24、25 各调一次 RkgVidRga3Isr（Dev, 0）与（Dev, 1）：本核"在运行"为假时立即
+// RGA3 两核的两路中断（核 0 SPI 114、核 1 SPI 115；interrupts/design.md 的 RGA3 一节）。video_hw.c 的
+//   RkgVidIsrAll 按 RkgVidIsrOrder 经两核描述的 Isr 槽（video_rga3_hw.c 里两个一行的适配函数，转调
+//   RkgVidRga3Isr（Dev, 0）与（Dev, 1），对应中断索引 24、25）各调一次，排在 RkgVidJpegeIsr 之后：本核"在运行"为假时立即
 //   返回 FALSE、一笔寄存器都不读；为真时先按本核的 Bank 调 RkgVidMmuIsrGroup（组基址 0xF00，读 INT_STATUS、记下故障
 //   地址与状态、按现行规则屏蔽与清除），再读 INT_RAW，RkgVidRga3Claim 为真时存下 INT_RAW 与 STATUS0、写 INT_CLR ←
 //   0x3F3FCEEF、把读数并进本核的待处理位。两个来源任一认领即认领这一路，计数后返回 TRUE。待处理位的取走者只有
@@ -1597,8 +1646,9 @@ VOID    RkgVidIep2ChainDown(struct _GPU_DEVICE *Dev);
 //   PASSIVE_LEVEL、调用者持 CtlLock
 NTSTATUS RkgVidIep2Reset(struct _GPU_DEVICE *Dev, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk,
                          uint32_t *Done);
-// IEP2 的一路中断（SPI 117，索引 26；同时是 IEP2 与它的一组 IOMMU 的中断；interrupts/design.md 的 IEP2 一节）。hw.c 的
-//   RkgDxgkInterruptRoutine 在 RGA3 的两路之后调用 RkgVidIep2Isr（一行调用）："在运行"为假或窗口没有映射时立即返回
+// IEP2 的一路中断（SPI 117，索引 26；同时是 IEP2 与它的一组 IOMMU 的中断；interrupts/design.md 的 IEP2 一节）。由
+//   video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidIep2Isr，排在 RGA3 的两路之后、表的
+//   最后："在运行"为假或窗口没有映射时立即返回
 //   FALSE、一笔寄存器都不读；为真时先按一组 IOMMU 的 Bank 调 RkgVidMmuIsrGroup，再读 INT_STS，RkgVidIep2Claim 为真时
 //   存下原值、写 INT_CLR ← 0xFFFFFFFF，RkgVidIep2Pend 为真时把读数并进待处理位。两个来源任一认领即认领这一路，计数
 //   之后返回 TRUE。ISR 不取锁、不等待、不分配、不写日志；待处理位的取走者只有一个（vdec.c 的 RkgVidJobDpc 里的
@@ -1629,8 +1679,9 @@ NTSTATUS RkgVidRga3_0EngUnitReset(struct _GPU_DEVICE *Dev, RKG_VID_JOB_ENG *Eng)
 NTSTATUS RkgVidRga3_1EngUnitReset(struct _GPU_DEVICE *Dev, RKG_VID_JOB_ENG *Eng);
 
 // 编码核 1 的三路中断（编码核 SPI 104、它的 IOMMU 组 0/1 SPI 102/103；interrupts/design.md 的编码核 1 一节）。
-//   hw.c 的 RkgDxgkInterruptRoutine 在 RkgVidVencIsr 之后调用 RkgVidVenc1Isr（一行调用），RkgDxgkDpcRoutine 里在
-//   RkgVidVencDpc 之后调用 RkgVidVenc1Dpc（一行调用）。RkgVidVenc1Isr 在"编码核 1 在运行"为假或该核的两块窗口没有
+//   由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述的 Isr 槽调用 RkgVidVenc1Isr，排在 RkgVidVencIsr 之后；
+//   RkgVidDpcAll 按 RkgVidDpcOrder 经 Dpc 槽调用 RkgVidVenc1Dpc，排在 RkgVidVencDpc 之后。
+//   RkgVidVenc1Isr 在"编码核 1 在运行"为假或该核的两块窗口没有
 //   映射齐时立即返回 FALSE，一笔寄存器都不读；认领、清源与看门狗屏蔽与编码核 0 同一套（0x02C、0x028 ← 读数、
 //   bit8 置起时 0x024 ← 0x100），两组 INT_STATUS 走同一个 RkgVidMmuIsrGroup，窗口换成核 1 的。读数并进核 1 自己的
 //   待处理位。RkgVidVenc1Dpc 在 DISPATCH 执行：取走待处理位，按 video_venc_calc.h 的同一张解码表写日志与计数，同一
@@ -1664,16 +1715,31 @@ NTSTATUS RkgVidProbe(struct _GPU_DEVICE *Dev, const rkgpu_esc_video_probe_in *In
 VOID     RkgVidProbeRefuseLog(struct _GPU_DEVICE *Dev, ULONG Why, ULONG Unit, ULONG Mode);
 VOID     RkgVidProbeFillFail(rkgpu_esc_video_probe_out *Out, uint32_t Stage, const RKG_VID_SEQ_FAIL *F);
 VOID     RkgVidProbeFillChk(rkgpu_esc_video_probe_out *Out, uint32_t Stage, const RKG_VID_CHK *Chk);
+// 诊断取数（VID-PLAT-DIAG，实现在 video_hw.c；escape.c 核过信封之后转交，PASSIVE，不读写寄存器、不写日志）：
+//   RkgVidDiagFill   0xE08 VIDEO_STATE 的取数：出参先清 Bytes 字节，再按 Version 逐段填（Bytes、Version 由
+//                    RkgpuVidStateOutBytes 按出参容量定）；来宾裁剪留在 escape.c 的 RkgEscVideoState
+//   RkgVidUnitsFill  0xE11 VIDEO_UNITS 的取数：每个视频单元的上电结论与电源状态，*Out 先整块清 0
+VOID     RkgVidDiagFill(struct _GPU_DEVICE *Dev, rkgpu_video_state *Out, uint32_t Bytes, uint32_t Version);
+VOID     RkgVidUnitsFill(struct _GPU_DEVICE *Dev, rkgpu_video_units_out *Out);
 
 // ---- 节点与上下文（docs\video\engine\nodes） -------------------------------------------------------------------------
 // 报给系统的节点数（GPU_VIDEO 的 NodeCount）：StartDevice 在 bringup 与视频、编码的上电链之后经 RkgVidNodesSet 按
 // video_calc.h 的纯函数 RkgVidNodeLayout 建一次节点表、写进字段，StopDevice 清零；RkgVidNodes 只读字段，字段为 0
-// （StartDevice 之前、StopDevice 之后）时一律返回 1。视频随后在 D3 下电、D0 上电都不改变节点数。实现在 qai.c，
-// DRIVERCAPS、PHYSICALADAPTERCAPS、NODEPERFDATA、建上下文与四个按节点的查询接口（ddi.c）读它。
+// （StartDevice 之前、StopDevice 之后）时一律返回 1。视频随后在 D3 下电、D0 上电都不改变节点数。实现在 video_hw.c，
+// DRIVERCAPS、PHYSICALADAPTERCAPS、NODEPERFDATA（qai.c）、建上下文与四个按节点的查询接口（ddi.c）与 0xE08/0xE11 读它。
 ULONG RkgVidNodes(struct _GPU_DEVICE *Dev);
-// StartDevice 在 bringup 与视频、编码的上电链之后调一次：按开关与上电结果建节点表、写 NodeCount，并写节点数一行、
-// 每个视频节点一行与未报告的单元各自的原因行（qai.c）。StopDevice 清零。
+// StartDevice 在 bringup 与视频、编码的上电链之后调一次（编排在 qai.c）：读开关、取 HwSch，经 RkgVidNodeTableBuild 建
+// 节点表，建运行时电源的组件表，再经 RkgVidNodeTablePublish 发布 NodeCount 并写节点数一行、每个视频节点一行与未报告的
+// 单元各自的原因行（实现与日志在 video_hw.c）。StopDevice 清零。
 VOID RkgVidNodesSet(struct _GPU_DEVICE *Dev);
+// RkgVidNodeTableBuild：按单元开关与失效状态填按引擎号的"能收作业"数组 UpEng（先整个清 0），排出节点表写进 *Tab 与
+//   Dev->Vid->NodeTable，返回节点数（含节点 0）；不写 NodeCount。HwSch 由调用方取好（hwq.h 的 RKG_HWSCH_ON）。
+// RkgVidNodeTablePublish：一次交换发布 NodeCount，再写原因行、节点数一行与每个节点一行；UpEng、Tab 是建表填好的两份。
+//   两个都只由 qai.c 的 RkgVidNodesSet 在启动设备时调（持 CtlLock）。
+ULONG RkgVidNodeTableBuild(struct _GPU_DEVICE *Dev, uint32_t HwSch, RKG_VID_NODE_TABLE *Tab,
+                           uint32_t UpEng[RKG_VID_ENGINE_SLOTS]);
+VOID  RkgVidNodeTablePublish(struct _GPU_DEVICE *Dev, ULONG Nodes, const uint32_t UpEng[RKG_VID_ENGINE_SLOTS],
+                             const RKG_VID_NODE_TABLE *Tab);
 
 // 节点表（GPU_VIDEO 的 NodeTable）：NodeCount 已经写好时返回表的地址，还没算过时返回 NULL（此时只有节点 0 存在）。
 //   按节点序回答的查询用它在节点序、引擎号与单元号之间换算。读它先做一次完全的屏障（比较交换），因此拿到的表一定
@@ -1684,16 +1750,17 @@ const RKG_VID_NODE_TABLE *RkgVidNodeTableGet(struct _GPU_DEVICE *Dev);
 // 视频单元没有命令处理器：一次作业就是一张寄存器写表，由内核直接写寄存器启动。每个视频引擎一套队列（GPU_VIDEO 的
 // Eng[0] = vdec0、Eng[1] = AV1、Eng[2] = 编码核 0；节点序由节点表按在运行的单元给出）：上下文的节点序决定提交进
 // 哪一套（RkgVidJobEngineOfNode）。
-// 提交在 ddi.c 的提交入口分流到 vdec.c 的 RkgVidSubmit；校验通过后拷进该引擎的队列，启动时按引擎描述表
-// （vdec.c 的 vidEngDesc）切该进程的影子页目录、清 TLB、写用户条目、写内核自管的寄存器、最后写启动位。完成判定与
+// 提交在 ddi.c 的提交入口分流到 vdec.c 的 RkgVidSubmit；校验通过后拷进该引擎的队列，启动时按引擎描述
+// （vdec.c 的指针表 vidEngDesc，描述对象在各单元文件）切该进程的影子页目录、清 TLB、写用户条目、写内核自管的寄存器、最后写启动位。完成判定与
 // 启动下一个作业都在 DPC（RkgVidJobDpc，vdec0 的 0x380 与两组 INT_STATUS 读数），ISR 只搬读数。调用点：
 //   ddi.c 的 RkgDxgkSubmitCommandVirtual：上下文是视频上下文（C->Video）时调用 RkgVidSubmit；
 //   ddi.c 的 RkgDxgkPreemptCommand：节点表里有单元的节点（三个视频节点）调用 RkgVidPreempt，按节点表取引擎；
-//   hw.c 的 RkgDxgkDpcRoutine：在 RkgVidDpc 之前调用 RkgVidJobDpc（先判作业；0x380 的待处理位由它取走并交给
+//   video_hw.c 的 RkgVidDpcAll（hw.c 的 RkgDxgkDpcRoutine 调它）：在各单元的 DPC（RkgVidDpc 排第一）之前调用
+//   RkgVidJobDpc（先判作业；0x380 的待处理位由它取走并交给
 //   Eng[0].VidJobTakeVdec0，随后的 RkgVidDpc 只计这个字段——一份位只判一次、只计一次）。
 //   video_hw.c 的 RkgVidLifeDown：清队列（RkgVidJobPurge，每个引擎各一次）——下电之前不能留着在飞的作业。
-//   paging.c 的 RkgDxgkDestroyProcess：还影子页表之前清掉该进程的作业（同一条 RkgVidJobPurge）。
-//   vdec.c 的 RkgVidRstInit：上电时清掉上一次下电之后才进来的作业（它们不跨过一次上电）。
+//   ddi.c 的 RkgDxgkDestroyProcess：还影子页表之前清掉该进程的作业（同一条 RkgVidJobPurge）。
+//   vid_reset.c 的 RkgVidRstInit：上电时清掉上一次下电之后才进来的作业（它们不跨过一次上电）。
 // 队列与它的锁在第一个视频上下文建立时初始化（ddi.c 的 RkgCreateVideoContext 调 RkgVidJobInit，PASSIVE；每个引擎
 // 各一把锁、各发布一次 VidJobReady）。
 // RkgVidSubmit：PASSIVE，返回 STATUS_SUCCESS（入队、空提交、校验拒绝：后两类仍按序登记一次完成，条款见
@@ -1742,7 +1809,7 @@ ULONG    RkgVidEngPowerDownStop(struct _GPU_DEVICE *Dev, ULONG EngIx, PCSTR Why)
 //   RkgVidShadReleaseHeldEng：引擎 EngIx 的单元已经停下（复位成功、下电关闭分页之后）调用，只摘这个引擎的项；进程已经
 //     交出、又没有别的引擎的项拿着的那一份按同一份 Ops 还回表页缓存，别的引擎还拿着的由最后停下的那个还，进程还没
 //     交出的只撤掉登记。
-//   进程销毁时的交出在 RkgVidShadRelease 里（paging.c 调）。
+//   进程销毁时的交出在 RkgVidShadRelease 里（ddi.c 的 RkgDxgkDestroyProcess 调）。
 #define RKG_VID_SHAD_ENG_ALL 0xFFFFFFFFul
 PVOID    RkgVidShadHoldAlloc(VOID);
 VOID     RkgVidShadHoldFree(PVOID Rec);
@@ -1768,7 +1835,7 @@ uint32_t RkgVidShadUnmappedOf(_In_opt_ struct _RKG_PROCESS *P, _In_ uint32_t Hel
                              _Out_opt_ uint32_t *Va);
 NTSTATUS RkgVidPreempt(struct _GPU_DEVICE *Dev, UINT NodeOrdinal, UINT PreemptionFenceId, UINT EngineOrdinal);
 
-// ---- 视频作业的结果环（编码、解码与 IEP2 共用，实现在 vdec.c，编码状态段读取在 video_venc_hw.c / video_jpege_hw.c） ------
+// ---- 视频作业的结果环（编码、解码与 IEP2 共用，实现在 vid_resring.c，编码状态段读取在 video_venc_hw.c / video_jpege_hw.c） ------
 // RkgVidEncResInit：初始化 EncRes.Lock 与链表头，首次创建视频上下文时由 RkgVidJobInit 调用（PASSIVE_LEVEL），幂等。
 // RkgVidEncResAttach：为编码、解码或 IEP2 上下文分配并挂载 16 项结果环（PASSIVE_LEVEL）；Kind 取 RKG_VID_RES_KIND_*，
 //   分配失败返回 STATUS_NO_MEMORY。
@@ -1778,7 +1845,7 @@ NTSTATUS RkgVidPreempt(struct _GPU_DEVICE *Dev, UINT NodeOrdinal, UINT Preemptio
 // RkgVidEncResGet / RkgVidDecResGet / RkgVidIepResGet：Escape 0xE0A / 0xE0B / 0xE0C 在 PASSIVE_LEVEL 调用；锁内复制到
 //   栈上临时结构，释放锁后再写 Out。
 VOID     RkgVidEncResInit(struct _GPU_DEVICE *Dev);
-// RkgVidResKindOfUnit（vdec.c）：单元号 → 结果环类别（RKG_VID_RES_KIND_*），建上下文与提交时快照 RingSeq 共用。
+// RkgVidResKindOfUnit（vid_resring.c）：单元号 → 结果环类别（RKG_VID_RES_KIND_*），建上下文与提交时快照 RingSeq 共用。
 //   任意 IRQL 无锁纯函数。
 uint32_t RkgVidResKindOfUnit(uint32_t Unit);
 NTSTATUS RkgVidEncResAttach(struct _GPU_DEVICE *Dev, struct _RKG_CONTEXT *Ctx, uint32_t Kind);
@@ -1817,29 +1884,12 @@ VOID     RkgVidIepResultSnap(struct _GPU_DEVICE *Dev, uint32_t Fence, uint32_t V
 VOID     RkgVidJobsLog(struct _GPU_DEVICE *Dev);
 
 // ---- 视频节点的上报 --------------------------------------------------------------------------------------------------
-// 视频节点不另设上报函数：vdec.c 直接调 ddi.c 的每节点上报器（RkgReportCompleted / RkgReportPreempted /
+// 视频节点不另设上报函数：vdec.c 直接调 report.c 的每节点上报器（RkgReportCompleted / RkgReportPreempted /
 // RkgReportPageFaulted）。载荷的节点序按引擎的节点表换算，单调性只看该节点自己的最后上报值，
 // 判定与上报在该节点的上报锁内完成；节点之间的完成序列各走各的。
 
-// 只读走 GPU 页表（实现在 escape.c，与 Escape 0xE02 PT_WALK 共用）：从 RootPa 起按物理地址逐级读 Va 的 8 字节描述符，
-//   四级（根、1 GiB、2 MiB、叶）。表描述符继续往下，无效或块描述符停；叶有效时置 MAPPED、OutPa 是叶描述符的物理地址加
-//   页内偏移。某一级的地址不在 Windows 管的物理内存里或读失败时置 READ_FAIL 并停。Ram 是 MmGetPhysicalMemoryRanges 的表，
-//   为 NULL 时自己取并释放。只读、不改任何表。PASSIVE。视频页错误的读回诊断用它取同一地址在 GPU 页表里的物理地址。
-#define RKG_GPU_WALK_LEVELS     4u
-#define RKG_GPU_WALK_MAPPED     0x1u   // 走到叶并且叶有效
-#define RKG_GPU_WALK_READ_FAIL  0x2u   // 有一级没有读到（物理内存表取不到、地址不在内存里或复制失败）
-typedef struct _RKG_GPU_WALK {
-  ULONG64 TablePa[RKG_GPU_WALK_LEVELS];   // 每一级读的那张表的物理地址
-  ULONG64 Desc[RKG_GPU_WALK_LEVELS];      // 每一级读到的描述符（没有走到的级为 0）
-  ULONG64 OutPa;                          // MAPPED 时的物理地址
-  ULONG   Levels;                         // 读到的级数（0～4）
-  ULONG   Flags;                          // RKG_GPU_WALK_*
-} RKG_GPU_WALK;
-_IRQL_requires_(PASSIVE_LEVEL)
-VOID     RkgEscWalkGpuVa(_In_opt_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 RootPa, _In_ ULONG64 Va, _Out_ RKG_GPU_WALK *W);
-
 // ---- 超时、复位与页错误（docs\video\engine\engine-reset、docs\video\iommu\page-faults） --------------------------------
-// 定时器、DPC 与工作项的建立与释放（实现在 vdec.c，每个引擎各一套，按引擎号调用）：RkgVidRstInit 在该单元的上电链
+// 定时器、DPC 与工作项的建立与释放（实现在 vid_reset.c，每个引擎各一套，按引擎号调用）：RkgVidRstInit 在该单元的上电链
 // 置"在运行"之后调用（PASSIVE、持 CtlLock）：清这一套标志、清上一次下电之后才进来的作业、初始化定时器与 DPC、工作项
 // 按需分配。vdec0 的链为引擎 0 与引擎 1 调（AV1 只在 vdec0 的链成功之后上电），编码核 0 的链为引擎 2 调，vdec1 的链
 // 为引擎 3 调，编码核 1 的链为引擎 4 调（两个第二引擎都在置"在运行"之后、打开屏蔽之前调）。
@@ -1847,8 +1897,8 @@ VOID     RkgEscWalkGpuVa(_In_opt_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64
 // 每轮 1 ms 等"已排队"归零（上限 50 ms），读到 0 之后才释放工作项。等不到时保留对象到下一次上电复用，写一行 W。
 VOID     RkgVidRstInit(struct _GPU_DEVICE *Dev, ULONG EngIx);
 VOID     RkgVidRstDone(struct _GPU_DEVICE *Dev, ULONG EngIx);
-// 复位（实现在 vdec.c）。RkgVidRecoverEngine 是系统的单引擎复位（ddi.c 的 RkgErRunReset 在节点表里有单元的节点上
-// 调用，按节点表取引擎）：该引擎不在运行、正在下电、已有复位在进行、或整卡复位进行中时直接返回 STATUS_SUCCESS（没有
+// 复位（实现在 vid_reset.c）。RkgVidRecoverEngine 是系统的单引擎复位（ddi.c 的 RkgDxgkResetEngine 在节点表里有单元的节点上
+// 经 RkgErResetVideoNode 调用，按节点表取引擎）：该引擎不在运行、正在下电、已有复位在进行、或整卡复位进行中时直接返回 STATUS_SUCCESS（没有
 // 可复位的东西），否则走该引擎的复位体。恒返回 STATUS_SUCCESS——返回失败会让系统做整卡恢复，而视频是可选功能；复位失败
 // 时把该单元标为失效。LastAborted 出参填最后一个被中止的作业的栅栏号，没有中止的作业时填该节点最后上报完成的栅栏号
 // （小于它时系统判 0x119），可为 NULL。
@@ -1860,7 +1910,8 @@ NTSTATUS RkgVidRecoverEngine(struct _GPU_DEVICE *Dev, ULONG EngIx, ULONG Why, PU
 // 单元在运行时走该引擎自己的复位体（与单引擎复位同一个，经该引擎的复位互斥），不在运行时只清它的队列；
 // RkgVidTdrRestart 在 RestartFromTimeout 里对每个引擎清"复位待处理"、把窗口期间登记下来的延迟完成按序报掉并推队列，
 // Failed 为真时把在运行的单元标为失效并停下它的队列。两者都不持 CtlLock：整卡复位持 HwGate 独占，取 CtlLock 会与慢
-// 复位的次序（CtlLock → HwGate）反序。
+// 复位的次序（CtlLock → HwGate）反序。RkgVidTdrReset 不等运行时电源的切换：ResetFromTimeout 在取 HwGate 独占之前已经
+// 经 rtpm_hub.c 的 RkgRtpmHubTdrQuiesce 等过（视频一段是 RkgVidRtpmTdrWait）。
 VOID     RkgVidTdrReset(struct _GPU_DEVICE *Dev);
 VOID     RkgVidTdrRestart(struct _GPU_DEVICE *Dev, BOOLEAN Failed);
 // 慢复位（原因 7）的调用点加一处（reset.c 的 RkgResetRun）：按引擎循环，单元在运行时走该引擎的复位体，不在运行时只清

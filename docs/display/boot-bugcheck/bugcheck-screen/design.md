@@ -56,7 +56,7 @@ Enable 除了系统指定的目标，还把其余仍在出画面的目标一起�
 |---|---|---|
 | 各源的几何 | `Disp->Src[].Mode` | 接管与 `CommitVidPn` 写（`driver/dispout_post.c`、`driver/dispout_vidpn.c`） |
 | 每个目标的供源与状态 | `Disp->Tgt[].Feed`、`Connected`、`Port1AppliedValid`、`DpAppliedValid` | 提交与连接态上报写 |
-| 每口当前桌面窗口 | `Disp->DeskWin[]` | 接管时的换窗、桌面绑定与整组写回写（`driver/dispout_vop2.c`、`driver/dispout_mode.c`） |
+| 每口当前桌面窗口 | `Disp->Desk.DeskWin[]` | 接管时的换窗、桌面绑定与整组写回写（`driver/dispout_vop2.c`、`driver/dispout_mode.c`） |
 | 蓝屏缓冲的 CPU 映射与长度 | `RkgDispPostBsBuf`（`driver/dispout_post.c`） | 提交之后备缓冲（`RkgDispPostBsBufferSync`）、停机交回释放（`RkgDispPostBsBufferFree`） |
 
 Enable 不读 MST，也不取扫描地址的软件记录：画面不写主表面，正在扫哪一块与蓝屏无关。
@@ -143,7 +143,7 @@ Enable 与 Write 只写窗口寄存器、`CFG_DONE` 与蓝屏缓冲，不写时�
 
 ## 整卡复位之后、第一笔翻页之前的蓝屏
 
-整卡复位（`DxgkDdiResetFromTimeout`）关掉扫描光圈的桌面窗口，并给三个目标都置上复位关窗标记（`RKG_DISP.TdrDeskHold`）：
+整卡复位（`DxgkDdiResetFromTimeout`）关掉扫描光圈的桌面窗口，并给三个目标都置上复位关窗标记（`RKG_DISP.Reset.TdrDeskHold`）：
 复位之后窗口地址寄存器与翻页记下的主表面都是复位前的地址，系统已撤下它们的映射，复位之后的第一笔翻页之前，任何开窗
 路径都不在这些地址上开窗（见[翻页 › 整卡复位之后桌面窗口的重开](../../scanout/flip/design.md#整卡复位之后桌面窗口的重开)）。
 

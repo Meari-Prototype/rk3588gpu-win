@@ -1,22 +1,29 @@
 # Win32 外部内存与同步的开发板判据。格式见 tools\ci\lib\board-checks.ps1 的文件头；由 tools\ci\board-run.ps1 读取。
 # 判据的文字说明在同目录 testing.md 的“开发板判据”一节；探针各项的判定见“探针 vkinterop 的扩展组”一节。
-# 一个切片：vkinterop 在离屏缓冲与共享资源上执行，不创建窗口，屏幕上不画任何内容。
+# 两个切片：hwsch-km（硬件调度下不报键控互斥）与 rt-priv（运行时私有数据的取样与活数据比对）。vkinterop 与 d3d12probe
+# 都在离屏缓冲与共享资源上执行，不创建窗口，屏幕上不画任何内容。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
 @{
   Schema  = 2
   Module  = 'VK-DEV-W32X'
-  Title   = 'Win32 external memory and sync: VK_KHR_win32_keyed_mutex is not advertised under hardware scheduling'
+  Title   = 'Win32 external memory and sync: keyed mutex under hardware scheduling, D3D12 runtime private data samples and live comparison'
   Minutes = 5
   Visible = 'none'
-  # 路径相对各自的仓库：探针在本仓库，src 在 mesa 树。硬件调度下报不报键控互斥的判定在下面几个文件里。
+  # 路径相对各自的仓库：探针在本仓库，src 在 mesa 树。两片共用：硬件调度下报不报键控互斥的判定（hwsch-km），运行时
+  # 私有数据的版本三档、比对规则、本进程的比对结论与导出导入的取舍，以及取样的探针（rt-priv）在下面几个文件里。
   Paths   = @(
     'mesa/tests/vkinterop/'
+    'mesa/tests/d3d12probe/'
     'src/panfrost/vulkan/panvk_vX_physical_device.c'
     'src/panfrost/vulkan/panvk_keyed_mutex.c'
     'src/panfrost/vulkan/panvk_keyed_mutex.h'
     'src/panfrost/lib/kmod/pan_wddm_fence.c'
     'src/panfrost/lib/kmod/pan_wddm_fence.h'
+    'src/panfrost/lib/kmod/pan_wddm_rt_priv.h'
+    'src/panfrost/lib/kmod/pan_wddm_rt_version.c'
+    'src/panfrost/lib/kmod/pan_wddm_rt_version.h'
+    'src/panfrost/lib/kmod/pan_wddm_bo.c'
   )
   Slices  = @(
     # hwsch-km：硬件调度打开时不报 VK_KHR_win32_keyed_mutex（design.md“设计选择”与 platform.md“硬件调度下的键控互斥”）。
@@ -107,6 +114,63 @@ $h | ForEach-Object { 'HWSCH ' + $_ }
         @{ Id = 'ran'; From = 'km'; Kind = 'match'; Pattern = '^RESULT pass=[0-9]+ fail=[0-9]+ ' }
         @{ Id = 'result'; From = 'km'; Kind = 'info'; Pattern = '^RESULT ' }
         @{ Id = 'klog'; From = 'km:klog'; Kind = 'klog-clean' }
+      )
+    }
+    # rt-priv：运行时私有数据的取样与活数据上的比对（platform.md“运行时私有数据的版本”）。版本三档与比对规则在
+    # pan_wddm_rt_priv.h，本进程的比对结论在 pan_wddm_rt_version.h。每次开发板 Windows 更新之后跑一次本片：系统
+    # 运行时换了修订号时这里取到新样本。
+    # 取样：d3d12probe -share -rtpriv 在 ARM64、x64、x86 三个进程与 Agility 运行时（d3d12probe-agility，只有 ARM64
+    # 的一份）各跑一次：D12P-RTPRIV-RUNTIME 行是本进程装载的 D3D12Core.dll，D12P-RTPRIV 行是每个 NT 句柄经 D3DKMT
+    # 读回的运行时私有数据与资源级私有数据（样本进 mesa 的 pan_wddm_rt_priv_samples.h，做法见该文件头）。share_heap、
+    # share_buffer 与只取样的 share_rtpriv_tex64 是样本库的 heap、buffer、tex_plain64 同一建法，各要 280 字节。
+    # 比对：vkinterop -ext d3d12（ARM64）的 d3d12_heap 在同一进程里把 D3D12 自建的共享堆按 NT 句柄导入 Vulkan，
+    # kmod 拿描述块打包与运行时的原文逐双字比，写一行结果（开发板系统运行时 9457 在版本表内时 class=verified，
+    # 只作正对照）；之后的 vk_export_to_d3d12 照旧通过、导出不出“不写运行时私有数据”的原因行。
+    # D3D12 缺省打开，步骤不设环境变量。没有本切片的实测：三个架构的 -share 各约 40 s（D12-SHR-RES:share-ds 的实测），
+    # Agility 一次同样约 40 s，vkinterop -ext d3d12 估 60 s，各步另读内核日志。
+    @{
+      Name     = 'rt-priv'
+      Seconds  = 300
+      Why      = 'time not yet measured on the board: d3d12probe -share -rtpriv on arm64, x64 and x86 at about 40 s each (measured for -share in D12-SHR-RES:share-ds), one d3d12probe-agility run of about 40 s and one vkinterop -ext d3d12 run estimated at 60 s, each step with its kernel log'
+      Needs    = @(
+        @{ Fact = 'probe.arches'; Min = 1; Text = 'at least one probe architecture staged on the board' }
+      )
+      Steps    = @(
+        @{ Name = 'd12share'; Session = 'service'; PerArch = $true; Arches = @('arm64', 'x64', 'x86')
+          Exe = '{probe}\d3d12probe.exe'; Args = @('-share', '-rtpriv'); TimeoutSec = 230; KernelLog = $true }
+        @{ Name = 'd12share-agility'; Session = 'service'; Exe = '{pkg}\d3d12probe-agility.exe'; Args = @('-share', '-rtpriv')
+          TimeoutSec = 230; KernelLog = $true }
+        @{ Name = 'vkx'; Session = 'service'; Upload = 'arm64/vkinterop.exe'; Exe = '{stage}\arm64\vkinterop.exe'
+          Args = @('-ext', 'd3d12'); TimeoutSec = 300; KernelLog = $true }
+      )
+      Checks   = @(
+        # ---- 取样：每个架构与 Agility 各一行运行时，三类对象各 280 字节，全部 D12P-RTPRIV 行收进证据 ----
+        @{ Id = '{arch}.runtime'; ForEach = 'arch'; From = 'd12share-{arch}'; Kind = 'match'; Pattern = '^D12P-RTPRIV-RUNTIME arch=' }
+        @{ Id = '{arch}.heap'; ForEach = 'arch'; From = 'd12share-{arch}'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_heap item=heap .* rt_bytes=280 dwords=' }
+        @{ Id = '{arch}.buffer'; ForEach = 'arch'; From = 'd12share-{arch}'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_buffer item=buffer .* rt_bytes=280 dwords=' }
+        @{ Id = '{arch}.tex64'; ForEach = 'arch'; From = 'd12share-{arch}'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_rtpriv_tex64 item=tex64 .* rt_bytes=280 dwords=' }
+        @{ Id = '{arch}.samples'; ForEach = 'arch'; From = 'd12share-{arch}'; Kind = 'info'; Pattern = '^D12P-RTPRIV' }
+        @{ Id = '{arch}.klog'; ForEach = 'arch'; From = 'd12share-{arch}:klog'; Kind = 'klog-clean' }
+        @{ Id = 'agility.runtime'; From = 'd12share-agility'; Kind = 'match'; Pattern = '^D12P-RTPRIV-RUNTIME arch=' }
+        @{ Id = 'agility.heap'; From = 'd12share-agility'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_heap item=heap .* rt_bytes=280 dwords=' }
+        @{ Id = 'agility.buffer'; From = 'd12share-agility'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_buffer item=buffer .* rt_bytes=280 dwords=' }
+        @{ Id = 'agility.tex64'; From = 'd12share-agility'; Kind = 'match'
+          Pattern = '^D12P-RTPRIV test=share_rtpriv_tex64 item=tex64 .* rt_bytes=280 dwords=' }
+        @{ Id = 'agility.samples'; From = 'd12share-agility'; Kind = 'info'; Pattern = '^D12P-RTPRIV' }
+        @{ Id = 'agility.klog'; From = 'd12share-agility:klog'; Kind = 'klog-clean' }
+        # ---- 活数据上的比对：导入 D3D12 自建的堆时比对一致，核实版本的导出照旧 ----
+        @{ Id = 'vkx.heap'; From = 'vkx'; Kind = 'match'; Pattern = '^TEST d3d12_heap\s+PASS' }
+        @{ Id = 'vkx.export'; From = 'vkx'; Kind = 'match'; Pattern = '^TEST vk_export_to_d3d12\s+PASS' }
+        @{ Id = 'vkx.compare'; From = 'vkx'; Kind = 'match'
+          Pattern = 'pan_wddm_kmod: runtime private data compare: D3D12-created buffer .* result=equal compared=39' }
+        @{ Id = 'vkx.compare_line'; From = 'vkx'; Kind = 'info'; Pattern = 'runtime private data compare: ' }
+        @{ Id = 'vkx.export_written'; From = 'vkx'; Kind = 'absent'; Pattern = 'gets no D3D12 runtime private data' }
+        @{ Id = 'vkx.klog'; From = 'vkx:klog'; Kind = 'klog-clean' }
       )
     }
   )

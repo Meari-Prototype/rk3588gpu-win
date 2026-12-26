@@ -304,7 +304,7 @@ struct _RKG_DISP_FLIP_TRANS {
 typedef struct _RKG_DISP_DESKFLIP_IN {
   uint32_t WinW;           // 描述的源宽（0 = 窗口不知道）
   uint32_t WinH;           // 描述的源高
-  int32_t  WantSeq;        // 描述所属的提交号（RKG_DISP.Port0WantSeq 或 Port1WantSeq；0 = 不限）
+  int32_t  WantSeq;        // 描述所属的提交号（RKG_DISP.Port0.Port0WantSeq 或 Port1WantSeq；0 = 不限）
   int32_t  CommitSeq;      // 这块缓冲所属的提交号（Src[].CommitSeq）
   uint32_t Layout;         // 缓冲的布局（RKG_DISP_LAYOUT_*）
   uint32_t BufW;           // 缓冲的宽
@@ -441,7 +441,7 @@ typedef struct _RKG_DISP_DESKFLIP_IN {
 #define RKG_DISP_PBLT_E_CALL_REGS 18u   // 地址或值寄存器号超 8 位、64 位对越界，或参数/目标/长度寄存器重叠
 #define RKG_DISP_PBLT_E_CONV      19u   // 帧的源是 10 位色深，登记却只有第 1 版（没有转换模板流）
 #define RKG_DISP_PBLT_E_TILED     20u   // 表面布局不是线性（AFBC 或认不出的值），按线性写会写坏
-#define RKG_DISP_PBLT_E_COUNT     21u   // 原因码个数（1～20）；RKG_DISP.PBltShapeSeen 的位图按它取位数
+#define RKG_DISP_PBLT_E_COUNT     21u   // 原因码个数（1～20）；RKG_DISP.Present.PBltShapeSeen 的位图按它取位数
 
 // 红蓝交换的选择结果（RkgDispCalcPBltSwap）。取 0x100 起：这几个码也会进 RkgDispCalcPBltReasonName，
 // 与拒绝原因码（0～20）同值就会打出错的原因串。
@@ -960,7 +960,7 @@ typedef struct _RKG_DISP_SET_TIMING_REJECT {
 // （docs/usbc-dp/output/controller/design.md 的"DPA-OUT-CTRL-WATCH"）。
 #define RKG_DISP_DP_WATCH_PERIOD_MS  1000u
 
-// 目标 2 最近一次失败的阶段号（RKG_DISP.DpStats.FailStage 与 0xE03 的 DP 块）。0 = 没有记录过失败，
+// 目标 2 最近一次失败的阶段号（RKG_DISP.DpTgt.DpStats.FailStage 与 0xE03 的 DP 块）。0 = 没有记录过失败，
 // 阶段号从 1 起。前八个是接上处置与守护的步骤；RKG_DISP_DPFAIL_MODE_SET 加换模式的步号（RKG_DISP_DPSET_STEP_*）
 // 是换模式与点亮的第几步。
 #define RKG_DISP_DPFAIL_NONE         0u
@@ -1525,13 +1525,89 @@ typedef struct _RKG_DISP_PD_WRITE {
   uint32_t StatusBit;   // 要轮询的 SYS_STATUS0 位（1 = 已关）
 } RKG_DISP_PD_WRITE, *PRKG_DISP_PD_WRITE;
 
+// ---- 每口的就绪结论（RkgDispCalcReadyLine） ----------------------------------------------------------------
+// 驱动在接上、提交与换模式之后一帧之内按事件结束时读到的事实组装一行结论，同一行经 Escape 0xE0E 随时读回
+// （gpudiag ports）。对象的编号是目标号，格式见 docs/display/monitors/hotplug/reference.md 的"结论行"：
+//   就绪：  port <n>: ready in <ms> ms (receiver <名>, preferred <w>x<h>@<hz>, committed <w>x<h>@<hz>, scan ok)
+//   未就绪：port <n>: not ready: <步骤> <原因> (receiver ..., committed ..., scan ...)
+// 组装的输入全部是已经读到的字段，纯函数不判硬件；没有 EDID 时接收端写 unknown、首选与生效都写 none。
+#define RKG_DISP_READY_LINE_CHARS   256u
+#define RKG_DISP_READY_NAME_CHARS   16u   // 接收端名（EDID 0xFC 最长 13 字符 + NUL）
+#define RKG_DISP_READY_REASON_CHARS 64u   // 未就绪的原因，NUL 结尾
+
+typedef struct _RKG_DISP_READY_IN {
+  uint32_t Port;                 // 目标号：0 = 第一个口，1 = 第二个口
+  uint32_t Ready;                // 1 = 这一行是就绪
+  uint32_t ElapsedMs;            // 从事件开始到结论的用时（毫秒）
+  uint32_t Step;                 // 未就绪停在的步骤（RKGPU_DISP_READY_STEP_*）
+  uint32_t Connected;            // 1 = 口接着显示器
+  uint32_t ScanOk;               // 1 = 扫描正常（口在出帧）
+  uint32_t HasEdid;              // 1 = 接收端名与首选模式有效
+  uint32_t PreferredW;
+  uint32_t PreferredH;
+  uint32_t PreferredHz;
+  uint32_t CommittedW;           // 生效模式；0x0 = 没有点亮
+  uint32_t CommittedH;
+  uint32_t CommittedHz;
+  char     Receiver[RKG_DISP_READY_NAME_CHARS];   // NUL 结尾；空串按 unknown
+  const char *Reason;            // 未就绪的原因；就绪或没有时可以为 NULL
+} RKG_DISP_READY_IN;
+
+// ---- 真 UEFI 帧缓冲的易失记录（打包、解包、兼容规则是纯函数） ----------------------------------------------------
+// 接管时第一次确定合法的扫描地址（回执的 PhysicAddress，或第一次读回的 ESMART2 MST）之后，把它与那一刻的初始
+// 回执几何一起写进设备硬件键下的易失子键（REG_BINARY，值名见 dispout.h 的 RKG_DISP_FWSCAN_STORE_VALUE）。
+// 用途：VP2 待机热重载之后 ESMART2 的 MST 可能是旧 VOP 光圈的 IOVA（Windows 管的 RAM），这时用记录里的地址与几何
+// 把固件帧缓冲找回来；易失是给整机重启用的——重启之后不留，它要跨的是驱动映像重载与同映像内的设备重启。
+// 尺寸必须与地址一起存：热重载之后系统给的活动时序（例如 4K）可能不是这块固件缓冲的尺寸，按活动时序算停机清黑
+// 会把 31.6 MiB 写到缓冲之外。
+#define RKG_DISP_FWSCAN_MAGIC        0x4B535746u   // 记录开头的标识（'F' 'W' 'S' 'K'）
+#define RKG_DISP_FWSCAN_VERSION      1u            // 记录的版本（这份映像写的版本，读回只认它）
+#define RKG_DISP_FWSCAN_BYTES        40u           // 一条记录的字节数
+// 离线布局（逐字节小端，与结构体的对齐和填充无关）：+0 标识、+4 版本、+8 长度、+12 Have、+16 宽、+20 高、
+// +24 行距、+28 格式、+32 物理地址的低 32 位、+36 高 32 位。
+typedef struct _RKG_DISP_FWSCAN_REC {
+  uint32_t Have;          // 1 = 有一条可用记录（解包成功时为 1；打包时由调用方给 1）
+  uint32_t Width;         // 初始回执的宽（与 Pa 上的固件帧缓冲配对）
+  uint32_t Height;        // 初始回执的高
+  uint32_t Pitch;         // 初始回执的行距（固件 GOP 的行距 = 宽 × 4）
+  uint32_t ColorFormat;   // 初始回执的格式（21 / 22 两种 32 位 RGB）
+  uint64_t Pa;            // 验证通过的扫描地址（固件帧缓冲的基址）
+} RKG_DISP_FWSCAN_REC, *PRKG_DISP_FWSCAN_REC;
+
+// 打包与解包（PASSIVE 之外的纯代码，可任意 IRQL）。Pack 回写了的字节数（缓冲不够或入参为空回 0），总写版本 1；
+// Unpack 回 1 = 是一条完整记录，0 = 不是本驱动的记录或长度不对（调用者当"读不到"）。
+// 解包不成的原因码（日志里写出原因的取值）。
+#define RKG_DISP_FWSCAN_WHY_OK       0u   // 是一条完整记录
+#define RKG_DISP_FWSCAN_WHY_NULL     1u   // 缓冲为空
+#define RKG_DISP_FWSCAN_WHY_SHORT    2u   // 值的字节数不够一条记录
+#define RKG_DISP_FWSCAN_WHY_MAGIC    3u   // 标识不是本驱动写的（不是 'F' 'W' 'S' 'K'）
+#define RKG_DISP_FWSCAN_WHY_VERSION  4u   // 版本不是本驱动认识的
+#define RKG_DISP_FWSCAN_WHY_LEN      5u   // 记录里写的长度不是一条记录的字节数
+#define RKG_DISP_FWSCAN_WHY_COUNT    6u
+
+// 记录里的几何能不能描述本次的固件帧缓冲（回 1 = 可以用记录里的地址）。规则：
+//   * 记录自身要有效：宽高非 0、行距 ≥ 宽 × 4、格式是 A8R8G8B8(21) 或 X8R8G8B8(22)、Have 为 1；
+//   * 本次回执几何有效（宽、高都非 0）时要求四项逐项相同——热重载之后的活动时序可能不是固件缓冲的尺寸
+//     （4K 活动时序当 1080p 缓冲算会把 31.6 MiB 清到缓冲之外），尺寸不一致就不许用记录里的地址；
+//   * 本次回执几何无效（宽或高为 0）时没有可比的尺寸，记录自身有效即可。
+
+// 扫描地址从哪儿来（RkgDispScanAddrTake 的结论与返回码）。顺序是回执的 PhysicAddress → 易失记录 → ESMART2
+// 的 MST，三者都必须经过 RkgDispPaRamCheck 确认不与 Windows 管的物理内存重叠；全不满足时不接管。
+#define RKG_DISP_SCAN_SRC_NONE       0u   // 没有接管：FwScanPa 保持 0
+#define RKG_DISP_SCAN_SRC_ACQUIRE    1u   // 回执的 PhysicAddress（真实的 UEFI 帧缓冲）
+#define RKG_DISP_SCAN_SRC_STORED     2u   // 易失记录里的地址（本次开机第一次验证通过的那个）
+#define RKG_DISP_SCAN_SRC_MST        3u   // 读回的 ESMART2 MST（原来唯一的一条路）
+#define RKG_DISP_SCAN_SRC_COUNT      4u
+
 // ---- dispout_calc.c 的函数原型 --------------------------------------------------------------------------------------
-// 下面两行标记之间由 tools/gen-disp-calc-decls.py 按 dispout_calc.c 里非 static 函数的定义生成，不手改：改了定义的
-// 签名或增删函数之后重跑脚本（--check 只核对）。这是这些原型唯一的一份，dispout_calc.c 自己也包含本头，定义与原型
-// 不一致时编译报错。用途、取值与约束写在 dispout_calc.c 各定义之前。原型用到的类型来自下面几个纯头。
-// 内核（_NTDDK_）总是展开这一段；主机侧的编译单元在包含本头之前定义 RKG_DISP_CALC_PROTOTYPES 才展开
-// （dispout_calc.c 自己、test/hosttest_disp.c、test/hosttest_mpo.c）。test/hosttest_core.c 不定义它：那里的
-// 呈现与翻页用例另有一组按本地结构写的原型副本，与这里的类型不同名。
+// 原型在 dispout_calc_decls.h，由 tools/gen-disp-calc-decls.py 按 dispout_calc.c 与 dispout_calc_*.c 里非 static 函数
+// 的定义整份生成，不手改：改了定义的签名或增删函数之后重跑脚本（--check 只核对）。这是这些原型唯一的一份
+// （dispout_wb.h 已声明的 RkgDispCalcWb* 除外），dispout_calc.c 自己也包含本头，定义与原型不一致时编译报错；
+// 用途、取值与约束写在各定义之前。原型用到的类型来自下面几个纯头、本段与本头前部，都要定义在下面那行
+// #include 之前；新加的类型、宏与说明写在本段（#include 之前）或本头前部，不写进生成的头。
+// 内核（_NTDDK_）总是展开这一段；主机侧的编译单元在包含本头之前定义 RKG_DISP_CALC_PROTOTYPES 才展开：
+// driver/ 下的 dispout_calc.c、dispout_mpo_calc.c、dispout_ctm_calc.c，测试侧的 test/disp/hosttest_disp.h、
+// test/core/hosttest_core.h、test/disp/hosttest_mpo.h、test/hosttest_s3d.c、test/hosttest_ctm.c。
 #if defined(_NTDDK_) || defined(RKG_DISP_CALC_PROTOTYPES)
 #include "dispout_ctm.h"     // RKG_DISP_CTM_* 的计划与表结构
 #include "dispout_dp.h"      // 目标 2 的时序判据与丢弃原因码（RKG_DP_TIMING、RKG_DP_TIMING_*）
@@ -1578,13 +1654,10 @@ typedef struct _RKG_DISP_DP_WIRE_IN {
 // dclk ÷（像素时钟 ÷ 4）、out 分频 = dclk ÷ dclk_out，两个分频都是 2 的幂，回它们的 log2（写进 DSP_CLK_CTRL 的
 // [1:0] 与 [3:2]）。*DclkKhz 是 dclk（kHz，按参考的取整方式截断）。像素时钟为 0、dclk 高过 600 MHz 或 core 分频
 // 不足 1（像素时钟超过 2.4 GHz，参考同样算不出来）时返回 0，三个出参不动。
-uint32_t RkgDispCalcDpDclk(uint32_t PixelKhz, uint32_t Encoding, uint32_t *DclkKhz, uint32_t *CoreDivLog2,
-                           uint32_t *OutDivLog2);
 
 // 这条模式报给系统的线路格式位（纯函数，任意 IRQL）。返回值与 RkgDispCalcWireFormat 同一排法（Preference 两位为 0），
 // In 为空时返回 0。判定次序见上面那一节。定义在 dispout_calc.c；调用方是 dispout_vidpn.c 的目标模式集、模式表日志
 // 与 dispout_calc.c 的 DP 判据。
-uint32_t RkgDispCalcDpWireFormat(const RKG_DISP_DP_WIRE_IN *In);
 
 // 目标 2（DP）换模式与点亮的步号：失败行写出失败的那一步，编号与 docs/usbc-dp/output/target/design.md 的"换模式与点亮"
 // 一节相同——1 关视频流、2 时钟、3 VP0 的时序与接口位、4 窗口、5 退出待机与提交、6 链路训练与视频流。
@@ -1671,82 +1744,10 @@ typedef struct _RKG_DISP_REC_PATH {
   uint32_t Importance;
 } RKG_DISP_REC_PATH, *PRKG_DISP_REC_PATH;
 
-// <<< gen-disp-calc-decls begin >>>
-uint32_t RkgDispCalcIntEnable(uint32_t Bits);
-uint32_t RkgDispCalcIntClear(uint32_t Bits);
-uint32_t RkgDispCalcIntMask(uint32_t Bits);
-uint32_t RkgDispCalcVpIntOff(uint32_t Vp, uint32_t Reg);
-uint32_t RkgDispCalcSysIrqClaim(uint32_t Sys0, uint32_t Sys1);
-uint32_t RkgDispCalcContextWanted(uint32_t GpuDisplay, uint32_t Vop2Irq);
-uint32_t RkgDispCalcIrqSetup(uint32_t HasContext, uint32_t Vop2Mapped);
-uint32_t RkgDispCalcIrqInitEnable(uint32_t Prev);
-uint32_t RkgDispCalcIrqRearmPorts(uint32_t Mirror);
-uint32_t RkgDispCalcIrqPortAct(uint32_t Prev, uint32_t New, uint32_t Port);
-uint32_t RkgDispCalcVsyncTargets(uint32_t TargetMask, uint32_t *Out, uint32_t Max);
-uint32_t RkgDispCalcFlipTargets(uint32_t TargetMask);
-uint32_t RkgDispCalcFlipWriteTargets(uint32_t TargetMask, uint32_t Ready);
-uint32_t RkgDispCalcFlipConfirmed(uint32_t Needed, int32_t Tag, int32_t Commit, int32_t Latch0, int32_t Latch1);
-uint32_t RkgDispCalcVsyncOffTargets(uint32_t PowerOffMask, uint32_t Mask0, uint32_t Mask1, uint32_t Ready);
-uint32_t RkgDispCalcSourceCount(uint32_t PortMask, uint32_t FwScanUsable);
-uint32_t RkgDispCalcSourceRange(uint32_t PortMask, uint32_t FwScanUsable, uint32_t SourceId, uint32_t *First,
-                                uint32_t *Count);
-uint32_t RkgDispCalcChildTable(uint32_t PortMask, RKG_DISP_CHILD_DESC *Out, uint32_t Max);
-uint32_t RkgDispCalcConnDescSeq(uint32_t Offset, uint32_t CurSeq, uint32_t *Saved);
-uint32_t RkgDispCalcChildUidValid(uint32_t PortMask, uint32_t Uid);
-uint32_t RkgDispCalcTgtIsHdmiPort(uint32_t Tgt);
-uint32_t RkgDispCalcDpTargetState(uint32_t PortMask, uint32_t Connected);
-const char *RkgDispCalcDpTargetStateName(uint32_t State);
-uint32_t RkgDispCalcPathAllowed(uint32_t Source, uint32_t Target);
-uint32_t RkgDispCalcTopologyValid(const RKG_DISP_PATH_PAIR *Paths, uint32_t Count);
-uint32_t RkgDispCalcRecommendPaths(uint32_t PortMask, uint32_t ConnectedMask, RKG_DISP_REC_PATH *Out, uint32_t Max);
-uint32_t RkgDispCalcCloneDpModeSame(const RKG_DISP_PATH_PAIR *Paths, const RKG_DISP_SIGNAL_KEY *Keys, uint32_t Count,
-                                    uint32_t *BadA, uint32_t *BadB);
-uint32_t RkgDispCalcCommitSource(uint32_t Status, uint64_t NumPaths);
-uint32_t RkgDispCalcMaskFeeds(const uint32_t *Masks, uint32_t SrcCount, uint32_t *Feed, uint32_t Max);
-uint32_t RkgDispCalcPrimaryTarget(const uint32_t *Imp, const uint32_t *Tgt, uint32_t Count);
-uint32_t RkgDispCalcModeValid(const RKG_DISP_MODE_DESC *Mode);
-uint32_t RkgDispCalcModeTable(const RKG_DISP_MODE_DESC *Modes, uint32_t Count, RKG_DISP_MODE_DESC *Out, uint32_t Max);
-uint32_t RkgDispCalcPrimaryPitch(uint32_t Width);
-void RkgDispCalcModeFallback(RKG_DISP_MODE_DESC *Out);
-uint32_t RkgDispCalcDeskMstOff(uint32_t Port, uint32_t DeskWin);
-uint32_t RkgDispCalcBindWindow(uint32_t Port, uint32_t Requested, uint32_t DeskWin);
-uint32_t RkgDispCalcBaseWriteTableLayout(uint32_t Port, uint32_t DeskWin, uint32_t Layout, uint64_t Pa,
-                                         RKG_DISP_BASE_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcBaseWriteTable(uint32_t Port, uint32_t DeskWin, uint64_t Pa, RKG_DISP_BASE_WRITE *Out,
-                                   uint32_t Max);
-uint32_t RkgDispCalcDeskWriteWhy(uint32_t Port, uint32_t DeskWin, uint32_t Layout, uint64_t Pa,
-                                 RKG_DISP_WRITE_WHY *Why);
-uint32_t RkgDispCalcBaseRead(const RKG_DISP_MMIO *Mmio, void *Ctx, uint32_t Port, uint32_t DeskWin, uint32_t *CfgDone);
-uint32_t RkgDispCalcVop2CacheSlot(uint32_t Off);
-uint64_t RkgDispCalcVop2CacheEntry(uint32_t Val);
-uint32_t RkgDispCalcVop2CacheHit(uint64_t Entry, uint32_t *Val);
-uint32_t RkgDispCalcVop2Masked(uint32_t Cur, uint32_t Mask, uint32_t Val);
-uint32_t RkgDispCalcScanAddrUsable(uint64_t Pa);
 // [Pa, Pa+Bytes) 与 [Base, Base+Len) 有任意字节重叠时回 1（Bytes 或 Len 为 0 回 0；区间按半开）。用于判候选扫描
 // 地址是不是落在 Windows 管的物理内存里：ESMART2 的 MST 在 VP2 待机热重载后可能是旧 VOP 光圈的 IOVA，按它映射
 // 再清零会踩到未锁定的系统页（BUGCHECK 0x1A 的 0x1233/0x40001）。比较不用加法，避免 64 位溢出。
-uint32_t RkgDispCalcPaRangeOverlaps(uint64_t Pa, uint64_t Bytes, uint64_t Base, uint64_t Len);
-uint64_t RkgDispCalcFlipSpan(uint32_t Width, uint32_t Height, uint32_t Pitch);
-uint32_t RkgDispCalcAfbcPitch(uint32_t Width);
-uint64_t RkgDispCalcAfbcTotal(uint32_t Width, uint32_t Height);
-uint64_t RkgDispCalcFlipSpanLayout(uint32_t Width, uint32_t Height, uint32_t Pitch, uint32_t Layout);
-uint32_t RkgDispCalcApCheck(const RKG_DISP_AP_CHK *In, uint32_t *Form);
-uint32_t RkgDispCalcFlipSeg(uint32_t Ready);
-uint32_t RkgDispCalcFlipRefuse(const RKG_DISP_FLIP_REFUSE_IN *In, RKG_DISP_FLIP_REFUSE *Out);
-uint32_t RkgDispCalcFlipBranch(const RKG_DISP_FLIP_BRANCH_IN *In, RKG_DISP_FLIP_BRANCH *Out);
-uint32_t RkgDispCalcFlipInject(uint32_t Switch, uint32_t Path, uint32_t Shadow, uint32_t Issued, uint32_t Done);
-uint32_t RkgDispCalcFlipInjectSlow(uint32_t Switch, uint32_t OldUsable, uint32_t Done);
-uint32_t RkgDispCalcFlipRefuseApply(const RKG_DISP_FLIP_REFUSE *Plan, int32_t CommitSeq, RKG_DISP_FLIP_RECORD *Rec);
-uint32_t RkgDispCalcFlipAcceptPlan(uint64_t Pa, uint64_t PresentId, uint32_t Targets, RKG_DISP_FLIP_REFUSE *Plan);
-const char *RkgDispCalcFlipWroteName(uint32_t Wrote);
-const char *RkgDispCalcFlipRefuseName(uint32_t Report);
-uint32_t RkgDispCalcVtTotal(uint32_t VtTotalVsEnd);
-uint32_t RkgDispCalcScanActive(uint32_t VactStEnd, uint32_t Interlaced);
-uint32_t RkgDispCalcScanActiveStart(uint32_t VactStEnd);
-uint32_t RkgDispCalcScanTarget(uint32_t Target, uint32_t Reported, uint32_t Port0TakenOver, uint32_t Port1Lit,
-                               uint32_t DpLit);
-uint32_t RkgDispCalcScanLine(const RKG_DISP_SCAN_DESC *Scan, uint32_t ActiveStart, uint32_t *ScanLine,
-                             uint32_t *InVerticalBlank);
+
 // 行计数换算的一次输入（逐行与隔行共用）：计数 0 是帧首（场同步起点），有效区从 ActiveStart 起，不是从 0 起。
 // 隔行时第二场的有效区从 Field1Start 起、共 FieldLines 行；FieldLines = 0 表示逐行（只有一个有效区）。
 typedef struct _RKG_DISP_SCAN_VCNT_VIEW {
@@ -1756,160 +1757,20 @@ typedef struct _RKG_DISP_SCAN_VCNT_VIEW {
   uint32_t FieldLines;   // 一场的有效行数（隔行）；0 = 逐行
   uint32_t Field1Start;  // 第二场有效区的起始行计数，DSP_VACT_ST_END_F1 高半字（隔行）；0 = 逐行
 } RKG_DISP_SCAN_VCNT_VIEW, *PRKG_DISP_SCAN_VCNT_VIEW;
-uint32_t RkgDispCalcScanLineVcnt(const RKG_DISP_SCAN_VCNT_VIEW *View, uint32_t Vcnt, uint32_t *ScanLine,
-                                 uint32_t *InVerticalBlank);
+
 // 成功查询那一行的限频间隔（毫秒）：同一个目标每这么久最多记一行。按时间而不是按调用进程限频——这个 DDI 不在调用方
 // （探针、播放器、桌面）的进程上下文里进来，Pid 换不动，按进程记会让判据所在那一步的内核日志窗口里永远没有这一行
 // （三次上板同一原因）。间隔要短于探针那一步的取样时长（kmtprobe scanline 取 12000 次约 3 秒），窗口里必有一行；
 // 也不短到逐条查询都写（1080p60 每帧 16.7 ms，逐条写每秒 60 行）。
 #define RKG_DISP_SCAN_LOG_GAP_MS 2000u
-uint32_t RkgDispCalcScanLogDue(uint64_t Last100ns, uint64_t Now100ns);
-uint32_t RkgDispCalcMpoCheck(uint32_t Source, uint32_t PlaneCount, uint32_t LayerIndex, uint32_t Enabled);
-uint32_t RkgDispCalcMpo3Check(uint32_t Source, uint32_t PlaneCount, uint32_t PlaneNull, uint32_t LayerIndex,
-                              uint32_t Enabled, uint32_t ContextCount, uint32_t ContextNull);
-uint32_t RkgDispCalcVsyncKind(uint32_t CapsOn, uint64_t ScanPresentId, uint64_t PendingPa, uint64_t PendingPresentId);
-uint32_t RkgDispCalcVsyncKindEx(uint32_t CapsOn, uint64_t ScanPresentId, uint64_t PendingPa, uint64_t PendingPresentId,
-                                uint32_t HwfqDeclared, uint32_t HwfqLogBuf);
-uint32_t RkgDispCalcMpoProbeExit(uint32_t Mpo, uint32_t TimeoutResets, uint32_t Exited);
-uint32_t RkgDispCalcSegFlags(uint32_t BaseFlags, uint32_t GpuDisplay);
-uint32_t RkgDispCalcDirectFlipMode(const RKG_DISP_MODE_DESC *Mode);
-uint32_t RkgDispCalcRefreshHz(uint64_t Period100ns);
-void RkgDispCalcSignalFallback(uint32_t *HTotal, uint32_t *VTotal, uint32_t *HActive, uint32_t *VActive,
-                               uint32_t *VSyncHz, uint32_t *HSyncHz, uint32_t *PixelRateHz, uint32_t *Interlaced);
-uint32_t RkgDispCalcSignalFromTiming(uint32_t HTotalHsEnd, uint32_t HactStEnd, uint32_t VTotalVsEnd, uint32_t VactStEnd,
-                                     uint32_t DspCtrl, uint32_t RefreshHz, uint32_t *HTotal, uint32_t *VTotal,
-                                     uint32_t *HActive, uint32_t *VActive, uint32_t *VSyncHz, uint32_t *HSyncHz,
-                                     uint32_t *PixelRateHz, uint32_t *Interlaced);
-uint32_t RkgDispCalcOptHasWord(const uint16_t *Opts, uint32_t Chars, const char *Word);
-uint32_t RkgDispCalcSwitchAtLoad(const uint16_t *Opts, uint32_t Chars, const char *Marker, uint32_t RegGpuDisplay,
-                                 uint32_t *FromBoot);
-uint32_t RkgDispCalcPresentClass(uint32_t Flags);
-uint32_t RkgDispCalcBltRect(const RKG_DISP_BLT_RECT *Src, const RKG_DISP_BLT_RECT *Dst, uint32_t SrcWidth,
-                            uint32_t SrcHeight, uint32_t DstWidth, uint32_t DstHeight, RKG_DISP_BLT_RECT *Clip);
-uint32_t RkgDispCalcBltRow(uint32_t *Dst, const uint32_t *Src, uint32_t WidthPixels);
-uint64_t RkgDispCalcFillRect(uint32_t *Dst, uint32_t DstPitchBytes, uint32_t WidthPixels, uint32_t Height,
-                             uint32_t Color);
-uint32_t RkgDispCalcBltItems(uint32_t Blt, uint32_t NumSrc, uint32_t NumDst);
-uint32_t RkgDispCalcBltSysMapPage(uint64_t Pa, uint64_t PageSize, uint64_t OaLimit, uint32_t InRam);
-uint32_t RkgDispCalcBltSysMapPageMoved(uint64_t Walked, uint64_t Now, uint64_t PageSize);
+
 // 表面布局能否按线性写：Layout 取分配记录的 RKG_ALLOC.Layout（RKG_DISP_LAYOUT_*）。只有线性返回 RKG_DISP_PBLT_OK；
 // AFBC 与认不出的值返回 RKG_DISP_PBLT_E_TILED——认不出的布局不能当线性写。Blt 与 GPU 拷贝两条路线共用。
-uint32_t RkgDispCalcBltLayoutOk(uint32_t Layout);
-uint32_t RkgDispCalcBsClip(uint32_t SrcWidth, uint32_t SrcHeight, uint32_t SrcStride, uint32_t PosX, uint32_t PosY,
-                           uint32_t DstWidth, uint32_t DstHeight, uint32_t DstPitch, uint32_t *CopyX, uint32_t *CopyY,
-                           uint32_t *CopyW, uint32_t *CopyH);
-uint32_t RkgDispCalcBsPick(uint32_t Target, const RKG_DISP_BS_TGT *Tgt, RKG_DISP_BS_PICK *Out);
-uint32_t RkgDispCalcBsBufSize(const RKG_DISP_BS_MODE *Modes, uint32_t Count, uint32_t *Bytes, uint32_t *Pages);
-uint32_t RkgDispCalcBsPlan(uint32_t LatchWidth, uint32_t LatchHeight, uint32_t PortWidth, uint32_t PortHeight,
-                           RKG_DISP_BS_PLAN *Out);
-uint32_t RkgDispCalcVpPortParam(uint32_t Port, RKG_DISP_VP_PORT_PARAM *Out);
-uint32_t RkgDispCalcBgOvlDly(uint32_t PortMux, uint32_t NrMixers);
-uint32_t RkgDispCalcBgDly(uint32_t PreScanMaxDly, uint32_t BgOvlDly);
-uint32_t RkgDispCalcPreScanHtiming(uint32_t BgDly, uint32_t HDisplay, uint32_t HSyncLen);
-uint32_t RkgDispCalcPostRegion(const RKG_DISP_EDID_MODE *Mode, uint32_t *PostHact, uint32_t *PostVact,
-                               uint32_t *PostVactF1);
-uint32_t RkgDispCalcLineFlag(uint32_t PostVact, uint32_t PostVactF1);
-uint32_t RkgDispCalcVpTiming(uint32_t Port, const RKG_DISP_EDID_MODE *Mode, uint32_t BgOvlDly, RKG_DISP_BASE_WRITE *Out,
-                             uint32_t Max, uint32_t *BgDly, uint32_t *Polarity);
-uint32_t RkgDispCalcDpVpTiming(const RKG_DISP_EDID_MODE *Mode, uint32_t BgOvlDly, RKG_DISP_BASE_WRITE *Out,
-                               uint32_t Max, uint32_t *BgDly, uint32_t *Polarity);
-uint32_t RkgDispCalcDpIfEn(uint32_t IfEn, uint32_t On);
-uint32_t RkgDispCalcFwDpIfClear(uint32_t DspIfEn, uint32_t *IfEn, uint32_t *CfgDone);
-uint32_t RkgDispCalcDpIfPol(uint32_t IfPol, uint32_t HSyncPositive, uint32_t VSyncPositive);
-uint32_t RkgDispCalcDpPostWrites(const RKG_DISP_EDID_MODE *Mode, uint32_t BgDly, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-void RkgDispCalcDpSetFailure(uint32_t Step, RKG_DISP_DPSET_FAIL *Out);
-uint32_t RkgDispCalcPathRotation(uint32_t Rotation, uint32_t *Degrees);
-uint32_t RkgDispCalcRotationPinned(uint32_t Rotation);
-uint32_t RkgDispCalcCloneRotCheck(uint32_t RotA, uint32_t RotB);
-uint32_t RkgDispCalcCloneRotSupport(uint32_t PartnerRot);
-uint32_t RkgDispCalcRotateSize(uint32_t Width, uint32_t Height, uint32_t Degrees, uint32_t *OutWidth,
-                               uint32_t *OutHeight);
-uint32_t RkgDispCalcRotationCheck(uint32_t Rotation, uint32_t SrcWidth, uint32_t SrcHeight, uint32_t TgtWidth,
-                                  uint32_t TgtHeight);
-uint32_t RkgDispCalcPathFieldCheck(uint32_t GammaType, uint32_t Scaling, uint32_t Rotation, uint32_t ColorBasis,
-                                   uint32_t Matrix, uint32_t *Degrees);
-uint32_t RkgDispCalcLayerWindow(uint32_t Window, RKG_DISP_LAYER_WIN *Out);
-uint32_t RkgDispCalcClusterWinOfOff(uint32_t Off, uint32_t *Window);
-uint32_t RkgDispCalcLayerPortMux(uint32_t PortSel, uint32_t Port);
-uint32_t RkgDispCalcOvlCtrlLayerSel(uint32_t OvlCtrl, uint32_t Vp);
-uint32_t RkgDispCalcVpSlots(uint32_t PortSel, uint32_t Vp, uint32_t *First, uint32_t *Last);
-uint32_t RkgDispCalcLayerSlotRange(uint32_t PortSel, uint32_t Port, uint32_t *FirstSlot, uint32_t *LastSlot);
-uint32_t RkgDispCalcLayerFindSlot(uint32_t LayerSel, uint32_t FirstSlot, uint32_t LastSlot, uint32_t LayerSelId,
-                                  uint32_t *Slot);
-uint32_t RkgDispCalcLayerOwner(uint32_t PortSel, uint32_t PortOffset);
+
 // 一个图层窗口按 OVL_PORT_SEL 归属哪个视频端口：按窗口表取它的归属字段序号（PortOffset）再取字段。窗口不认识时回
 // RKG_DISP_LAYER_OWNER_NONE。
 #define RKG_DISP_LAYER_OWNER_NONE 4u
-uint32_t RkgDispCalcLayerWinOwner(uint32_t PortSel, uint32_t Window);
-uint32_t RkgDispCalcCluster0MovePlan(const RKG_DISP_CL0_IN *In, RKG_DISP_CL0_PLAN *Out);
-const char *RkgDispCalcCluster0MoveName(uint32_t Result);
-uint32_t RkgDispCalcTarget2Topology(const RKG_DISP_TGT2_TOPO_IN *In);
-const char *RkgDispCalcTarget2TopologyName(uint32_t Result);
-uint32_t RkgDispCalcLayerPlan(const RKG_DISP_LAYER_BIND *Bind, RKG_DISP_LAYER_PLAN *Out);
-uint32_t RkgDispCalcScaleFactor(uint32_t Mode, uint32_t Src, uint32_t Dst);
-uint32_t RkgDispCalcMpoPathMap(const RKG_DISP_MPO_PATH_IN *In, RKG_DISP_MPO_PATH_OUT *Out);
-const char *RkgDispCalcMpoPathName(uint32_t Result);
-uint32_t RkgDispCalcMpoCloneReject(uint32_t TargetMask, uint32_t Overlay);
-const char *RkgDispCalcMpoCloneTargetsName(uint32_t TargetMask);
-uint32_t RkgDispCalcMpoDpOnlySource(uint32_t Source, uint32_t TargetMask);
-uint32_t RkgDispCalcMpoDpTargetReject(uint32_t Source, uint32_t TargetMask, uint32_t SrcPlanes, uint32_t LayerIndex);
-const char *RkgDispCalcMpoDpTargetRejectWhy(uint32_t Result);
-uint32_t RkgDispCalcMpoDpPrimaryCheck(uint32_t Source, uint32_t ModeWidth, uint32_t ModeHeight,
-                                      uint32_t OutputColorSpace, const RKG_DISP_MPO_PLANE_IN *P,
-                                      RKG_DISP_MPO_CHECK3 *Out);
-uint32_t RkgDispCalcScalePlan(uint32_t WinClass, uint32_t Scaling, uint32_t SrcW, uint32_t SrcH, uint32_t DstW,
-                              uint32_t DstH, RKG_DISP_SCALE_PLAN *Out);
-const char *RkgDispCalcScaleName(uint32_t Result);
-uint32_t RkgDispCalcScalingPinned(uint32_t Scaling);
-uint32_t RkgDispCalcPathPairOk(uint32_t WinClass, uint32_t Scaling, uint32_t SrcW, uint32_t SrcH, uint32_t DstW,
-                               uint32_t DstH);
-uint32_t RkgDispCalcPathSideFits(uint32_t WinClass, uint32_t Scaling, uint32_t IsSource, uint32_t W, uint32_t H,
-                                 const RKG_DISP_MODE_DESC *Other, uint32_t OtherCount, uint32_t PinW, uint32_t PinH);
-uint32_t RkgDispCalcPathFilter(uint32_t WinClass, uint32_t Scaling, uint32_t IsSource, const RKG_DISP_MODE_DESC *In,
-                               uint32_t Count, const RKG_DISP_MODE_DESC *Other, uint32_t OtherCount, uint32_t PinW,
-                               uint32_t PinH, RKG_DISP_MODE_DESC *Out, uint32_t *KeepIdx, uint32_t Max);
-uint32_t RkgDispCalcScaleSupportSets(uint32_t WinClass, uint32_t SrcW, uint32_t SrcH, const RKG_DISP_MODE_DESC *Src,
-                                     uint32_t SrcCount, uint32_t DstW, uint32_t DstH, const RKG_DISP_MODE_DESC *Dst,
-                                     uint32_t DstCount);
-uint32_t RkgDispCalcCloneSrcBound(const RKG_DISP_MODE_DESC *T0, uint32_t N0, const RKG_DISP_MODE_DESC *T1, uint32_t N1,
-                                  uint32_t *W, uint32_t *H);
-uint32_t RkgDispCalcCloneSrcModesPinned(const RKG_DISP_MODE_DESC *T0, uint32_t N0, const RKG_DISP_MODE_DESC *T1,
-                                        uint32_t N1, uint32_t WinClass0, uint32_t WinClass1, uint32_t Scaling0,
-                                        uint32_t Scaling1, uint32_t Pin0W, uint32_t Pin0H, uint32_t Pin1W,
-                                        uint32_t Pin1H, RKG_DISP_MODE_DESC *Out, uint32_t Max,
-                                        RKG_DISP_CLONE_SRC_DROP *Drop, uint32_t DropMax, uint32_t *DropCount);
-uint32_t RkgDispCalcScaleWinClass(uint32_t Window);
-uint32_t RkgDispCalcPathScale(uint32_t Scaling, uint32_t WinClass, uint32_t SrcW, uint32_t SrcH, uint32_t DstW,
-                              uint32_t DstH, RKG_DISP_SCALE_PLAN *Plan, uint32_t *UseScaling);
-const char *RkgDispCalcPathScaleName(uint32_t Result);
-void RkgDispCalcGeomIdentity(uint32_t SrcW, uint32_t SrcH, uint32_t Pitch, RKG_DISP_WIN_GEOM *Geom);
-uint32_t RkgDispCalcPort0Geom(uint32_t WinClass, uint32_t Scaling, uint32_t SrcW, uint32_t SrcH, uint32_t Pitch,
-                              uint32_t DstW, uint32_t DstH, RKG_DISP_WIN_GEOM *Geom);
-uint32_t RkgDispCalcScaleGeomFits(uint32_t WinClass, const RKG_DISP_WIN_GEOM *Geom);
-uint32_t RkgDispCalcPort0ChangeKind(uint32_t TimingSame, uint32_t WindowSame);
-uint32_t RkgDispCalcPort0GeomSame(const RKG_DISP_WIN_GEOM *A, const RKG_DISP_WIN_GEOM *B);
-uint32_t RkgDispCalcPort0Change(uint32_t TimingSame, uint32_t OldSource, uint32_t OldGeomValid,
-                                const RKG_DISP_WIN_GEOM *OldGeom, uint32_t NewSource, const RKG_DISP_WIN_GEOM *NewGeom,
-                                uint32_t *Why);
-const char *RkgDispCalcPort0ChangeWhyName(uint32_t Why);
-uint32_t RkgDispCalcLayerGeomPitch(const RKG_DISP_EDID_MODE *Mode, uint32_t BufPitch, uint32_t *Width, uint32_t *Height,
-                                   uint32_t *Pitch, uint32_t *HsyncLen, uint32_t *Span);
-uint32_t RkgDispCalcLayerGeom(const RKG_DISP_WIN_GEOM *Geom, uint32_t *Span);
-uint32_t RkgDispCalcLayerWindowWrites(uint32_t Window, uint64_t Pa, const RKG_DISP_WIN_GEOM *Geom,
-                                      RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcLayerWindowWritesFilter(uint32_t Window, uint64_t Pa, const RKG_DISP_WIN_GEOM *Geom,
-                                            uint32_t FilterX, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcLayerBgMix(uint32_t OldMix, uint32_t BgDly);
-uint32_t RkgDispCalcPort1Modes(const RKG_DISP_EDID_MODE *In, const uint32_t *PllOk, uint32_t Count,
-                               const RKG_DISP_EDID_MODE *Fallback, RKG_DISP_EDID_MODE *Out, uint32_t Max);
-uint32_t RkgDispCalcModeSame(const RKG_DISP_EDID_MODE *A, const RKG_DISP_EDID_MODE *B);
-uint32_t RkgDispCalcModeHz(const RKG_DISP_EDID_MODE *Mode);
-uint32_t RkgDispCalcPort0Table(const RKG_DISP_EDID_MODE *In, const uint32_t *PllOk, uint32_t Count,
-                               const RKG_DISP_EDID_MODE *FwMode, RKG_DISP_EDID_MODE *Out, uint32_t Max);
-uint64_t RkgDispCalcPort0TableSig(uint32_t Count, uint32_t Usable, uint32_t FirstWidth, uint32_t FirstHeight,
-                                  uint32_t FirstClock, uint32_t LinkMaxKhz, uint32_t FwFirst);
-uint64_t RkgDispCalcDpTableSig(uint32_t Count, uint32_t Parsed, uint32_t FirstWidth, uint32_t FirstHeight,
-                               uint32_t FirstClock, uint32_t Lanes, uint32_t RateKhz);
+
 // 扫描顺序的取值，与 D3DDDI_VSSLO_* 同值（纯函数文件不包含 WDK 头）。只收逐行与隔行上场优先两档；
 // 0（未初始化）、3（隔行下场优先）与其余值没有可写的时序，提交时拒绝，见 RkgDispCalcScanOrderOk。
 #define RKG_DISP_SCAN_PROGRESSIVE   1u
@@ -1929,62 +1790,6 @@ typedef struct _RKG_DISP_REPORT_SIGNAL {
     uint32_t ScanLineOrdering;    // RKG_DISP_SCAN_*
 } RKG_DISP_REPORT_SIGNAL, *PRKG_DISP_REPORT_SIGNAL;
 
-uint32_t RkgDispCalcSignalFromMode(const RKG_DISP_EDID_MODE *Mode, RKG_DISP_SIGNAL_KEY *Out);
-uint32_t RkgDispCalcRefreshSame(uint32_t NumA, uint32_t DenA, uint32_t NumB, uint32_t DenB);
-uint32_t RkgDispCalcSignalSame(const RKG_DISP_SIGNAL_KEY *A, const RKG_DISP_SIGNAL_KEY *B);
-uint32_t RkgDispCalcReportSignal(const RKG_DISP_EDID_MODE *Mode, RKG_DISP_REPORT_SIGNAL *Out);
-uint32_t RkgDispCalcScanOrderOk(uint32_t ScanLineOrdering);
-const char *RkgDispCalcScanOrderName(uint32_t ScanLineOrdering);
-uint32_t RkgDispCalcModeMatch(const RKG_DISP_EDID_MODE *Modes, uint32_t Count, const RKG_DISP_SIGNAL_KEY *Want,
-                              uint32_t Interlaced);
-uint32_t RkgDispCalcModeCtaTwin(const RKG_DISP_EDID_MODE *Modes, uint32_t Count, uint32_t Index);
-uint32_t RkgDispCalcPort1ReportModes(const RKG_DISP_EDID_MODE *In, uint32_t Count, RKG_DISP_EDID_MODE *Out,
-                                     uint32_t Max);
-uint32_t RkgDispCalcV0pllPick(uint32_t ClockKhz, RKG_DISP_V0PLL_PICK *Out);
-void RkgDispCalcDpTimingFromMode(const RKG_DISP_EDID_MODE *Mode, RKG_DP_TIMING *Out);
-uint32_t RkgDispCalcDpModeOk(const RKG_DP_TIMING *Timing, uint32_t Lanes, uint32_t MaxRateKhz);
-uint32_t RkgDispCalcDpModeOkEx(const RKG_DP_TIMING *Timing, const RKG_DISP_DP_WIRE_IN *In);
-const char *RkgDispCalcDpModeWhyName(uint32_t Why);
-uint32_t RkgDispCalcDpModes(const RKG_DISP_EDID_MODE *In, uint32_t Count, uint32_t Lanes, uint32_t MaxRateKhz,
-                            RKG_DISP_EDID_MODE *Out, uint32_t Max, uint32_t *Reasons);
-uint32_t RkgDispCalcDpModesEx(const RKG_DISP_EDID_MODE *In, uint32_t Count, const RKG_DISP_DP_WIRE_IN *Wire,
-                              RKG_DISP_EDID_MODE *Out, uint32_t Max, uint32_t *Reasons);
-uint32_t RkgDispCalcDpWatchDue(uint32_t Trained, uint32_t SinceMs, uint32_t Seq, uint32_t LastSeq);
-uint64_t RkgDispCalcModeMilliHz(const RKG_DISP_EDID_MODE *Mode);
-uint32_t RkgDispCalcTargetOrderForSource(uint32_t SrcW, uint32_t SrcH, const RKG_DISP_EDID_MODE *Ref,
-                                         RKG_DISP_MODE_DESC *Modes, RKG_DISP_EDID_MODE *Edid, uint32_t Count);
-uint32_t RkgDispCalcRefreshInt(uint32_t Num, uint32_t Den);
-uint64_t RkgDispCalcRefreshKey(uint32_t Num, uint32_t Den);
-uint32_t RkgDispCalcTargetDropForSource(uint32_t SrcW, uint32_t SrcH, const RKG_DISP_EDID_MODE *Pref,
-                                        RKG_DISP_MODE_DESC *Modes, RKG_DISP_EDID_MODE *Edid, uint32_t Count,
-                                        uint32_t *Dropped);
-uint32_t RkgDispCalcPort0FwMode(uint32_t SnapClockKhz, uint32_t TimingValid, uint32_t HTotalHsEnd, uint32_t HactStEnd,
-                                uint32_t VTotalVsEnd, uint32_t VactStEnd, uint32_t DspCtrl, RKG_DISP_EDID_MODE *Out);
-uint32_t RkgDispCalcPort0KeepFw(const RKG_DISP_EDID_MODE *Want, uint32_t AppliedValid, uint32_t PhyTouched,
-                                uint32_t SnapClockKhz, uint32_t TimingValid, uint32_t HTotalHsEnd, uint32_t HactStEnd,
-                                uint32_t VTotalVsEnd, uint32_t VactStEnd, uint32_t DspCtrl);
-uint32_t RkgDispCalcPort0WireNote(uint32_t AppliedValid, uint32_t KeepFwTiming, uint32_t PowerOff);
-uint32_t RkgDispCalcTestCommitFail(uint32_t Switch, uint32_t Port, uint32_t Back);
-uint32_t RkgDispCalcTestPowerOnFail(uint32_t Switch, uint32_t Port, uint32_t TryKind);
-uint32_t RkgDispCalcPort1NextTry(uint32_t Failed, const RKG_DISP_EDID_MODE *Mode, const RKG_DISP_EDID_MODE *Back,
-                                 const RKG_DISP_EDID_MODE *Fallback);
-uint32_t RkgDispCalcPort0PowerOnNextTry(uint32_t Failed, const RKG_DISP_EDID_MODE *Mode,
-                                        const RKG_DISP_EDID_MODE *Fallback);
-uint32_t RkgDispCalcPort1TryResult(uint32_t Lit);
-uint32_t RkgDispCalcPort0Back(uint32_t PrevValid, uint32_t PrevIsFw, uint32_t NowValid);
-uint32_t RkgDispCalcCommitResult(const uint32_t *Results, uint32_t Count, uint32_t *BackMask);
-uint32_t RkgDispCalcCommitFailMask(const uint32_t *Results, uint32_t Count);
-uint32_t RkgDispCalcRecoverFed(uint32_t Feed, uint32_t SrcCount, uint32_t Hidden);
-uint32_t RkgDispCalcRecoverArm(uint32_t Involved, uint32_t Reapply, uint32_t Hold, uint32_t Sampled, uint32_t *GiveUp,
-                               uint32_t *Held, uint32_t *NoHpd);
-uint32_t RkgDispCalcRecoverHold(uint32_t Hold, uint32_t GiveUp, uint32_t Put, uint32_t Replug);
-uint32_t RkgDispCalcRecoverSwitch(uint32_t Switch, uint32_t ReapplyMask, uint32_t ModeMask, uint32_t *Consumed);
-uint32_t RkgDispCalcRecoverStart(uint32_t SinceFailMs, uint32_t HasSource, uint32_t Plugged);
-uint32_t RkgDispCalcPort1DiscAct(uint32_t Pending, uint32_t AgeMs, uint32_t DdiInFlight, uint32_t RecoverArmed,
-                                 uint32_t FakeLeft, uint32_t Plugged, uint32_t Connected);
-uint32_t RkgDispCalcPort1BindCheckScale(uint32_t SrcWidth, uint32_t SrcHeight, uint32_t SrcPitch, uint32_t Scaling,
-                                        uint32_t WinClass, const RKG_DISP_EDID_MODE *Applied, RKG_DISP_WIN_GEOM *Geom,
-                                        uint32_t *Len, uint32_t *Span, uint32_t *ScaleResult);
 // ---- 写回时与快照不同的项（RkgDispCalcSnapDiff*，dispout_mode.c 在写回的计数行之后写一行） ----------------------
 // 组按快照表已有的分组：GRF、接口位、VP2（时序、背景、后处理、行标志与 3D 表控制）、HDMI0、层序（VP2 块里的
 // OVL_LAYER_SEL、OVL_PORT_SEL 与 BG_MIX 的 bg_dly，三项随窗口在混合槽里的安排而变，不随时序变），窗口块按快照值行
@@ -2023,102 +1828,20 @@ typedef struct _RKG_DISP_SNAP_DIFF {
   RKG_DISP_SNAP_DIFF_ITEM Item[RKG_DISP_SNAP_DIFF_KEEP];   // 按组号、同组按到达次序排的前 KEEP 项
 } RKG_DISP_SNAP_DIFF;
 
-uint32_t RkgDispCalcSnapGroup(const RKG_DISP_SNAP_ITEM *Item);
-const char *RkgDispCalcSnapGroupName(uint32_t Group);
-void RkgDispCalcSnapDiffInit(RKG_DISP_SNAP_DIFF *Diff);
-void RkgDispCalcSnapDiffAdd(RKG_DISP_SNAP_DIFF *Diff, const RKG_DISP_SNAP_ITEM *Item, uint32_t Bits);
-uint32_t RkgDispCalcSnapDiffText(const RKG_DISP_SNAP_DIFF *Diff, uint32_t Written, char *Buf, uint32_t Cap);
-void RkgDispCalcSnapCtmSet(uint32_t On);
-uint32_t RkgDispCalcSnapItemCount(void);
-uint32_t RkgDispCalcSnapItem(uint32_t Index, RKG_DISP_SNAP_ITEM *Out);
-uint32_t RkgDispCalcSnapFind(uint32_t Block, uint32_t Slot, RKG_DISP_SNAP_ITEM *Out);
-uint32_t RkgDispCalcSnapRestoreItem(uint32_t Index, RKG_DISP_SNAP_ITEM *Out);
-uint32_t RkgDispCalcSnapBlockCount(uint32_t Block);
-uint32_t RkgDispCalcSnapCommitAfter(uint32_t RestoreIndex);
-uint32_t RkgDispCalcSnapMerge(uint32_t Cur, uint32_t Saved, uint32_t Mask);
-uint32_t RkgDispCalcSnapRestoreWrites(uint32_t RestoreIndex);
-uint32_t RkgDispCalcSnapRestoreRelock(uint32_t PhyTouched);
-uint32_t RkgDispCalcPort0PhyTouchedNext(uint32_t Touched, uint32_t PhyWritten, uint32_t RelockOk);
-uint32_t RkgDispCalcPort0SnapClockKhz(uint32_t TimingValid, uint32_t HTotalHsEnd, uint32_t HactStEnd,
-                                      uint32_t VTotalVsEnd, uint32_t VactStEnd, uint32_t DspCtrl, uint32_t RefreshHz);
-uint32_t RkgDispCalcPort0SnapClockConfirm(uint32_t ClockKhz, const RKG_DISP_PHY_ROPLL *Cfg, RKG_DISP_PHY_WRITE *Scratch,
-                                          uint32_t ScratchMax, const uint32_t *Got, uint32_t GotMask, uint32_t *Want,
-                                          uint32_t *BadMask);
-uint32_t RkgDispCalcPort0NoClock(uint32_t RelockKhz, uint32_t *Count);
-uint32_t RkgDispCalcPort0PhyLive(uint32_t GrfRead, uint32_t GrfCon0, uint32_t Mode8, uint32_t Pcg, uint32_t RateKhz,
-                                 uint32_t *Why);
-const char *RkgDispCalcPort0PhyLiveName(uint32_t Why);
-const char *RkgDispCalcPort0SnapPhyName(uint32_t Verdict);
-uint32_t RkgDispCalcPort0SnapClock(uint32_t ItemsComplete, uint32_t K, uint32_t ExactK, uint32_t Alt, uint32_t ExactAlt,
-                                   uint32_t R, uint32_t ExactR, uint32_t Live, uint32_t KHasPll, uint32_t RHasPll,
-                                   RKG_DISP_P0_SNAPCLK *Out);
-uint32_t RkgDispCalcHdmi0Access(uint32_t Off, uint32_t Write);
-const char *RkgDispCalcHdmi0AccessName(uint32_t Reason);
 // 0x811 的 HDMI 只读窗口（两个控制器同一份表）：只许读 14 个信息帧寄存器——PKTSCHED_PKT_EN（0xAA8）、
 // PKT_AVI_CONTENTS0～4（0xBE0～0xBF0，5 个字）、PKT_DRMI_CONTENTS0～7（0xC60～0xC7C，8 个字）。请求必须整段落在
 // 其中一个连续段内（Count ≤ 8）：跨段（含 Count 超过 8）与表外的偏移都拒绝。纯函数，不读硬件。
 #define RKG_DISP_HDMI_DIAG_WIN_OK      0u   // 可以读这一段
 #define RKG_DISP_HDMI_DIAG_WIN_DENIED  1u   // 偏移不在 14 个字的表里
 #define RKG_DISP_HDMI_DIAG_WIN_CROSS   2u   // 整段跨出所在的连续段，或 Count 超过 8
-uint32_t RkgDispCalcHdmiDiagWindow(uint32_t Off, uint32_t Count);
-const char *RkgDispCalcHdmiDiagWindowName(uint32_t Reason);
-uint32_t RkgDispCalcHdmiQpCmuClocksOn(uint32_t Cmu);
-uint32_t RkgDispCalcHdmiQpLinkClockOn(uint32_t Cmu);
-uint32_t RkgDispCalcLinkStateFromSnapClock(uint32_t SnapClockKhz);
-uint32_t RkgDispCalcPort0ScdcWatch(uint32_t FirstPortModeset, uint32_t Port0ScdcWatch);
-uint32_t RkgDispCalcScdcWatchSkip(uint32_t Port, uint32_t FirstPortModeset, uint32_t HasEdid, uint32_t ScdcPresent);
-uint32_t RkgDispCalcDdcIctrl0(uint32_t Old, uint32_t Slave7, uint32_t Reg, uint32_t Op);
-uint32_t RkgDispCalcDdcSclConfig(uint32_t RefclkHz, uint32_t HighNs, uint32_t LowNs);
-uint32_t RkgDispCalcDdcStartActs(uint32_t Ready, uint32_t NoFlush);
-uint32_t RkgDispCalcDdcByteActs(uint32_t Status, uint32_t NoFlush);
-uint32_t RkgDispCalcDdcWaitStep(uint32_t ElapsedUs);
-uint32_t RkgDispCalcDdcReadyNext(uint32_t Ready, uint32_t Event);
-char RkgDispCalcDdcFailLevel(uint32_t CallerLogs, uint32_t Diag, uint32_t Why, uint32_t *ErrSeen);
-char RkgDispCalcScdcWatchFailLevel(uint32_t Why, uint32_t InGrace, uint32_t *ErrSeen);
-uint32_t RkgDispCalcScdcWatchHold(uint32_t Why, uint32_t InGrace, const uint32_t *ErrSeen);
-char RkgDispCalcScdcWatchHeldLevel(uint32_t Why, uint32_t HpdLow, uint32_t *ErrSeen);
-uint32_t RkgDispCalcLinkPlan(uint32_t PixelKhz, uint32_t Bpc, uint32_t HasEdid, uint32_t LinkMaxKhz,
-                             uint32_t ScdcPresent, uint32_t SwitchMaxKhz, RKG_DISP_LINK_PLAN *Out);
-uint32_t RkgDispCalcLinkPlanWire(uint32_t PixelKhz, uint32_t Bpc, uint32_t Encoding, uint32_t HasEdid,
-                                 uint32_t LinkMaxKhz, uint32_t ScdcPresent, uint32_t SwitchMaxKhz,
-                                 RKG_DISP_LINK_PLAN *Out);
-const char *RkgDispCalcLinkPlanName(uint32_t Reason);
-uint32_t RkgDispCalcScdcTmdsWrite(uint32_t Scramble, uint32_t RatioOnly);
-uint32_t RkgDispCalcScdcByteValid(uint32_t Reg, uint32_t Value);
-uint32_t RkgDispCalcPort1LinkStateInit(uint32_t SwitchMaxPixelKhz);
-uint32_t RkgDispCalcScdcSourceVersion(uint32_t SinkVer);
-uint32_t RkgDispCalcScdcHealth(uint32_t TmdsConfig, uint32_t Status21, uint32_t Flags40);
-const char *RkgDispCalcScdcHealthName(uint32_t Health);
-uint32_t RkgDispCalcLinkSteps(uint32_t State, uint32_t Scramble, uint32_t ScdcPresent, uint32_t HpdHigh);
-uint32_t RkgDispCalcLinkOffCmuPlan(uint32_t State, uint32_t ScdcPresent, uint32_t HpdHigh, uint32_t Cmu,
-                                   uint32_t *OutSteps);
-const char *RkgDispCalcLinkStateName(uint32_t State);
-uint32_t RkgDispCalcLinkStateAfterOn(uint32_t Prev, uint32_t Reached);
-uint32_t RkgDispCalcEdidFingerprint(const uint8_t *Edid, uint32_t Len);
-uint32_t RkgDispCalcPort0EdidChanged(uint32_t SnapEdidHash, uint32_t CurEdidHash, const char **OutWhyName);
-uint32_t RkgDispCalcPort0WriteBack(uint32_t SnapClockKhz, uint32_t SnapEdidHash, uint32_t CurEdidHash,
-                                   uint32_t CurLinkMaxKhz, uint32_t CurScdcPresent, uint32_t *OutChanged,
-                                   uint32_t *OutWriteTiming, uint32_t *OutScramble, uint32_t *OutScdcPresent,
-                                   const char **OutWhyName, const char **OutDispName);
-uint32_t RkgDispCalcPort0WbLinkPlan(uint32_t WriteTiming, uint32_t SnapClockKhz, uint32_t KeepClockKhz,
-                                    uint32_t KeepBits, uint32_t KeepEncoding, uint32_t ScdcPresent,
-                                    RKG_DISP_LINK_PLAN *Out);
-uint32_t RkgDispCalcPort0WbSteps(uint32_t WriteTiming, uint32_t HasKeep, uint32_t PlanOk, uint32_t PlanScramble,
-                                 uint32_t LinkState, uint32_t ScdcPresent, uint32_t *Out, uint32_t Max);
-const char *RkgDispCalcPort0WbStepName(uint32_t Step);
-uint32_t RkgDispCalcScdcWatchStep(uint32_t State, uint32_t Lit, uint32_t PowerOff, uint32_t Health, uint32_t InGrace,
-                                  uint32_t Streak, uint32_t *OutStreak);
-uint32_t RkgDispCalcScdcWatchHealth(uint32_t TmdsConfig, uint32_t Status21, uint32_t Flags40);
-uint32_t RkgDispCalcScdcRelink(uint32_t Port, uint32_t Step, uint32_t Health, uint32_t After, uint32_t Max,
-                               uint32_t CalmBeats, uint32_t *Rewrites, uint32_t *Relinks, uint32_t *Calm);
+
 // 守护一拍的链路重建在整卡复位期间是否延后（RkgDispCalcScdcRelinkGate 的结果）。
 #define RKG_DISP_RELINK_GATE_NONE     0u   // 不重建：RkgDispCalcScdcRelink 返回 0，这一拍照 Step 只读或重写
 #define RKG_DISP_RELINK_GATE_REBUILD  1u   // 重建：判据要重建，不在复位期间
 #define RKG_DISP_RELINK_GATE_DEFER    2u   // 延后：判据要重建，而复位期间的标记置着；这一拍不动硬件，计数退回
-uint32_t RkgDispCalcScdcRelinkGate(uint32_t Relink, uint32_t TdrHold, uint32_t RewritesBefore, uint32_t *Rewrites,
-                                   uint32_t *Relinks);
+
 // ---- 桌面窗口使能位在各条开窗路径上的处置（RkgDispCalcDeskEnPlan） ----
-// 整卡复位关窗标记 RKG_DISP.TdrDeskHold[目标号] 的取值（目标号 0、1 与口号相同，2 是目标 2）。
+// 整卡复位关窗标记 RKG_DISP.Reset.TdrDeskHold[目标号] 的取值（目标号 0、1 与口号相同，2 是目标 2）。
 #define RKG_DISP_TDRDESK_NONE      0u   // 没有整卡复位留下的关窗
 #define RKG_DISP_TDRDESK_OLD       1u   // 整卡复位之后还没有翻页：窗口地址寄存器与主表面记录都是复位前的地址
 #define RKG_DISP_TDRDESK_RECORDED  2u   // 复位之后的翻页把新地址记进了记录、没写本口（口关着）；地址寄存器仍是旧的
@@ -2142,186 +1865,20 @@ typedef struct _RKG_DISP_DESKEN_PLAN {
   uint32_t ClearPlaneOff;   // 1 = 清多平面全关标记
   uint32_t TdrUsed;         // 1 = 这一次的处置由复位关窗标记决定（调用方写一行 I）
 } RKG_DISP_DESKEN_PLAN;
-uint32_t RkgDispCalcDeskEnPlan(uint32_t TdrDesk, uint32_t PlaneOff, uint32_t Visible, uint32_t Path,
-                               RKG_DISP_DESKEN_PLAN *Out);
-const char *RkgDispCalcDeskEnPathName(uint32_t Path);
-const char *RkgDispCalcDeskEnName(uint32_t En);
+
 // 目标 2 提交时点亮 VP0 交给点亮的扫描地址与点亮之后清不清复位关窗标记（规则见 dispout_calc.c 的函数前注释）。
-uint32_t RkgDispCalcDpLitPa(uint32_t TdrWas, uint32_t En, uint64_t Pa, uint64_t *LitPa);
-uint32_t RkgDispCalcHpdMasked(uint32_t Raw, uint32_t Mask, uint32_t Port);
-uint32_t RkgDispCalcTestBitRising(uint32_t OldMask, uint32_t NewMask, uint32_t Bit);
-uint32_t RkgDispCalcEdidTestAccept(uint32_t TypeIsBinary, uint32_t Len, uint32_t ValidateStatus);
-const char *RkgDispCalcEdidTestAcceptName(uint32_t Code);
-uint32_t RkgDispCalcHpdPorts(uint32_t GpuDisplay, uint32_t PortMask, uint32_t Port0Hotplug);
-uint32_t RkgDispCalcHpdLevel(uint32_t SocStatus1, uint32_t Port);
-uint32_t RkgDispCalcPort0Reported(uint32_t HpdPorts, uint32_t Connected);
-uint32_t RkgDispCalcPort0Connected(uint32_t HpdPorts, uint32_t Connected, uint32_t PowerFailDisc);
-uint32_t RkgDispCalcPort0QueryConn(uint32_t HpdPorts, uint32_t Connected, uint32_t PowerFailDisc, uint32_t Port0Hpd);
-uint32_t RkgDispCalcPort0Sample(uint32_t Raw, uint32_t Rising, uint32_t Left, uint32_t *NextLeft);
-uint32_t RkgDispCalcPort0HpdSteps(uint32_t Connected, uint32_t FirstPortModeset);
-uint32_t RkgDispCalcPort0ClockAlt(uint32_t Khz);
-uint32_t RkgDispCalcStopNext(uint32_t Step, uint32_t FirstPortModeset, uint32_t RetryJoined, uint32_t CursorOn);
+
 // avmute 写完之后还要等多久（毫秒，向上取整；已等够返回 0）。Elapsed100ns 是写在多久以前（KeQueryInterruptTime 的差），
 // WantMs 是要等的总毫秒数（50）。停止路径用它把第二个口的 50 ms 与第一个口写回里的 100 ms 扰码稳定并行：按原次序
 // 做到 avmute 写入，做完第一个口的写回再来算，中间过去的时间从 50 ms 里扣掉。
-uint32_t RkgDispCalcAvmuteSettleMs(uint64_t Elapsed100ns, uint32_t WantMs);
-uint32_t RkgDispCalcPort0FailAction(uint32_t FailedStep);
-uint32_t RkgDispCalcModeUndo(uint32_t Port, uint32_t Done);
-uint32_t RkgDispCalcCursorPlan(uint32_t PortSel, uint32_t LayerSel, uint32_t Port, uint32_t DeskWin,
-                               RKG_DISP_CURSOR_PLAN *Out);
-const char *RkgDispCalcCursorPlanName(uint32_t Reason);
-uint32_t RkgDispCalcPreScanRebase(uint32_t OldPreScan, uint32_t OldBgDly, uint32_t NewBgDly);
-uint32_t RkgDispCalcReadbackMismatch(const uint32_t *Off, const uint32_t *Wrote, const uint32_t *Rb, uint32_t Count);
-uint32_t RkgDispCalcPort0ToFw(uint32_t OldFeed, uint32_t NewFeed, uint64_t FwScanPa, const char **Why);
-uint64_t RkgDispCalcPort0WinPack(uint32_t Width, uint32_t Height, uint32_t Pitch);
-uint32_t RkgDispCalcPort0WinUnpack(uint64_t Win, uint32_t *Width, uint32_t *Height, uint32_t *Pitch);
-uint64_t RkgDispCalcPort0WinFromRegs(uint32_t ActInfo, uint32_t Vir);
-uint32_t RkgDispCalcPort0ScanPick(uint32_t WinWidth, uint32_t WinHeight, uint32_t WinPitch, uint64_t BufLen,
-                                  uint32_t BufPitch, const char **Why);
-uint32_t RkgDispCalcPort0LayerFits(uint64_t NewWin, const char **Why);
-uint32_t RkgDispCalcPort0LayerEnWrite(uint32_t Window, uint32_t On, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcWinTableHide(RKG_DISP_WIN_WRITE *W, uint32_t N, uint32_t Window);
-uint32_t RkgDispCalcVpStandby(uint32_t DspCtrlLive, uint32_t DspCtrlCached);
-uint32_t RkgDispCalcPort0VpHalt(uint32_t Standby, uint32_t PhyTouched, uint32_t PhyResetsReleased);
-const char *RkgDispCalcPort0VpHaltName(uint32_t Halt);
-uint32_t RkgDispCalcPort0CloseWait(uint32_t Standby, uint32_t WinEnabled);
-uint32_t RkgDispCalcPort0FwRecord(uint32_t SnapValid, uint32_t SnapClockKhz, uint32_t PhyTouched, uint32_t PowerOff);
-uint32_t RkgDispCalcPort0FwLit(uint32_t FwRecord, uint32_t CmuRead, uint32_t Cmu);
-uint32_t RkgDispCalcPort0EdidReadPlan(uint32_t VpLit, uint32_t Prepared, uint32_t PhyResetsReleased, uint32_t SnapValid,
-                                      uint32_t FwLit, uint32_t *Why);
-const char *RkgDispCalcPort0EdidWhyName(uint32_t Why);
-uint32_t RkgDispCalcPort0EdidPlanHpd(uint32_t Plan, uint32_t HpdRead, uint32_t HpdLevel, uint32_t *Why);
-uint32_t RkgDispCalcPort0NoSinkLog(uint32_t Count);
-const char *RkgDispCalcPort0EdidPlanName(uint32_t Plan);
-uint64_t RkgDispCalcQpcAgeMs(uint64_t Then, uint64_t Now);
-uint32_t RkgDispCalcScdcGraceStart(uint32_t State, uint32_t PrevState, uint32_t CharRate, uint32_t PrevCharRate);
-uint32_t RkgDispCalcScdcGraceActive(uint32_t GraceMs, uint64_t Start100ns, uint64_t Now100ns);
-uint32_t RkgDispCalcPort0WaitWarn(uint64_t Ms, uint32_t WarnMs);
-uint32_t RkgDispCalcPort0WaitPlan(uint32_t SrcHidden, uint32_t Why, uint64_t Ms, uint32_t WarnMs);
-uint32_t RkgDispCalcDeskFlipPlan(const RKG_DISP_DESKFLIP_IN *In, uint32_t *Why);
-const char *RkgDispCalcDeskFlipWhyName(uint32_t Why);
-uint32_t RkgDispCalcDeskTableNote(int32_t WantSeq, int32_t WrittenSeq, int32_t NotedSeq, uint32_t Warned,
-                                  uint64_t AgeMs, uint32_t WarnMs);
-uint32_t RkgDispCalcDeskClCtrl1(RKG_DISP_WIN_WRITE *W, uint32_t N, uint32_t Window);
-uint32_t RkgDispCalcClAfbcRef(uint32_t Window, uint32_t Width, uint32_t Height, uint32_t Format, uint64_t Modifier,
-                              uint32_t Rotation, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-const char *RkgDispCalcClAfbcRefName(uint32_t Index);
-uint32_t RkgDispCalcClAfbcRefCheck(const RKG_DISP_WIN_WRITE *Ref, uint32_t RefN, const RKG_DISP_WIN_WRITE *W,
-                                   uint32_t N, uint32_t *Bad, uint32_t *Have);
-uint32_t RkgDispCalcPort0FwFit(uint64_t Win, uint32_t AppliedValid, uint32_t ActWidth, uint32_t ActHeight,
-                               uint32_t ActPitch, uint32_t FwWidth, uint32_t FwHeight, uint32_t FwPitch,
-                               const char **Why);
-uint32_t RkgDispCalcPort0DeskFwdPlan(uint32_t Takeover, uint32_t Vp2Standby, uint32_t SnapValid, uint32_t ClusterValid,
-                                     uint32_t DeskCluster, uint32_t DeskWin, const char **Why);
-uint32_t RkgDispCalcPort0DeskTakeoverHow(uint32_t Vp2Idle, uint32_t DeskClosed);
-uint32_t RkgDispCalcPort0DeskClosedPlan(uint32_t DeskCluster, uint32_t Takeover, uint32_t SnapValid,
-                                        uint32_t ClusterValid, uint32_t DeskWin, uint32_t ClusterPowerOk,
-                                        uint32_t ClusterScale, const char **Why);
-const char *RkgDispCalcDeskSwName(uint32_t Result);
-uint32_t RkgDispCalcPort0DeskRollbackWrites(uint32_t E2CtrlVal, uint32_t E2CtrlMask, RKG_DISP_WIN_WRITE *Out,
-                                            uint32_t Max);
-uint32_t RkgDispCalcPort0DeskBackWrites(uint32_t LivePa, uint32_t E2CtrlVal, uint32_t E2CtrlMask,
-                                        RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcCursorShapeCheck(uint32_t Flags, uint32_t Width, uint32_t Height, uint32_t Pitch,
-                                     uint32_t HasPixels, uint32_t *Kind);
-uint32_t RkgDispCalcCursorShapeRow(uint32_t Kind, uint32_t Width, uint32_t Height, uint32_t Pitch,
-                                   const uint8_t *Pixels, uint32_t Row, uint32_t *Out);
-uint32_t RkgDispCalcCursorPlace(int32_t X, int32_t Y, uint32_t ShapeW, uint32_t ShapeH, uint32_t ScreenW,
-                                uint32_t ScreenH, RKG_DISP_CURSOR_PLACE *Out);
-uint32_t RkgDispCalcCursorPlaceGeom(int32_t X, int32_t Y, uint32_t ShapeW, uint32_t ShapeH,
-                                    const RKG_DISP_WIN_GEOM *Geom, RKG_DISP_CURSOR_PLACE *Out);
-uint32_t RkgDispCalcCursorWindowOf(uint32_t Port);
-uint32_t RkgDispCalcCursorWindowWritesWin(uint32_t Window, uint64_t SlotPa, const RKG_DISP_CURSOR_PLACE *Place,
-                                          uint32_t Full, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcCursorSlotAddr(uint64_t Base, uint32_t Slot, uint32_t Mapped, uint64_t *Addr);
-uint32_t RkgDispCalcCursorSlotOk(uint64_t SlotAddr);
-uint32_t RkgDispCalcCtmLutIova(uint32_t Port, uint64_t *Iova);
-uint32_t RkgDispCalcCursorPorts(uint32_t Source, uint32_t Feed0, uint32_t Feed1, uint32_t Feed2, uint32_t Usable0,
-                                uint32_t Usable1, uint32_t Rotation, uint32_t *Ports);
-uint32_t RkgDispCalcCursorFreeSlot(uint32_t Slot0, uint32_t Slot1);
-const char *RkgDispCalcCursorShapeName(uint32_t Reason);
-uint32_t RkgDispCalcCursorGate(uint32_t Bound, uint32_t ShapeOk, uint32_t SrcValid, uint32_t ReqVisible,
-                               uint32_t SourceOk, uint32_t Rotated, uint32_t PlaceOk);
-const char *RkgDispCalcCursorWinName(uint32_t Why);
-uint32_t RkgDispCalcCursorAfterRestore(uint32_t Kind, uint32_t Bound, uint32_t Visible, uint32_t Committed);
-uint32_t RkgDispCalcPowerSteps(uint32_t Port, uint32_t On, uint32_t Flags, uint32_t *Out, uint32_t Max);
-uint32_t RkgDispCalcPowerOffAfter(uint32_t Failed, uint32_t VpOffDone);
-uint32_t RkgDispCalcPowerFail(uint32_t Port, uint32_t Step);
-const char *RkgDispCalcPowerStepName(uint32_t Step);
-uint32_t RkgDispCalcPowerPort0Layer(uint64_t Win, const RKG_DISP_EDID_MODE *Applied, uint32_t AppliedPitch,
-                                    uint32_t *Width, uint32_t *Height, uint32_t *Pitch);
-uint32_t RkgDispCalcMixer(uint32_t PortSel, uint32_t LayerSel, uint32_t Vp, uint32_t LayerSelId, RKG_DISP_MIXER *Out);
-const char *RkgDispCalcMixerName(uint32_t Reason);
-uint32_t RkgDispCalcPowerPort0Gate(uint32_t Port0PowerOff, uint32_t FirstPortModeset);
-const char *RkgDispCalcPowerGateName(uint32_t Port0PowerOff, uint32_t FirstPortModeset);
-uint32_t RkgDispCalcPowerEvent(uint32_t Event, uint32_t Port, uint32_t Port0Off, uint32_t Port1Off);
-uint32_t RkgDispCalcMpoRecordDirect(uint32_t Port, uint32_t Port0Off, uint32_t Port1Off, uint32_t Hidden);
-const char *RkgDispCalcPowerEventName(uint32_t Event);
-const char *RkgDispCalcPowerActionName(uint32_t Action);
-uint32_t RkgDispCalcCommitRecordWhy(uint32_t ResumeRetry);
-const char *RkgDispCalcCommitRecordWhyName(uint32_t Why);
+
 // DEVICE_POWER_STATE 的数值镜像（PowerDeviceUnspecified 0、D0 1、D1 2、D2 3、D3 4）。纯函数不依赖 wdm 头。
 #define RKG_DISP_DEVPOWER_D0 1u
 #define RKG_DISP_DEVPOWER_D1 2u
 #define RKG_DISP_DEVPOWER_D3 4u
 // 目标 2 的 commit 在显示器电源语义下只记录、不写硬件：TimingActive 0（SetTimings 的 Active 已关）或子设备电源态
 // 明确是 D1/D2/D3。Unspecified/D0 与未知值不拦，避免把正常点亮误关进记录路径。
-uint32_t RkgDispCalcDpCommitRecordOnly(uint32_t TimingActive, uint32_t ChildPowerState);
-uint32_t RkgDispCalcDpPowerRestoreAllowed(uint32_t Connected, uint32_t ClockKhz, uint32_t ChildPowerState,
-                                          uint32_t TimingActive);
-uint32_t RkgDispCalcHdrSwitchGate(uint32_t Lit, uint32_t PowerOff);
-uint64_t RkgDispCalcOffTargetPa(uint64_t ScanPa, int32_t ScanSeq, int32_t CommitSeq);
-uint32_t RkgDispCalcDisplaySwitch(uint32_t Default, uint32_t FromRegistry, uint32_t Value);
-uint32_t RkgDispCalcRawSwitch(uint32_t Default, uint32_t FromRegistry, uint32_t Value);
-uint32_t RkgDispCalcMaxPixelKhz(uint32_t Default, uint32_t FromRegistry, uint32_t Value);
-uint32_t RkgDispCalcSwitchValue(uint32_t Kind, uint32_t Default, uint32_t FromRegistry, uint32_t Value);
-uint32_t RkgDispCalcDeepColor(uint32_t DeepColor, uint32_t Port, const RKG_DISP_EDID_INFO *Info, uint32_t PixelKhz,
-                              uint32_t *BitsPerColor, uint32_t *RateKhz);
-uint32_t RkgDispCalcWireBits(uint32_t SetTimingValid, uint32_t SetTimingBits, uint32_t PolicyBits, uint32_t Pll10Ok);
-const char *RkgDispCalcDeepColorWhyName(uint32_t Why);
-uint32_t RkgDispCalcConnMask(uint32_t PortMask, uint32_t Port0Hpd, uint32_t Port1Connected, uint32_t DpConnected,
-                             uint32_t ForceMask);
-uint32_t RkgDispCalcConnStep(uint64_t Cur, uint32_t Mask, uint64_t *Next);
-uint32_t RkgDispCalcConnSeqOf(uint64_t State);
-uint32_t RkgDispCalcPBltRegCheck(const RKG_PRESENT_BLT_REG *Reg, uint32_t QueueCount);
-const char *RkgDispCalcPBltRegField(uint32_t Reason);
-uint32_t RkgDispCalcPBltSwap(uint32_t SrcFormat, uint32_t DstFormat);
-uint64_t RkgDispCalcPBltConvVa(const RKG_PRESENT_BLT_REG *Reg);
-uint32_t RkgDispCalcPBltConvReady(uint32_t SrcFormat, uint16_t RegVersion);
-uint32_t RkgDispCalcPBltParams(const RKG_DISP_PBLT_FRAME *Frame, const RKG_DISP_BLT_RECT *Subs, uint32_t SubCount,
-                               RKG_PRESENT_BLT_PARAMS *Out, uint32_t OutMax, uint32_t *Reason);
-uint32_t RkgDispCalcPBltLayout(uint32_t Ops, uint32_t *StreamSize);
-uint32_t RkgDispCalcPBltCall(uint64_t ParamsVa, uint64_t TemplateVa, uint32_t TemplateSize, uint32_t AddrReg,
-                             uint32_t CallReg, uint32_t ValReg, uint64_t *Out, uint32_t OutMax, uint32_t *Reason);
-uint32_t RkgDispCalcPBltStream(uint64_t DmaVa, uint64_t TemplateVa, uint32_t TemplateSize, uint32_t AddrReg,
-                               uint32_t CallReg, uint32_t ValReg, const RKG_PRESENT_BLT_PARAMS *Params, uint32_t Ops,
-                               uint64_t *Out, uint32_t OutSize, uint32_t *StreamSize, uint32_t *Reason);
-const char *RkgDispCalcPBltReasonName(uint32_t Reason);
-uint32_t RkgDispCalcSubmitClass(const RKG_DISP_SUB_PACKET *Pkt, uint32_t *Reason);
-const char *RkgDispCalcSubmitClassName(uint32_t Class);
-const char *RkgDispCalcSubmitReasonName(uint32_t Reason);
-uint32_t RkgDispCalcAllocSegPlan(const RKG_DISP_SEG_IN *In, RKG_DISP_SEG_PLAN *Out);
-uint32_t RkgDispCalcMpoAllocScannable(const RKG_DISP_FLIP_ALLOC *Alloc);
-uint32_t RkgDispCalcDisplayableCaps(uint32_t GpuDisplay, uint32_t VopMmuReady, uint32_t Switch);
-uint32_t RkgDispCalcDirectFlipCaps(uint32_t GpuDisplay, uint32_t VopMmuReady, RKG_DISP_DFLIP_CAPS *Out);
-uint32_t RkgDispCalcApertureSeg(uint32_t VopMmuReady, uint64_t ApertureBase, uint32_t Preserve,
-                                RKG_DISP_SEGDESC_PLAN *Out);
-uint32_t RkgDispCalcDirectFlipSegOk(uint64_t SegBytes, uint32_t RequirementMB);
-uint32_t RkgDispCalcFlipClass(uint32_t StdType, uint32_t PrivFlags, uint32_t Surf);
-uint32_t RkgDispCalcWinHasAfbc(uint32_t Window);
-uint32_t RkgDispCalcAfbcScanout(uint32_t DeskWin0, uint32_t DeskWin1, uint32_t *BadPort);
-uint32_t RkgDispCalcAfbcOverlayScanout(uint32_t Pool0, uint32_t OverWin0, uint32_t Pool1, uint32_t OverWin1,
-                                       uint32_t *BadPort, uint32_t *BadWin);
-uint32_t RkgDispCalcFlipAllocPitch(uint32_t Layout, uint32_t ModePitch, uint32_t Width);
-uint32_t RkgDispCalcDirectFlipAlloc(const RKG_DISP_DFLIP_MODE *Mode, const RKG_DISP_FLIP_ALLOC *Alloc, uint32_t Class,
-                                    uint32_t Window);
-const char *RkgDispCalcFlipClassName(uint32_t Class);
-const char *RkgDispCalcFlipDownReasonName(uint32_t Reason);
-const char *RkgDispCalcFlipDownKey(uint32_t Reason);
-uint32_t RkgDispCalcDeskOpenPlan(uint32_t CurLayout, uint32_t WidthEqual, uint32_t HeightEqual, uint32_t Port);
-const char *RkgDispCalcDeskOpenName(uint32_t How);
-uint32_t RkgDispCalcDeskGeomPick(const RKG_DISP_WIN_GEOM *Rec, uint32_t WinW, uint32_t WinH, uint32_t Pitch,
-                                 RKG_DISP_WIN_GEOM *Out);
+
 // 桌面窗口几何记录读一次的结论（dispout_vop2.c 的 RkgDispDeskGeomRead）与桌面整表这一次怎样用它（RkgDispCalcDeskGeomUse）。
 #define RKG_DISP_DESK_GEOM_NONE   0u   // 没有记录：按窗口记录 1:1
 #define RKG_DISP_DESK_GEOM_OK     1u   // 读到一份完整的记录
@@ -2329,122 +1886,13 @@ uint32_t RkgDispCalcDeskGeomPick(const RKG_DISP_WIN_GEOM *Rec, uint32_t WinW, ui
 #define RKG_DISP_DESK_USE_REC     0u   // 取记录
 #define RKG_DISP_DESK_USE_IDENT   1u   // 按窗口记录 1:1
 #define RKG_DISP_DESK_USE_REJECT  2u   // 这一次不排表（每帧翻页按写点拒绝，下一帧再排）
-uint32_t RkgDispCalcDeskGeomUse(uint32_t Got, uint32_t BusyAsNone);
-uint32_t RkgDispCalcDeskAfbcGeom(const RKG_DISP_WIN_GEOM *Geom, uint32_t BufW, uint32_t BufH,
-                                 RKG_DISP_MPO_CL_AFBC_IN *In);
-uint32_t RkgDispCalcDeskLinearGeom(const RKG_DISP_WIN_GEOM *Geom, RKG_DISP_MPO_CL_IN *In);
-void RkgDispCalcFlipTraceFill(RKG_DISP_FLIP_TRACE_ENTRY *Entry, uint32_t Seq, uint64_t Handle, uint64_t Pa,
-                              uint32_t OwnerPid, uint32_t Source, uint32_t Layer, uint32_t Window, uint32_t Class,
-                              const RKG_DISP_FLIP_ALLOC *Alloc, uint8_t Flags);
-uint32_t RkgDispCalcFlipTransRecord(uint32_t Prev, uint32_t Cur);
-uint32_t RkgDispCalcFlipOvLastPrev(uint32_t Stored);
-uint32_t RkgDispCalcFlipOvLastStore(uint32_t Class);
-const char *RkgDispCalcFlipTraceClassName(uint32_t Class);
-const char *RkgDispCalcFlipTransPrevName(uint32_t Layer, uint32_t Prev);
-uint32_t RkgDispCalcFlipCountsLine(uint32_t TraceOn, const uint32_t Layer0[RKG_DISP_FLIP_COUNT_CLASSES],
-                                   const uint32_t Overlay[RKG_DISP_FLIP_TRACE_LAYERS - 1u][RKG_DISP_FLIP_COUNT_CLASSES],
-                                   uint32_t Out[RKG_DISP_FLIP_COUNT_CELLS]);
-const char *RkgDispCalcFlipCountKey(uint32_t Cell);
-uint32_t RkgDispCalcGammaPack(uint32_t R, uint32_t G, uint32_t B);
-uint32_t RkgDispCalcGammaPlan(uint32_t Port, uint32_t PortUsable, RKG_DISP_GAMMA_PLAN *Out);
-uint32_t RkgDispCalcGammaSel(uint32_t Old, const RKG_DISP_GAMMA_PLAN *Plan);
-const char *RkgDispCalcGammaResultName(uint32_t Result);
-uint32_t RkgDispCalcGammaEvent(uint32_t Event, uint32_t Port, const RKG_DISP_GAMMA_STATE *State,
-                               RKG_DISP_GAMMA_DECISION *Out);
-const char *RkgDispCalcGammaEventName(uint32_t Event);
-const char *RkgDispCalcGammaActionName(uint32_t Action);
-const char *RkgDispCalcGammaWhyName(uint32_t Why);
-uint32_t RkgDispCalcGammaRampCheck(uint32_t Type, uint64_t DataSize, const void *Data, uint32_t Matrix);
-uint32_t RkgDispCalcGammaRampIdentity(uint32_t Index);
-uint32_t RkgDispCalcGammaRampIsIdentity(const uint32_t *Entries, uint32_t Count);
-uint32_t RkgDispCalcCtmPreset(uint32_t Preset, void *Data);
-uint32_t RkgDispCalcGammaRampCompress10(uint32_t Value);
-void RkgDispCalcGammaRampCompress(const uint32_t *In, uint32_t *Out, uint32_t Count);
-uint32_t RkgDispCalcGammaRampToLut(uint32_t Type, uint64_t DataSize, const void *Data, uint32_t *Out);
-const char *RkgDispCalcGammaRampReason(uint32_t Result);
-uint32_t RkgDispCalcGammaWant(uint32_t User, uint32_t Compress);
-const char *RkgDispCalcGammaWantName(uint32_t Want);
-uint32_t RkgDispCalcTgtGammaPlan(uint32_t Target, uint32_t Connected, uint32_t Standby, uint32_t PortUsable,
-                                 uint32_t Default, uint32_t Matrix, uint32_t CtmUsable, RKG_DISP_TGT_GAMMA_PLAN *Out);
-const char *RkgDispCalcTgtGammaActionName(uint32_t Action);
-const char *RkgDispCalcTgtGammaWhyName(uint32_t Why);
-uint32_t RkgDispCalcAviRangePlan(uint32_t HasEdid, uint32_t Qs, uint32_t Vic, uint32_t RgbRange,
-                                 RKG_DISP_AVI_RANGE_PLAN *Plan);
-const char *RkgDispCalcAviRangeSourceName(uint32_t Source);
-uint32_t RkgDispCalcAviQFromContents(const uint32_t *Contents, uint32_t *Vic, uint32_t *Q);
-uint32_t RkgDispCalcDrmWriteTable(const uint8_t *Frame, RKG_DISP_BASE_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcDrmPktEn(uint32_t Cur, uint32_t On);
-uint32_t RkgDispCalcTargetContent(uint32_t DdiContentType);
-const char *RkgDispCalcDdiContentName(uint32_t DdiContentType);
-const char *RkgDispCalcContentName(uint32_t ContentType);
-uint32_t RkgDispCalcContentApplies(uint32_t Port, uint32_t FirstPortModeset);
-uint32_t RkgDispCalcResumeAcquireUsable(uint32_t Status, uint32_t Width, uint32_t Height, uint32_t Pitch);
-uint32_t RkgDispCalcResumeClass(uint32_t Port0Wanted, uint32_t Port0Standby, uint32_t TimingSame, uint64_t ScanPa,
-                                uint64_t MainPa, uint64_t FwScanPa, uint32_t Port1Wanted, uint32_t Port1Enabled);
-const char *RkgDispCalcResumeName(uint32_t Class);
-uint32_t RkgDispCalcResumeHoldMs(void);
-uint32_t RkgDispCalcResumeTestAccept(uint32_t PowerCycleTest);
-uint32_t RkgDispCalcScdcErrReadGate(uint32_t Lit, uint32_t ScdcPresent, uint32_t HpdHigh);
-uint32_t RkgDispCalcScdcErrCounts(uint32_t B0, uint32_t B1, uint32_t B2, uint32_t B3, uint32_t B4, uint32_t B5,
-                                  uint32_t *Lane0, uint32_t *Lane1, uint32_t *Lane2);
-uint32_t RkgDispCalcScdcErrSkip(uint32_t Lit, uint32_t ClocksOn);
-const char *RkgDispCalcScdcErrSkipName(uint32_t Skip);
-uint32_t RkgDispCalcPort1StartCleanup(uint32_t DspIfEn, uint32_t HpdHigh, uint32_t OtherMiss);
-uint32_t RkgDispCalcPort1StartClearHdmi1(uint32_t DspIfEn);
-uint32_t RkgDispCalcPostKeep(uint32_t Target, const RKG_DISP_POST_PORT *Port0, const RKG_DISP_POST_PORT *Port1,
-                             uint32_t DpLit, uint32_t FwWidth, uint32_t FwHeight, RKG_DISP_POST_KEEP *Out);
-uint32_t RkgDispCalcPostClean(uint32_t KeepPort, uint32_t DeskWin, uint32_t Width, uint32_t Height, uint32_t Pitch,
-                              RKG_DISP_POST_CLEAN *Out);
-uint32_t RkgDispCalcPort1HoldAction(uint32_t Held, uint32_t StandbyBefore, uint32_t RetryHeld);
-uint32_t RkgDispCalcHdcpKsvOnes(const uint8_t *Ksv);
-uint32_t RkgDispCalcHdcp14(uint32_t KsvOnes);
-uint32_t RkgDispCalcHdcpRepeater(uint32_t Bcaps);
-uint32_t RkgDispCalcHdcpKsvFifoReady(uint32_t Bcaps);
-uint32_t RkgDispCalcHdcp22(uint32_t Hdcp2Version, uint32_t Read);
-uint32_t RkgDispCalcHdcpResult(uint32_t ReadMask, uint32_t Why, uint32_t Nacks, uint32_t Timeouts);
-const char *RkgDispCalcHdcpResultName(uint32_t Result);
-uint32_t RkgDispCalcSetTimingPaths(const RKG_DISP_SET_TIMING_IN *In, uint32_t Count, RKG_DISP_SET_TIMING_OUT *Out,
-                                   uint32_t Max, uint32_t Reported, const uint32_t *CurEncoding,
-                                   const uint32_t *CurBits, RKG_DISP_SET_TIMING_REJECT *Reject);
-const char *RkgDispCalcSetTimingName(uint32_t Result);
-const char *RkgDispCalcSetTimingFieldName(uint32_t Field);
-const char *RkgDispCalcSetTimingWireName(uint32_t Encoding);
-uint32_t RkgDispCalcSetTimingLinkStatus(uint32_t Update, uint32_t Unsupported, uint32_t CommitOk);
-uint32_t RkgDispCalcSetTimingPathOk(uint32_t CommitOk, uint32_t Update, uint32_t FailMask, uint32_t Target);
-uint32_t RkgDispCalcSetTimingValid(uint32_t Update, uint32_t Unsupported);
-uint32_t RkgDispCalcSetTimingHook(uint32_t Switch);
-uint32_t RkgDispCalcFpOutClockKhz(uint32_t ClockKhz, uint32_t Stereo, uint32_t Fp3d, uint32_t Interlaced);
-uint32_t RkgDispCalcWireCharKhz(uint32_t PixelKhz, uint32_t Bits, uint32_t Encoding);
-uint32_t RkgDispCalcWireY420PhyRateKhz(uint32_t PixelKhz, uint32_t Bits);
-uint32_t RkgDispCalcWirePhyRateKhz(uint32_t PixelKhz, uint32_t Bits, uint32_t Encoding);
-uint32_t RkgDispCalcWirePhyBpc(uint32_t Encoding, uint32_t Bits);
-uint32_t RkgDispCalcWireFormat(uint32_t DeepColor, uint32_t WireFormat, uint32_t Port, const RKG_DISP_EDID_INFO *Info,
-                               uint32_t PixelKhz, uint32_t Vic, uint32_t SetTimings);
+
 // 开关 DeepColor 为 0 时线路格式位的 RGB、4:4:4 与 4:2:0 只留 8 位，4:2:2 一组原样（见 dispout_calc.c 的定义处）。
-uint32_t RkgDispCalcWireDeepColorCap(uint32_t DeepColor, uint32_t Wire);
-uint32_t RkgDispCalcYuvEncoding(uint32_t Port, uint32_t FirstPortModeset, uint32_t SetTimingValid, uint32_t Encoding);
-uint32_t RkgDispCalcYuvCsc(uint32_t ColorSpace);
-uint32_t RkgDispCalcVpDither(uint32_t Encoding, uint32_t Bits);
-uint32_t RkgDispCalcVpDspCtrl(uint32_t Encoding, uint32_t Bits, uint32_t Standby, uint32_t Keep, uint32_t Interlaced);
+
 // 目标 2（DP）的 DSP_CTRL 整字（OUT_MODE 按 DP 的编码表：4:2:2 = 0xC、4:2:0 = 0xE、4:4:4 与 RGB = 0xF，
 // 4:4:4 置两位交换）、DSP_CTRL 以外的三笔（OVL_CTRL 本 VP 位、DSP_BG、DSP_CLK_CTRL 的两个 log2 分频）、本次的编码与
 // 位深（RkgDispCalcDpWireWant）与换模式比较（RkgDispCalcDpWireSame）。四个都是纯函数。
-uint32_t RkgDispCalcDpVpDspCtrl(uint32_t Encoding, uint32_t Bits, uint32_t Standby, uint32_t Keep);
-uint32_t RkgDispCalcDpVpWrites(uint32_t Vp, uint32_t Encoding, uint32_t CoreLog, uint32_t OutLog,
-                               RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-void RkgDispCalcDpWireWant(uint32_t SetTimingValid, uint32_t Encoding, uint32_t Bits, uint32_t *Enc,
-                           uint32_t *BitDepth);
-uint32_t RkgDispCalcDpWireSame(uint32_t WantEnc, uint32_t WantBits, uint32_t NowEnc, uint32_t NowBits);
-uint32_t RkgDispCalcYuvVpWrites(uint32_t Vp, uint32_t Encoding, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcYuvWinWrite(uint32_t IsCluster, uint32_t Encoding, uint32_t Csc, RKG_DISP_WIN_WRITE *Out);
-uint32_t RkgDispCalcWinTableYuv(RKG_DISP_WIN_WRITE *W, uint32_t N, uint32_t Window, uint32_t Encoding, uint32_t Csc);
-uint32_t RkgDispCalcWinTableIds(RKG_DISP_WIN_WRITE *W, uint32_t N, uint32_t Window, uint32_t Ctrl1);
-const char *RkgDispCalcYuvName(uint32_t Encoding);
-uint32_t RkgDispCalcSetTimingRecord(const RKG_DISP_SET_TIMING_REC_IN *In, uint32_t Count, RKG_DISP_SET_TIMING_REC *Rec,
-                                    uint32_t Max);
-uint32_t RkgDispCalcHdrCaps(uint32_t DdiLevel, uint32_t HdrCaps);
-uint32_t RkgDispCalcHdrCapsEffective(uint32_t HdrCaps, uint32_t GpuDisplay, uint32_t SetTimingsHooked, uint32_t *Why);
-uint32_t RkgDispCalcMonitorLinkCaps(const RKG_DISP_EDID_INFO *Info, uint32_t VariableRefresh);
+
 // 源模式类型的纯函数镜像，取值与 D3DKMDT_VIDPN_SOURCE_MODE_TYPE 相同。纯函数文件不含 WDK 头，
 // 内核调用处用编译期断言钉住前三类与两类立体值。
 #define RKG_DISP_RMT_UNINITIALIZED             0u
@@ -2461,69 +1909,11 @@ uint32_t RkgDispCalcMonitorLinkCaps(const RKG_DISP_EDID_INFO *Info, uint32_t Var
 #define RKG_DISP_S3D_PAIR_INTERLACED           3u   // 目标模式隔行
 #define RKG_DISP_S3D_PAIR_SIZE                 4u   // 源尺寸与目标有效尺寸不同或尺寸为 0
 
-uint32_t RkgDispCalcS3dPair(uint32_t SrcType, uint32_t SrcW, uint32_t SrcH, uint32_t TgtW, uint32_t TgtH,
-                            uint32_t TgtFp3d, uint32_t TgtInterlaced);
-uint32_t RkgDispCalcS3dPairPath(uint32_t TgtIsHdmi, uint32_t SrcPinned, uint32_t SrcType, uint32_t TgtPinned,
-                                uint32_t SrcW, uint32_t SrcH, uint32_t TgtW, uint32_t TgtH, uint32_t TgtFp3d,
-                                uint32_t TgtInterlaced);
-uint32_t RkgDispCalcTargetModeSetCreate(uint32_t ModeCount);
-const char *RkgDispCalcS3dPairName(uint32_t Result);
-const char *RkgDispCalcS3dSourceTypeName(uint32_t SrcType);
-uint32_t RkgDispCalcCommitSourceTypeOk(uint32_t SrcType);
-uint32_t RkgDispCalcHdrSourceFormat(uint32_t HdrCaps, uint32_t SetTimings, uint32_t LinkCaps);
-uint32_t RkgDispCalcHdrSourceModeFormat(uint32_t HdrCaps, uint32_t SetTimings, uint32_t LinkCaps, uint32_t DeskWindow,
-                                        uint32_t Width, uint32_t Height, uint32_t *Why);
-const char *RkgDispCalcHdrSourceWhyName(uint32_t Why);
-uint32_t RkgDispCalcCommitSourceFormatOk(uint32_t PixelFormat, uint32_t HdrCaps, uint32_t SetTimings);
-uint32_t RkgDispCalcCommitScanFormat(uint32_t PixelFormat);
-void RkgDispCalcModeBehaviorAnswer(uint32_t Request, uint32_t GpuDisplay, uint32_t HdrCaps, uint32_t *Satisfied,
-                                   uint32_t *NotSatisfied, uint32_t *WhyHdr, uint32_t *WhyColor);
-const char *RkgDispCalcModeBehaviorWhyName(uint32_t Why);
-uint32_t RkgDispCalcResumeScanState(uint64_t ScanPa, uint64_t TargetPa, uint64_t FwScanPa);
-const char *RkgDispCalcResumeScanName(uint32_t State);
-uint32_t RkgDispCalcChildPowerAction(uint32_t On, uint32_t Gate, uint32_t ResumeRetry);
-uint32_t RkgDispCalcPort0RetryFirst(uint64_t VsyncDelta, uint32_t IrqEnable);
-uint32_t RkgDispCalcPort0RetryProbe(uint64_t VsyncDelta, uint32_t IntRaw);
-uint32_t RkgDispCalcColorPortState(uint32_t Standby, uint32_t PowerOff);
-uint32_t RkgDispCalcPowerOnColor(uint32_t GammaBefore, uint32_t GammaAfter, uint32_t CtmBefore, uint32_t CtmAfter);
-uint32_t RkgDispCalcSetTimingPower(const RKG_DISP_STPWR_IN *In, RKG_DISP_STPWR_OUT *Out);
-const char *RkgDispCalcSetTimingPowerWhyName(uint32_t Why);
-const char *RkgDispCalcPowerPort0GeomSourceName(uint32_t Source);
-uint32_t RkgDispCalcPowerPort0Record(const RKG_DISP_WIN_GEOM *Geom, const RKG_DISP_EDID_MODE *Desired,
-                                     RKG_DISP_WIN_GEOM *OutGeom);
-uint32_t RkgDispCalcPowerPort0Geom(uint32_t WinClass, const RKG_DISP_EDID_MODE *Applied, uint32_t RecordedValid,
-                                   const RKG_DISP_WIN_GEOM *Recorded, uint32_t SrcW, uint32_t SrcH, uint32_t SrcPitch,
-                                   uint32_t Scaling, uint64_t Win, uint32_t AppliedPitch, RKG_DISP_WIN_GEOM *OutGeom,
-                                   uint32_t *OutSource);
-uint32_t RkgDispCalcSetTimingPathStatus(uint32_t Update, uint32_t Unsupported, uint32_t CommitOk,
-                                        uint32_t Port0WakeFailed);
-uint32_t RkgDispCalcPort0DiscDispatch(uint32_t Pending, uint32_t DdiInFlight, uint32_t Stopping,
-                                      uint32_t HpdThreadRunning);
-const char *RkgDispCalcPort0DiscSourceName(uint32_t Source);
-const char *RkgDispCalcPort0DiscContextName(uint32_t Context);
-uint32_t RkgDispCalcResumePort0FailAction(uint32_t RetryStopped, uint32_t PowerFailDisc, uint32_t LeftOff,
-                                          uint32_t Connected);
 // 接管时等一次 VP2 提交位的结果（RkgDispCalcPort0TakeoverStandby 的第三个入参，RkgDispCalcPort0TakeoverProbe 判要不要等）。
 #define RKG_DISP_P0TAKE_PROBE_NONE     0u   // 没有等：DSP_CTRL 带待机位，或 PHY0 的结论不是 UNREAD
 #define RKG_DISP_P0TAKE_PROBE_FRAME    1u   // 等到了：只发 VP2 的 CFG_DONE，提交位在等待预算内自清（VP2 在出帧）
 #define RKG_DISP_P0TAKE_PROBE_NOFRAME  2u   // 等满预算提交位仍没自清，或提交没能发出（按不出帧处理）
-uint32_t RkgDispCalcPort0TakeoverProbe(uint32_t DspCtrl, uint32_t SnapPhyVerdict);
-uint32_t RkgDispCalcPort0TakeoverStandby(uint32_t DspCtrl, uint32_t SnapPhyVerdict, uint32_t Probe);
-const char *RkgDispCalcPort0TakeoverWhy(uint32_t DspCtrl, uint32_t SnapPhyVerdict, uint32_t Probe);
-uint32_t RkgDispCalcOvlWaitVps(uint32_t CfgDone, uint32_t SelfVp, uint32_t IdleVps);
-uint32_t RkgDispCalcReadyMask(uint32_t FwScanUsable, uint32_t Port0LeftOff, uint32_t Port0VpStandby, uint32_t Port1Lit,
-                              uint32_t DpLit);
-uint32_t RkgDispCalcOffTargetReportable(uint32_t Kind, uint64_t ScanPa, uint32_t ScanRefused, int32_t ScanSeq,
-                                        int32_t CommitSeq, uint64_t *OutPa);
-uint32_t RkgDispCalcSetTimingPort0Unlit(uint32_t Update, uint32_t Active, uint32_t FirstPortModeset, uint32_t PortOff,
-                                        uint32_t Connected, uint32_t Port0VpStandby, uint32_t Port0LeftOff);
-uint32_t RkgDispCalcRestoreStopReadEdid(uint32_t FirstPortModeset, uint32_t SnapValid, uint32_t EdidValid);
-uint32_t RkgDispCalcPort0NotScanning(uint32_t PortPowerOff, uint32_t Port0LeftOff, uint32_t Port0VpStandby);
-uint32_t RkgDispCalcVp2Scanning(uint32_t FwScanUsable, uint32_t PortPowerOff, uint32_t Port0LeftOff,
-                                uint32_t Port0VpStandby, uint32_t DspCtrl);
-uint32_t RkgDispCalcPort0CursorLateBind(uint32_t HwCursor, uint64_t CursorPa, uint32_t Bound, uint32_t Failed,
-                                        uint32_t Port0NotScanning);
-uint32_t RkgDispCalcPort0DeskBackMst(uint32_t NoScan, uint32_t ClusterMst, uint64_t FwScanPa);
+
 // 整组写回那一笔提交前 ESMART2 的扫描地址这一笔的结果（RkgDispModeRestoreCommit 的 *Mst，RkgDispCalcRestoreMst 给前四档
 // 里除 FAILED 之外的三档与 NOTDESK）。
 #define RKG_DISP_RESTORE_MST_WRITTEN   0u   // 写了 FwScanPa，与窗口同一笔提交
@@ -2531,9 +1921,7 @@ uint32_t RkgDispCalcPort0DeskBackMst(uint32_t NoScan, uint32_t ClusterMst, uint6
 #define RKG_DISP_RESTORE_MST_NOFW      2u   // 没接管（FwScanPa 不可用），没写
 #define RKG_DISP_RESTORE_MST_FAILED    3u   // 写失败（偏移越出 VOP2 主窗）
 #define RKG_DISP_RESTORE_MST_NOTDESK   4u   // 保持当前模式那一档、桌面记录不是 ESMART2：ESMART2 不是桌面窗口，没写
-uint32_t RkgDispCalcRestoreMst(uint32_t DeskOnly, uint32_t DeskWin, uint64_t OldPa, uint64_t FwScanPa);
-uint32_t RkgDispCalcStopHandoverNoScanWrite(uint64_t CurPa, uint64_t CachedPa, uint64_t FwScanPa);
-uint32_t RkgDispCalcWbKeptCursorLateBind(uint32_t Kind);
+
 // ---- 停机交回的失败注入（纯函数在 dispout_calc.c 末尾；单测 D159） -------------------------------------------------------
 // 交回的失败一支（'port 0 release FAILED'）在开发板上造不出来：它只在写回没读回确认时走到，而硬件读回总是确认。
 // 测试开关 Parameters\HandbackFailAt（device.c 的 GpuReadHandbackFailAt 在 StartDevice 读一次，缺省 0 = 关）让
@@ -2544,93 +1932,24 @@ uint32_t RkgDispCalcWbKeptCursorLateBind(uint32_t Kind);
 #define RKG_DISP_HBFAIL_WB_NORB  2u   // 写回一步判没确认，报告回滚也没确认（地址未知，重启开发板）
 #define RKG_DISP_HBFAIL_POINTS   2u   // 合法的注入点上限
 // 参数键的值归一成注入点：1..RKG_DISP_HBFAIL_POINTS 原样返回，0 与其它值返回 RKG_DISP_HBFAIL_OFF（调用方按 0 与非法分别记日志）。
-uint32_t RkgDispCalcHandbackFailPoint(uint32_t Value);
+
 // 本次开机第一次读到注入值的判定（与 StartFailAt 同一依据）：持久状态键里的标记 Mark 与本次开机 Boot 不等、且进程内缓存
 // 也不说本次开机已处理过（CacheDone）时返回 1，调用方把参数键里的值按上一次开机留下的处理并写下标记。MarkOk 为 0 表示
 // 标记读不出来（当作不等）。纯函数，任意 IRQL。
-uint32_t RkgDispCalcHandbackFailStale(uint32_t Boot, uint32_t Mark, uint32_t MarkOk, uint32_t CacheDone, uint32_t CacheBoot);
+
 // 写回这一步是否按没读回确认处理（Armed 为 1、2 时返回 1）；以及报告的回滚结论是否为确认（Armed 为 1 时返回 1）。纯函数。
-uint32_t RkgDispCalcHandbackFailWriteback(uint32_t Armed);
-uint32_t RkgDispCalcHandbackFailRollback(uint32_t Armed);
-uint32_t RkgDispCalcResumePort0Standby(uint32_t DspCtrl, uint32_t PhyLive);
-uint32_t RkgDispCalcVisCloseAction(uint32_t PortReady, uint32_t VpStandby, uint32_t WinEnabled, uint32_t CfgPending);
-uint32_t RkgDispCalcDpDeskCloseAction(uint32_t WinEnabled, uint32_t MstNonzero, uint32_t CfgPending, uint32_t VpStandby);
-uint32_t RkgDispCalcDpDeskCloseWrites(RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-uint32_t RkgDispCalcDpLitCloseNeed(uint64_t ScanPa, uint32_t WinEnabled);
-const char *RkgDispCalcDpCloseActionName(uint32_t Action);
-uint32_t RkgDispCalcMpoAllOffDesk(uint32_t DeskWinOn, uint32_t PortReady, uint32_t MmuReady, uint64_t DeskScanAddr,
-                                  uint64_t ApertureBase, uint64_t ApertureSize);
-const char *RkgDispCalcMpoAllOffDeskName(uint32_t Desk);
+
 // 平面全关时交给 RkgDispCalcMpoAllOffPlan 的 VpStandby 一项。第一个口取停扫描同一判据（RkgDispCalcVp2Scanning）的反值，
 // 第二个口只看 VP1 DSP_CTRL 的待机位 bit31。Scanning 只在第一个口用（RkgDispVpScanning 对 VP2 的结论），DspCtrl 只在
 // 第二个口用。纯函数，任意 IRQL。
-uint32_t RkgDispCalcMpoAllOffVpStandby(uint32_t Port, uint32_t Scanning, uint32_t DspCtrl);
-uint32_t RkgDispCalcMpoAllOffClass(uint32_t CloseMask, uint32_t KeepMask, uint32_t IdleMask);
-uint32_t RkgDispCalcMpoAllOffPlan(const RKG_DISP_MPO_ALLOFF_IN *In, RKG_DISP_MPO_ALLOFF_PLAN *Out);
-uint32_t RkgDispCalcTdrScanClose(const RKG_DISP_TDR_CLOSE_IN *In, RKG_DISP_TDR_CLOSE_PLAN *Out);
-uint32_t RkgDispCalcVopMmuFaultTestWin(uint32_t SwitchVal, uint32_t Port, uint32_t DeskWin);
-uint32_t RkgDispCalcVopMmuFaultTestPlan(uint32_t SwitchVal, uint32_t MmuReady, uint32_t AlreadyDone, uint32_t Port,
-                                        uint32_t PortScanning, uint32_t DeskWin, uint32_t CandidateWinEn,
-                                        RKG_DISP_FAULTTEST_PLAN *Out);
-void RkgDispCalcCchgInit(RKG_DISP_CCHG_QUEUE *Q);
-uint32_t RkgDispCalcCchgPush(RKG_DISP_CCHG_QUEUE *Q, uint32_t Target, uint32_t Status, uint32_t LinkTargetType,
-                             uint64_t *OutId);
-uint32_t RkgDispCalcCchgPop(RKG_DISP_CCHG_QUEUE *Q, RKG_DISP_CCHG_ENTRY *Out);
-uint32_t RkgDispCalcCchgLast(const RKG_DISP_CCHG_QUEUE *Q, uint32_t Target, uint32_t Class, uint32_t *OutStatus,
-                             uint64_t *OutId);
-uint64_t RkgDispCalcCchgLinkId(RKG_DISP_CCHG_QUEUE *Q, uint32_t Target, uint32_t Status);
-void RkgDispCalcCchgLinkSet(RKG_DISP_CCHG_QUEUE *Q, uint32_t Target, uint32_t Status, uint64_t Id);
-uint32_t RkgDispCalcCchgNeedsQueue(uint32_t HaveLast, uint32_t LastStatus, uint32_t Status);
-uint32_t RkgDispCalcCchgMonStatus(uint32_t Reported);
-uint32_t RkgDispCalcCchgLinkType(uint32_t Uid);
-const char *RkgDispCalcCchgStatusName(uint32_t Status);
-const char *RkgDispCalcCchgDetectTypeName(uint32_t Type);
-const char *RkgDispCalcCchgDetectWhyName(uint32_t Why);
-uint32_t RkgDispCalcCchgDetect(uint32_t Type, uint32_t Target, uint32_t HpdOn, uint32_t ReportedMask,
-                               uint32_t *OutAction, uint32_t *OutWalk, uint32_t *OutWhy);
-uint32_t RkgDispCalcCchgIndicate(uint32_t Hooked, uint32_t HpdOn, uint32_t HaveLast, uint32_t LastStatus,
-                                 uint32_t Status);
-uint32_t RkgDispCalcCchgEnablePick(uint32_t PendingSet, uint32_t PendingStatus, uint32_t Sampled);
-uint32_t RkgDispCalcCchgPollDiff(const RKG_DISP_CCHG_QUEUE *Q, uint32_t ReportedMask, uint32_t ConnectedMask,
-                                 uint32_t *OutGivenOn);
-uint32_t RkgDispCalcConnChangeHook(uint32_t Switch, uint32_t SetTimingsHooked);
-uint32_t RkgDispCalcEngineResetPlan(const RKG_DISP_RST_IN *In, RKG_DISP_RST_PLAN *Out);
-const char *RkgDispCalcEngineResetName(uint32_t Code);
-const char *RkgDispCalcEngineResetStepName(uint32_t Step);
-uint32_t RkgDispCalcEngineResetKept(const uint32_t Before[RKG_DISP_RST_RB_COUNT],
-                                    const uint32_t After[RKG_DISP_RST_RB_COUNT], uint32_t *ChangedMask);
-uint32_t RkgDispCalcEngineResetSaveOff(uint32_t Index);
-uint32_t RkgDispCalcEngineResetRestore(const uint32_t Before[RKG_DISP_RST_RB_COUNT],
-                                       const uint32_t After[RKG_DISP_RST_RB_COUNT], uint32_t LitMask,
-                                       RKG_DISP_RST_RESTORE *Out);
-uint32_t RkgDispCalcEngineResetRestoreWrites(const uint32_t Saved[RKG_DISP_RST_SAVE_COUNT], RKG_DISP_BASE_WRITE *W,
-                                             uint32_t Cap);
-const char *RkgDispCalcEngineResetActName(uint32_t Act);
-uint32_t RkgDispCalcPwrEnsureDecide(uint32_t Reported, uint32_t Started, uint32_t Stopped, uint32_t Held, uint32_t Ctx,
-                                    uint32_t AdapterDown);
-uint32_t RkgDispPwrAllOff(const RKG_DISP_PD_OFF_IN *In);
-uint32_t RkgDispCalcPwrPdOffPlan(const RKG_DISP_PD_OFF_STATE *In, RKG_DISP_PD_OFF_PLAN *Out);
-const char *RkgDispCalcPwrPdOffName(uint32_t Action);
-uint32_t RkgDispCalcPwrPdOnWrites(uint32_t Cur, RKG_DISP_PD_WRITE *Out);
-uint32_t RkgDispCalcPwrF1Verdict(uint32_t Status);
-const char *RkgDispCalcPwrF1VerdictName(uint32_t Verdict);
-// <<< gen-disp-calc-decls end >>>
 
-// 第一个口一次提交要不要写寄存器的原因（RkgDispCalcPort0Change 的 *Why）。原型段由 tools/gen-disp-calc-decls.py 按
-// dispout_calc.c 的定义生成、只放原型：定义紧跟在另一个函数体之后（前一行是 `}`）的几个原型生成器收不到，写在这里。
-uint32_t RkgDispCalcScaleSupport(uint32_t WinClass, uint32_t SrcW, uint32_t SrcH, uint32_t DstW, uint32_t DstH);
+#include "dispout_calc_decls.h"   // dispout_calc.c 与 dispout_calc_*.c 的函数原型（tools/gen-disp-calc-decls.py 生成）
+
+// 第一个口一次提交要不要写寄存器的原因（RkgDispCalcPort0Change 的 *Why）。
 #define RKG_DISP_P0CHG_WHY_SAME    0u   // 生效时序、窗口几何与源号都相同：一笔不写
 #define RKG_DISP_P0CHG_WHY_TIMING  1u   // 生效时序（含像素时钟与线路格式）不同：做六步
 #define RKG_DISP_P0CHG_WHY_SOURCE  2u   // 时序相同、源号变了：按新源的主表面重写桌面窗口
 #define RKG_DISP_P0CHG_WHY_WINDOW  3u   // 时序与源号相同、窗口几何不同（或提交前没有几何记录）：重写桌面窗口
-
-// 源 2（目标 2，DP）桌面缓冲的记录：翻页写成之后记下这块缓冲的布局、格式、分配宽高与行距（dispout_flip.c 的
-// RkgDispFlipDp 一支），点亮 VP0 在写 CLUSTER0 的窗口之前按扫描地址取回（dispout_vop2.c 的 RkgDispDpLightUp）。
-// 记录只有源 2 一个使用者，按扫描地址匹配；写与读之间的并发用序号挡（写到一半的记录不回）。
-// 返回 1 = 记下的地址与 Pa 相同，五个出参已填；返回 0 = 没有同一地址的记录（调用方按线性、提交模式的宽高与行距写）。
-// 实现不在 dispout_calc.c（那里只有纯函数），原型放这里是因为 dispout.h 包含本头、内核各文件都看得到。
-uint32_t RkgDispFlipDpSurface(uint64_t Pa, uint32_t *Layout, uint32_t *Format, uint32_t *BufW, uint32_t *BufH,
-                              uint32_t *Pitch);
 
 // 受控页错误注入开关 Parameters\VopMmuFaultTest 的内核侧触发入口（实现在 dispout_core.c，dispout_vidpn.c 在源置为
 // 可见、口已在出帧时调一次；开关不为 1 或本次启动已触发过时直接返回）。
@@ -2642,90 +1961,5 @@ void RkgDispFaultTestTry(void *Disp, uint32_t Port);
 // 7 笔开（RKG_DISP_VP_TIMING_WRITES）。
 #define RKG_DISP_VP_WRITE_COUNT    5u
 #define RKG_DISP_VP_WRITE_MAX      7u
-
-// ---- 每口的就绪结论（RkgDispCalcReadyLine） ----------------------------------------------------------------
-// 驱动在接上、提交与换模式之后一帧之内按事件结束时读到的事实组装一行结论，同一行经 Escape 0xE0E 随时读回
-// （gpudiag ports）。对象的编号是目标号，格式见 docs/display/monitors/hotplug/reference.md 的"结论行"：
-//   就绪：  port <n>: ready in <ms> ms (receiver <名>, preferred <w>x<h>@<hz>, committed <w>x<h>@<hz>, scan ok)
-//   未就绪：port <n>: not ready: <步骤> <原因> (receiver ..., committed ..., scan ...)
-// 组装的输入全部是已经读到的字段，纯函数不判硬件；没有 EDID 时接收端写 unknown、首选与生效都写 none。
-// 两个原型写在这里而不是生成段：定义在文件末尾、紧跟在另一个函数体之后，生成器收不到（与它上面那条说明同一原因）。
-#define RKG_DISP_READY_LINE_CHARS   256u
-#define RKG_DISP_READY_NAME_CHARS   16u   // 接收端名（EDID 0xFC 最长 13 字符 + NUL）
-#define RKG_DISP_READY_REASON_CHARS 64u   // 未就绪的原因，NUL 结尾
-
-typedef struct _RKG_DISP_READY_IN {
-  uint32_t Port;                 // 目标号：0 = 第一个口，1 = 第二个口
-  uint32_t Ready;                // 1 = 这一行是就绪
-  uint32_t ElapsedMs;            // 从事件开始到结论的用时（毫秒）
-  uint32_t Step;                 // 未就绪停在的步骤（RKGPU_DISP_READY_STEP_*）
-  uint32_t Connected;            // 1 = 口接着显示器
-  uint32_t ScanOk;               // 1 = 扫描正常（口在出帧）
-  uint32_t HasEdid;              // 1 = 接收端名与首选模式有效
-  uint32_t PreferredW;
-  uint32_t PreferredH;
-  uint32_t PreferredHz;
-  uint32_t CommittedW;           // 生效模式；0x0 = 没有点亮
-  uint32_t CommittedH;
-  uint32_t CommittedHz;
-  char     Receiver[RKG_DISP_READY_NAME_CHARS];   // NUL 结尾；空串按 unknown
-  const char *Reason;            // 未就绪的原因；就绪或没有时可以为 NULL
-} RKG_DISP_READY_IN;
-
-const char *RkgDispCalcReadyStepName(uint32_t Step);
-uint32_t RkgDispCalcReadyLine(const RKG_DISP_READY_IN *In, char *Out, uint32_t OutChars);
-
-// ---- 真 UEFI 帧缓冲的易失记录（打包、解包、兼容规则是纯函数） ----------------------------------------------------
-// 接管时第一次确定合法的扫描地址（回执的 PhysicAddress，或第一次读回的 ESMART2 MST）之后，把它与那一刻的初始
-// 回执几何一起写进设备硬件键下的易失子键（REG_BINARY，值名见 dispout.h 的 RKG_DISP_FWSCAN_STORE_VALUE）。
-// 用途：VP2 待机热重载之后 ESMART2 的 MST 可能是旧 VOP 光圈的 IOVA（Windows 管的 RAM），这时用记录里的地址与几何
-// 把固件帧缓冲找回来；易失是给整机重启用的——重启之后不留，它要跨的是驱动映像重载与同映像内的设备重启。
-// 尺寸必须与地址一起存：热重载之后系统给的活动时序（例如 4K）可能不是这块固件缓冲的尺寸，按活动时序算停机清黑
-// 会把 31.6 MiB 写到缓冲之外。
-#define RKG_DISP_FWSCAN_MAGIC        0x4B535746u   // 记录开头的标识（'F' 'W' 'S' 'K'）
-#define RKG_DISP_FWSCAN_VERSION      1u            // 记录的版本（这份映像写的版本，读回只认它）
-#define RKG_DISP_FWSCAN_BYTES        40u           // 一条记录的字节数
-// 离线布局（逐字节小端，与结构体的对齐和填充无关）：+0 标识、+4 版本、+8 长度、+12 Have、+16 宽、+20 高、
-// +24 行距、+28 格式、+32 物理地址的低 32 位、+36 高 32 位。
-typedef struct _RKG_DISP_FWSCAN_REC {
-  uint32_t Have;          // 1 = 有一条可用记录（解包成功时为 1；打包时由调用方给 1）
-  uint32_t Width;         // 初始回执的宽（与 Pa 上的固件帧缓冲配对）
-  uint32_t Height;        // 初始回执的高
-  uint32_t Pitch;         // 初始回执的行距（固件 GOP 的行距 = 宽 × 4）
-  uint32_t ColorFormat;   // 初始回执的格式（21 / 22 两种 32 位 RGB）
-  uint64_t Pa;            // 验证通过的扫描地址（固件帧缓冲的基址）
-} RKG_DISP_FWSCAN_REC, *PRKG_DISP_FWSCAN_REC;
-
-// 打包与解包（PASSIVE 之外的纯代码，可任意 IRQL）。Pack 回写了的字节数（缓冲不够或入参为空回 0），总写版本 1；
-// Unpack 回 1 = 是一条完整记录，0 = 不是本驱动的记录或长度不对（调用者当"读不到"）。
-uint32_t RkgDispCalcFwScanPack(const RKG_DISP_FWSCAN_REC *In, void *Buf, uint32_t Size);
-uint32_t RkgDispCalcFwScanUnpack(const void *Buf, uint32_t Size, RKG_DISP_FWSCAN_REC *Out);
-// 解包不成的原因码（日志里写出原因的取值）。
-#define RKG_DISP_FWSCAN_WHY_OK       0u   // 是一条完整记录
-#define RKG_DISP_FWSCAN_WHY_NULL     1u   // 缓冲为空
-#define RKG_DISP_FWSCAN_WHY_SHORT    2u   // 值的字节数不够一条记录
-#define RKG_DISP_FWSCAN_WHY_MAGIC    3u   // 标识不是本驱动写的（不是 'F' 'W' 'S' 'K'）
-#define RKG_DISP_FWSCAN_WHY_VERSION  4u   // 版本不是本驱动认识的
-#define RKG_DISP_FWSCAN_WHY_LEN      5u   // 记录里写的长度不是一条记录的字节数
-#define RKG_DISP_FWSCAN_WHY_COUNT    6u
-uint32_t RkgDispCalcFwScanWhy(const void *Buf, uint32_t Size);
-const char *RkgDispCalcFwScanWhyName(uint32_t Why);
-
-// 记录里的几何能不能描述本次的固件帧缓冲（回 1 = 可以用记录里的地址）。规则：
-//   * 记录自身要有效：宽高非 0、行距 ≥ 宽 × 4、格式是 A8R8G8B8(21) 或 X8R8G8B8(22)、Have 为 1；
-//   * 本次回执几何有效（宽、高都非 0）时要求四项逐项相同——热重载之后的活动时序可能不是固件缓冲的尺寸
-//     （4K 活动时序当 1080p 缓冲算会把 31.6 MiB 清到缓冲之外），尺寸不一致就不许用记录里的地址；
-//   * 本次回执几何无效（宽或高为 0）时没有可比的尺寸，记录自身有效即可。
-uint32_t RkgDispCalcFwScanCompatible(const RKG_DISP_FWSCAN_REC *Rec, uint32_t CurWidth, uint32_t CurHeight,
-                                     uint32_t CurPitch, uint32_t CurFormat);
-
-// 扫描地址从哪儿来（RkgDispScanAddrTake 的结论与返回码）。顺序是回执的 PhysicAddress → 易失记录 → ESMART2
-// 的 MST，三者都必须经过 RkgDispPaRamCheck 确认不与 Windows 管的物理内存重叠；全不满足时不接管。
-#define RKG_DISP_SCAN_SRC_NONE       0u   // 没有接管：FwScanPa 保持 0
-#define RKG_DISP_SCAN_SRC_ACQUIRE    1u   // 回执的 PhysicAddress（真实的 UEFI 帧缓冲）
-#define RKG_DISP_SCAN_SRC_STORED     2u   // 易失记录里的地址（本次开机第一次验证通过的那个）
-#define RKG_DISP_SCAN_SRC_MST        3u   // 读回的 ESMART2 MST（原来唯一的一条路）
-#define RKG_DISP_SCAN_SRC_COUNT      4u
-const char *RkgDispCalcScanSrcName(uint32_t Src);
 
 #endif  // DISPOUT_CALC_H

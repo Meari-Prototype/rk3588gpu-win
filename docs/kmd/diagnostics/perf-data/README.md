@@ -4,6 +4,7 @@ title: 性能数据与时钟校准
 paths:
   - driver/qai.c
   - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/engine.c
   - driver/csffw.h
   - driver/device.c
@@ -40,7 +41,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/qai.c` | 类型 24、25、26 与类型 10 的处理函数，以及类型分派 |
-| `driver/ddi.c` | `RkgDxgkCalibrateGpuClock`、`RkgDxgkFormatHistoryBuffer` 与日志包装 |
+| `driver/ddi.c`、`driver/ddi_misc.c` | `RkgDxgkCalibrateGpuClock`、`RkgDxgkFormatHistoryBuffer`（`ddi_misc.c`）与日志包装（`ddi.c`） |
 | `driver/engine.c` | 读 GPU 时间戳的入口 `RkgEngineReadTimestamp` |
 | `driver/csffw.h` | `CsfTimebasePick`：GPU 一侧的时基在 `CNTFRQ_EL0`、QPC 频率与 24 MHz 三者之间的取值次序 |
 | `driver/device.c` | GPU 一侧的时基 `GpuCntFrq` 的取值：启动时由 `CsfTimebasePick` 选出 |

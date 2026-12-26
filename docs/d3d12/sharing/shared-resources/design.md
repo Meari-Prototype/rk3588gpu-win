@@ -127,7 +127,7 @@ CPU 可见堆上的深度模板与多采样纹理不做计划查询：建立入�
 
 ## 打开的判定与还原
 
-`ID3D12Device::OpenSharedHandle` 打开成堆还是资源由运行时决定，驱动收到打开调用之前就定了：运行时只读资源的运行时私有数据（`D3DKMT_CREATEALLOCATION.pPrivateRuntimeData`），其中有 D3D12 堆块时按堆块建堆，资源块的内部标志第 1 位置位时交回 `ID3D12Heap`，否则交回堆上偏移 0 的 `ID3D12Resource`；没有堆块时按 D3D11 或旧式描述交回一张二维纹理，按 `ID3D12Heap` 打开回 `E_NOINTERFACE`。D3D12 运行时自己建的共享堆与共享提交资源都写 280 字节的这份数据，别的组件建的分配（例如 Vulkan 导出的内存）要按同一格式写，D3D12 才能打开成堆。格式与依据（开发板上 `D3D12Core.dll` 的公开符号反汇编）见 [Win32 外部内存与同步的设计](../../../vulkan/device-memory/win32-external/design.md#d3d12-怎样打开导出的分配)。打开描述块带 `VK_EXPORT` 的分配时，打开入口第一次写一行本进程装载的 `D3D12Core.dll` 的路径、版本与是否在运行时私有数据的版本表内，运行时没有交来资源私有内存时写一行形态不符的原因，两者都不改变打开的结果（同一节）。
+`ID3D12Device::OpenSharedHandle` 打开成堆还是资源由运行时决定，驱动收到打开调用之前就定了：运行时只读资源的运行时私有数据（`D3DKMT_CREATEALLOCATION.pPrivateRuntimeData`），其中有 D3D12 堆块时按堆块建堆，资源块的内部标志第 1 位置位时交回 `ID3D12Heap`，否则交回堆上偏移 0 的 `ID3D12Resource`；没有堆块时按 D3D11 或旧式描述交回一张二维纹理，按 `ID3D12Heap` 打开回 `E_NOINTERFACE`。D3D12 运行时自己建的共享堆与共享提交资源都写 280 字节的这份数据，别的组件建的分配（例如 Vulkan 导出的内存）要按同一格式写，D3D12 才能打开成堆。格式与依据（开发板上 `D3D12Core.dll` 的公开符号反汇编）见 [Win32 外部内存与同步的设计](../../../vulkan/device-memory/win32-external/design.md#d3d12-怎样打开导出的分配)。打开描述块带 `VK_EXPORT` 的分配时，打开入口第一次写一行本进程装载的 `D3D12Core.dll` 的路径、版本与它在运行时私有数据版本表的哪一档（核实写所依据的那一行；同族修订号写 `same family as <那一行> (only the revision differs)`；表外写 `not in the verified table`，见 [运行时私有数据的版本](../../../vulkan/device-memory/win32-external/platform.md#运行时私有数据的版本)），运行时没有交来资源私有内存时写一行形态不符的原因，两者都不改变打开的结果（同一节）。
 
 `pfnOpenHeapAndResource` 先清两级私有内存，再判受保护资源会话与本进程的堆私有内存；这两条由 `d3d12_memory_area.c` 的入口写原因。其余判定交给 `d3d12_shared_open_plan`，次序固定，一处不合格不再看后面：
 

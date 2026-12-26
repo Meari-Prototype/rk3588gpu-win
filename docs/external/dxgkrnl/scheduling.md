@@ -14,7 +14,7 @@ TDR 与单引擎复位见 [TDR 与引擎复位](tdr.md)，中断与 DPC 见 [REA
 | 私有数据分两段 | 一次提交 | `pDmaBufferPrivateData` 的开头是用户态驱动的私有数据，长度是 `DmaBufferUmdPrivateDataSize`；其后是内核驱动的部分。整块缓冲按 `ContextInfo.DmaBufferPrivateDataSize` 分配 | 按两个长度切缓冲。用户态段的内部布局由 DDI 双方约定，系统不解释 | `[SDK: d3dkmddi.h:5223-5225]` |
 | 没有 DMA 的包也来 | 带 Present 类标志，或 `DmaBufferSize` 为 0，或没有用户态私有数据 | 系统照样调这个 DDI；这次提交的 `SubmissionFenceId` 占一个完成点 | 按空包按序完成，不能跳过不上报 | `[推断]` |
 
-- 多轮上板都没有观察到物理模式 `DxgkDdiSubmitCommand` 的调用；本驱动的物理入口挂桩返回 `STATUS_NOT_SUPPORTED`（`driver/ddi.c`），提交路径见[调度与提交](../../kmd/scheduling/README.md)。
+- 多轮上板都没有观察到物理模式 `DxgkDdiSubmitCommand` 的调用；本驱动的物理入口挂桩返回 `STATUS_NOT_SUPPORTED`（`driver/ddi_disp.c` 的 `RkgDxgkSubmitCommandStub`），提交路径见[调度与提交](../../kmd/scheduling/README.md)。
 - DMA 缓冲是进程 GPU VA 上的指令流，系统不提供 CPU 指针。分页包的执行与重放见 [分页、段与 GPU 地址](paging-segments.md#分页包)。
 
 ## 提交顺序与未完成上限

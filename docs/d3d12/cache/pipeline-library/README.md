@@ -11,6 +11,8 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_pipeline_library_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_ddi_tables_test.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
 ---
 # 管线库
 
@@ -42,7 +44,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline.c`、`d3d12_pipeline_gfx.c` | 建管线状态时按 `LibraryReference` 取条目；管线状态交出的键与各阶段着色器 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_pipeline_library_test.c` | 本模块的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_ddi_tables_test.c` | 下标 85～90 的装表核对 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记（父级）与单测登记（`tests/meson.build`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_shader_backend.h` | 设备后端表的 shader 子表 `struct d3d12_shader_backend`：本模块的 `shader_deserialize`、`shader_serialize` |
 
 ## 本目录的文件
 

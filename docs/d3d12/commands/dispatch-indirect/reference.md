@@ -15,7 +15,7 @@
 
 - 签名对象收五种动作参数与七种改列表状态的参数：恰好一个 `DRAW`、`DRAW_INDEXED`、`DISPATCH`、`DISPATCH_RAYS` 或 `DISPATCH_MESH` 参数且排在最后，一条命令的动作参数分别是 16、20、12、104、12 字节；根常量、三种根视图、顶点与索引缓冲视图、递增常量按签名带的根签名核对之后收下。步长不小于一条命令、是 4 的倍数，`NodeMask` 只收 0 与 1，参数个数不超过 128。种类记图形、计算或光追派发三值：绘制类与网格派发记图形签名，派发记计算签名，光线追踪派发记光追派发。
 - 签名对象只有 CPU 一侧的数据，没有后端对象与后端调用，不记五类未释放计数。执行一侧经 `d3d12_cmd_signature_is_created`、`_byte_stride`、`_command_bytes`、`_kind`、`_action_type`、`_action_offset`、`_arg_count`、`_arg`、`_root_signature`、`_changes_state`、`_vb_slot_mask`、`_has_index_buffer` 与 `_has_incrementing_constant` 取用，不解引用对象字段。
-- `pfnExecuteIndirect` 的公共录制态核对在 `d3d12_cmd_list.c`：图形签名用 `d3d12_cmd_list_draw_target`，其余用 `d3d12_cmd_list_dispatch_target`。Bundle 上不读签名句柄，按派发一侧取目标。
+- `pfnExecuteIndirect` 的公共录制态核对在 `d3d12_cmd_list_state.c`：图形签名用 `d3d12_cmd_list_draw_target`，其余用 `d3d12_cmd_list_dispatch_target`。Bundle 上不读签名句柄，按派发一侧取目标。
 - 图形签名的绘制前准备与后端表 `cmd_draw_indirect` 见[间接绘制的参考](../../queries-indirect/draw-indirect/reference.md)。
 - 改列表状态的签名：图形一支的补丁表、覆盖参数与后端 `cmd_draw_indirect_state` 见[间接执行的状态参数的参考](../../cmd-12x/indirect-state/reference.md)；计算一支的补丁表与后端 `cmd_dispatch_indirect_state`、光线追踪派发一支的补丁表与后端 `cmd_trace_rays_indirect_state` 见同一处。派发参数与状态值的两个起点也由该处规定。
 

@@ -195,7 +195,7 @@ RkgEtwPagingOp (ULONG Operation, ULONG Segment, ULONG64 Bytes, ULONG64 Fence, NT
 
 // ---- 翻页完成（dispout_irq.c 的 DPC，DISPATCH） ------------------------------------------------------------------------
 
-// 一个源的一次垂直同步报完 CRTC_VSYNC 后打一条。VsyncCount 是 RKG_DISP.VsyncCount（FS_FIELD 计数，只有量帧的口在加）。
+// 一个源的一次垂直同步报完 CRTC_VSYNC 后打一条。VsyncCount 是 RKG_DISP.Irq.VsyncCount（FS_FIELD 计数，只有量帧的口在加）。
 // DPC 里只做一次写事件，不分配、不拿锁；四个字段都是数字。
 _Use_decl_annotations_
 VOID
@@ -230,7 +230,7 @@ RkgEtwVideoJobFail (const RKG_ETW_VID_JOB_FAIL *Fields)
                     TraceLoggingHexUInt32(Fields->Vdec0, "Vdec0"));
 }
 
-// 视频引擎复位完成（vdec.c vidRecoverRun，复位工作项，PASSIVE）。复位完成行只在复位成功时写，事件随它一条；
+// 视频引擎复位完成（vid_reset.c vidRecoverRun，复位工作项，PASSIVE）。复位完成行只在复位成功时写，事件随它一条；
 // 失败的复位只有一行 E，不打事件（它的字段没有"完成"的取值可填）。
 _Use_decl_annotations_
 VOID
@@ -246,7 +246,7 @@ RkgEtwVideoEngineReset (const RKG_ETW_VID_RST *Fields)
                     TraceLoggingHexUInt32(Fields->Status1, "Status1"));
 }
 
-// 视频 IOMMU 页错误（vdec.c RkgVidJobDpc 的页错误上报分支，DPC，DISPATCH）。页错误行在每一次上报前写一条，
+// 视频 IOMMU 页错误（vid_reset.c 的 vidPfScene，由 vdec.c RkgVidJobDpc 的页错误分支调用，DPC，DISPATCH）。页错误行在每一次上报前写一条，
 // 事件随它一条；复位期间到达、被忽略的故障只计数，日志与事件都不写。
 _Use_decl_annotations_
 VOID

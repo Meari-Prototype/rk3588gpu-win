@@ -64,7 +64,7 @@ TMDS 字符率只有一个函数 `RkgDispCalcWireCharKhz`，模式表、位深�
 
 ## 输出
 
-系统在 `SetTimingsFromVidPn` 里选中的线路格式由提交入口记在目标记录（`Tgt[].SetTimingEncoding`、`SetTimingBits`、`SetTimingColorSpace`、`SetTimingValid`）。记录分两步写：入口在提交本体之前把本次请求写成 pending（`Disp->SetTimingRec` 与 `SetTimingPending`），本体在 `RkgDispCommitPrevSave` 之后、两个口的硬件动作之前把它搬进 `Tgt[]`。因此同一次提交的换模式（含第一个口）读到的就是本次的编码；提交失败时本体用 `RKG_DISP_COMMIT_PREV` 里保存的提交前记录把 `Tgt[]` 退回，入口再把 pending 清掉。
+系统在 `SetTimingsFromVidPn` 里选中的线路格式由提交入口记在目标记录（`Tgt[].SetTimingEncoding`、`SetTimingBits`、`SetTimingColorSpace`、`SetTimingValid`）。记录分两步写：入口在提交本体之前把本次请求写成 pending（`Disp->SetTiming.SetTimingRec` 与 `SetTimingPending`），本体在 `RkgDispCommitPrevSave` 之后、两个口的硬件动作之前把它搬进 `Tgt[]`。因此同一次提交的换模式（含第一个口）读到的就是本次的编码；提交失败时本体用 `RKG_DISP_COMMIT_PREV` 里保存的提交前记录把 `Tgt[]` 退回，入口再把 pending 清掉。
 
 出什么编码由纯函数 `RkgDispCalcYuvEncoding(Port, FirstPortModeset, SetTimingValid, Encoding)` 决定：
 
@@ -89,7 +89,7 @@ TMDS 字符率只有一个函数 `RkgDispCalcWireCharKhz`，模式表、位深�
 
 - 第 1～3 与第 5 笔随 VP 时序一起写、同一笔 `CFG_DONE` 提交，`DSP_CTRL` 只写一笔整字（两个口都在 `RkgDispVpLightUp`）。点亮序列里读 EDID 改了位深时由 `RkgDispVpYuvVpSet` 补写：`DSP_CTRL` 与第 2、3、5 笔（`RkgDispCalcYuvVpWrites`）都按软件寄存器缓存里最后写入的值比较，相同的不写；四笔都没变时连 `CFG_DONE` 也不发。
 - 第 4 笔由 `RkgDispCalcYuvWinWrite` 给出，由 `RkgDispCalcWinTableYuv` 并进窗口自己整张写表的 `CTRL0`（Cluster 是 `WIN_CTRL0` 的最后一笔）：第一个口的桌面整张表（每帧翻页写）、第二个口的桌面绑定、两个口的光标绑定与叠加窗口的写表都这样写。整张表连转换位一笔定下，编码取 `Wire.Port[]`，不记进入前值：编码一变就走换模式，窗口随之按整张表重开。
-- 第 6、7 笔随控制器配置 `RkgDispHdmiQpCtrlConfig` 写：GRF 的 `[3:0]` 编码与 `[7:4]` 位深（按 `RkgDispCalcWirePhyBpc`，4:2:2 恒为 8），AVI 的 Y 字段。控制器配置写成之后，本口实际出的编码与位深记进 `Disp->Wire.Port[]`——这是唯一的一份记录，提交比较、诊断查询、第一个口的音频与只换内容类型时的 AVI 重建都读它。
+- 第 6、7 笔随控制器配置 `RkgDispHdmiQpCtrlConfig` 写：GRF 的 `[3:0]` 编码与 `[7:4]` 位深（按 `RkgDispCalcWirePhyBpc`，4:2:2 恒为 8），AVI 的 Y 字段。控制器配置写成之后，本口实际出的编码与位深记进 `Disp->Output.Wire.Port[]`——这是唯一的一份记录，提交比较、诊断查询、第一个口的音频与只换内容类型时的 AVI 重建都读它。
 - PHY 码率与链路计划按这一次的编码与位深算（`RkgDispCalcWirePhyRateKhz`、`RkgDispCalcLinkPlanWire`）：8 位 4:2:0 的字符率是一半，4K60 的 297 MHz 不开扰码；10 位 4K60 是 371.25 MHz，要扰码。
 - CSC 模式取输出色彩空间：`G22_P709` 用 BT709L（1），`G2084_P2020` 用 BT2020（3）。`RkgDispCalcYuvCsc` 给这个映射。
 - 同一次提交已经通过 pending 记录读到本次编码，换模式序列直接按它写。
@@ -101,13 +101,13 @@ TMDS 字符率只有一个函数 `RkgDispCalcWireCharKhz`，模式表、位深�
 
 Linux 把输出格式、位深与量化范围的变化都当作模式变化，走整次停用与启用 [参考: ext-src/linux-hdmi-audio/drivers/gpu/drm/display/drm_hdmi_state_helper.c:917-927]。本驱动同样处理：
 
-- 提交比较时序之外，再比"这一次要出的编码与位深"（目标记录与位深策略，`RkgDispModeWireSame`，与点亮序列同一份口径）与 `Disp->Wire.Port[]`。不同就当作时序不同，经换模式入口按同一个模式整次重做；第一个口"沿用固件时序"那一档同样要线路格式相同（固件只出 RGB 8 位）。日志写一行 `the wire format changes (… -> …)`。
+- 提交比较时序之外，再比"这一次要出的编码与位深"（目标记录与位深策略，`RkgDispModeWireSame`，与点亮序列同一份口径）与 `Disp->Output.Wire.Port[]`。不同就当作时序不同，经换模式入口按同一个模式整次重做；第一个口"沿用固件时序"那一档同样要线路格式相同（固件只出 RGB 8 位）。日志写一行 `the wire format changes (… -> …)`。
 - 同一模式内不再现场切换线路格式：没有半组状态，也没有要自带的回滚、记录与读回探测。
 - 目标 2（DP0）的换模式比较与视频端口按编码输出的取值见 [DP 线路格式与 HDR 信令](../../../usbc-dp/output/wire-hdr/README.md)。
 
 ## 第一个口的写回
 
-第一个口的快照项表含 VO1_GRF `CON3 [7:0]`（编码与位深，`RKG_DISP_VO_GRF_CON3_OFF`），停止设备、换模式失败写回、10 秒重写回与唤醒写回（`RkgDispModeRestoreBody` 的四个调用方）按快照值无条件写回，与 VP2、AVI 同一次写回回到固件的 RGB 8 位，不按编码记录判断（记录在控制器配置写过 GRF 之后失败时可能没有更新）。写回快照之后 `Disp->Wire.Port[0]` 记成"本驱动没写过"（读的一侧按 RGB 8 位取）。开发板实测：把第一个口切到 yuv422 之后 `vo_con 0x0c` 读回 `0x00002e01`（`[3:0]` = 1）；写回按快照值 `0x00002e00` 还原。
+第一个口的快照项表含 VO1_GRF `CON3 [7:0]`（编码与位深，`RKG_DISP_VO_GRF_CON3_OFF`），停止设备、换模式失败写回、10 秒重写回与唤醒写回（`RkgDispModeRestoreBody` 的四个调用方）按快照值无条件写回，与 VP2、AVI 同一次写回回到固件的 RGB 8 位，不按编码记录判断（记录在控制器配置写过 GRF 之后失败时可能没有更新）。写回快照之后 `Disp->Output.Wire.Port[0]` 记成"本驱动没写过"（读的一侧按 RGB 8 位取）。开发板实测：把第一个口切到 yuv422 之后 `vo_con 0x0c` 读回 `0x00002e01`（`[3:0]` = 1）；写回按快照值 `0x00002e00` 还原。
 
 - 写回快照时序那一档另清本 VP 的 `OVL_CTRL` 位（只在它开着时写），与项表同一笔 `CFG_DONE` 提交。
 - 保持当前模式那一档（当前显示器承受不了快照时序）不写项表、不动 `OVL_CTRL`：按进写回之前的生效模式重走点亮序列，编码、位深、`OVL_CTRL` 本 VP 位、链路与音频都由点亮序列按那一组写。
@@ -139,6 +139,6 @@ Linux 把输出格式、位深与量化范围的变化都当作模式变化，�
 | 字符率只有一个函数，4:2:2 恒等于像素时钟 | 控制器与厂商胶层对 4:2:2 不乘位深；模式表、链路计划、PHY、音频与诊断用两套口径时会互相对不上（开发板实测 99 000 与 148 500 并存） | 模式表按 2/3 的规范值、链路按像素时钟两套口径 | `[参考: ext-src/rockchip-bsp-hdmi-qp/dw-hdmi-qp.c:2551-2572]`、`[参考: ext-src/rockchip-bsp-hdmi-qp-rockchip/dw_hdmi_qp-rockchip.c:2434-2440]`、开发板实测 |
 | 新接口的线路位深取系统选定的值，所有编码都一样 | 系统只选一位作为编码与位深，点亮按别的口径取位深会与系统记下的不一致 | 只对 4:2:0 取系统的位深，其余编码按驱动的策略 | [SDK: shared/d3dkmdt.h:586-590]、[参考: ext-src/rockchip-bsp-hdmi-qp-rockchip/dw_hdmi_qp-rockchip.c:2659-2661] |
 | VP 级四项每次点亮按编码整字写，撤回不写回 | 参考按状态整字算；记进入前值的做法在驱动重载后会把硬件残留当成进入前值，两边一直对不上 | 记进入前值、判残留、撤回写回 | 开发板实测（`dsp_ctrl` `0x8000800e` / `ovl_ctrl` bit1 残留）、`[参考: ext-src/rockchip-kernel-vop2/rockchip_drm_vop2.c:11226-11240]` |
-| 编码或位深变化按换模式整次重做，编码与位深只记 `Disp->Wire.Port[]` 一份 | 参考把输出格式与位深的变化当作模式变化；现场切换要自带回滚、记录与读回探测，错误路径留下半组状态（PHY 已在新码率而 VP、GRF 还是旧编码） | 同一模式内现场切换（PHY → VP → 窗口 → GRF → AVI），另记“最近写进硬件的编码”并在驱动重启后读回 GRF 核对 | [参考: ext-src/linux-hdmi-audio/drivers/gpu/drm/display/drm_hdmi_state_helper.c:917-927] |
+| 编码或位深变化按换模式整次重做，编码与位深只记 `Disp->Output.Wire.Port[]` 一份 | 参考把输出格式与位深的变化当作模式变化；现场切换要自带回滚、记录与读回探测，错误路径留下半组状态（PHY 已在新码率而 VP、GRF 还是旧编码） | 同一模式内现场切换（PHY → VP → 窗口 → GRF → AVI），另记“最近写进硬件的编码”并在驱动重启后读回 GRF 核对 | [参考: ext-src/linux-hdmi-audio/drivers/gpu/drm/display/drm_hdmi_state_helper.c:917-927] |
 | 第一个口的 VO1_GRF `CON3 [7:0]` 进快照项表，按快照值写回 | 控制器配置写过 GRF 之后失败时编码记录没有更新，按记录判断会漏写；位深 `[7:4]` 也要回到固件的值 | 按编码记录判断，只写回 `[3:0]` | 开发板实测 `vo_con 0x0c` 读回 `0x00002e01` |
 | 4:2:0 与其余编码共用同一份窗口写表 | 窗口只做 RGB 转 YUV 与 CSC，4:2:0 的色度抽样在视频端口出口完成 | 给 4:2:0 另写一套窗口位 | [platform.md](platform.md) |

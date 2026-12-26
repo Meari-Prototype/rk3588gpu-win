@@ -139,7 +139,7 @@ static UINT32 d12p_gsh_want_null(UINT64 i)    { return i == 0u ? 0u : D12P_GSH_N
 static UINT32 d12p_gsh_want_uav(UINT64 i)     { return D12P_GSH_UAV_BASE + (UINT32)i; }
 
 /* ---- D3D12 调试层（仅 -warp 进程尽力打开，缺失时打印原因，不影响判定） --------
- * 打开取 d3d12probe.c 的 d12p_debug_layer_open，与 -debuglayer 同一份；本组只打自己的
+ * 打开取 d3d12probe_core.c 的 d12p_debug_layer_open，与 -debuglayer 同一份；本组只打自己的
  * D12P-GSH 行，不排空消息。 */
 
 static void

@@ -151,7 +151,7 @@ RkgVidV121CanAccess (const RKG_VID_V121_SNAP *Snap, RKG_VID_CHK *Fail)
 
 // ---- 上电、下电与失败回退 --------------------------------------------------------------------------------------------
 // 表按 docs\video\platform\power-clock\design.md 的 VDPU121 两节逐值生成，执行器 RkgVidSeqRun 原样复用
-//   （video_calc.h）。每笔写都是整字直写，写使能只覆盖 bit8、9；bit0、2 属公共段、bit1、5 属低速段，本表不写。
+//   （video_seq_calc.h）。每笔写都是整字直写，写使能只覆盖 bit8、9；bit0、2 属公共段、bit1、5 属低速段，本表不写。
 //   调用前提：公共段已上电、"能否为 VDPU121 上电"判定通过、低速段已由 RkgVidVdpuLowGet 取到（"能否访问"核 bit1、5）。
 // 上电表（3 个子步）：先关后开。起点状态不确定时（例如上一次加载异常退出）先回到已知状态，关一个本来就关的门控
 //   没有副作用

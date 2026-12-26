@@ -3,6 +3,9 @@ id: D12-LOAD-CAPS
 title: 能力回答
 paths:
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_switches.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_priv.h
   - mesa:src/panfrost/d3d12/d3d12_caps.h
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa:src/panfrost/d3d12/d3d12_adapter.c
@@ -23,7 +26,10 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 分派、回答表与 45 类在表内的回答（连同移到视频的 4 类共 49 类）；开关的读取；最终等级的判定（`d3d12_caps_level_decide`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 分派、核心回答表 `d3d12_caps_answers`（37 类，连同选项段表 8 类与移到视频的 4 类共 49 类）、WDK 布局 `_Static_assert`、与选项段/开关段的接线 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 选项段回答表 `d3d12_caps_options_answers`（1005、1006、1009、1013、1059、1062、1067、1069 共 8 类）及 `d3d12_caps_tiled_tier_inputs`、`caps_sampler_feedback_from` |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_switches.c` | 开关读取与渲染通道开关组（`d3d12_caps_default_state`、`d3d12_caps_read_env`、`d3d12_caps_read_switches`、`d3d12_caps_render_pass_supported`）、等级判定（`d3d12_caps_fl_inputs`、`d3d12_caps_level_decide`）与 `d3d12_caps_set_test_switches` |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_priv.h` | 上述三份实现之间的私有类型、选项段回答表 `extern` 与 11 个提升函数原型 |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps.h` | 对本模块外的接口：`d3d12_caps_get`、`d3d12_caps_read_switches`、`d3d12_caps_level_decide` 与 `d3d12_caps_fl_inputs`、几何着色器与网格开关的查询（`d3d12_caps_gs_switch_on`、`d3d12_caps_mesh_switch_on`）、渲染通道的判定（`d3d12_caps_render_pass_supported`、`d3d12_caps_render_pass_feature_supported`）、模板参考值的查询（`d3d12_caps_shader_stencil_ref_supported`）、原因键的写法（`d3d12_type_key_format`）与单测钩子 |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps_rules.h` | 各类能力判定的纯函数（不引 WDK 头）：开关原文的判定、1074 的等级取低者、1002 的 `IOCoherent`、复制队列时间戳、1082 的运行时核对、资源绑定层级、总通道数、视口号与层号输出、逻辑运算、视图实例化、重心坐标、网格与光线追踪层级 |
 | mesa 的 `src/panfrost/d3d12/d3d12_adapter.c` | `pfnGetCaps` 转交本模块；打开适配器时读一次开关 |

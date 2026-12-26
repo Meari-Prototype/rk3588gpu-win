@@ -343,7 +343,7 @@ bool panfrost_tess_batch_heap(struct panfrost_batch *batch, uint64_t *desc,
 | `pan_tess_heap_decide(已用, 上界, 整块)` | `PAN_TESS_HEAP_HANDOVER`（先交出本批）或 `PAN_TESS_HEAP_KEEP`（本批画）；已用为 0 时取后者 |
 | `pan_tess_heap_account(已用, 上界, 整块)` | 新的已用值：加上 `min(上界, 整块)`，结果不超过整块 |
 
-驱动侧：`pan_cmdstream.c` 的 `panfrost_tess_single_draw` 在取到批次、剔除判定之后算上界并判定；交出本批时调 `panfrost_get_fresh_batch_for_fbo` 之后重取 `prepare_draw`（与 `panfrost_gs_single_draw` 的同一做法）。累计值两个字段在 `pan_job.h` 的 `struct panfrost_batch::tess`：`bound_used`（字节）与 `patches`（补丁总数，间接绘制不计）。间接绘制与接几何着色器的细分绘制按整块算上界（数量在 GPU 上）。
+驱动侧：`pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` 在取到批次、剔除判定之后算上界并判定；交出本批时调 `panfrost_get_fresh_batch_for_fbo` 之后重取 `prepare_draw`（与 `panfrost_gs_single_draw` 的同一做法）。累计值两个字段在 `pan_job.h` 的 `struct panfrost_batch::tess`：`bound_used`（字节）与 `patches`（补丁总数，间接绘制不计）。间接绘制与接几何着色器的细分绘制按整块算上界（数量在 GPU 上）。
 
 ### 日志
 
@@ -363,12 +363,12 @@ bool panfrost_tess_batch_heap(struct panfrost_batch *batch, uint64_t *desc,
 | heap 入口、诊断读回与上下文清理 | `src/gallium/drivers/panfrost/pan_tess.c` 的 `panfrost_tess_batch_heap`、`panfrost_tess_heap_diag_check`、`panfrost_tess_context_cleanup` |
 | 上界、判定与记账的纯函数 | `src/gallium/drivers/panfrost/pan_tess_plan.h` 的 `pan_tess_heap_patch_counts`、`pan_tess_heap_patch_bound`、`pan_tess_heap_draw_bound`、`pan_tess_heap_decide`、`pan_tess_heap_account` |
 | 上界的单测 | `src/gallium/drivers/panfrost/pan_tess_plan_test.c`（`meson test` 的 `pan-gallium` 套件） |
-| 判定与换批的接线 | `src/gallium/drivers/panfrost/pan_cmdstream.c` 的 `panfrost_tess_single_draw` |
+| 判定与换批的接线 | `src/gallium/drivers/panfrost/pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` |
 | 常量（整块大小、溢出位、因子上限） | `src/gallium/drivers/panfrost/pan_tess.h`、`pan_tess_plan.h` |
 | 每批的描述符与本批上界字段 | `src/gallium/drivers/panfrost/pan_job.h` 的 `struct panfrost_batch::tess` |
 | 上下文缓冲与诊断表 | `src/gallium/drivers/panfrost/pan_context.h` 的 `struct panfrost_context::tess`、`struct pan_tess_heap_diag` |
 | 开关读取与 flush 之后的读回点 | `src/gallium/drivers/panfrost/pan_context.c` 的 `panfrost_create_context`、`panfrost_flush` |
-| 批次的 BO 写访问与提交时的同步点 | `pan_job.c` 的 `panfrost_batch_write_bo`、`pan_csf.c` 的 `csf_submit_collect_wait_ops` |
+| 批次的 BO 写访问与提交时的同步点 | `pan_job.c` 的 `panfrost_batch_write_bo`、`pan_csf_wddm.c` 的 `csf_submit_collect_wait_ops`（DRM 版在 `pan_csf.c`） |
 | `poly_heap` 的布局与分配 | `src/poly/geometry.h`、`src/poly/cl/tessellator.h` 的 `poly_heap_alloc_points` |
 
 ## 结论
@@ -397,11 +397,11 @@ bool panfrost_tess_batch_heap(struct panfrost_batch *batch, uint64_t *desc,
 | 驱动侧入口与拒绝日志 | `src/gallium/drivers/panfrost/pan_tess.c` 的 `panfrost_tess_plan_draw` |
 | 入口声明 | `src/gallium/drivers/panfrost/pan_tess.h` |
 | 单测 | `src/gallium/drivers/panfrost/pan_tess_plan_test.c` |
-| 绘制接线的分流、形态检查与一笔的次序 | `src/gallium/drivers/panfrost/pan_cmdstream.c` 的 `panfrost_tess_draw_vbo`、`panfrost_tess_single_draw`、`pan_tess_draw_skip` |
+| 绘制接线的分流、形态检查与一笔的次序 | `src/gallium/drivers/panfrost/pan_cmdstream_tess.c` 的 `panfrost_tess_draw_vbo`、`panfrost_tess_single_draw`、`pan_tess_draw_skip` |
 | rast 段的派发入口 | `src/gallium/drivers/panfrost/pan_csf.c` 的 `GENX(csf_launch_tess_rast)`（声明在 `pan_csf.h`） |
 | rast 段的绘制图元与两段参数填法 | `src/gallium/drivers/panfrost/pan_tess_chain.h` 的 `pan_tess_rast_prim`、`pan_tess_chain_fill_params`、`pan_tess_chain_fill_vertex_params` |
 | 带索引的取数 | `src/gallium/drivers/panfrost/pan_tess.c` 的 `panfrost_tess_index_buffer`；填参数在 `pan_tess_chain.h` 的 `pan_tess_chain_fill_vertex_params`；越界规则在 `pan_index_range.h`；取索引在 `src/poly/geometry.h` 的 `poly_load_index`（几何着色器路径同用） |
 | 域硬件变体的编译入口 | `src/gallium/drivers/panfrost/pan_tess.c` 的 `panfrost_tes_compile`（原型也在 `pan_context.h`） |
-| 图元编号位的打包与像素着色器读法的判定 | `src/gallium/drivers/panfrost/pan_csf.c` 的 `csf_emit_draw_state`（`PRIMITIVE_FLAGS`）、`src/gallium/drivers/panfrost/pan_cmdstream.c` 的 `panfrost_tess_single_draw`（`fs_reads_primid` 取绑定像素着色器编译产物的 `info.fs.reads_primitive_id`，与 `csf_emit_draw_state` 装 tiler 两位用的是同一份判据，两处不会分叉） |
+| 图元编号位的打包与像素着色器读法的判定 | `src/gallium/drivers/panfrost/pan_csf.c` 的 `csf_emit_draw_state`（`PRIMITIVE_FLAGS`）、`src/gallium/drivers/panfrost/pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw`（`fs_reads_primid` 取绑定像素着色器编译产物的 `info.fs.reads_primitive_id`，与 `csf_emit_draw_state` 装 tiler 两位用的是同一份判据，两处不会分叉） |
 | 外壳输出步长与逐顶点输出掩码 | `src/poly/nir/poly_nir_lower_tess.c` 的 `poly_tcs_output_stride`、`poly_tcs_per_vertex_outputs` |
 | 软件顶点输出缓冲的布局 | `src/poly/geometry.h` 的 `poly_tcs_in_size` |

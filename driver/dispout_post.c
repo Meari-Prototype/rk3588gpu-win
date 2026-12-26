@@ -2,7 +2,6 @@
 // 文档：DSP-BOOT-TAKE、DSP-BOOT-HAND、DSP-BOOT-BUGC
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
-#include "wddmif.h"                                  // RkgDxgkStopDevice：交还成功后由本模块停设备
 #include "dispout.h"
 #include "vopmmu.h"                                 // 蓝屏缓冲的固定 IOVA 与就绪标志（纯头）
 
@@ -11,7 +10,7 @@
 // 显示子功能失败只降级（同第一个口的接管）。回执只决定源 0 的初始模式；扫描地址仍以接管读回的 ESMART2 为准，
 // 停机交回的目标（FwScanPa）不变。
 
-// 调系统回调，把回执原样存进 Disp->AcquireInfo。在 RkgDispStart 读第一个口之前调，保证"先问系统"。
+// 调系统回调，把回执原样存进 Disp->Post.AcquireInfo。在 RkgDispStart 读第一个口之前调，保证"先问系统"。
 _Use_decl_annotations_
 VOID
 RkgDispPostAcquire (PGPU_DEVICE Dev)
@@ -22,21 +21,21 @@ RkgDispPostAcquire (PGPU_DEVICE Dev)
   if (Dev == NULL || (Disp = Dev->Disp) == NULL) {
     return;
   }
-  RtlZeroMemory(&Disp->AcquireInfo, sizeof(Disp->AcquireInfo));
+  RtlZeroMemory(&Disp->Post.AcquireInfo, sizeof(Disp->Post.AcquireInfo));
   if (Dev->Iface.DxgkCbAcquirePostDisplayOwnership == NULL || Dev->DxgkDeviceHandle == NULL) {
     // 启动失败的撤销路径上回调可能还没填；按"没拿到"处理，回退路径会记下用了哪一份。
-    Disp->AcquireStatus = STATUS_NOT_SUPPORTED;
+    Disp->Post.AcquireStatus = STATUS_NOT_SUPPORTED;
     GpuLog('W', RKG_DISP_LOG_POST " acquire: DxgkCbAcquirePostDisplayOwnership is not available (status 0x%08x)",
-           (ULONG)Disp->AcquireStatus);
+           (ULONG)Disp->Post.AcquireStatus);
     return;
   }
-  St = Dev->Iface.DxgkCbAcquirePostDisplayOwnership(Dev->DxgkDeviceHandle, &Disp->AcquireInfo);
-  Disp->AcquireStatus = St;
+  St = Dev->Iface.DxgkCbAcquirePostDisplayOwnership(Dev->DxgkDeviceHandle, &Disp->Post.AcquireInfo);
+  Disp->Post.AcquireStatus = St;
   GpuLog('I', RKG_DISP_LOG_POST " acquire: status 0x%08x w %lu h %lu pitch %lu fmt %lu pa 0x%016llx target %lu acpi %lu",
-         (ULONG)St, (ULONG)Disp->AcquireInfo.Width, (ULONG)Disp->AcquireInfo.Height,
-         (ULONG)Disp->AcquireInfo.Pitch, (ULONG)Disp->AcquireInfo.ColorFormat,
-         (ULONGLONG)Disp->AcquireInfo.PhysicAddress.QuadPart, (ULONG)Disp->AcquireInfo.TargetId,
-         (ULONG)Disp->AcquireInfo.AcpiId);
+         (ULONG)St, (ULONG)Disp->Post.AcquireInfo.Width, (ULONG)Disp->Post.AcquireInfo.Height,
+         (ULONG)Disp->Post.AcquireInfo.Pitch, (ULONG)Disp->Post.AcquireInfo.ColorFormat,
+         (ULONGLONG)Disp->Post.AcquireInfo.PhysicAddress.QuadPart, (ULONG)Disp->Post.AcquireInfo.TargetId,
+         (ULONG)Disp->Post.AcquireInfo.AcpiId);
 }
 
 // 选源 0 的初始模式。回执成功且宽度非 0 时用回执；否则用接管读回：扫描地址取 FwScanPa，宽高取 VP2 时序
@@ -65,19 +64,19 @@ RkgDispPostTakeoverMode (PGPU_DEVICE Dev)
   if (Dev == NULL || (Disp = Dev->Disp) == NULL) {
     return;
   }
-  RawWidth = (ULONG)Disp->AcquireInfo.Width;
+  RawWidth = (ULONG)Disp->Post.AcquireInfo.Width;
 
-  if (NT_SUCCESS(Disp->AcquireStatus) && RawWidth != 0) {
+  if (NT_SUCCESS(Disp->Post.AcquireStatus) && RawWidth != 0) {
     // 回执的物理地址与读回不一致时只说清楚用了哪一份：模式用回执，扫描地址仍是读回的 FwScanPa。
-    if ((ULONG64)Disp->AcquireInfo.PhysicAddress.QuadPart != Disp->FwScanPa) {
+    if ((ULONG64)Disp->Post.AcquireInfo.PhysicAddress.QuadPart != Disp->Post.FwScanPa) {
       GpuLog('W', RKG_DISP_LOG_POST " acquire: receipt pa 0x%016llx differs from the esmart2 readback 0x%016llx; "
-             "the mode uses the receipt, the scan address stays the readback", (ULONGLONG)Disp->AcquireInfo.PhysicAddress.QuadPart,
-             (ULONGLONG)Disp->FwScanPa);
+             "the mode uses the receipt, the scan address stays the readback", (ULONGLONG)Disp->Post.AcquireInfo.PhysicAddress.QuadPart,
+             (ULONGLONG)Disp->Post.FwScanPa);
     }
     Disp->Src[0].Mode.Width = RawWidth;
-    Disp->Src[0].Mode.Height = (ULONG)Disp->AcquireInfo.Height;
-    Disp->Src[0].Mode.Pitch = (ULONG)Disp->AcquireInfo.Pitch;
-    Disp->Src[0].Mode.Format = (ULONG)Disp->AcquireInfo.ColorFormat;
+    Disp->Src[0].Mode.Height = (ULONG)Disp->Post.AcquireInfo.Height;
+    Disp->Src[0].Mode.Pitch = (ULONG)Disp->Post.AcquireInfo.Pitch;
+    Disp->Src[0].Mode.Format = (ULONG)Disp->Post.AcquireInfo.ColorFormat;
     Disp->Src[0].Mode.Rotation = (ULONG)D3DDDI_ROTATION_IDENTITY;
     GpuLog('I', RKG_DISP_LOG_POST " takeover mode: the acquire receipt is the source 0 initial mode (%lux%lu pitch %lu fmt %lu)",
            Disp->Src[0].Mode.Width, Disp->Src[0].Mode.Height, Disp->Src[0].Mode.Pitch, Disp->Src[0].Mode.Format);
@@ -85,10 +84,10 @@ RkgDispPostTakeoverMode (PGPU_DEVICE Dev)
   }
 
   // 回退：不写死 1920x1080，先按载入时读回的 VP2 时序算有效区；读回不可用时同一函数给出 CEA-861 的值。
-  FromTiming = RkgDispCalcSignalFromTiming(Disp->Timing.HTotalHsEnd, Disp->Timing.HactStEnd, Disp->Timing.VTotalVsEnd,
-                                           Disp->Timing.VactStEnd, Disp->Timing.DspCtrl, 0, &HTotal, &VTotal, &HActive,
+  FromTiming = RkgDispCalcSignalFromTiming(Disp->Post.Timing.HTotalHsEnd, Disp->Post.Timing.HactStEnd, Disp->Post.Timing.VTotalVsEnd,
+                                           Disp->Post.Timing.VactStEnd, Disp->Post.Timing.DspCtrl, 0, &HTotal, &VTotal, &HActive,
                                            &VActive, &VSyncHz, &HSyncHz, &PixelRateHz, &Interlaced);
-  Where = (FromTiming != 0 && Disp->Timing.Valid != 0) ? "VP2 readback timing" : "CEA-861 1920x1080";
+  Where = (FromTiming != 0 && Disp->Post.Timing.Valid != 0) ? "VP2 readback timing" : "CEA-861 1920x1080";
   if (HActive == 0 || VActive == 0) {
     // 理论上不会到这里（两个函数都保证非 0）；作为最后的处理再挡一次，免得把 0 尺寸记成源 0 的模式。
     HActive = 1920;
@@ -96,14 +95,14 @@ RkgDispPostTakeoverMode (PGPU_DEVICE Dev)
     Where = "CEA-861 1920x1080";
   }
 
-  RtlZeroMemory(&Disp->AcquireInfo, sizeof(Disp->AcquireInfo));
-  Disp->AcquireInfo.Width = HActive;
-  Disp->AcquireInfo.Height = VActive;
-  Disp->AcquireInfo.Pitch = HActive * 4u;
-  Disp->AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
-  Disp->AcquireInfo.PhysicAddress.QuadPart = (LONGLONG)Disp->FwScanPa;
-  Disp->AcquireInfo.TargetId = 0;
-  Disp->AcquireInfo.AcpiId = 0;
+  RtlZeroMemory(&Disp->Post.AcquireInfo, sizeof(Disp->Post.AcquireInfo));
+  Disp->Post.AcquireInfo.Width = HActive;
+  Disp->Post.AcquireInfo.Height = VActive;
+  Disp->Post.AcquireInfo.Pitch = HActive * 4u;
+  Disp->Post.AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
+  Disp->Post.AcquireInfo.PhysicAddress.QuadPart = (LONGLONG)Disp->Post.FwScanPa;
+  Disp->Post.AcquireInfo.TargetId = 0;
+  Disp->Post.AcquireInfo.AcpiId = 0;
 
   Disp->Src[0].Mode.Width = HActive;
   Disp->Src[0].Mode.Height = VActive;
@@ -112,7 +111,7 @@ RkgDispPostTakeoverMode (PGPU_DEVICE Dev)
   Disp->Src[0].Mode.Rotation = (ULONG)D3DDDI_ROTATION_IDENTITY;
 
   GpuLog('W', RKG_DISP_LOG_POST " acquire fallback: status 0x%08x width %lu -> fb 0x%016llx %lux%lu pitch %lu A8R8G8B8 "
-         "(%s), source 0 initial mode", (ULONG)Disp->AcquireStatus, RawWidth, (ULONGLONG)Disp->FwScanPa, HActive, VActive,
+         "(%s), source 0 initial mode", (ULONG)Disp->Post.AcquireStatus, RawWidth, (ULONGLONG)Disp->Post.FwScanPa, HActive, VActive,
          HActive * 4u, Where);
 }
 
@@ -191,33 +190,33 @@ RkgDispPostClearFw (PRKG_DISP Disp, const RKG_DISP_POST_CLEAN *Clear)
   uint64_t         HitLen = 0ull;
   uint32_t         Ram;
 
-  if (Disp == NULL || Clear == NULL || Disp->FwScanPa == 0 || Clear->Bytes == 0u) {
+  if (Disp == NULL || Clear == NULL || Disp->Post.FwScanPa == 0 || Clear->Bytes == 0u) {
     GpuLog('E', RKG_DISP_LOG_POST " stop+release: nothing to clear (framebuffer 0x%016llx, %llu bytes)",
-           (ULONGLONG)((Disp != NULL) ? Disp->FwScanPa : 0u), (Clear != NULL) ? Clear->Bytes : 0ull);
+           (ULONGLONG)((Disp != NULL) ? Disp->Post.FwScanPa : 0u), (Clear != NULL) ? Clear->Bytes : 0ull);
     return FALSE;
   }
   // 映射之前先核 FwScanPa 与 Clear->Bytes 是否落在 Windows 管的物理内存里：重叠或查不到物理内存表时一笔都不写，
   // 绝不调用 MmMapIoSpaceEx（BUGCHECK 0x1A 0x1233/0x40001 就是清黑踩到了未锁定的系统页）。
-  Ram = RkgDispPaRamCheck(Disp->FwScanPa, Clear->Bytes, &HitBase, &HitLen);
+  Ram = RkgDispPaRamCheck(Disp->Post.FwScanPa, Clear->Bytes, &HitBase, &HitLen);
   if (Ram != RKG_DISP_RAM_NO_OVERLAP) {
     if (Ram == RKG_DISP_RAM_OVERLAPS) {
       GpuLog('E', RKG_DISP_LOG_POST " stop+release: refusing to map or clear firmware framebuffer 0x%016llx (%llu bytes): "
              "the range [0x%016llx, +0x%llx) overlaps Windows physical memory segment [0x%016llx, +0x%llx); nothing written",
-             (ULONGLONG)Disp->FwScanPa, Clear->Bytes, (ULONGLONG)Disp->FwScanPa, (ULONGLONG)Clear->Bytes,
+             (ULONGLONG)Disp->Post.FwScanPa, Clear->Bytes, (ULONGLONG)Disp->Post.FwScanPa, (ULONGLONG)Clear->Bytes,
              (ULONGLONG)HitBase, (ULONGLONG)HitLen);
     } else {
       GpuLog('E', RKG_DISP_LOG_POST " stop+release: refusing to map or clear firmware framebuffer 0x%016llx (%llu bytes): "
              "the Windows physical memory ranges could not be checked (treated as RAM); nothing written",
-             (ULONGLONG)Disp->FwScanPa, Clear->Bytes);
+             (ULONGLONG)Disp->Post.FwScanPa, Clear->Bytes);
     }
     return FALSE;
   }
   // 长度按行距 × 高度；MmMapIoSpaceEx 自己按页取整，块内没有别的使用者（这块是固件帧缓冲）。
-  Phys.QuadPart = (LONGLONG)Disp->FwScanPa;
+  Phys.QuadPart = (LONGLONG)Disp->Post.FwScanPa;
   Va = MmMapIoSpaceEx(Phys, (SIZE_T)Clear->Bytes, PAGE_READWRITE | PAGE_WRITECOMBINE);
   if (Va == NULL) {
     GpuLog('E', RKG_DISP_LOG_POST " stop+release: mapping the firmware framebuffer 0x%016llx (%llu bytes, "
-           "PAGE_READWRITE | PAGE_WRITECOMBINE) failed; the buffer stays as it is", (ULONGLONG)Disp->FwScanPa,
+           "PAGE_READWRITE | PAGE_WRITECOMBINE) failed; the buffer stays as it is", (ULONGLONG)Disp->Post.FwScanPa,
            Clear->Bytes);
     return FALSE;
   }
@@ -234,7 +233,7 @@ RkgDispPostClearFw (PRKG_DISP Disp, const RKG_DISP_POST_CLEAN *Clear)
   KeMemoryBarrier();                          // 写合并缓冲里的写先对 VOP2 的读可见，再解映射
   MmUnmapIoSpace(Va, (SIZE_T)Clear->Bytes);
   GpuLog('I', RKG_DISP_LOG_POST " stop+release: firmware framebuffer 0x%016llx cleared to black (%lux%lu pitch %lu, "
-         "%llu bytes through a write-combined mapping, unmapped)", (ULONGLONG)Disp->FwScanPa, Clear->RowBytes / 4u,
+         "%llu bytes through a write-combined mapping, unmapped)", (ULONGLONG)Disp->Post.FwScanPa, Clear->RowBytes / 4u,
          Clear->Rows, Clear->Pitch, Clear->Bytes);
   return TRUE;
 }
@@ -321,18 +320,18 @@ RkgDispPostVisible (PRKG_DISP Disp, ULONG Port, const RKG_DISP_POST_CLEAN *Clear
 static VOID
 RkgDispPostCollectPorts (PRKG_DISP Disp, RKG_DISP_POST_PORT Port[RKG_DISP_TGT_COUNT])
 {
-  Port[RKG_DISP_PORT0].Connected = (RkgDispCalcScanAddrUsable(Disp->FwScanPa) != 0 &&
+  Port[RKG_DISP_PORT0].Connected = (RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa) != 0 &&
                                     RkgDispPort0Connected(Disp) != FALSE) ? 1u : 0u;
   Port[RKG_DISP_PORT1].Connected = ((Disp->PortMask & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0 &&
                                     Disp->Tgt[RKG_DISP_PORT1].Connected != 0) ? 1u : 0u;
   Port[RKG_DISP_PORT0].Active = (Disp->Tgt[RKG_DISP_PORT0].Feed < RKG_DISP_SRC_COUNT) ? 1u : 0u;
   Port[RKG_DISP_PORT1].Active = (Disp->Tgt[RKG_DISP_PORT1].Feed < RKG_DISP_SRC_COUNT) ? 1u : 0u;
-  Port[RKG_DISP_PORT0].Width = (Disp->Port0AppliedValid != 0) ? (uint32_t)Disp->Port0Applied.HDisplay
-                                                              : (uint32_t)Disp->AcquireInfo.Width;
-  Port[RKG_DISP_PORT0].Height = (Disp->Port0AppliedValid != 0) ? (uint32_t)Disp->Port0Applied.VDisplay
-                                                               : (uint32_t)Disp->AcquireInfo.Height;
-  Port[RKG_DISP_PORT1].Width = (Disp->Port1AppliedValid != 0) ? (uint32_t)Disp->Port1Applied.HDisplay : 0u;
-  Port[RKG_DISP_PORT1].Height = (Disp->Port1AppliedValid != 0) ? (uint32_t)Disp->Port1Applied.VDisplay : 0u;
+  Port[RKG_DISP_PORT0].Width = (Disp->Port0.Port0AppliedValid != 0) ? (uint32_t)Disp->Port0.Port0Applied.HDisplay
+                                                              : (uint32_t)Disp->Post.AcquireInfo.Width;
+  Port[RKG_DISP_PORT0].Height = (Disp->Port0.Port0AppliedValid != 0) ? (uint32_t)Disp->Port0.Port0Applied.VDisplay
+                                                               : (uint32_t)Disp->Post.AcquireInfo.Height;
+  Port[RKG_DISP_PORT1].Width = (Disp->Port1.Port1AppliedValid != 0) ? (uint32_t)Disp->Port1.Port1Applied.HDisplay : 0u;
+  Port[RKG_DISP_PORT1].Height = (Disp->Port1.Port1AppliedValid != 0) ? (uint32_t)Disp->Port1.Port1Applied.VDisplay : 0u;
 }
 
 // ---- 停机交回（DxgkDdiStopDeviceAndReleasePostDisplayOwnership） -----------------------------------------------------
@@ -347,7 +346,8 @@ RkgDispPostCollectPorts (PRKG_DISP Disp, RKG_DISP_POST_PORT Port[RKG_DISP_TGT_CO
 //   3. 交回前的清理——固件帧缓冲清成黑（按回报的行距与高度，经写合并映射，CPU 写完解映射）、保留口的可见性
 //      置为打开；Gamma 没有可复位的状态，见本节开头那一段。
 //   4. 把固件帧缓冲的信息回给系统，绝不回本驱动的主表面：返回后系统直接拿这个地址画，主表面随后会被释放。
-//   5. 停设备。文档规定成功返回后系统不再调 DxgkDdiStopDevice，所以停设备要在这里做（同 archive/display/sysdisp.c）。
+//   5. 停设备不在本函数：本函数成功返回（交回已就绪）之后，由 L4 外壳（device.c）调 RkgDxgkStopDevice；文档规定成功
+//      返回后系统不再调 DxgkDdiStopDevice。
 // 任何一步不能确认都不回假信息：返回失败，让系统按 Win7 的做法调 StopDevice。
 // PASSIVE；只在第 2b 步借一次 Disp->Lock（RkgDispPortPowerOff 的约定，同 dispout_child.c），其余步骤
 // 不拿锁（与 RkgDispStop 同口径，此时也没有并发的显示 DDI），只读 Tgt[] 与两个口的状态字段，成功返回之前改
@@ -406,12 +406,12 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
   RkgDispPostCollectPorts(Disp, Port);
   // 第二个口真的点亮过没有：销毁那一步按这三个位判要不要关它（dispout_core.c 的状态清理），日志里的去向按同一判据写，
   // 免得把一个从没点亮过的口写成"被停设备关掉"。必须在下面清这三个位之前取。
-  Port1Lit = (Disp->Port1AppliedValid != 0 || Disp->Port1LayerBound != 0) ? TRUE : FALSE;
+  Port1Lit = (Disp->Port1.Port1AppliedValid != 0 || Disp->Port1.Port1LayerBound != 0) ? TRUE : FALSE;
   // 固件帧缓冲的宽高取接管时选定的初始模式：它就是 FwScanPa 上那块画面的几何。目标 2（DP）一律不保留，
   // DpLit 只说明它此刻点亮没有（只进规则名）；保留的口因此总是两个 HDMI 口之一。
   Action = RkgDispCalcPostKeep((uint32_t)TargetId, &Port[RKG_DISP_PORT0], &Port[RKG_DISP_PORT1],
-                               (Disp->DpAppliedValid != 0) ? 1u : 0u,
-                               (uint32_t)Disp->AcquireInfo.Width, (uint32_t)Disp->AcquireInfo.Height, &Keep);
+                               (Disp->DpTgt.DpAppliedValid != 0) ? 1u : 0u,
+                               (uint32_t)Disp->Post.AcquireInfo.Width, (uint32_t)Disp->Post.AcquireInfo.Height, &Keep);
   if (Action == RKG_DISP_POST_KEEP_NOT_SUPPORTED) {
     GpuLog('W', RKG_DISP_LOG_POST " stop+release: target %lu -> keep port none (%s); port 0 connected %lu active %lu "
            "mode %lux%lu, port 1 connected %lu active %lu mode %lux%lu; nothing was touched, returning "
@@ -428,9 +428,9 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
   }
 
   // 没接管过就没有固件帧缓冲可回（0、≥ 4 GiB、非页对齐都不算可用）。不回假信息。
-  if (RkgDispCalcScanAddrUsable(Disp->FwScanPa) == 0) {
+  if (RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa) == 0) {
     GpuLog('W', RKG_DISP_LOG_POST " stop+release: no usable firmware scan address (0x%016llx); the display was not "
-           "taken over, returning failure so the system calls StopDevice", (ULONGLONG)Disp->FwScanPa);
+           "taken over, returning failure so the system calls StopDevice", (ULONGLONG)Disp->Post.FwScanPa);
     return STATUS_UNSUCCESSFUL;
   }
 
@@ -453,9 +453,9 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
     return STATUS_UNSUCCESSFUL;
   }
   Cur = RkgDispReadBase(Disp, RKG_DISP_PORT0);
-  if (Cur != Disp->FwScanPa) {
+  if (Cur != Disp->Post.FwScanPa) {
     GpuLog('E', RKG_DISP_LOG_POST " stop+release: port 0 is still at 0x%016llx, the firmware address 0x%016llx was not "
-           "confirmed; returning failure (the system calls StopDevice)", (ULONGLONG)Cur, (ULONGLONG)Disp->FwScanPa);
+           "confirmed; returning failure (the system calls StopDevice)", (ULONGLONG)Cur, (ULONGLONG)Disp->Post.FwScanPa);
     return STATUS_UNSUCCESSFUL;
   }
 
@@ -474,19 +474,19 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
     // 第二个口的桌面布局是 AFBC 时，CLUSTER1 的窗口还是 AFBC 的（格式、行距、使能位都是 AFBC 的），
     // 只写 MST 会扫错。先按线性桌面表（固件帧缓冲的宽、高、行距）把 CLUSTER1 整张写成线性并读回确认，
     // 再走下面现有的"只写地址"。宽高与行距取马上要报给系统的那一组（AcquireInfo）。
-    Port1State = (ULONG)InterlockedCompareExchange(&Disp->DeskState[RKG_DISP_PORT1], 0, 0);
+    Port1State = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskState[RKG_DISP_PORT1], 0, 0);
     if (RKG_DISP_DESK_LAYFMT_LAYOUT(Port1State) == RKG_DISP_LAYOUT_AFBC) {
       RKG_DISP_DESK_BUF Buf;
 
       RtlZeroMemory(&Buf, sizeof(Buf));
       Buf.Layout = RKG_DISP_LAYOUT_LINEAR;
       Buf.Format = RKG_DISP_FMT_A8R8G8B8;
-      Buf.Width = (ULONG)Disp->AcquireInfo.Width;
-      Buf.Height = (ULONG)Disp->AcquireInfo.Height;
+      Buf.Width = (ULONG)Disp->Post.AcquireInfo.Width;
+      Buf.Height = (ULONG)Disp->Post.AcquireInfo.Height;
       Buf.BufW = Buf.Width;
       Buf.BufH = Buf.Height;
-      Buf.Pitch = (ULONG)Disp->AcquireInfo.Pitch;
-      St = RkgDispSwitchDesk(Disp, RKG_DISP_PORT1, Disp->FwScanPa, &Buf, RKG_DISP_DESK_SW_LINEAR, FALSE, &RollbackOk);
+      Buf.Pitch = (ULONG)Disp->Post.AcquireInfo.Pitch;
+      St = RkgDispSwitchDesk(Disp, RKG_DISP_PORT1, Disp->Post.FwScanPa, &Buf, RKG_DISP_DESK_SW_LINEAR, FALSE, &RollbackOk);
       if (!NT_SUCCESS(St)) {
         GpuLog('E', RKG_DISP_LOG_POST " stop+release: port 1 is afbc and the linear desktop table for the firmware "
                "framebuffer (%lux%lu pitch %lu) was not confirmed (status 0x%08x, desktop window %s); returning failure "
@@ -494,15 +494,15 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
                RollbackOk ? "closed" : "NOT closed");
         return STATUS_UNSUCCESSFUL;
       }
-      InterlockedExchange(&Disp->DeskState[RKG_DISP_PORT1],
+      InterlockedExchange(&Disp->Desk.DeskState[RKG_DISP_PORT1],
                           RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888));
     }
-    St = RkgDispSwitchScanBase(Disp, RKG_DISP_PORT1, Disp->FwScanPa, &RollbackOk);
+    St = RkgDispSwitchScanBase(Disp, RKG_DISP_PORT1, Disp->Post.FwScanPa, &RollbackOk);
     Cur1 = RkgDispReadBase(Disp, RKG_DISP_PORT1);
-    if (!NT_SUCCESS(St) || Cur1 != Disp->FwScanPa) {
+    if (!NT_SUCCESS(St) || Cur1 != Disp->Post.FwScanPa) {
       GpuLog('E', RKG_DISP_LOG_POST " stop+release: port 1 is still at 0x%016llx (status 0x%08x, rollback %s), the "
              "firmware address 0x%016llx was not confirmed; returning failure (the system calls StopDevice)",
-             (ULONGLONG)Cur1, (ULONG)St, RollbackOk ? "confirmed" : "NOT confirmed", (ULONGLONG)Disp->FwScanPa);
+             (ULONGLONG)Cur1, (ULONG)St, RollbackOk ? "confirmed" : "NOT confirmed", (ULONGLONG)Disp->Post.FwScanPa);
       return STATUS_UNSUCCESSFUL;
     }
     // 交回之前还要"关其余口"。RkgDispDestroy 只关第二个口，第一个口写回后继续出画面，
@@ -527,9 +527,9 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
 
   // 几何取接管时选定的初始模式（回执或回退）：它描述的就是 FwScanPa 上的画面。不用 Src[0].Mode：
   // 提交的模式只记账，本阶段没有改第一个口的时序，按它报会和正在扫的缓冲对不上。
-  Width = (ULONG)Disp->AcquireInfo.Width;
-  Height = (ULONG)Disp->AcquireInfo.Height;
-  Pitch = (ULONG)Disp->AcquireInfo.Pitch;
+  Width = (ULONG)Disp->Post.AcquireInfo.Width;
+  Height = (ULONG)Disp->Post.AcquireInfo.Height;
+  Pitch = (ULONG)Disp->Post.AcquireInfo.Pitch;
   if (Width == 0 || Height == 0 || (ULONG64)Pitch < (ULONG64)Width * 4u) {
     GpuLog('E', RKG_DISP_LOG_POST " stop+release: the takeover mode is unusable (%lux%lu pitch %lu), cannot hand back",
            Width, Height, Pitch);
@@ -537,7 +537,7 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
   }
   // 文档只允许 32 位的 X8R8G8B8 / A8R8G8B8 [网页: learn/dxgkddi_stop_device_and_release_post_display_ownership]。
   // 其它格式按 A8R8G8B8 报：VOP2 的图层只认 32 位 RGB，字节序相同。
-  Format = (ULONG)Disp->AcquireInfo.ColorFormat;
+  Format = (ULONG)Disp->Post.AcquireInfo.ColorFormat;
   if (Format != D3DDDIFMT_X8R8G8B8 && Format != D3DDDIFMT_A8R8G8B8) {
     GpuLog('W', RKG_DISP_LOG_POST " stop+release: format %lu is not one of the two 32-bit formats the system allows, "
            "reporting A8R8G8B8", Format);
@@ -547,12 +547,12 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
   // 交回前的清理（第 3 步）。几何就是马上要报给系统的那一组（宽、高、行距），所以先核对几何、再清：
   // 几何不合格时一笔内存都不写，直接返回失败。
   // 可见性写保留口当前的桌面窗口：第二个口按 DeskCluster bit1 可以是 CLUSTER1，第一个口在 RkgDispStop 之后是 ESMART2。
-  CleanRet = RkgDispCalcPostClean((uint32_t)Keep.Target, (uint32_t)Disp->DeskWin[Keep.Target], Width, Height, Pitch,
+  CleanRet = RkgDispCalcPostClean((uint32_t)Keep.Target, (uint32_t)Disp->Desk.DeskWin[Keep.Target], Width, Height, Pitch,
                                   &Clean);
   if (CleanRet != RKG_DISP_POST_CLEAN_OK) {
     GpuLog('E', RKG_DISP_LOG_POST " stop+release: cannot clear the firmware framebuffer (%lux%lu pitch %lu, keep port "
            "%lu, desktop window %lu): plan rejected (%s); returning failure (the system calls StopDevice)", Width, Height,
-           Pitch, (ULONG)Keep.Target, (ULONG)Disp->DeskWin[Keep.Target],
+           Pitch, (ULONG)Keep.Target, (ULONG)Disp->Desk.DeskWin[Keep.Target],
            (CleanRet == RKG_DISP_POST_CLEAN_BAD_GEOM) ? "width or height is 0" :
            ((CleanRet == RKG_DISP_POST_CLEAN_BAD_PITCH) ? "pitch is shorter than one row of 32-bit pixels" :
             ((CleanRet == RKG_DISP_POST_CLEAN_TOO_BIG) ? "the block is larger than 256 MiB"
@@ -579,20 +579,20 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
   // 失败出口之前一律不清：那些路径由系统随后调停设备，按普通停机交还两个口。
   if (KeptPort1) {
     Disp->FirstPortModeset = 0;
-    Disp->Port1AppliedValid = 0;
-    Disp->Port1LayerBound = 0;
+    Disp->Port1.Port1AppliedValid = 0;
+    Disp->Port1.Port1LayerBound = 0;
   }
 
   DisplayInfo->Width = Width;
   DisplayInfo->Height = Height;
   DisplayInfo->Pitch = Pitch;
   DisplayInfo->ColorFormat = (D3DDDIFORMAT)Format;
-  DisplayInfo->PhysicAddress.QuadPart = (LONGLONG)Disp->FwScanPa;   // 固件帧缓冲，不是主表面
+  DisplayInfo->PhysicAddress.QuadPart = (LONGLONG)Disp->Post.FwScanPa;   // 固件帧缓冲，不是主表面
   // 系统要的是还留着的那个目标：编号取选择结果（与真正保留的口一致），未初始化在纯函数里已按目标 0 处理。
   // ACPI 号只在保留第一个口且回执成功时有意义：目标不是独立的 ACPI 设备时文档要求填 0
   // [网页: learn/dxgk_display_information]；结构见 [SDK: d3dkmdt.h: DXGK_DISPLAY_INFORMATION]。
   DisplayInfo->TargetId = Keep.Target;
-  DisplayInfo->AcpiId = (Keep.Target == RKG_DISP_PORT0 && NT_SUCCESS(Disp->AcquireStatus)) ? Disp->AcquireInfo.AcpiId
+  DisplayInfo->AcpiId = (Keep.Target == RKG_DISP_PORT0 && NT_SUCCESS(Disp->Post.AcquireStatus)) ? Disp->Post.AcquireInfo.AcpiId
                                                                                           : 0;
 
   Port0What = (Keep.Port1ToFw != 0) ? "off (phy0 resets asserted after the hand back)" : "on the firmware buffer";
@@ -607,15 +607,7 @@ RkgDispPostStopAndRelease (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID Targe
          (ULONG)DisplayInfo->TargetId, Keep.Rule, (ULONGLONG)DisplayInfo->PhysicAddress.QuadPart, Width, Height, Pitch,
          Format, DisplayInfo->AcpiId, Port0What, Port1What);
 
-  // 成功返回后系统不再调 StopDevice（文档），设备在这里停。Destroy 里的 RkgDispStop 幂等，
-  // 只会再记一行"已经是固件地址、不写"；保留第一个口时第二个口也在这一步按显示器电源的关输出步骤关掉
-  // （RkgDispDestroy → RkgDispPort1Off）。保留第二个口时上面已关掉第一个口并把 FirstPortModeset 清 0，
-  // 销毁那一步既不撤回第二个口，也不按快照把第一个口重新点亮。
-  St = RkgDxgkStopDevice(Dev);
-  if (!NT_SUCCESS(St)) {
-    GpuLog('E', RKG_DISP_LOG_POST " stop+release: the device stop failed (status 0x%08x)", (ULONG)St);
-    return St;
-  }
+  // 成功返回之后由 L4 外壳（device.c 的 RkgDispStopDeviceAndReleasePostDisplayOwnership）停设备
   return STATUS_SUCCESS;
 }
 
@@ -792,9 +784,9 @@ RkgDispPostBsTargetState (PRKG_DISP Disp, ULONG Tgt, RKG_DISP_BS_TGT *St)
     St->Other = 1u;
   } else if (Tgt == RKG_DISP_PORT1) {
     St->Main = Port1;
-    St->Other = (Port1 != 0u && Disp->Port1AppliedValid != 0) ? 1u : 0u;
+    St->Other = (Port1 != 0u && Disp->Port1.Port1AppliedValid != 0) ? 1u : 0u;
   } else if (Tgt == RKG_DISP_TGT_DP && (Disp->PortMask & RKG_DISP_TGT_BIT_DP) != 0) {
-    St->Main = (Disp->DpAppliedValid != 0) ? 1u : 0u;
+    St->Main = (Disp->DpTgt.DpAppliedValid != 0) ? 1u : 0u;
     St->Other = St->Main;
   } else {
     St->Main = 0u;
@@ -877,17 +869,17 @@ RkgDispPostBsEnableIova (PRKG_DISP Disp, const RKG_DISP_BS_PICK *Pick, UINT *Wid
       return STATUS_UNSUCCESSFUL;               // 主目的地一笔都没写：旧画面留着，让系统按失败处理
     }
   }
-  Disp->BsSource = (LONG)Pick->Src[0];
-  Disp->BsVa = Va;
-  Disp->BsWidth = LatchWidth;
-  Disp->BsHeight = LatchHeight;
-  Disp->BsPitch = LatchWidth * 4u;
-  Disp->BsFormat = RKG_DISP_FMT_A8R8G8B8;
+  Disp->Bs.BsSource = (LONG)Pick->Src[0];
+  Disp->Bs.BsVa = Va;
+  Disp->Bs.BsWidth = LatchWidth;
+  Disp->Bs.BsHeight = LatchHeight;
+  Disp->Bs.BsPitch = LatchWidth * 4u;
+  Disp->Bs.BsFormat = RKG_DISP_FMT_A8R8G8B8;
   for (I = 0; I < RKG_DISP_BS_DEST_MAX - 1u; I++) {
-    Disp->BsOtherVa[I] = NULL;                  // 所有口扫同一块缓冲：没有第二目的地
+    Disp->Bs.BsOtherVa[I] = NULL;                  // 所有口扫同一块缓冲：没有第二目的地
   }
   KeMemoryBarrier();
-  InterlockedExchange(&Disp->BsActive, 1);
+  InterlockedExchange(&Disp->Bs.BsActive, 1);
   *Width = LatchWidth;
   *Height = LatchHeight;
   *ColorFormat = (D3DDDIFORMAT)RKG_DISP_FMT_A8R8G8B8;
@@ -939,7 +931,7 @@ RkgDispPostSystemDisplayEnable (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID 
   // 蓝屏路径不能开域、点亮（要等轮询、取锁）。WDK 要求打不开显示时让调用失败，所以一个寄存器都不访问，返回失败
   // [参考: ext-src/windows-driver-docs-ddi-dispmprt/wdk-ddi-src/content/dispmprt/nc-dispmprt-dxgkddi_system_display_enable.md]。
   // 只读一个原子量，不经 RkgDispPwrWindowBlocked（那里在 PASSIVE 会写日志）。
-  if (InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) != 0) {
     return STATUS_UNSUCCESSFUL;
   }
 
@@ -949,11 +941,11 @@ RkgDispPostSystemDisplayEnable (PGPU_DEVICE Dev, D3DDDI_VIDEO_PRESENT_TARGET_ID 
   RkgDispMpoBsClose(Disp);
 
   // 先撤锁存：下面填到一半时 Write 不会读到新旧混合的指针与几何。
-  InterlockedExchange(&Disp->BsActive, 0);
+  InterlockedExchange(&Disp->Bs.BsActive, 0);
   for (I = 0; I < RKG_DISP_BS_DEST_MAX - 1u; I++) {
-    InterlockedExchange(&Disp->BsOtherActive[I], 0);
+    InterlockedExchange(&Disp->Bs.BsOtherActive[I], 0);
   }
-  Disp->BsVa = NULL;
+  Disp->Bs.BsVa = NULL;
 
   // 扫描缓冲是光圈段里的散页，任意 IRQL 没有 CPU 映射可用，蓝屏画面写在 PASSIVE 路准备并映射好的蓝屏缓冲上，各口只改窗口。
   return RkgDispPostBsEnableIova(Disp, &Pick, Width, Height, ColorFormat);
@@ -979,20 +971,20 @@ RkgDispPostSystemDisplayWrite (PGPU_DEVICE Dev, PVOID Source, UINT SourceWidth, 
   if (Dev == NULL || (Disp = Dev->Disp) == NULL) {
     return;
   }
-  if (InterlockedCompareExchange(&Disp->BsActive, 1, 1) == 0) {
+  if (InterlockedCompareExchange(&Disp->Bs.BsActive, 1, 1) == 0) {
     return;                                   // Enable 没成功：没有可写的目的
   }
   KeMemoryBarrier();
-  Dst = (PUCHAR)ReadPointerAcquire((PVOID volatile *)&Disp->BsVa);
+  Dst = (PUCHAR)ReadPointerAcquire((PVOID volatile *)&Disp->Bs.BsVa);
   if (Dst == NULL || Source == NULL) {
     return;
   }
-  if (RkgDispCalcBsClip(SourceWidth, SourceHeight, SourceStride, PositionX, PositionY, Disp->BsWidth,
-                        Disp->BsHeight, Disp->BsPitch, &X, &Y, &W, &H) == 0) {
+  if (RkgDispCalcBsClip(SourceWidth, SourceHeight, SourceStride, PositionX, PositionY, Disp->Bs.BsWidth,
+                        Disp->Bs.BsHeight, Disp->Bs.BsPitch, &X, &Y, &W, &H) == 0) {
     return;                                   // 整体在屏外、零宽高或行距不够
   }
   for (Row = 0; Row < H; Row++) {
-    RtlCopyMemory(Dst + (ULONG64)(Y + Row) * Disp->BsPitch + (ULONG64)X * 4u,
+    RtlCopyMemory(Dst + (ULONG64)(Y + Row) * Disp->Bs.BsPitch + (ULONG64)X * 4u,
                   (PUCHAR)Source + (ULONG64)Row * SourceStride, (SIZE_T)W * 4u);
   }
 
@@ -1000,15 +992,15 @@ RkgDispPostSystemDisplayWrite (PGPU_DEVICE Dev, PVOID Source, UINT SourceWidth, 
   for (I = 0; I < RKG_DISP_BS_DEST_MAX - 1u; I++) {
     PUCHAR Dst2;
 
-    if (InterlockedCompareExchange(&Disp->BsOtherActive[I], 1, 1) == 0) {
+    if (InterlockedCompareExchange(&Disp->Bs.BsOtherActive[I], 1, 1) == 0) {
       continue;
     }
-    Dst2 = (PUCHAR)ReadPointerAcquire((PVOID volatile *)&Disp->BsOtherVa[I]);
+    Dst2 = (PUCHAR)ReadPointerAcquire((PVOID volatile *)&Disp->Bs.BsOtherVa[I]);
     if (Dst2 != NULL &&
-        RkgDispCalcBsClip(SourceWidth, SourceHeight, SourceStride, PositionX, PositionY, Disp->BsOtherWidth[I],
-                          Disp->BsOtherHeight[I], Disp->BsOtherPitch[I], &X, &Y, &W, &H) != 0) {
+        RkgDispCalcBsClip(SourceWidth, SourceHeight, SourceStride, PositionX, PositionY, Disp->Bs.BsOtherWidth[I],
+                          Disp->Bs.BsOtherHeight[I], Disp->Bs.BsOtherPitch[I], &X, &Y, &W, &H) != 0) {
       for (Row = 0; Row < H; Row++) {
-        RtlCopyMemory(Dst2 + (ULONG64)(Y + Row) * Disp->BsOtherPitch[I] + (ULONG64)X * 4u,
+        RtlCopyMemory(Dst2 + (ULONG64)(Y + Row) * Disp->Bs.BsOtherPitch[I] + (ULONG64)X * 4u,
                       (PUCHAR)Source + (ULONG64)Row * SourceStride, (SIZE_T)W * 4u);
       }
     }

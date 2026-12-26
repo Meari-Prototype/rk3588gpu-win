@@ -9,6 +9,11 @@ paths:
   - driver/qai.c
   - driver/ddi.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_check.c
+  - test/disp/mpo_pool.c
+  - test/disp/mpo_win.c
+  - test/disp/mpo_flip.c
   - test/run-disp.ps1
 ---
 # 能力与配置核对
@@ -90,7 +95,11 @@ paths:
 | `driver/dispout_calc.c` | 探查档自退出的判定 `RkgDispCalcMpoProbeExit` |
 | `driver/qai.c` | 开关非 0 且池可用时置 `SupportMultiPlaneOverlay` 与 `MaxOverlayPlanes`，同时置 `MpoCapsOn` |
 | `driver/ddi.c` | 显示 DDI 段的能力查询与核对两项 |
-| `test/hosttest_mpo.c` | 主机单测 `DSP-MPO-CHECK caps`、`DSP-MPO-CHECK check`、`DSP-MPO-CHECK ports`、`DSP-MPO-CHECK ddi count`、`DSP-MPO-CHECK layers`、`DSP-MPO-YUV assign`、`DSP-MPO-YUV yuv check` 与 `DSP-MPO-CHECK layer window` |
+| `test/hosttest_mpo.c`、`test/disp/hosttest_mpo.h` | `hosttest_mpo` 的骨架（`Check`、`Section`、影子寄存器夹具与 `main`）与共用头（用例原型、板上读数宏） |
+| `test/disp/mpo_check.c` | 主机单测 `DSP-MPO-CHECK check`、`DSP-MPO-CHECK ports`、`DSP-MPO-YUV assign` 与 `DSP-MPO-CHECK layer window` |
+| `test/disp/mpo_pool.c` | 主机单测 `DSP-MPO-CHECK caps`、`DSP-MPO-CHECK defaults` |
+| `test/disp/mpo_win.c` | 主机单测 `DSP-MPO-CHECK path map`、`DSP-MPO-YUV yuv check` |
+| `test/disp/mpo_flip.c` | 主机单测 `DSP-MPO-CHECK ddi count`、`DSP-MPO-CHECK layers` |
 | `test/run-disp.ps1` | 第 4 段编译并运行 `hosttest_mpo`，本模块的用例与图层池共用同一支可执行文件 |
 
 ## 依赖

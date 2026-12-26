@@ -184,7 +184,7 @@ Vulkan 驱动报片元与计算两个阶段，见 `src/panfrost/vulkan/panvk_vX_
 
 | 目录 | 命中处 | 结论 |
 |---|---|---|
-| `src/gallium/frontends/d3d10umd/` | 只有 `ShaderSM5_test.c` 的一个 `"subgroup"` 字符串，是 DXIL 的 scope 名 `[参考: src/gallium/frontends/d3d10umd/ShaderSM5_test.c:5701]` | 与屏能力无关。驱动读屏能力只有两处：视口数上限与双源混合的渲染目标数上限，见 `Rasterizer.cpp` 与 `Device.cpp`，没有子组字段 |
+| `src/gallium/frontends/d3d10umd/` | 只有 `ShaderSM5_test.c` 的一个 `"subgroup"` 字符串，是 DXIL 的 scope 名 `[参考: src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c:5701]` | 与屏能力无关。驱动读屏能力只有两处：视口数上限与双源混合的渲染目标数上限，见 `Rasterizer.cpp` 与 `Device.cpp`，没有子组字段 |
 | `src/gallium/auxiliary/` | 三处：`nir/gsi_to_nir.c`、`nir/nir_to_tgsi.c`、`gallivm/lp_bld_nir.c` `[参考: src/gallium/auxiliary/nir/gsi_to_nir.c:4002；src/gallium/auxiliary/nir/nir_to_tgsi.c:2527；src/gallium/auxiliary/gallivm/lp_bld_nir.c:73]` | 三处都不读屏能力：第一处填 NIR 信息结构自己的布尔，第二处是内建函数 `load_subgroup_size` 的一个分支，第三处是 llvmpipe 按自己的向量宽度算子组宽 |
 
 mesa 全树读那两个屏能力字段的只有三处：

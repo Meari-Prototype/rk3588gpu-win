@@ -1,27 +1,23 @@
-# Security Policy
+# 安全策略
 
-## Maintainer
+[English](SECURITY.en.md)
 
-rk3588gpu-win is maintained by Meari (@Meari-Prototype), who is also its
-security contact.
+## 维护者
 
-## Reporting a vulnerability
+`rk3588gpu-win` 由 Meari（@Meari-Prototype）维护，维护者同时是安全联系人。
 
-Report privately through GitHub:
-https://github.com/Meari-Prototype/rk3588gpu-win/security/advisories/new
+## 报告漏洞
 
-Please do not open a public issue for security problems.
+请经 GitHub 的私密漏洞报告渠道提交：https://github.com/Meari-Prototype/rk3588gpu-win/security/advisories/new
 
-## Scope
+安全问题请勿公开提交 issue。
 
-- This repository's own code (`driver/`, `idd/`, `umdfwd/`, `mft/`, `hdmirx/`,
-  `hdmirxaud/`, `usbc/`, `regpeek/`, `acpi/`, `tools/`).
-- Project-specific changes in the Mesa fork repository (`rk3588gpu-mesa`,
-  https://github.com/Meari-Prototype/rk3588gpu-mesa).
-- Upstream Mesa code, Arm Mali CSF firmware (`firmware/mali_csffw.bin`), and
-  Windows itself are out of scope; please report vulnerabilities in those
-  components to their respective upstreams (Mesa, Arm, Microsoft).
+## 范围
 
-## Supported versions
+- 本仓库自己的代码（`driver/`、`common/`、`idd/`、`umdfwd/`、`mft/`、`hdmirx/`、`hdmirxaud/`、`usbc/`、`regpeek/`、`acpi/`、`tools/`）。
+- Mesa 派生仓库里本项目的改动（`rk3588gpu-mesa`，https://github.com/Meari-Prototype/rk3588gpu-mesa）。
+- 上游 Mesa 代码、Arm Mali CSF 固件（`firmware/mali_csffw.bin`）与 Windows 本身不在范围内，这些组件的漏洞请报告给各自的上游（Mesa、Arm、微软）。
 
-Only the latest published release is supported.
+## 支持的版本
+
+只支持最新的发布版本。

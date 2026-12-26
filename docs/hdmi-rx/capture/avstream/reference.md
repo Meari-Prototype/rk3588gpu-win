@@ -6,7 +6,7 @@
 
 - 属性集 `HRX_CAP_PROPSET_DIAG`（GUID `f54bf4dc-115f-41e1-8aa6-f020187323f2`，定义在 `hdmirx/hrx_diag.h`）是过滤器的自动化表（`hdmirx/hrx_filter.c` 的 `HrxFilterAutomation`，与标准属性集 `PROPSETID_VIDCAP_VIDEODECODER` 的合成表，见 [design.md](design.md) 的"标准属性"）的两个属性集之一；属性集表 `HrxDiagPropertySets` 与属性条目表 `HrxDiagPropertyItems` 定义在 `hdmirx/hrx_diag.c`。`hrxdiag` 经 `IOCTL_KS_PROPERTY` 在过滤器的设备接口上发送请求；十八个属性（属性号 0～17）都只支持 `KSPROPERTY_TYPE_GET`，`KSPROPERTY_TYPE_BASICSUPPORT` 由 ks.sys 按属性表缺省处理。改变状态的属性把参数作为专属输入、出参结构仍然返回：`SET` 请求的出参缓冲不交给处理函数，操作结果读不到（原因与开发板实测见 [design.md](design.md) 的"私有诊断属性集"）。
 - 属性专属输入紧跟 KSPROPERTY 之后：STATE、EDID（读）、FIVEV、SIGNAL、DDC、PHY、DDC_RESET、AUDIO、READY 与 EVENTS 没有，LOG 是 8 字节的起始位置，POWER 是 4 字节的请求（1 上电、0 下电），PROBE 是 4 字节的模式（0 或 1），EDID_WRITE 是 4 字节的档位（0 或 1），HPD 是 4 字节的电平（1 置位、0 撤销），FRAME 是 4 字节的模式（0 只读计数、1 导出一帧），DEBUG 是 4 字节的秒数（0 关、1～600 打开该秒数、0xFFFFFFFF 只查询；其余取值返回 `STATUS_INVALID_PARAMETER`，开关不变），REPLUG 是 8 字节（低电平毫秒 + EDID 变体号）。输入缓冲（KSPROPERTY 24 字节加专属输入）不足时属性请求返回 `STATUS_INVALID_PARAMETER`，日志写出请求的长度与所需长度；多出的字节不参与。专属输入只核对长度，不做用户地址探测，理由见 [design.md](design.md) 的"私有诊断属性集"。
-- 出参结构驱动与 `hrxdiag` 共用，头两个字段是结构版本 `Version` 与大小 `Size`（字节）。`hrxdiag` 先核对两个字段再解码：加字段、改布局时对应结构的版本常量（`hdmirx/hrx_diag.h` 的 `HRX_DIAG_STATE_VERSION` 等）递增，本文件、`tools/hrxdiag.ps1` 与主机单测（`test/hosttest_hrx.c` 的 diag layout 节）同步更新。`STATE` 当前是版本 6（原因槽由 96 增到 128，`Reject` 之后的字段各后移 2176 字节），`SIGNAL` 是版本 2。`STATE` 的原因槽数、版本与大小是一组：`hdmirx/hrx_diag.h` 的 `HRX_DIAG_REJECT_SLOTS`、`HRX_DIAG_STATE_VERSION` 与按槽数计算的 `HRX_DIAG_STATE_SIZE`，`tools/hrxdiag.ps1` 的 `$stateRejectSlots`、`$stateVersion` 与按槽数计算的 `$stateSize`；槽数改变时版本递增，两边同步修改。`hrxdiag` 遇到版本或大小不符的出参（例如旧驱动的版本 5、7024 字节）时写出两边的版本与大小并以 1 退出，不解码。
+- 出参结构驱动与 `hrxdiag` 共用，头两个字段是结构版本 `Version` 与大小 `Size`（字节）。`hrxdiag` 先核对两个字段再解码：加字段、改布局时对应结构的版本常量（`hdmirx/hrx_diag.h` 的 `HRX_DIAG_STATE_VERSION` 等）递增，本文件、`tools/hrxdiag.ps1` 与主机单测（`test/hrx/test_diag.c` 的 diag layout 节）同步更新。`STATE` 当前是版本 6（原因槽由 96 增到 128，`Reject` 之后的字段各后移 2176 字节），`SIGNAL` 是版本 2。`STATE` 的原因槽数、版本与大小是一组：`hdmirx/hrx_diag.h` 的 `HRX_DIAG_REJECT_SLOTS`、`HRX_DIAG_STATE_VERSION` 与按槽数计算的 `HRX_DIAG_STATE_SIZE`，`tools/hrxdiag.ps1` 的 `$stateRejectSlots`、`$stateVersion` 与按槽数计算的 `$stateSize`；槽数改变时版本递增，两边同步修改。`hrxdiag` 遇到版本或大小不符的出参（例如旧驱动的版本 5、7024 字节）时写出两边的版本与大小并以 1 退出，不解码。
 - 改变状态的属性在入参检查之后调用 `HrxCheckAdminRequest`（`hdmirx/hrx_diag.c`）：它取请求者所在进程的主令牌，`SeTokenIsAdmin` 为假时返回 `STATUS_ACCESS_DENIED` 并写一行（同一原因只写第一次）。POWER、PROBE、EDID（读）、EDID_WRITE、HPD、PHY、DDC_RESET 与 REPLUG 调用它；`FRAME` 的模式 1 也调用它（模式 0 只读计数，不需要管理员）；`DEBUG` 在开与关时调用它，只查询时不调用。
 - 入参不合法或出参缓冲太小时，属性请求返回 `STATUS_INVALID_PARAMETER` 或 `STATUS_BUFFER_TOO_SMALL`，日志写出字段与取值。
 - POWER、PROBE、EDID（写与读）、HPD、DDC 读接收控制器的一段、PHY、DDC_RESET 与 `SIGNAL` 在开关为 0 时的那一次读数全程互斥（`hrx_diag.c` 的单飞闸 `HrxDiagPowerInFlight`）：上电、下电与探测不能交错进行，写 EDID、改 HPD 与 PHY 配置期间的状态不能被并发请求改写。`FRAME` 的模式 1 经帧写入与缓冲的"开始""停止"与寄存器读回（`hrx_dma.c` 的 `HrxDmaStart`、`HrxDmaDiagRegsRead`、`HrxDmaStop`）取同一个闸；等帧与写文件的最多 2 秒里不持闸。闸被占用时请求仍返回成功、出参的结果为 `STATUS_DEVICE_BUSY`，原因写一行（同一原因只写第一次）。持闸的操作不能持 `CtlLock` 自旋锁（会把 IRQL 抬到 `DISPATCH_LEVEL`，而落盘与读快照要 `PASSIVE_LEVEL`），共享字段（快照、控制器状态与 EDID、HPD 的状态字段）的拷入拷出另持 `CtlLock`。`REPLUG` 是这条互斥的例外：诊断 handler 只登记参数、置 `SigRequestEvent`，然后等 `ReplugDoneEvent` 或 `SigExitEvent`（不取 `HrxDiagPowerInFlight`，否则与每一轮都要取闸的信号线程死锁）；信号线程取闸后执行脉冲，完成/就绪时清登记并置完成事件。handler 等完成事件的上限是 `HRX_REPLUG_WAIT_MS`（6000 ms），设备停止、移除或进入 D3 时由退出事件打断并返回 `STATUS_CANCELLED`。
@@ -144,11 +144,11 @@ PROBE 只读接收控制器的 11 个偏移，不写它的任何寄存器；第�
 | `Polling` | 1 = 没有第二个中断资源或连接失败（原因在启动日志），5V 轮询 |
 | `Result` | 第一个失败步骤的返回值：未上电为 `STATUS_DEVICE_NOT_READY`，采样失败（门控关、块未映射）是该错误；成功为 0。追加在尾部，版本由 1 升到 2 |
 
-去抖是 `hdmirx/hrx_calc.h` 的 `HrxFiveVDebounce`：至少 7 次为 0 判"有 5V"（[controller/design.md](../controller/design.md#5V%20检测)）。本属性只读 GPIO2 的输入寄存器，不写任何寄存器，也不进单飞闸。
+去抖是 `hdmirx/hrx_calc_pwr.h` 的 `HrxFiveVDebounce`：至少 7 次为 0 判"有 5V"（[controller/design.md](../controller/design.md#5V%20检测)）。本属性只读 GPIO2 的输入寄存器，不写任何寄存器，也不进单飞闸。
 
 ### SIGNAL 的出参（结构版本 2）
 
-`HRX_DIAG_SIGNAL` 共 536 字节，无入参。前 36 字节依次是 `Version`、`Size`、`Result`、`Managed`、`Fresh`、`State`、`FailCount`、`LastReason`、`StateMs`；`Signal`（`HRX_SIGNAL`，120 字节）从偏移 40 起，`Raw`（`HRX_SIGNAL_RAW`，120 字节）从 160 起，`Lock`（`HRX_LOCK_CONDITION`，16 字节）从 280 起，`Source`（`HRX_SIGNAL_SOURCE`，124 字节）从 296 起，`Xchk`（`HRX_SIG_XCHK`，104 字节）从 420 起，其后是 `Unsupported@524`、`TmdsZeroMs@528` 与保留的 `Reserved@532`。五个子结构与 `hdmirx/hrx_calc.h` 的定义同布局（主机单测与驱动的 `C_ASSERT` 同时锁定两边的偏移）。
+`HRX_DIAG_SIGNAL` 共 536 字节，无入参。前 36 字节依次是 `Version`、`Size`、`Result`、`Managed`、`Fresh`、`State`、`FailCount`、`LastReason`、`StateMs`；`Signal`（`HRX_SIGNAL`，120 字节）从偏移 40 起，`Raw`（`HRX_SIGNAL_RAW`，120 字节）从 160 起，`Lock`（`HRX_LOCK_CONDITION`，16 字节）从 280 起，`Source`（`HRX_SIGNAL_SOURCE`，124 字节）从 296 起，`Xchk`（`HRX_SIG_XCHK`，104 字节）从 420 起，其后是 `Unsupported@524`、`TmdsZeroMs@528` 与保留的 `Reserved@532`。五个子结构与 `hdmirx/hrx_calc_sig.h` 的定义同布局（主机单测与驱动的 `C_ASSERT` 同时锁定两边的偏移）。
 
 版本 1（224 字节）是旧驱动的布局：`Signal@40`（112 字节，没有 `Eotf` 与 `AviVersion`）、`Raw@152`（56 字节，前 14 个寄存器）、`Lock@208`，没有尾部。`hrxdiag` 按 `Version` 选布局，旧驱动照样解出版本 1 的各行。
 
@@ -185,7 +185,7 @@ PROBE 只读接收控制器的 11 个偏移，不写它的任何寄存器；第�
 | `Version`、`Size`（0、4） | 结构版本（3）与大小（616 字节）；版本由 1 升到 2 是在尾部追加缓存失效、等待、调度耗时与三组五档直方图，由 2 升到 3 是在其后追加画面判读（`@520..612`） |
 | `Result`（8） | 本请求的结果：模式 0 与导出成功为 0；模式 1、2 失败为第一个失败步骤的状态码。属性请求本身成功 |
 | `Mode`（12） | 入参的模式原样带回 |
-| `Width`～`Blocks`（16～48） | 缓冲池的布局（`hdmirx/hrx_calc.h` 的 `HRX_FRAME_LAYOUT`：宽、高（隔行时是帧高）、存储格式码、Y 行距、UV 偏移、UV 行距、UV 行数、一块缓冲的字节数）与已分配块数；没有分配过缓冲时全 0 |
+| `Width`～`Blocks`（16～48） | 缓冲池的布局（`hdmirx/hrx_calc_frame.h` 的 `HRX_FRAME_LAYOUT`：宽、高（隔行时是帧高）、存储格式码、Y 行距、UV 偏移、UV 行距、UV 行数、一块缓冲的字节数）与已分配块数；没有分配过缓冲时全 0 |
 | `FrameSequence`、`FrameIsrTime`（56、64） | 导出帧的序号（完成时记下，从 1 起）与中断时刻（ISR 在 DMA 空闲位上记下的 100 ns 单位）；没有导出为 0 |
 | `FilePath`（72） | 导出文件的 Win32 路径（UTF-16LE，128 个 16 位单元）：`C:\rock5t\hdmirx\frames\frame-<序号>.bin`；未导出为空 |
 | `LineFlagCount`、`DmaIdleCount`（328、336） | 行标志与 DMA 空闲事件的次数（含前 6 次不处理的） |

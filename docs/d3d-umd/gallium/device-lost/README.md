@@ -3,20 +3,24 @@ id: D3D-GAL-LOST
 title: 设备丢失
 paths:
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_csf_wddm.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_priv.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_fence.c
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_job.c
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_resource_map_fail.h
   - mesa:src/gallium/frontends/d3d10umd/State.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
   - mesa:src/gallium/frontends/d3d10umd/Query.cpp
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/SharedSync.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedSync.cpp
 ---
 # 设备丢失
 
@@ -24,12 +28,12 @@ paths:
 
 ## 职责
 
-- 判丢的三条路：提交失败后查组状态（`pan_csf.c` 的 `csf_check_ctx_state_and_reinit`）；等栅栏得到设备丢失（`pan_fence.c` 的 `panfrost_fence_finish`）；本设备的任一内核调用回 `STATUS_DEVICE_REMOVED`（`0xC00002B6`），kmod 后端把设备标成已移除，读复位状态时按未知复位报（`pan_wddm_kmod.c` 的 `pan_wddm_kmod_note_nt`、`pan_csf.c` 的 `get_device_reset_status`）。第三条是因为停设备后栅栏可能既不到点也不饱和，前两条都等不到。
+- 判丢的三条路：提交失败后查组状态（`pan_csf.c` 的 `csf_check_ctx_state_and_reinit`）；等栅栏得到设备丢失（`pan_fence.c` 的 `panfrost_fence_finish`）；本设备的任一内核调用回 `STATUS_DEVICE_REMOVED`（`0xC00002B6`），kmod 后端把设备标成已移除，读复位状态时按未知复位报（`pan_wddm_kmod_util.c` 的 `pan_wddm_kmod_note_nt`、`pan_csf.c` 的 `get_device_reset_status`）。第三条是因为停设备后栅栏可能既不到点也不饱和，前两条都等不到。
 - CPU 等待不挂死：设备已移除就不等；等待按 100 ms 分段，段到点复查栅栏，再用一个只读的 Escape 问设备在不在（`pan_wddm_fence.c` 的 `pan_wddm_fence_wait_from_cpu`）。
 - 复位状态：四种取值：无复位、本上下文有罪、无罪、未知；读取时清零（`pan_csf.c` 的 `get_device_reset_status`）。
 - 检查点：统一入口，可选先查一次最后提交点的栅栏，再读复位状态（`State.h` 的检查点）。
 - 上报：第一次发现时经 `pfnSetErrorCb` 上报 `D3DDDIERR_DEVICEREMOVED`，粘滞位保证只上报一次（`State.h` 的检查点）。
-- 丢失后不再提交：上下文已丢失时建批、打包、发绘制状态、提交都早退（`pan_csf.c` 的 `csf_ctx_is_lost`）。
+- 丢失后不再提交：上下文已丢失时建批、打包、发绘制状态、提交都早退（`pan_csf_wddm.c` 的 `csf_ctx_is_lost`）。
 - 组故障后重建：先清理再初始化；重建失败就把上下文标成已丢失（`pan_context.c` 的 `panfrost_context_reinit`）。
 
 ## 检查点
@@ -74,7 +78,7 @@ paths:
 | 内容 | 位置 |
 |---|---|
 | 复位状态的置位与读取 | `src/gallium/drivers/panfrost/pan_csf.c` |
-| 设备移除标志、主动问设备 | `src/panfrost/lib/kmod/pan_wddm_kmod.c`（宏 `PAN_WDDM_CALL` 在 `pan_wddm_kmod_priv.h`） |
+| 设备移除标志、主动问设备 | `src/panfrost/lib/kmod/pan_wddm_kmod_util.c`（宏 `PAN_WDDM_CALL` 在 `pan_wddm_kmod_priv.h`） |
 | CPU 等待的分段与复查 | `src/panfrost/lib/kmod/pan_wddm_fence.c` |
 | 建 BO 时不等、建批失败的空指针 | `src/gallium/drivers/panfrost/pan_bo.c`、`pan_job.c` |
 | 上下文重建与失败路径 | `src/gallium/drivers/panfrost/pan_context.c` |
@@ -83,7 +87,7 @@ paths:
 | 各入口的检查点 | `Device.cpp`、`DxgiFns.cpp`、`Query.cpp`、`Resource.cpp`、`SharedSync.cpp` |
 | 故障注入的触发点 | `src/gallium/drivers/panfrost/pan_csf.c`、`pan_context.c` |
 
-路径相对 mesa 源码树 `mesa/src/mesa-26.0.8/`；后一行的前端文件在 `src/gallium/frontends/d3d10umd/`。
+路径相对 mesa 源码树 `mesa/src/mesa-26.0.8/`；后一行的前端文件在 `src/gallium/frontends/d3d10umd/`（`SharedSync.cpp` 在其中的 `common/`，其余在目录本身）。
 
 ## 依赖
 

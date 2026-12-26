@@ -8,7 +8,7 @@
 
 本模块多一条编译期核对：`escape.c` 用 `C_ASSERT` 把 `RKG_DIAG` 的每个槽数与共享头逐个对齐，编过就成立。
 
-`RKG_WSTAT` 的变化签名由内核垫片程序 `test_kmd_sched.c` 的用例 `wstat-sig-unsigned` 核对。签名算法是纯函数
+`RKG_WSTAT` 的变化签名由内核垫片程序 `test_kmd_sched`（`test/kshim/test_kmd_sched_slot.c`）的用例 `wstat-sig-unsigned` 核对。签名算法是纯函数
 （`RkgWStatSigCalc`），用例按脚本算出的期望值核对五组输入：四个零计数配开发板实测的两个栅栏 87655；六十四个
 `0x7FFFFFFF` 计数配 `0x7FFFFFFF` 栅栏；在此基础上末尾、开头各换一个 `0x80000000` 计数；四个 `-1` 计数配越过 `LONG`
 上限的两个栅栏。用例另核对单个计数变化时签名随之改变。后四组是设想值，取有符号溢出与符号位的边界。

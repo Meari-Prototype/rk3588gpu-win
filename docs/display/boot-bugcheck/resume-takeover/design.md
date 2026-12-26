@@ -41,8 +41,8 @@ D3 分支先关目标 2（DP）的输出并给 DP0 控制器下电（`RkgDispDpO
 | 四个 VP2 时序寄存器 | 直接读 VOP2 主窗 | 与已应用模式的期望值比较；没有换过模式时与开机读回的 `Timing` 比较 |
 | VP2 的 `DSP_CTRL` standby 位 | 直接读 VOP2 主窗 | 第一个口被固件停了也算改写 |
 | 第二个口的使能 | VP1（复制时 VP2）的 standby 位 | 判断第二个口有没有关 |
-| 当前主表面地址 | 传入目标 0 的源最近一次翻页记下的主表面（`RKG_DISP.MainBuf`，`RkgDispMainBufPa`；与恢复写进窗口的是同一块） | 扫描地址读回不是它时判改写 |
-| 接管时的固件帧缓冲 | `Disp->FwScanPa` | 判“固件把第一个口改回自己的缓冲” |
+| 当前主表面地址 | 传入目标 0 的源最近一次翻页记下的主表面（`RKG_DISP.Flip.MainBuf`，`RkgDispMainBufPa`；与恢复写进窗口的是同一块） | 扫描地址读回不是它时判改写 |
+| 接管时的固件帧缓冲 | `Disp->Post.FwScanPa` | 判“固件把第一个口改回自己的缓冲” |
 | 回执 | `DxgkCbAcquirePostDisplayOwnership`，在取 `Disp->Lock` 之前调（本模块持这把锁时不调 dxgkrnl 的回调） | 只写日志。状态失败或宽度为 0 时写回退 |
 
 判定是纯函数 `RkgDispCalcResumeClass`（`driver/dispout_calc.c`），返回位图：
@@ -67,7 +67,7 @@ D3 分支先关目标 2（DP）的输出并给 DP0 控制器下电（`RkgDispDpO
 第一个口：
 
 1. 时序不同或 VP2 在待机，且 `Port0AppliedValid` 非 0：把 `PortPowerOff[0]` 记成 1，调 `RkgDispPortPowerOn`。端口 0 的恢复表是“核对 → 换模式六步 → 重写桌面窗口”，六步失败时表自己按快照写回（`driver/dispout_mode.c`）。六步的第 6 步只关窗口、记待写描述，最后一步按描述与最近一次翻页的主表面重写桌面窗口（`RkgDispPowerScan` → `RkgDispDeskRewrite`，与下面第 2 条同一个函数），不等下一次翻页。整次没有恢复回来时把 `PortPowerOff[0]` 记回 1 并置 `PortResumeRetry[0]`，见“与子设备 D0 的幂等关系”。经过六步的原因有两种：固件换了时序；固件把 VP2 停进待机。六步里的 program 一步清 `DSP_CTRL` 的 standby 位，只换扫描地址清不掉。
-2. 时序相同且 VP2 不在待机：桌面窗口按软件状态重写（`RkgDispResumeDeskTable` → `RkgDispDeskRewrite`，`driver/dispout_flip.c`）。缓冲取传入这个口的源最近一次翻页记下的主表面（`RKG_DISP.MainBuf`：地址、所属提交号与分配记录的宽高、行距、整面长度、布局与格式），写法与翻页同一个判定（`RkgDispCalcDeskFlipPlan`）：
+2. 时序相同且 VP2 不在待机：桌面窗口按软件状态重写（`RkgDispResumeDeskTable` → `RkgDispDeskRewrite`，`driver/dispout_flip.c`）。缓冲取传入这个口的源最近一次翻页记下的主表面（`RKG_DISP.Flip.MainBuf`：地址、所属提交号与分配记录的宽高、行距、整面长度、布局与格式），写法与翻页同一个判定（`RkgDispCalcDeskFlipPlan`）：
    - 配得上待写描述（`Port0Win`）时写整张表（格式、AFBC、几何、使能与地址），与翻页、换模式同一个写表函数，与地址同一笔 `CFG_DONE`，再轮询读回确认（`RkgDispSwitchDesk` → `RkgDispVop2Settle`）。随后按“上电”事件重装 Gamma 与 3D 表（`RkgDispColorEvent`）。
    - 窗口归固件（`FirstPortModeset` 为 0）时只写地址；读回已等于主表面时不写。
    - 配不上描述（缓冲属于更早的提交、宽高不等、长度不够、AFBC 落在 Esmart 窗口上）时与翻页一样不写本口，原因写进日志，不改为扫描固件帧缓冲。
@@ -145,16 +145,16 @@ D3 分支先关目标 2（DP）的输出并给 DP0 控制器下电（`RkgDispDpO
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->FwScanPa` | 接管时读到的固件帧缓冲 | 开机接管写；本模块只读 |
-| `Disp->Timing` | 开机读回的 VP2 时序 | 开机接管写；本模块只读 |
-| `Disp->Port0Applied` / `Port0AppliedValid` | 第一个口已生效的模式 | Commit 与换模式写；本模块只读 |
-| `Disp->Port1Applied` / `Port1AppliedValid` | 第二个口的生效模式 | Commit 与点亮写；本模块只读 |
-| `Disp->PortPowerOff[2]` | 本口是否记着关 | 端口恢复表与子设备电源写；本模块在判定为丢失时置 1，重做失败时记回 1 |
-| `Disp->PortResumeRetry[2]` | `PortPowerOff` 的 1 是不是本模块重做失败后记回的 | 本模块在重做失败时置 1；端口恢复表在唤醒步骤走过一遍之后清 0；子设备电源只读 |
+| `Disp->Post.FwScanPa` | 接管时读到的固件帧缓冲 | 开机接管写；本模块只读 |
+| `Disp->Post.Timing` | 开机读回的 VP2 时序 | 开机接管写；本模块只读 |
+| `Disp->Port0.Port0Applied` / `Port0AppliedValid` | 第一个口已生效的模式 | Commit 与换模式写；本模块只读 |
+| `Disp->Port1.Port1Applied` / `Port1AppliedValid` | 第二个口的生效模式 | Commit 与点亮写；本模块只读 |
+| `Disp->Mon.PortPowerOff[2]` | 本口是否记着关 | 端口恢复表与子设备电源写；本模块在判定为丢失时置 1，重做失败时记回 1 |
+| `Disp->Mon.PortResumeRetry[2]` | `PortPowerOff` 的 1 是不是本模块重做失败后记回的 | 本模块在重做失败时置 1；端口恢复表在唤醒步骤走过一遍之后清 0；子设备电源只读 |
 | `Disp->Link[1].State` | 第二个口的扰码状态 | 链路设置与关输出写；本模块在第二个口判定为丢失时重置成初值 |
-| `Disp->PowerFails[2]` | 恢复失败次数 | 端口恢复表写；本模块只读并写进日志 |
-| `Disp->AcquireInfo` / `AcquireStatus` | 开机回执 | 开机接管写；本模块不覆盖 |
-| `Disp->IrqEnable` | `INT_EN` 已使能位的镜像：`FS_FIELD` 与第二个口的位 | 中断初始化、`ControlInterrupt` 与第二个口的点亮、待机写；本模块只读，按它重设硬件 |
+| `Disp->Mon.PowerFails[2]` | 恢复失败次数 | 端口恢复表写；本模块只读并写进日志 |
+| `Disp->Post.AcquireInfo` / `AcquireStatus` | 开机回执 | 开机接管写；本模块不覆盖 |
+| `Disp->Irq.IrqEnable` | `INT_EN` 已使能位的镜像：`FS_FIELD` 与第二个口的位 | 中断初始化、`ControlInterrupt` 与第二个口的点亮、待机写；本模块只读，按它重设硬件 |
 | `Disp->PortMask` / `HpdThread` | 端口开关与线程状态 | 建上下文时写；本模块只读 |
 
 ## 前置条件与被依赖
@@ -164,7 +164,7 @@ D3 分支先关目标 2（DP）的输出并给 DP0 控制器下电（`RkgDispDpO
   - `GpuDisplay` 为 0 而 `Vop2Irq` 非 0：有显示上下文，没有显示源，两个口都归固件。入口记一行 `no display takeover …`，不读回、不判定、不换模式、不重写光标、不重设热插拔，只重设垂直同步中断。原因：设备启动时这种配置也打开了 `FS_FIELD`（ISR 只计数）。
   - `GpuDisplay` 非 0：做全部步骤。
 - 有显示上下文而 VOP2 没有映射时，入口同样记 `no display takeover …`，重设中断那一步不写寄存器，记 `disp.irq: re-arm: VOP2 not mapped` 与 `FAILED` 两行。
-- 接管时的 `FwScanPa`、`Disp->Timing`、`Port0Applied`、`Port1Applied` 与两个口的连接态。它们是“驱动记下的软件状态”。
+- 接管时的 `FwScanPa`、`Disp->Post.Timing`、`Port0Applied`、`Port1Applied` 与两个口的连接态。它们是“驱动记下的软件状态”。
 - acquire 回调只在 StartDevice 或 D0 调 [网页: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/dispmprt/nc-dispmprt-dxgkcb_acquire_post_display_ownership]。本入口在 D0 里调，满足要求。
 - 被依赖：[显示器电源](../../monitors/monitor-power/README.md)（`DSP-MON-MPWR`）的并发规则。子设备 D0 到达时靠本模块已清掉 `PortPowerOff` 判“已点亮”，靠 `PortResumeRetry` 判要不要在门槛为 0 时重做。
 
@@ -195,7 +195,7 @@ D3 分支先关目标 2（DP）的输出并给 DP0 控制器下电（`RkgDispDpO
 
 | 选择 | 理由 | 被否决的做法 | 依据 |
 |---|---|---|---|
-| 时序与帧缓冲只取 `Disp->Timing` 与 `Disp->FwScanPa` | 这两个值就是接管时读回的固件状态；自行编一组时序会让判定与恢复不经过真实路径 | 用固定的 1080p60 常量 | 代码：`RkgDispResumeSim`（`driver/dispout_resume.c`） |
+| 时序与帧缓冲只取 `Disp->Post.Timing` 与 `Disp->Post.FwScanPa` | 这两个值就是接管时读回的固件状态；自行编一组时序会让判定与恢复不经过真实路径 | 用固定的 1080p60 常量 | 代码：`RkgDispResumeSim`（`driver/dispout_resume.c`） |
 | 模拟同时清第一个口桌面窗口与光标窗口的使能位 | 覆盖“固件复位了窗口”的情形：接管要按软件状态把两个窗口重新打开；使能笔与时序一起进影子寄存器，由换扫描地址那一笔提交，停顿的 1 s 里屏上是背景色（黑），只切换一次 | 只改时序与扫描地址（覆盖不到窗口被复位） | 代码：`RkgDispResumeSim`（`driver/dispout_resume.c`） |
 | 四个时序寄存器先写，再由换扫描地址那一笔提交 | 影子寄存器随 `CFG_DONE` 一起生效，模拟只提交一帧，画面只切换一次 | 写完时序单独发一次 `CFG_DONE`，再写地址（多一次可见切换） | 代码：`driver/dispout_vop2.c`、`driver/dispout_resume.c` |
 | 停 1 s 固定，不做参数 | 画面只切换一次，时长固定才不会有人做成循环或闪烁 | 加 `HoldMs` 入参、允许循环 | 维护者决定 |

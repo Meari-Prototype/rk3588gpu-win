@@ -5,9 +5,12 @@ paths:
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
   - mesa:src/panfrost/vulkan/panvk_passthrough_gs.c
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_nir_lower_poly.c
   - mesa:src/panfrost/vulkan/panvk_io16.h
   - mesa:src/panfrost/vulkan/panvk_nir_lower_gs.c
@@ -15,6 +18,8 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_draw_set_mask.h
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_desc_state.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_submit.c
 ---
 # 图形
@@ -24,7 +29,7 @@ paths:
 ## 职责
 
 - 负责：绘制命令与渲染通道。`vkCmdDraw`、`vkCmdDrawIndexed`、四类间接绘制与渲染通道的进入退出都在上游文件里（`csf/panvk_vX_cmd_draw.c` 的 `panvk_per_arch(CmdDraw)`、`panvk_per_arch(CmdDrawIndexed)`、`panvk_per_arch(CmdDrawIndirect)`、`panvk_per_arch(CmdBeginRendering)`、`panvk_per_arch(CmdEndRendering)`）。
-- 负责：几何、流输出与管线统计的绘制分支。绑内部直通几何着色器，上传参数缓冲。在顶点/分块命令流上发几何各段，再发 rast 的 IDVS。间接绘制与含计数的间接绘制按 `maxDrawCount` 逐个发链。统计的输入装配计数在 `prepare_draw` 之前发。代码在 `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_launch_chain`、`cmd_gs_bind_passthrough` 与 `panvk_passthrough_gs.c`。派发链、heap 与各段的条件见[几何着色器模拟](../../gs-tess-so/geometry/README.md)（`VK-GTS`）。
+- 负责：几何、流输出与管线统计的绘制分支。绑内部直通几何着色器，上传参数缓冲。在顶点/分块命令流上发几何各段，再发 rast 的 IDVS。间接绘制与含计数的间接绘制按 `maxDrawCount` 逐个发链。统计的输入装配计数在 `prepare_draw` 之前发。代码在 `csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_launch_chain`、`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_passthrough` 与 `panvk_passthrough_gs.c`。派发链、heap 与各段的条件见[几何着色器模拟](../../gs-tess-so/geometry/README.md)（`VK-GTS`）。
 - 负责：把绘制流按子队列拆分。顶点与曲面细分进子队列 0，片元进子队列 1，同一命令缓冲的流在同一次提交里（`csf/panvk_queue.h` 的 `panvk_subqueue_id`）。
 - 负责：Windows 上 tiler heap 的建立与销毁，见下一节。
 - 负责：着色器阶段之间的接口在 PanVK 里的两项处理。一是 16 位输入输出经过 `src/poly` 的内存时放宽到 32 位、几何着色器写硬件 varying 时收窄回 16 位；二是片元着色器读 varying 时选 `LD_VAR_BUF_IMM` 还是 `LD_VAR`。原理见 [design.md](design.md)。
@@ -38,7 +43,7 @@ paths:
 
 ## Windows 上的差异：tiler heap
 
-- 建队列时建 tiler heap：经内核驱动的 Escape `TILER_HEAP_CREATE`（`0xC0B`，建与销两个码的接口见 [GPU 内核驱动的渲染类 Escape](../../../kmd/uapi/render-escapes/README.md)），出参为堆句柄、堆上下文 GPU 地址与首块 GPU 地址（`csf/panvk_vX_gpu_queue.c` 的 `init_tiler`）。
+- 建队列时建 tiler heap：经内核驱动的 Escape `TILER_HEAP_CREATE`（`0xC0B`，建与销两个码的接口见 [GPU 内核驱动的渲染类 Escape](../../../kmd/uapi/render-escapes/README.md)），出参为堆句柄、堆上下文 GPU 地址与首块 GPU 地址（`csf/panvk_vX_gpu_queue.c` 的 `init_tiler`，WDDM 创建钩子在 `csf/panvk_vX_gpu_queue_wddm.c`）。
 - 销毁经 Escape `TILER_HEAP_DESTROY`（`0xC0C`）。TDR 之后销毁时，设备与堆一起消失，Escape 必然失败。销毁失败只记一条 debug 日志，不中止进程（同文件的 `cleanup_tiler`）。
 - 调度组的参数含 tiler 核掩码，恒 1 个 tiler 核（同文件的 `create_group`）。
 - 顶点与片元队列的上下文里预置堆上下文地址与几何缓冲地址，几何缓冲紧接堆描述符之后 4 KiB（同文件的 `init_subqueue`）。

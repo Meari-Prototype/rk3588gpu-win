@@ -68,7 +68,7 @@
 | 恢复接管与复位 | 取（`"display reset"` 等） | `driver/dispout_resume.c` |
 | 适配器回 D0（电源 IRP） | 不取；没有持有时推迟到工作项，工作项取（`"power D0"`），恢复之后放 | `driver/dispout_resume.c`、`driver/dispout_pwr.c` |
 | 目标 2 进 D3 | 放（`"dp target off"`） | `driver/dispout_dptgt.c` |
-| 超时恢复清多平面之后 | 放（`"tdr reset"`） | `driver/ddi.c` |
+| 超时恢复清多平面之后 | 放（`"tdr reset"`） | `driver/dispout_core.c` 的 `RkgDispTdrReset` |
 
 - 翻页、光标、颜色表与 HDR 信息帧不取引用：两个口都关着时它们已经按关闭期间的事件表只记录、不写寄存器。主机单测逐类核对过（`DSP-TOP-PWR refs`）。
 - 停设备与超时恢复：设备的停止路径在收到过 `STOPPED` 时不重复配对；没有收到 `STOPPED` 而仍持有引用时配对一次。超时恢复之后系统的 F 状态由系统重建，不复用这里的引用 [推断]。
@@ -101,7 +101,7 @@
 
 ## DSP-TOP-PWR-FST F 状态
 
-系统请求显示组件进 F 状态时，视频的 `RkgDxgkSetPowerComponentFState` 过完入参核对（组件序、状态号）后交给 `RkgDispPwrFState`。组件只有 F0 与 F1；别的值写一行 `W` 并直接完成。
+系统请求显示组件进 F 状态时，`driver/rtpm_hub.c` 的 `RkgDxgkSetPowerComponentFState` 过完入参核对（组件序、状态号）后经登记表（`GPU_DEVICE.RtpmHub.Sinks`）交给 `RkgDispPwrFState`。组件只有 F0 与 F1；别的值写一行 `W` 并直接完成。
 
 排队与合并：
 
@@ -187,21 +187,21 @@ PoFx 的 F1 在本驱动的语义：组件空闲的标记，不对应额外的�
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->Rtpm` | `DisplayRtpm` 的原值 | `RkgDispCreate` 读一次；建表与日志读 |
-| `Disp->PwrComp` | 合表定下的显示组件序（`RKG_RTPM_INDEX_NONE` = 没有） | 建表写、销毁清 |
-| `Disp->PwrHeld` | 是否持有一次活跃引用 | 只在 `PwrLock` 里改 |
-| `Disp->PwrStarted` / `PwrStopped` / `PwrStopping` | `STARTED` / `STOPPED` / 停设备中 | 原子写；`PwrStopping` 在 `PwrWorkLock` 里清 |
-| `Disp->PwrFState` / `PwrFApplied` | 目标 F 状态 / 已生效的 F 状态 | 原子写；日志与事件用 |
-| `Disp->PwrPdOff` | 有 Cluster 域已关或正在关开 | 关停的"停 VP"一步、开电与工作项都在 `Disp->Lock` 里改；窗口块路径只读 |
-| `Disp->PwrPdReq` | 本驱动写过关电位、还没有重新打开的 Cluster 域 | 在 `Disp->Lock` 里改；开电之前按它等关电落定 |
-| `Disp->PwrPdOffSeen` / `PwrPdDomSeen` / `PwrOnTimeoutSeen` / `PwrF1OnSeen` | 关域整次的原因与三类失败、逐域留着的原因、开电超时的位、F1 时域没关的判定是否已写过一行 | 按位置位（`InterlockedBitTestAndSet`），同一原因只写第一次 |
-| `Disp->PwrF0Event` | "在 F0"事件（手动重置，初始置位） | 工作项置/清；`Ensure` 等 |
-| `Disp->PwrQueued` / `PwrRequeue` / `PwrPending` / `PwrWork` | 工作项的排队、再排、待完成请求数与指针 | `PwrWorkLock` |
-| `Disp->PwrUpWork` / `PwrUpQueued` / `PwrUpAgain` | 回 D0 推迟点亮的工作项、排着或执行中、再走一遍 | `PwrWorkLock` |
-| `Disp->PwrAdapterDown` | 适配器已进 D3、还没有回 D0 | D3 分支在 `PwrWorkLock` 里置 1，回 D0 的入口清 0；例程持 `PwrLock` 时在 `PwrWorkLock` 里读 |
-| `Disp->PwrUpInActive` | 推迟的点亮正在 `Active` 里（还没有写寄存器） | 例程持 `PwrLock` 时在 `PwrWorkLock` 里置 1、清 0（置 1 与读 `PwrAdapterDown` 同段）；D3 在 `PwrWorkLock` 里读 |
+| `Disp->Pwr.Rtpm` | `DisplayRtpm` 的原值 | `RkgDispCreate` 读一次；建表与日志读 |
+| `Disp->Pwr.PwrComp` | 合表定下的显示组件序（`RKG_RTPM_INDEX_NONE` = 没有） | 建表写、销毁清 |
+| `Disp->Pwr.PwrHeld` | 是否持有一次活跃引用 | 只在 `PwrLock` 里改 |
+| `Disp->Pwr.PwrStarted` / `PwrStopped` / `PwrStopping` | `STARTED` / `STOPPED` / 停设备中 | 原子写；`PwrStopping` 在 `PwrWorkLock` 里清 |
+| `Disp->Pwr.PwrFState` / `PwrFApplied` | 目标 F 状态 / 已生效的 F 状态 | 原子写；日志与事件用 |
+| `Disp->Pwr.PwrPdOff` | 有 Cluster 域已关或正在关开 | 关停的"停 VP"一步、开电与工作项都在 `Disp->Lock` 里改；窗口块路径只读 |
+| `Disp->Pwr.PwrPdReq` | 本驱动写过关电位、还没有重新打开的 Cluster 域 | 在 `Disp->Lock` 里改；开电之前按它等关电落定 |
+| `Disp->Pwr.PwrPdOffSeen` / `PwrPdDomSeen` / `PwrOnTimeoutSeen` / `PwrF1OnSeen` | 关域整次的原因与三类失败、逐域留着的原因、开电超时的位、F1 时域没关的判定是否已写过一行 | 按位置位（`InterlockedBitTestAndSet`），同一原因只写第一次 |
+| `Disp->Pwr.PwrF0Event` | "在 F0"事件（手动重置，初始置位） | 工作项置/清；`Ensure` 等 |
+| `Disp->Pwr.PwrQueued` / `PwrRequeue` / `PwrPending` / `PwrWork` | 工作项的排队、再排、待完成请求数与指针 | `PwrWorkLock` |
+| `Disp->Pwr.PwrUpWork` / `PwrUpQueued` / `PwrUpAgain` | 回 D0 推迟点亮的工作项、排着或执行中、再走一遍 | `PwrWorkLock` |
+| `Disp->Pwr.PwrAdapterDown` | 适配器已进 D3、还没有回 D0 | D3 分支在 `PwrWorkLock` 里置 1，回 D0 的入口清 0；例程持 `PwrLock` 时在 `PwrWorkLock` 里读 |
+| `Disp->Pwr.PwrUpInActive` | 推迟的点亮正在 `Active` 里（还没有写寄存器） | 例程持 `PwrLock` 时在 `PwrWorkLock` 里置 1、清 0（置 1 与读 `PwrAdapterDown` 同段）；D3 在 `PwrWorkLock` 里读 |
 | `Disp->VisLock` | 可见性记录与关开平面的串行锁 | 可见性 DDI 与 `RkgDispSourcesHideApply` |
-| `Disp->PwrActiveCount` 等六个计数 | 引用与切换的次数、两类超时 | 原子加；停设备汇总行读 |
+| `Disp->Pwr.PwrActiveCount` 等六个计数 | 引用与切换的次数、两类超时 | 原子加；停设备汇总行读 |
 
 ## 设计选择
 
@@ -213,7 +213,7 @@ PoFx 的 F1 在本驱动的语义：组件空闲的标记，不对应额外的�
 | 只关 VOP2 内部的 Cluster 域，`PD_VOP` 不断电 | `PD_VOP` 断电会丢掉 VOP2 全部寄存器与 IOMMU 状态，恢复要整套重新初始化，本驱动没有那条路径；`PD_VO0`、`PD_VO1` 里有 HDMI 控制器、HPD 与 DDC，断电后收不到插拔 | F1 同时关 `PD_VOP` | [网页: https://raw.githubusercontent.com/rockchip-linux/kernel/develop-6.1/drivers/gpu/drm/rockchip/rockchip_vop2_reg.c]（`rk3588_vop_pd_data`）；`docs/external/vop2-hdmi/README.md` |
 | `DriverCompletesFStateTransition` 置位，每次请求恰好一次完成回调 | 能力位为真时驱动必须完成；不完成会死锁 | 让系统等驱动完成 | [参考: ext-src/windows-driver-docs-ddi/wdk-ddi-src/content/d3dkmddi/nc-d3dkmddi-dxgkcb_completefstatetransition.md] |
 | F 状态切换排工作项 | DDI 不高于 DISPATCH，转场里有轮询与延时；视频模块同一个写法 | 在 DDI 线程里写寄存器 | 代码：`RkgDispPwrFState`（`driver/dispout_pwr.c`） |
-| 引用用 `PwrLock`、工作项用 `PwrWorkLock` | 两把叶锁各管一件事：引用要睡（KMUTEX），排队与收尾在任意 IRQL（自旋锁）。工作项取 `PwrLock` 会与持锁等 F 状态请求的线程互相等待 | 一把锁管到底 | 代码：`driver/dispout.h` 的字段注释、`driver/dispout_pwr.c` 文件头 |
+| 引用用 `PwrLock`、工作项用 `PwrWorkLock` | 两把叶锁各管一件事：引用要睡（KMUTEX），排队与收尾在任意 IRQL（自旋锁）。工作项取 `PwrLock` 会与持锁等 F 状态请求的线程互相等待 | 一把锁管到底 | 代码：`driver/dispout_state.h` 的字段注释（`RKG_DISP_PWR_ST`）、`driver/dispout_pwr.c` 文件头 |
 | 回 D0 的电源 IRP 里不取引用，恢复整段推迟到工作项 | 设备回 D0 之前组件激活不了，阻塞的激活与 D0 互相等待；IRP 只改记录、不写寄存器，判定与写入仍在同一个线程、同一次取锁里 | 在 IRP 里取引用；只把需要 F0 的几步拆出去推迟 | `platform.md` 的"组件激活与设备 D 状态"；无参考实现（本机没有带运行时电源组件的显示小端口样例） |
 | 取引用之后等"在 F0"再点亮 | F0 打开 Cluster 域；`PwrPdOff` 为 1 时写窗口会落在关着的域上 | 取了引用就点亮 | 代码：`RkgDispPwrEnsure` |
 | 等 2 s 后超时仍继续点亮 | 绑定窗口时的电源域核对自己会拒绝，写不进关着的域；停在点亮路径上会让系统等更久 | 超时不点亮、返回失败 | 代码：`RkgDispPwrEnsure`、`RKG_DISP_PWR_F0_WAIT_MS` |

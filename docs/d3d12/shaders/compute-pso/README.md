@@ -13,6 +13,7 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_pipeline_test.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
 ---
 # 计算管线
 
@@ -52,7 +53,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_trace.c`、`.h` | 代码两种头的解析与参数行的格式化；详细开关下前 8 次调用写参数全文 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_test.c` | 着色器对象的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_pipeline_test.c` | 计算管线状态的单测 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记（父级）与单测登记（`tests/meson.build`） |
 
 ## 本目录的文件
 

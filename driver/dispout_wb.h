@@ -1,11 +1,11 @@
 // dispout_wb.h：画面回读的纯函数与常量——出图尺寸、缩放因子、写回寄存器写值、x 缩放极性的两种读法与
-//   校准结论、取帧尾段的哨兵核对、拒绝原因码。纯头，不含内核头，驱动、dispout_calc.c 与主机单测共用。
+//   校准结论、取帧尾段的哨兵核对、拒绝原因码。纯头，不含内核头，驱动、dispout_wb_calc.c 与主机单测共用。
 //   文档：DSP-SCAN-WB
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
 // 写回把一个视频端口混合后的画面写进内存，供诊断 Escape 取帧。这里只算，不分配、不访问寄存器；执行在
-//   dispout_wb.c。寄存器偏移与位见 dispout_regs.h 的"写回通道"一节。
+//   dispout_wb.c；纯函数实现在 dispout_wb_calc.c。寄存器偏移与位见 dispout_regs.h 的"写回通道"一节。
 #pragma once
 
 #include "dispout_regs.h"   // uint32_t 与写回寄存器常量（经 rk3588gpu_wddm.h）

@@ -11,7 +11,7 @@
 //   表的数值是 HDMI PHY 锁相环的硬件参数，与 Linux hdptx PHY 驱动（phy-rockchip-samsung-hdptx.c 的
 //   rk_hdptx_tmds_ropll_cfg）里同一批频点的数值相同，另加的一档也取自那张表；本项目按硬件事实使用，见
 //   THIRD-PARTY-NOTICES.md 的"按硬件事实取用的寄存器数值"一节。
-//   小数部分的分数逼近用本项目的 driver/ratapprox.h。码率的单位是 kHz = 字符率 kHz × 10（8 位 RGB 时等于像素时钟 × 10）。
+//   小数部分的分数逼近用本项目的 common/ratapprox.h。码率的单位是 kHz = 字符率 kHz × 10（8 位 RGB 时等于像素时钟 × 10）。
 //   各项落在哪个寄存器、表里各字段的含义见 docs/display/hdmi/phy-pll/platform.md。
 //
 // 本文件是纯函数：不包含 rk3588gpu.h、ntddk.h，不访问寄存器、不分配、不记日志，所以能进主机单测
@@ -20,7 +20,7 @@
 // 为什么先查表再算：算出来的参数与表项不总是相同（1 485 000 kHz 算出 mdiv 124，表里是 123），表项是厂商按硬件调过的值。
 //   表外的码率（例如 241.7 MHz 的 2560×1440@60、497.76 MHz 的 2560×1440@120）才用算式。
 #include "dispout_hdptx.h"
-#include "ratapprox.h"     // 小数部分的最佳分数逼近（与 HDMI 输入共用）
+#include "../common/ratapprox.h"     // 小数部分的最佳分数逼近（与 HDMI 输入共用）
 
 // 各项清零用：失败时把出参清成这个全 0 表项，调用方不会读到上一次的值。
 static const RKG_DISP_PHY_ROPLL sRkgDispHdptxRopllZero = { 0u };

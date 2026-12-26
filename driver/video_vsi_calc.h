@@ -1,24 +1,22 @@
 // video_vsi_calc.h：AV1 解码器的 Verisilicon IOMMU 1.2（VSI）的纯逻辑——页表项、目录项与 PTA 项的编码与反解、
-//   IOVA 的两级下标、打开分页、关闭分页、刷 TLB 与切换目录四张步骤表（执行器 RkgVidSeqRun 原样复用）、
+//   IOVA 的两级下标、打开分页、关闭分页、刷 TLB 与切换目录四张步骤表（执行器 RkgVidSeqRun 原样复用，在 video_seq_calc.h）、
 //   中断状态与故障的解码。寄存器偏移与页表格式见 docs\video\iommu\vsi-iommu\platform.md，四张表的设计与
 //   选择见同目录 design.md。只计算、不访问硬件：输入是调用方算好的表页物理地址与执行器回调读到的值，输出
 //   编码结果、要写的寄存器内容与故障的解读；打开与切换分页的硬件入口在 video_av1_hw.c（上电链与作业路径），
 //   影子表按本文件的编码写（shadow 路径）；test\hosttest_core.c 直接包含本文件做单测（run-core.ps1 只链接
-//   固定的几份 .c，所以纯函数一律放头文件）。写法对照 video_calc.h 的同类各节（瑞芯微 IOMMU 第 2 版）。
+//   固定的几份 .c，所以纯函数一律放头文件）。写法对照 rk_iommu_v2.h 的同类各节（瑞芯微 IOMMU 第 2 版）。
 // 文档：VID-MMU-VSI
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #pragma once
 
-// 基础类型 uint32_t / uint64_t：本头可以作为翻译单元的第一个头包含，编码一节在 include video_calc.h 之前就要
-//   用到它们，不能靠 video_calc.h 带入（rk3588gpu_wddm.h 在内核态用编译器内建类型、在用户态用 <stdint.h>）。
+// 基础类型 uint32_t / uint64_t：本头可以作为翻译单元的第一个头包含，编码一节要用到它们（rk3588gpu_wddm.h 在
+//   内核态用编译器内建类型、在用户态用 <stdint.h>）。
 #include "rk3588gpu_wddm.h"
+#include "video_seq_calc.h"   // 执行器 RkgVidSeqRun 与步骤结构 RKG_VID_SEQ_STEP / RKG_VID_SEQ_CB / RKG_VID_SEQ_FAIL（四张步骤表用）
 
-// 本文件与 video_calc.h 互相引用：本文件的编码一节在前、四张步骤表在后，video_calc.h 在它的影子页表一节
-//   include 本文件（见下面"四张步骤表"之前）。编码一节只用到本文件自己的常量与编码函数，必须在 include
-//   video_calc.h 之前——影子同步按本文件的编码写 VSI 格式的表；步骤表要 RKG_VID_SEQ_STEP / RKG_VID_SEQ_CB /
-//   RkgVidSeqRun（定义在 video_calc.h 的前半），必须在 include 之后。`#pragma once` 让后进入的一方跳过，因此
-//   无论哪个头先被包含，编码的定义都先于影子节、执行器的类型都先于步骤表。改这两个头时保持这个次序。
+// 本文件只依赖执行器头 video_seq_calc.h，不包含 video_calc.h；video_calc.h 在开头包含本文件，影子页表一节按本文件的
+//   编码写 VSI 格式的表。
 
 // ---- MMIO 空间与寄存器偏移 -------------------------------------------------------------------------------------------
 // RKG_VID_SP_VSI 是执行器 Space 的第 4 个取值（PMU 0、CRU 1、vdec0 窗口 2 之后）：偏移是 AV1 的 VSI IOMMU
@@ -155,9 +153,7 @@ RkgVidVsiFault (uint32_t Status, uint32_t Iova, RKG_VID_VSI_FAULT *Out)
 }
 
 // ---- 四张步骤表（打开分页、关闭分页、刷 TLB、切换目录） --------------------------------------------------------------
-// 执行器 RkgVidSeqRun 与步骤结构在 video_calc.h 的前半，两节互相引用，include 放在这里（次序见文件开头）。
-#include "video_calc.h"
-// 表按 docs\video\iommu\vsi-iommu\design.md 逐值生成，是纯代码，执行器 RkgVidSeqRun 原样复用（video_calc.h）：
+// 表按 docs\video\iommu\vsi-iommu\design.md 逐值生成，是纯代码，执行器 RkgVidSeqRun 原样复用（video_seq_calc.h）：
 //   经 RKG_VID_SEQ_CB 的四个回调访问寄存器，主机单测用模拟寄存器运行同一份代码。Space 恒为 RKG_VID_SP_VSI，
 //   偏移是 VSI 窗口内的偏移，写都是整字直写，不读改写。没有停顿与命令寄存器，所以没有 RKG_VID_SEQ_CMDWAIT
 //   与重发；轮询只有读回 0x388 bit0 的一个点（打开与切换的末步）。Pta 参数是写进 0x38C 的 PTA 页物理地址；

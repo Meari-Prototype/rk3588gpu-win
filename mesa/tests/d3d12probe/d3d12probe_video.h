@@ -8,12 +8,12 @@
  * 文档：VID-TEST-D12V
  *
  * 本文件是 d3d12probe.c 的一部分：在 d3d12probe_vpure.h 之后、各视频组的头之前被包含，
- * 用 d3d12probe.c 的适配器表（g_ad）、d12p_test、d12p_buffer_create 与 d12p_queue_create。
+ * 用 d3d12probe_core.c 的适配器表（g_ad）、d12p_test、d12p_buffer_create 与 d12p_queue_create。
  * 不单独编译。全部离屏：不建窗口，不在屏幕上绘制。
  *
  * 内容：
  *   - 运行参数：-Luid（只测一个适配器）与五个 -expect-*；-debuglayer 的两个函数在
- *     d3d12probe.c（建设备前开调试层，每个子项结束时把设备信息队列的消息逐条打 D12P-DBG
+ *     d3d12probe_core.c（建设备前开调试层，每个子项结束时把设备信息队列的消息逐条打 D12P-DBG
  *     行并清空）；
  *   - 运行函数 d12v_run_group：目标是 DXGI 枚举到的全部非软件适配器（给了 -Luid 时只取
  *     那一个），每个适配器建一次设备（先 11_0，建不成再 1_0_CORE），QI ID3D12VideoDevice，
@@ -51,7 +51,7 @@ static const GUID d12v_iid_encode_list4 = { 0x69aeb5b7u, 0x55f2u, 0x4012u,
 #define D12V_WAIT_MS 5000u /* 一次执行的栅栏等待上限 */
 #define D12V_HR_TIMEOUT HRESULT_FROM_WIN32(WAIT_TIMEOUT) /* 栅栏等待超时 */
 
-/* -debuglayer 的打开与排空（d12p_debug_layer_enable、d12p_debug_drain）在 d3d12probe.c，
+/* -debuglayer 的打开与排空（d12p_debug_layer_enable、d12p_debug_drain）在 d3d12probe_core.c，
  * 与 -sm6 共用；本组在建设备之后、每个子项结束时与换设备之前各排空一次。 */
 
 /* 非 NULL：本项有一次栅栏等待超时（值是超时的一步），设备须在下一项前重建。超时后 GPU 可能仍在

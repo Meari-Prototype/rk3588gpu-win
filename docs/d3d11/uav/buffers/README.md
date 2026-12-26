@@ -2,7 +2,7 @@
 id: D11-UAV-BUF
 title: 结构化与原始缓冲
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UavPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
@@ -109,7 +109,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UavPolicy.h` | 杂项位收下集合、结构步长判定、SRV 字下标折算（纯逻辑） |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/UavPolicy.h` | 杂项位收下集合、结构步长判定、SRV 字下标折算（纯逻辑） |
 | 同目录 `Resource.cpp` | `CreateResource11` 的杂项位与步长检查、`translate_resource_flags` 的 UAV / 间接参数绑定、`Resource::ByteStride` 写入 |
 | 同目录 `Shader.cpp` | `CreateShaderResourceView11` 的原始 / 结构化视图折算 |
 | 同目录 `State.h` | `Resource::ByteStride` |

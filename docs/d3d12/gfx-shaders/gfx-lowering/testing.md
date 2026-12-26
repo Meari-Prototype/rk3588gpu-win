@@ -7,7 +7,7 @@
 | 单测名 | 可执行文件 | 被测代码 |
 |---|---|---|
 | `D12-GSH-LOWER` | `d3d12_dxil_bindings_test` | 映射规则：可见性匹配、纹理与采样器进堆、静态采样器进第 3 套、拒绝与原因（`d3d12_dxil_bindings.h`） |
-| `D12-LOAD-CAPS` | `d3d12_caps_test` | 1006 的资源绑定层级与摘要串、未启用 `nullDescriptor` 时的原因行（`d3d12_caps.c`） |
+| `D12-LOAD-CAPS` | `d3d12_caps_test` | 1006 的资源绑定层级与摘要串、未启用 `nullDescriptor` 时的原因行（`d3d12_caps_options.c`、`d3d12_caps.c`） |
 
 两个套件随 D3D12 档的全部单测一起运行：
 

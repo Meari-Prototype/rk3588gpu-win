@@ -11,7 +11,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 ```
 
 结果须为 `RESULT: PASS`、`SELFTEST-DISP: PASS`，`hosttest_disp`、`edid_test` 与 `hosttest_mpo` 都是 0 FAIL。
-脚本第 4 段编译并运行 `hosttest_mpo`，源文件是 `test/hosttest_mpo.c`、`driver/dispout_mpo_calc.c` 与共用的
+脚本第 4 段编译并运行 `hosttest_mpo`，源文件是骨架 `test/hosttest_mpo.c`、`test/disp/` 下按名序收的 5 份 `mpo_*.c`（共用头 `test/disp/hosttest_mpo.h`）、`driver/dispout_mpo_calc.c` 与共用的
 `driver/dispout_calc.c`（`/W4 /WX`，0 警告才算过）。
 
 ### `DSP-MPO-POOL pool`
@@ -201,7 +201,7 @@ CLUSTER0 搬口的七条，在 `hosttest_disp` 的 `DSP-HDMI-VP layer` 之后那
 按有效位判（`WinOn`），CLUSTER0 的编号 0 不再表示"没有窗口"，`RkgDispMpoBsClose` 也不必另按归属字段补关一次（见
 [设计](design.md)的"窗口编号 0 与没有窗口"一节）。
 
-### `DSP-MPO-POOL cl0 window`（`test/hosttest_mpo.c`）
+### `DSP-MPO-POOL cl0 window`（`test/disp/mpo_cluster.c`）
 
 CLUSTER0 当第一个口的第二个叠加窗口时，关窗的三条路都关得到它；没有窗口的那一层不关任何窗口。输入是开发板实测的状态 A
 （`OVL_LAYER_SEL` `0x76543210`、`OVL_PORT_SEL` `0xA5A47738`，CLUSTER0 归 VP0）与由它算出的 `0xA5A57738` 加层序
@@ -221,7 +221,10 @@ CLUSTER0 当第一个口的第二个叠加窗口时，关窗的三条路都关�
 ## 开发板判据
 
 在开发板上按下列步骤运行。前提：标准接法（Pixio 接第一个口、Linkr 接第二个口），两个口扩展、
-主屏在第二个口；注册表不写 `Mpo`、`DeskCluster`、`DpPort`（取缺省 1、3、1）。切片 `DSP-MPO-POOL:slots` 按第 1、2 步判，
+主屏在第二个口；注册表不写 `Mpo`、`DeskCluster`、`DpPort`（取缺省 1、3、1）。`slots` 另要本次开机固件点亮了第一个口
+（整板上电时 Pixio 开着）：开始前读内核日志文件里最后一行驱动加载行之后的 `disp: port 0 takeover scan state:` 一行，
+不是 `vp2 is scanning out` 时判 INVALID。上电时 Pixio 关着，快照是待机，`slots` 重启 GPU 设备时停止设备把待机写回第一个口，
+带出 E 行 `port 0 link: cmu_status has clock off bits`；两台显示器都开着时整板重启才恢复。切片 `DSP-MPO-POOL:slots` 按第 1、2 步判，
 切片 `DSP-MPO-POOL:dp-move` 按第 5 步判（标 `Attended`，需要人在场看 DP 显示器的画面）。两个切片都不插拔线缆：
 第 5 步的拓扑用包里的 `display-topo.ps1` 切。拓扑与画面写在 `board-checks.psd1` 的文件头。
 
@@ -261,7 +264,7 @@ CLUSTER0 当第一个口的第二个叠加窗口时，关窗的三条路都关�
 
 `源码` 行只列本模块的两个实现文件。`driver/dispout_mpo.c` 与 `driver/dispout_mpo_calc.c` 同时含
 [多平面翻页](../plane-flip/README.md)与[YUV 平面](../yuv-planes/README.md)的实现，`driver/dispout_vop2.c` 的层序写入归
-[视频端口与图层](../../hdmi/vp-layers/README.md)，`driver/qai.c` 还有回答之外的代码，`test/hosttest_mpo.c` 是单测，
+[视频端口与图层](../../hdmi/vp-layers/README.md)，`driver/qai.c` 还有回答之外的代码，`test/hosttest_mpo.c` 与 `test/disp/` 下的 `mpo_*.c` 是单测，
 都不写进来：这几处一改，两个模块的读数同时变旧，这一层无法再细分。
 
 `dp-move` 不进本表，记为已知限制：第 5 步要目标 0、1、2 同时在拓扑里出图，也就是三台显示器（第一个口、第二个口

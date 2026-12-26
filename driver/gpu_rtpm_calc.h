@@ -1,7 +1,8 @@
 // gpu_rtpm_calc.h：整个 GPU（组件 0、节点 0）运行时电源的纯逻辑——开关的模式、组件 0 对系统的应答与 F 状态的取值、
 //   报告数的调整、系统请求的入参判定、一次切换的动作判定与动作名，以及本模块的状态结构。只计算、不访问硬件、不取锁、
-//   不包含 WDK 头：driver/gpu_rtpm.c、driver/qai.c、driver/video_rtpm.c 与 test/hosttest_core.c 用同一份。
-//   组件表里组件 0 的表项（video_rtpm_calc.h 的 RKG_VID_RTPM_COMP）在三种模式下都不改：StateCount 1、Flags 0。视频与
+//   不包含 WDK 头：driver/gpu_rtpm.c、driver/qai.c、driver/rtpm_hub.c（组件 0 的请求判定与合表）、driver/video_rtpm.c 与
+//   test/hosttest_core.c 用同一份。
+//   组件表里组件 0 的表项（rtpm_common.h 的 RKG_RTPM_COMP）在三种模式下都不改：StateCount 1、Flags 0。视频与
 //   显示的代码都按"StateCount 小于 2"跳过组件 0；组件 0 对系统报两个 F 状态时，应答由本文件的 RkgGpuRtpmComp0 另行给出。
 //   取值、判定次序与锁的规则见 docs/kmd/power/runtime-pm/design.md 与 reference.md。
 // 文档：KMD-PWR-RTPM
@@ -9,16 +10,17 @@
 // Copyright (c) 2026 Meari
 #pragma once
 
-#include "video_rtpm_calc.h"   // 开关换算 RkgVidRtpmModePlan、组件表 RKG_VID_RTPM 与 F 状态的结构 RKG_VID_RTPM_FSTATE
+#include "rtpm_common.h"   // 模式 RKG_RTPM_MODE_*、标志 RKG_RTPM_ENGINE_FLAGS、组件项 RKG_RTPM_COMP、F 状态结构 RKG_RTPM_FSTATE 与 RKG_RTPM_NAME_3D
+#include "vid_ids.h"       // 节点 0 的节点序 RKG_VID_NODE_3D 与表示"没有引擎"的 RKG_VID_ENGINE_COUNT（补建组件 0 时用）
 
 // ---- 开关 Parameters\GpuRtpm 的模式 ---------------------------------------------------------------------------------
-// 换算与 VideoRtpm 相同（RkgVidRtpmModePlan：类型不符与取值越界按 0）。
+// 换算与 VideoRtpm 相同（video_rtpm_calc.h 的 RkgVidRtpmModePlan：类型不符与取值越界按 0）。
 // 0（缺省）= 不做：组件表、两种查询、能力位、两个 DDI 与日志都与没有本模块时相同。
 // 1 = 组件 0 向系统报两个 F 状态（F0、F1），F 状态由系统下发；驱动的入口要硬件时经 Active/Idle 取放引用。
 // 2 = 驱动自管：组件 0 对系统照旧只报 F0，驱动自己判空闲、自己温断电与温重启。
-#define RKG_GPU_RTPM_MODE_OFF     RKG_VID_RTPM_MODE_OFF
-#define RKG_GPU_RTPM_MODE_WDDM    RKG_VID_RTPM_MODE_WDDM
-#define RKG_GPU_RTPM_MODE_DRIVER  RKG_VID_RTPM_MODE_DRIVER
+#define RKG_GPU_RTPM_MODE_OFF     RKG_RTPM_MODE_OFF
+#define RKG_GPU_RTPM_MODE_WDDM    RKG_RTPM_MODE_WDDM
+#define RKG_GPU_RTPM_MODE_DRIVER  RKG_RTPM_MODE_DRIVER
 
 // ---- F 状态与取值 -----------------------------------------------------------------------------------------------------
 // 状态序：0 = F0（GPU 上电、固件在运行），1 = F1（整个 GPU 温断电：组挂起保留，固件段、AS0 页表与内存池保留）。
@@ -47,7 +49,7 @@
 
 // 组件 0 报两个 F 状态时的标志：DriverCompletesFStateTransition（切换在工作项里做完再调完成回调）与
 //   TransitionTo_F0_OnDx（D3 之前系统先把组件带回 F0）。位定义 [SDK: shared/d3dkmddi.h 的 DXGK_POWER_COMPONENT_FLAGS]
-#define RKG_GPU_RTPM_COMP0_FLAGS            RKG_VID_RTPM_VIDEO_FLAGS     // 0x6
+#define RKG_GPU_RTPM_COMP0_FLAGS            RKG_RTPM_ENGINE_FLAGS     // 0x6
 
 // 驱动自管的空闲时长（模式 2）：全部提交退役之后空闲这么久才断电。取瑞芯微 RK3588 Mali 驱动的缺省断电延时 200 ms
 //   （kbase platform/rk 的 mali_kbase_config_rk.c：platform->delay_ms = 200，设备树 power-off-delay-ms 可改）；不小于
@@ -59,11 +61,20 @@
 // 模式 2 取活跃引用时等"在 F0"的上限：F1 的 TransitionLatency 的 2 倍（与显示组件等 F0 留 2 倍余量同一取法）
 #define RKG_GPU_RTPM_REF_WAIT_MS            622u
 
-// 整卡复位等"切换中"归零的上限（每 1 ms 读一次）。DxgkDdiResetFromTimeout 要在 TdrDdiDelay（缺省 5 s，超时蓝屏 0x116）
-//   之内返回，复位自身的步骤约 1.6 s；5 s 减 1.6 s 向下取整到 1 s 得 3000 ms。一次正常切换约 20～31 ms；切换全程
-//   各步超时逐项取满之和（17000 ms，逐项清单见 docs/kmd/power/runtime-pm/design.md"与整卡复位的互斥"）只有失败回退的
-//   长尾会超过本上限。等满之后复位继续：它取 HwGate 独占时与切换中持 HwGate 独占的步骤串行，引擎不是 READY 时不访问硬件
-#define RKG_GPU_RTPM_TDR_WAIT_MS            3000u
+// 整卡复位里所有"等运行时电源切换结束"共用的总预算。DxgkDdiResetFromTimeout 要在 TdrDdiDelay（缺省 5 s，超时蓝屏
+//   0x116）之内返回，复位自身的步骤约 1.6 s；5 s 减 1.6 s 向下取整到 1 s 得 3000 ms。等待只在一处：取 HwGate 独占之前
+//   ResetFromTimeout 调 rtpm_hub.c 的 RkgRtpmHubTdrQuiesce，截止时刻 = 本次整卡复位的 Tdr.T0 + 本预算，先等组件 0 的切换
+//   （gpu_rtpm.c 的 RkgGpuRtpmTdrWait）、再等视频节点的切换（video_rtpm.c 的 RkgVidRtpmTdrWait），两段按同一个截止时刻
+//   判超时。每段等的是本域的静默事件（GPU_DEVICE 的 RtpmHub.Quiet[]，"切换中"归 0 时置位），按事件醒，不按轮数、也不按
+//   睡眠取整（GpuSleepMs 按时钟中断取整，缺省 15.625 ms 一拍）；两段合计不超过本预算。组件 0 一段等满之后视频一段
+//   一进去就到了截止时刻，只写 E、不再等。
+//   一次正常切换约 20～31 ms；切换全程各步超时逐项取满之和（17000 ms，逐项清单见 docs/kmd/power/runtime-pm/design.md
+//   "与整卡复位的互斥"）只有失败回退的长尾会超过本预算。等满之后复位继续：它取 HwGate 独占时与切换中持 HwGate 独占的
+//   步骤串行，引擎不是 READY 时不访问硬件
+#define RKG_TDR_RTPM_QUIESCE_MS             3000u
+
+// 组件 0 一段的上限：就是上面的共用预算（保留这个名字，主机断言与文档按它核对）
+#define RKG_GPU_RTPM_TDR_WAIT_MS            RKG_TDR_RTPM_QUIESCE_MS
 
 // 判定用到的引擎状态与 HwState 取值（与 rk3588gpu_uapi.h 的 RKGPU_ENGINE_READY、rk3588gpu_wddm.h 的
 //   RKGPU_ESC_HW_FW_RUNNING / _OFF_KEPT 同值，driver/gpu_rtpm.c 有编译期断言）
@@ -108,7 +119,7 @@
 typedef struct _RKG_GPU_RTPM {
   uint32_t      Mode;                       // 开关换算后的模式（RKG_GPU_RTPM_MODE_*）
   uint32_t      RawValue;                   // 开关读到的 REG_DWORD 原值（值不存在或类型不符时为 0；只进启动日志）
-  uint32_t      SwShown;                    // 开关拒绝行的去重位（RKG_VID_RTPM_SW_BIT_*）
+  uint32_t      SwShown;                    // 开关拒绝行的去重位（video_rtpm_calc.h 的 RKG_VID_RTPM_SW_BIT_*）
   uint32_t      Cur;                        // 组件 0 当前的 F 状态（RKG_GPU_RTPM_F0 / _F1）
   uint32_t      ToF1;                       // 成功温断电的次数
   uint32_t      ToF0;                       // 成功温重启的次数（冷 bringup 回退不计）
@@ -154,9 +165,9 @@ typedef struct _RKG_GPU_RTPM {
 // ---- 纯函数 -----------------------------------------------------------------------------------------------------------
 
 // F 状态的取值：按状态序填 TransitionLatency、ResidencyRequirement（100 ns）与 NominalPower（µW）。表外的状态序与
-//   RkgVidRtpmFState 同一规则：三项全 0（调用者只填 StateCount 之内的项）
+//   video_rtpm_calc.h 的 RkgVidRtpmFState 同一规则：三项全 0（调用者只填 StateCount 之内的项）
 static __inline void
-RkgGpuRtpmFState (uint32_t F, RKG_VID_RTPM_FSTATE *Out)
+RkgGpuRtpmFState (uint32_t F, RKG_RTPM_FSTATE *Out)
 {
   Out->TransitionLatency = RKG_GPU_RTPM_F0_TRANSITION_LATENCY;
   Out->ResidencyRequirement = RKG_GPU_RTPM_F0_RESIDENCY;
@@ -205,14 +216,14 @@ RkgGpuRtpmReport (uint32_t Mode, uint32_t Count, uint32_t Reported, uint32_t *Ne
 
 // 按 RkgGpuRtpmReport 改组件表：*Count 与 *Reported 是合表的结果，返回后为调整之后的值；要补建组件 0 时按合表函数
 //   建组件 0 的同一组取值填 Comp[0]（节点 0、没有引擎、名字 GPU CSF、StateCount 1、Flags 0，其余清零）。
-//   driver/qai.c 与主机单测用同一份
+//   driver/rtpm_hub.c 与主机单测用同一份
 static __inline void
-RkgGpuRtpmCompMerge (uint32_t Mode, uint32_t *Count, uint32_t *Reported, RKG_VID_RTPM_COMP *Comp)
+RkgGpuRtpmCompMerge (uint32_t Mode, uint32_t *Count, uint32_t *Reported, RKG_RTPM_COMP *Comp)
 {
-  RKG_VID_RTPM_COMP Zero = { 0u };
-  uint32_t          NewCount;
-  uint32_t          NewReported;
-  uint32_t          Build;
+  RKG_RTPM_COMP Zero = { 0u };
+  uint32_t      NewCount;
+  uint32_t      NewReported;
+  uint32_t      Build;
 
   RkgGpuRtpmReport(Mode, *Count, *Reported, &NewCount, &NewReported, &Build);
   if (Build != 0u && Comp != NULL) {
@@ -220,7 +231,7 @@ RkgGpuRtpmCompMerge (uint32_t Mode, uint32_t *Count, uint32_t *Reported, RKG_VID
     Comp[0].Kind = RKG_RTPM_KIND_ENGINE;
     Comp[0].Node = RKG_VID_NODE_3D;
     Comp[0].EngIx = RKG_VID_ENGINE_COUNT;
-    Comp[0].Name = RKG_VID_RTPM_NAME_3D;
+    Comp[0].Name = RKG_RTPM_NAME_3D;
     Comp[0].StateCount = 1u;
     Comp[0].Flags = 0u;
   }

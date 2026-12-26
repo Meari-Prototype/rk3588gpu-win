@@ -5,7 +5,8 @@ paths:
   - driver/group.c
   - driver/suspack.h
   - driver/render.h
-  - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_tdr.c
   - driver/submit.c
   - driver/engine.c
   - driver/vm.c
@@ -29,7 +30,7 @@ paths:
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
 | 绑槽与启动 | `KMD-SCH-SLOT-BIND` | 从调度线程扫描可绑组、找空槽、激活地址空间、写 CSG/CS 配置、START / RESUME 与 ack、解绑；未绑槽作业的看护；调度线程不做文件 I/O | `driver/group.c` 的 `RkgSchedBindWaitingLocked`、`RkgGroupBindStartLocked`、`RkgGroupBindLocked`、`RkgGroupUnbindLocked`、`RkgCsgStartLocked`、`RkgCsgSlotProgLocked`；`driver/submit.c` 的 `RkgBindWatchPublish`、`RkgBindWatchDpc`；`driver/hwq_calc.c` 的 `RkgBindWatchPlan`、`RkgSchedPersistPlan` |
-| 档位与固件优先级 | `KMD-SCH-SLOT-PRIO` | 档位取值、取槽次序、固件优先级公式与重排、映像名映射 HIGH、时间片参数来源 | `driver/group.c` 的 `RkgGroupTier`、`RkgGroupRank`、`RkgFwPrioFormula`、`RkgSchedFwPrioReorderLocked`、`RkgGroupSetScheduling`；`driver/ddi.c` 的 `RkgDxgkCreateContext` |
+| 档位与固件优先级 | `KMD-SCH-SLOT-PRIO` | 档位取值、取槽次序、固件优先级公式与重排、映像名映射 HIGH、时间片参数来源 | `driver/group.c` 的 `RkgGroupTier`、`RkgGroupRank`、`RkgFwPrioFormula`、`RkgSchedFwPrioReorderLocked`、`RkgGroupSetScheduling`；`driver/ddi_ctx.c` 的 `RkgDxgkCreateContext` |
 | 换出与轮转 | `KMD-SCH-SLOT-EVICT` | 选空闲组、按 VM 整组换出、SUSPEND 序列、时间片轮转、换入；预留区脱链时挂起空闲的组 | `driver/group.c` 的 `RkgSchedPickSuspendLocked`、`RkgSchedMakeRoomLocked`、`RkgSchedEvictVmLocked`、`RkgCsgSuspendRequestLocked`、`RkgSchedSuspendPollLocked`、`RkgSchedRotateLocked`、`RkgGroupVmUnlinked`；`driver/resvlink.h` 的 `RkgResvGroupDecide` |
 
 ## 边界
@@ -52,7 +53,7 @@ paths:
 | `driver/group.c` | 槽表、绑槽与解绑、CSG/CS 编程、固件优先级、换出与轮转、杀组、复位与停止时的收尾；挂起请求的 tiler OOM 暂缓（`RkgCsgOomWaitLocked`）与诊断注入开关（`RkgSchedOomSuspendTest`）。 |
 | `driver/suspack.h` | 挂起请求记录的纯判定：发起方位、在途判据、确认上限、tiler OOM 回复前后的暂缓条件与上限（`RkgSuspOomWait`、`RkgSuspOomHoldAct`）。 |
 | `driver/render.h` | `RKG_CSG_SLOT`、`RKG_GROUP` 的槽与优先级字段、`RKG_ENGINE.Slots`、计数结构。 |
-| `driver/ddi.c` | 按进程映像名映射 HIGH 档。 |
+| `driver/ddi_ctx.c` | 按进程映像名映射 HIGH 档。 |
 | `driver/submit.c` | 调度线程主循环、绑槽等待时 10 ms 轮询、未绑槽作业的看护定时器、轮末日志落盘、计数汇总行。 |
 | `driver/engine.c` | 从固件摘要计算槽数、映射各槽接口、报告 `csg_slots_total`。 |
 | `driver/vm.c` | 绑槽与解绑调用的 `RkgVmActive`、`RkgVmIdle`、`RkgVmAsAvailable`。 |
@@ -60,7 +61,7 @@ paths:
 ## 依赖
 
 - 依赖：`driver/engine.c` 的槽数与接口映射；`driver/vm.c` 的 AS 槽；`driver/gem.c` 的内核 BO；`driver/jobseq.c` 的环参数检查；`driver/reset.c` 的复位请求；`driver/heap.c` 的 tiler 堆。
-- 被依赖：`driver/submit.c` 的调度线程每轮调用绑槽与事件处理；`driver/ddi.c` 的上下文创建与 TDR DDI；`driver/escape.c` 的状态查询。
+- 被依赖：`driver/submit.c` 的调度线程每轮调用绑槽与事件处理；`driver/ddi_ctx.c` 的上下文创建与 `driver/ddi_tdr.c` 的 TDR DDI；`driver/escape.c` 的状态查询。
 
 ## 本目录的文件
 

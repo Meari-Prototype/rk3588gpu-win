@@ -6,7 +6,7 @@
 
 名单语法与判定次序是不依赖 Windows 头文件的纯逻辑，在电脑上单测（`UmdPolicy_test.cpp`）。
 
-- 测试目标 `d3d10umd_umd_policy` 注册在 `src/panfrost/lib/kmod/meson.build`，suite `panfrost`。注册在这里是因为只有 x64 主档运行得了 `meson test`。
+- 测试目标 `d3d10umd_umd_policy` 注册在 `src/gallium/frontends/d3d10umd/hosttest/meson.build`，suite `d3d10umd`。注册在这里是因为只有 x64 主档运行得了 `meson test`。
 - 命令：`pwsh -File mesa\build.ps1 -Arch x64 -Test`。明细在 x64 构建目录的 `testlog.txt`（meson 的测试日志）。
 
 下表各组测本模块，原样输入开发板上的真实值：旧包的四项允许名单、恢复脚本写的 `!*`、Godot 兼容模式设的 `RK_UMD_ALLOW=Godot_v4.7.2-stable_windows_arm64.exe`、回归脚本要用的 `RK_UMD_DENY=d3d11probe.exe`。

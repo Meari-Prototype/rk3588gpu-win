@@ -13,14 +13,14 @@ paths:
 
 ## 职责
 
-- 负责：写一行（时间戳、级别、消息）；2 MB 的静态内存环；把环里的新内容追加进写穿文件；文件到上限时轮转（上限与份数由注册表给出，缺省 64 MiB、4 份，保留多代）；停机时把环尾写进持久状态键的 `SavedLog`（`IoOpenDriverRegistryKey` 的 `DriverRegKeyPersistentState`，不在 `Parameters` 里）；给诊断 Escape、`CollectDbgInfo` 与调度线程提供读取入口。
+- 负责：写一行（时间戳、级别、消息）；2 MB 的静态内存环；把环里的新内容追加进写穿文件；文件到上限时轮转（上限与份数由注册表给出，缺省 64 MiB、4 份，保留多代）；停机时把环尾写进持久状态键的 `SavedLog`（`IoOpenDriverRegistryKey` 的 `DriverRegKeyPersistentState`，不在 `Parameters` 里）；给诊断 Escape、`CollectDbgInfo` 与调度线程提供读取入口；按提交频率出现的行的限频规则（`rk3588gpu.h` 的 `GpuLogSampled`，清单见 [reference.md](reference.md) 的“限频的行”）。
 - 不负责：Escape 的编号、输入输出结构与调用者权限，归[诊断类 Escape](../diag-escapes/README.md)（`KMD-DIAG-DESC`）；注册表参数总表，归[注册表参数](../registry/README.md)（`KMD-DIAG-REG`）；各模块自己日志行的含义，归各模块的 `reference.md`。
 
 ## 组成
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 环与写一行 | `KMD-DIAG-KLOG-RING` | 行格式、级别、单行上限、环形写入、老化、读环、扫新行判 `W`/`E` | `driver/log.c` 的 `GpuLogWrite`、`GpuLogRead`、`GpuLogTotal`、`GpuLogFileOpen`、`GpuLogScanNew`；`driver/rk3588gpu.h` 的 `GpuLog` 宏；`driver/logring.h` 的 `GpuLogRingOldest` |
+| 环与写一行 | `KMD-DIAG-KLOG-RING` | 行格式、级别、单行上限、环形写入、老化、读环、扫新行判 `W`/`E` | `driver/log.c` 的 `GpuLogWrite`、`GpuLogRead`、`GpuLogTotal`、`GpuLogFileOpen`、`GpuLogScanNew`；`driver/rk3588gpu.h` 的 `GpuLog` 宏与限频的 `GpuLogSampled`、`GPU_LOG_EVERY`；`driver/logring.h` 的 `GpuLogRingOldest` |
 | 落盘与轮转 | `KMD-DIAG-KLOG-FILE` | 风险点落盘、128 KB 叫醒、落盘线程、64 KiB 一块、`overwritten` 记号、按上限与份数轮转（最老一份删除、其余依次改名为后一代）、改名失败重试 | `driver/log.c` 的 `GpuLogPersist`、`GpuLogPersistIfOpen`、`GpuLogPersistWorker`、`GpuLogPersistThread`、`GpuLogRotateLocked`、`GpuLogGenName`、`GpuLogRenameToGen`、`GpuLogSetNoOpen`、`GpuLogClose`；`driver/logring.h` 的 `GpuLogShouldWake`、`GpuLogShouldRotate`、`GpuLogRotatePlan`、`GpuLogNextRotateAt`、`GpuLogOverwrittenMarker`、`GpuLogRotateMarker` |
 | 注册表与留存 | `KMD-DIAG-KLOG-SAVE` | 驱动对象与服务键路径副本、按系统给出的位置打开参数键与持久状态键、读 DWORD 与字符串、轮转上限与保留份数的读取与越界处理、写 `SavedLog` 到持久状态键、`LiveLog` 的读取、初始化与关闭 | `driver/log.c` 的 `GpuLogInit`、`GpuRegOpenParameters`、`GpuRegOpenPersistentState`、`GpuRegQueryULongSwitch`、`GpuRegQueryULong`、`GpuRegQueryString`、`GpuRegQueryServiceString`、`GpuRegWriteStateBinary`、`GpuLogSaveToRegistry`；`driver/logring.h` 的 `GpuLogLimitBytes`、`GpuLogKeepFiles` |
 
@@ -39,7 +39,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/log.c` | 全部实现：环、行格式、落盘、轮转、注册表读写助手、`SavedLog`、扫新行 |
-| `driver/rk3588gpu.h` | 对外原型与 `GpuLog` 宏 |
+| `driver/rk3588gpu.h` | 对外原型、`GpuLog` 宏与限频宏 `GpuLogSampled` |
 | `driver/wddmif.h` | `GpuLogSetNoOpen` 的原型 |
 | `driver/logring.h` | 环大小、落盘阈值、轮转判断与两个记号行的拼法；内核与主机单测编同一份 |
 
@@ -74,3 +74,4 @@ paths:
 | [reference.md](reference.md) | 注册表开关、日志行格式、日志文件与 `SavedLog`、读环的入口、工具 |
 | [testing.md](testing.md) | 主机自测、开发板判据与验证记录 |
 | [troubleshooting.md](troubleshooting.md) | 日志相关现象的查法 |
+| [board-checks.psd1](board-checks.psd1) | 判据切片 `volume`：一次 `d3d12probe -sm6` 负载下 15 类限频行各不超过 256 行，`alloc` 与 `pg upd#` 行照写，证据里留整份内核日志量日志量 |

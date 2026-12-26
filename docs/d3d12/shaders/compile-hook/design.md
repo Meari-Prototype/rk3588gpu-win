@@ -197,16 +197,19 @@ PanVK 编图形各段时读 `vk_graphics_pipeline_state` 的以下字段：
 
 | 项 | v10 | v12 | v13 |
 |---|---|---|---|
-| `sizeof(struct panvk_shader)` | 312 | 312 | 312 |
-| `panvk_shader.variants` 的偏移 | 312 | 312 | 312 |
+| `sizeof(struct panvk_shader)` | 776 | 776 | 776 |
+| `panvk_shader.variants` 的偏移 | 776 | 776 | 776 |
 | `panvk_shader_variant.info` 的偏移 | 0 | 0 | 0 |
 | `panvk_shader_variant.cs` 的偏移 | 2024 | 2024 | 2024 |
-| `panvk_shader_variant.bin_size` 的偏移 | 2456 | 2456 | 2456 |
-| `sizeof(struct panvk_shader_variant)` | 2568 | 2552 | 2552 |
+| `panvk_shader_variant.desc_info.used_set_mask` 的偏移 | 2328 | 2328 | 2328 |
+| `panvk_shader_variant.bin_size` 的偏移 | 2464 | 2464 | 2464 |
+| `sizeof(struct panvk_shader_variant)` | 2584 | 2568 | 2568 |
 
-- 表里的取值由 `-Xclang -fdump-record-layouts` 与一个打印 `sizeof` 与 `offsetof` 的小程序在三个 `PAN_ARCH` 下各量一次得到。
-- 只有最后一行不同：`code_mem` 无条件存在，`PAN_ARCH` 的条件编译改变它之后的部分——v9 以前是 `rsd` 一个 `panvk_priv_mem`；v9 起 `spd` 与 `spds` 共用一个联合，其中 v10 的 `spds` 是三个 `panvk_priv_mem`，v12 起是两个。本节只读 `code_mem` 之前的字段。
-- 内部逻辑设备的架构由 PanVK 按运行中的 GPU 选，本节读的字段在三个架构上一致，因此这一份只编一次。
+- 表里是 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc` 两个目标的取值（两者相同），由一次性探针按构建目录 `d-d12-x64` 里 `panvk_v10`、`v12`、`v13` 三个库的编译命令（clang-cl）各量一次得到；`i686-pc-windows-msvc` 因指针 4 字节另为一组（`sizeof(struct panvk_shader)` 704、`bin_size` 2460，其余见下面的文件）。
+- 除最后一行外，各项连同描述符集与图像视图的偏移由 `src/panfrost/vulkan/panvk_vX_d3d12_layout_check.c` 在每个架构的 PanVK 库里用 `static_assert` 核对（登记在 `vulkan/meson.build` 的 `common_per_arch_files`），v12、v13 的布局一旦与 v10 分化就编译失败；v6、v7（JM）不核对。
+- 只有最后一行不同：`code_mem` 无条件存在，`PAN_ARCH` 的条件编译改变它之后的部分——v9 以前是 `rsd` 一个 `panvk_priv_mem`；v9 起 `spd` 与 `spds` 共用一个联合，其中 v10 的 `spds` 是三个 `panvk_priv_mem`，v12 起是两个。按下标取软件变体 `variants[1]`（图形入口的 `vertex_software_variant` 与着色器摘要）的偏移随它变，只在 v10 上对；其余只读 `variants[0]` 里 `code_mem` 之前的字段。
+- 断言只在 Windows 档（`_WIN32`，MSVC ABI）执行，条件是 `#if PAN_ARCH >= 10 && defined(_WIN32)`。Linux 档（如 `tools/wsl/build-panvk-linux.ps1` 的 `panthor-linux-guest`，`aarch64-linux-gnu-gcc`）不核对，那里的布局另是一套：`struct pan_earlyzs_state` 的 unsigned/bool 混合位域在 MSVC ABI 下 12 字节、在 Linux 的 gcc 下 4 字节，变体里 `fs.earlyzs_lut` 的 24 项少 192 字节；`nir_alu_type` 是 `ENUM_PACKED` 枚举，gcc 下 1 字节、clang-cl 下仍是 4 字节，`struct panvk_mesh_layout` 的两张 32 项类型表少 192 字节。Linux aarch64 v10 实测 `sizeof(struct panvk_shader)` 584、`desc_info.used_set_mask` 2136、`bin_size` 2272。这份静态库只在 Windows 上编，Linux 档不用这些偏移。
+- 内部逻辑设备的架构由 PanVK 按运行中的 GPU 选；开发板与假 kmod 设备都是 v10，因此这一份只编一次。
 
 ## 设计选择
 

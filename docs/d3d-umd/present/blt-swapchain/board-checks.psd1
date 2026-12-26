@@ -29,10 +29,10 @@
     'driver/dispout_blt.c'
     'driver/dispout_pblt.c'
     'src/gallium/frontends/d3d10umd/DxgiFns.cpp'
-    'src/gallium/frontends/d3d10umd/PresentKit.cpp'
-    'src/panfrost/lib/kmod/pan_present_kit.c'
-    'src/panfrost/lib/kmod/pan_present_kit_nir.h'
-    'src/panfrost/lib/kmod/pan_present_kit_cs.h'
+    'src/gallium/frontends/d3d10umd/common/PresentKit.cpp'
+    'src/panfrost/present_kit/pan_present_kit.c'
+    'src/panfrost/present_kit/pan_present_kit_nir.h'
+    'src/panfrost/present_kit/pan_present_kit_cs.h'
   )
   Needs   = @(
     @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (the probe opens its windows there)' }
@@ -71,7 +71,7 @@
     # 一行 blt/fill 都没有（包 30.26.1213.1544 的证据 D3D-PRES-BLT/disp-blt/fill-klog.txt 里没有 ddi: Present、
     # 没有 (null)、没有 disp.blt: exec，只有 alloc/describe 一类）。原因：合成器在位时窗口与桌面的 GDI 绘制
     # 落进 win32k 的重定向位图，再由 dwm 自己用 GPU 交帧，系统不为它发置了 Flags.Blt / Flags.ColorFill 的
-    # Present（本模块的入口是 driver/ddi.c 的 RkgDxgkPresentStub 上这两位置位）。空（GDI）上下文的位块/填充
+    # Present（本模块的入口是 driver/ddi_disp.c 的 RkgDxgkPresentStub 上这两位置位）。空（GDI）上下文的位块/填充
     # 呈现只在系统把主表面交给 win32k 的那一段出现：每次设备加载建一次空上下文并重建桌面，开机与重启 GPU
     # 设备各一次（开发板实测：开机 3 笔 blt、0 笔 fill，见 blt-present/testing.md 的 2026-10-21 记录；
     # 开机与重启设备各有一整段

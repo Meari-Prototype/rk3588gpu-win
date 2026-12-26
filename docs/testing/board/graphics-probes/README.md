@@ -1912,7 +1912,7 @@ RESULT pass=1 fail=0 skip=0 exit=0
 |---|---|---|---|---|
 | `sw-cpu`（`-encoder sw`，缺省） | 系统软件 H.264 编码器 | 系统内存的 NV12 样本 | 不给 | 基线：证明取帧、Sink Writer 与写文件本身可用 |
 | `sw-gpu`（`-input gpu`） | 系统软件 H.264 编码器 | 探针自己的纹理池里的帧，包成 RGB32 的 DXGI 表面缓冲 | D3D11 | 走真实录屏程序常用的 GPU 转换路径，覆盖本驱动的 D3D11 视频处理（`VID-D11V-VP`）；失败时归它 |
-| `hw`（`-encoder hw`） | 本项目的 `Microsoft AVC DX12 Encoder HMFT` | 系统内存的 NV12 样本 | D3D12 | 与 `hmftenc -sinkwriter` 的开发板判据同一种接法；选中的编码器不是这个友好名时判 `FAIL`。开发板实测这一接法下 Sink Writer 不选它，只记录 |
+| `hw`（`-encoder hw`） | 本项目的 `Microsoft AVC DX12 Encoder HMFT` | 系统内存的 NV12 样本 | D3D12 | 与 `hmftenc -sinkwriter -manager d3d12` 同一种接法；选中的编码器不是这个友好名时判 `FAIL`。开发板实测这一接法下 Sink Writer 不选它，只记录。成因已知、属平台行为：Sink Writer 向 D3D12 设备管理器取 `IDXGIDevice` 得到 `E_NOINTERFACE`，不按适配器枚举硬件 MFT，激活 `MFTEnumEx` 排序后的第一项，即系统的软件 H.264 编码器 `mfh264enc.dll`（本项目的 HMFT 没有优先级，排在它之后）；见 [硬件 MFT 的系统规则](../../../video/encode/hmft/platform.md)的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"。要选中本项目的 HMFT 用 `hw-gpu` 的 D3D11 接法 |
 | `hw-gpu`（`-encoder hw -input gpu`） | 本项目的 `Microsoft AVC DX12 Encoder HMFT` | 同 `sw-gpu` 的 RGB32 DXGI 表面，Sink Writer 插入的视频处理器换成 NV12 再交编码器 | D3D11 | 普通应用走 Sink Writer 硬件编码的接法（开发板实测选中本项目 HMFT），覆盖 HMFT 的 D3D11 输入路径；选中的编码器不是这个友好名时判 `FAIL` |
 
 `sw-gpu` 的截屏设备在显示器所在适配器上按 `D3D11_CREATE_DEVICE_VIDEO_SUPPORT` 建，另打开 `ID3D10Multithread` 的多线程保护；WGC 帧池与 Sink Writer 的设备管理器共用这一个设备。WGC 的帧纹理会被帧池复用，每帧先拷进探针自己的三张纹理轮换，再经 `MFCreateDXGISurfaceBuffer` 包成样本。`-input gpu` 只与 `-encoder sw`、`-manager d3d11` 同用，其他组合以退出码 4 结束并写明原因。

@@ -10,7 +10,7 @@ Y 翻转在视口换算里完成：D3D12 与 Vulkan 的归一化坐标 Y 方向�
 
 ## PanVK 一侧
 
-PanVK 一侧收六个入口（实现 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h` 的"绘制"一节）。六个入口都只往命令一节取出的正在录制的命令缓冲里写动态状态，经设备分发表走 Vulkan 运行时的公共入口：
+PanVK 一侧收六个入口（实现 mesa 的 `src/panfrost/vulkan/panvk_d3d12_draw.c`，声明与调用规则在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"绘制"一节）。六个入口都只往命令一节取出的正在录制的命令缓冲里写动态状态，经设备分发表走 Vulkan 运行时的公共入口：
 
 - `panvk_d3d12_internal_cmd_set_viewports`：设视口，经 `CmdSetViewportWithCount`。收前端 Y 翻转换算好的负高视口。核对：个数非 0、数组非空、个数不超过运行时动态状态数组的容量（16）。取值不核：翻转后的 y 与 y + height 就是 D3D12 的 `TopLeftY + Height` 与 `TopLeftY`，D3D12 允许 `TopLeftY` 取到 `D3D12_VIEWPORT_BOUNDS_MIN`（-32768）[SDK: um/d3d12.h:1420-1422]，落在 PanVK 报告的 `viewportBoundsRange`（`{INT16_MIN, INT16_MAX}`）之内，满足 VUID-VkViewport-y-01775 至 01777 [参考: ext-src\vulkan-docs\chapters\vertexpostproc.adoc:2005-2016]。视口个数上限的规则在前端：D3D12 允许 16 个；内部设备未启用 `multiViewport` 时前端截到 1，启用时按设备回答的 `maxViewports` 截到 16。
 - `panvk_d3d12_internal_cmd_set_scissors`：设裁剪框，经 `CmdSetScissorWithCount`。D3D12 的 `RECT` 换成非负的偏移与宽高、再钳到视口与渲染区域之内都在前端（"缺省与刷新"一节）。核对：个数非 0、数组非空、个数不超过运行时动态状态数组的容量（16）。

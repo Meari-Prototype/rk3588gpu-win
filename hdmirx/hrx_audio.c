@@ -676,7 +676,7 @@ static IO_WORKITEM_ROUTINE_EX HrxAudioIfWorker;
 static VOID    HrxAudioIfCallback(PVOID Context, PVOID Argument1, PVOID Argument2);
 static BOOLEAN HrxAudioIfEnsureCallback(VOID);
 
-// 消息布局的编译期核对（逐字段偏移由主机单测锁定，hosttest_hrx.c 的 audio msg 一节）。
+// 消息布局的编译期核对（逐字段偏移由主机单测锁定，test/hrx/test_audio.c 的 audio msg 一节）。
 C_ASSERT(sizeof(HRX_AUDIO_MSG) == HRX_AUDIO_MSG_BYTES);
 C_ASSERT(FIELD_OFFSET(HRX_AUDIO_MSG, Version) == 4u);
 C_ASSERT(FIELD_OFFSET(HRX_AUDIO_MSG, Type) == 8u);

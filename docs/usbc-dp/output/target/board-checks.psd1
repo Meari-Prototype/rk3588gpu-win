@@ -16,7 +16,7 @@
   Screen  = 'The desktop on both HDMI ports; the DP display blanks once and comes back when it changes mode or is switched off and on.'
   # 本切片判的是 DP 设模式、关输出与控制器上下电对第二个口的影响，代码在下面几个文件，
   # 不取同目录 README.md“代码位置”表的第一列（那一列从连接器绑定的文件开始）。
-  Paths   = @('driver/dispout_dptgt.c', 'driver/dispout_vop2.c', 'driver/dispout_dp.c', 'driver/dispout_regs.h')
+  Paths   = @('driver/dispout_dptgt.c', 'driver/dispout_vop2.c', 'driver/dispout_dp.c', 'driver/dispout_regs.h', 'driver/rk_hw_map.h', 'driver/dispout_dpsurf.c')
   Slices  = @(
     # 第二个口在 DP 出图、换模式、显示器关开时保持画面。接法与插拔次数与发现问题的那一场相同：
     #   开始前 Pixio 接第一个 HDMI 口，Linkr 接第二个 HDMI 口，USB-C 不接。

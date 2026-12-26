@@ -179,7 +179,7 @@
 |---|---|
 | `video_wtab.h` 的可写表、地址表与 `RkgVidValidSubmit` | [作业校验](../../../video/engine/validation/testing.md) |
 | `video_rga3_calc.h`、`video_iep2_calc.h` 的作业描述与常量，`RkgVidJobStep` 的写序 | [作业执行与完成](../../../video/engine/jobs/testing.md)；[RGA 与 IEP 视频处理](../../../video/d3d11-video/rga-iep/testing.md) |
-| `video_calc.h` 的影子页表（`RkgVidShadSlot` 等）与第 2 版表项编码 | [影子页表](../../../video/iommu/shadow-tables/testing.md)；[瑞芯微 IOMMU 第 2 版](../../../video/iommu/rk-iommu/testing.md) |
+| `video_shad_calc.h` 的影子页表（`RkgVidShadSlot` 等）与第 2 版表项编码 | [影子页表](../../../video/iommu/shadow-tables/testing.md)；[瑞芯微 IOMMU 第 2 版](../../../video/iommu/rk-iommu/testing.md) |
 
 ## 新增用例
 

@@ -63,7 +63,7 @@
 6. 节点 2（AV1）的复位：`vdecprobe -av1fault` 的 `av1_fault_badaddr` 之后内核日志有 `E vdec: job N AV1 page fault: vsi status 0x… addr 0x…, pid … ctx … fence N, reported after the completion`、`W vdec: engine 1 (node 2): engine reset (page fault): 4 step(s) …`、`E vdec: job N AV1 page fault walk: …`（AV1 的 PTA、目录项、页表项与 GPU 叶描述符）、`I vdec: engine 1 (node 2): engine reset (page fault) done: … node 2 resumes`；VSI 不报故障时（开发板实测：没有映射的地址经 AHB 异常应答报成 swreg1 = `0x00002109`）日志是 `E vdec: job N failed (fail): … swreg1 = 0x00002109, fail bits 0x00002000` 与 `engine reset (decoder error)`，同样算通过；之后重建设备再解一帧通过。`av1_fault_hwtimeout` 的日志是 `E vdec: job N failed (timeout): … swreg1 = 0x…` 与 `engine reset (decoder error)`，复位之后一帧通过。系统的 `ResetEngine node 2` 走 `RkgVidRecoverEngine`，日志有 `W tdr: ResetEngine node 2 (video decode, VDPU981): last aborted fence …`。
 7. 另一个 GPU 进程退出不引起视频复位（切片 `VID-ENG-RST:proc-exit`）：`vdecprobe -h264` 运行期间循环 20 次启动并退出 `kmtsmoke-arm64.exe`，内核日志没有 `marked for the reset path`，没有 `W vdec: engine reset (system request)`、`W tdr: ResetEngine node 1` 与 `CollectDbgInfo reason 0x141`。步骤与判读见[作业执行与完成的测试](../jobs/testing.md)第 11 条。`marked for the reset path` 是改动之前的行文，现行驱动不写它；切片把"不误复位"判成下面几条读数，读数行原文如下（`<…>` 是驱动或程序填的值）：
    - 复位事件为 0：内核日志没有复位开始一行（[reference.md](reference.md) 第 6 节）`W vdec: engine reset (<原因>): <步数> step(s), <no page fault to report|the page fault is reported after the completions>; before: iommu status 0x…` 与复位完成一行 `I vdec: engine reset (<原因>) done: <个数> job(s) aborted (last fence <栅栏号>), soft <n> hard <n>, node <节点> resumes; after: …`；没有系统的单引擎复位一行 `W tdr: ResetEngine node <节点> (video decode, <单元名>): last aborted fence <栅栏号>, …` 与超时恢复的取证请求一行 `I ddi: CollectDbgInfo reason 0x<原因>`；也没有拒绝启动的"等复位"原因行 `W vdec: job <栅栏号> (pid <进程号>, dir <十六进制>) not started: waiting for the engine reset; the same reason is only counted after this`（`RKG_VID_JOB_GO_BLOCKED`，见[作业执行与完成的接口](../jobs/reference.md)第 7 节）。
-   - 复位计数增量为 0：`gpudiag engine info` 的两行读数前后两次相同，整卡复位一行 `resets <n>, last reason <n> (<原因名>)`，单引擎复位一行 `engine resets <n> (single-engine resets that returned success; switch EngineReset)`；计数取自 `DEVICE_INFO`（[reference.md](reference.md) 第 4 节，`driver/ddi.c` 的 `RkgErRunReset` 与 `driver/reset.c`）。
+   - 复位计数增量为 0：`gpudiag engine info` 的两行读数前后两次相同，整卡复位一行 `resets <n>, last reason <n> (<原因名>)`，单引擎复位一行 `engine resets <n> (single-engine resets that returned success; switch EngineReset)`；计数取自 `DEVICE_INFO`（[reference.md](reference.md) 第 4 节，`driver/engreset.c` 的 `RkgEngineResetRun` 与 `driver/reset.c`）。
    - vdec0 的作业计数只增不减出问题：`gpudiag state` 的 `video_jobs` 一行 `  video_jobs        nodes <节点数>, submit <n>, ok <n>, start <n>, done <n>, fail <n>, timeout <n>, reject <n>, nostart <n>, queued <n>, preempt <n>, last 0x<n> (<置起位>)`，其中 `fail`、`timeout`、`nostart`（拒绝启动的合计，含"等复位"一档）前后两次读数相同，`done` 至少加一；每轮探针末行 `RESULT pass=<n> fail=0 exit=0`、`kmtsmoke` 末行 `RESULT PASS mode=smoke fails=0`，进程退出码都是 0。
    - 别的进程确实建过 GPU 进程又退出：内核日志每个进程一行 `I pg destroy_process <句柄> (dxgk <句柄>, pid <进程号>, vm <序号>, reservation […), …, <张数> KMD leaf tables, linked <n>)`，这一段不少于 20 行。
    - 步骤：`before` 先读一次两项计数，`decode` 在后台一轮接一轮解 H.264（每轮 13 帧，直到 `churn` 写完标记），`churn` 在前台启动并退出 `kmtsmoke-arm64.exe` 20 次，`join` 回收 `decode`，`after` 再读一次两项计数。离屏运行，没有可见画面，不需要有人在场。
@@ -78,7 +78,9 @@
    - 没有页错误行、没有 `vdec: job … timed out`（1.2 秒软件预算）、没有 `not started: waiting for the engine reset`、没有 `the queue is not clear`、没有 `engine reset (…) failed`；系统日志没有超时恢复（`CollectDbgInfo`）。
    - 每次 `engine reset (decoder error) done` 行都在；`job(s) aborted` 为 0（失败作业已在 DPC 里报出，第 1 步没有可清的队首）。
 
-没有可见画面：本模块不绘制任何内容。
+12. 解码进行中的慢复位（切片 `VID-ENG-RST:slow-reset-decode`，约 3 分钟）：后台一轮接一轮运行 `vdecprobe -h264`，解码起来之后运行一次 `gpudiag.ps1 engine reset`（`ENGINE_CTL` RESET，调度线程的慢复位，原因 7），停掉后台，再解一轮 `vdecprobe -h264`，最后看设备状态。整卡复位的第 ⑧ 步之后 `driver/reset.c` 的 `RkgResetRun` 经 `RKG_CORE_HOOKS.VidSlowReset` 调 `driver/vid_reset.c` 的 `RkgVidSlowReset`。判据：`gpudiag` 写 `engine reset: OK`；内核日志有 `W reset: begin (manual), …` 与 `W reset: done in <微秒> us (manual), engine READY, …`；这次复位里有视频慢复位的行，运行中的单元写复位体的行 `<单元行首> (slow reset): <步数> step(s), …`（vdec0 是 `vdec: engine reset (slow reset): …`），不在运行、队里有作业的单元写清队列行 `vdec: slow reset (the unit was not running): <n> job(s) dropped …`，至少一种出现；没有 `tdr: ResetFromTimeout`、`tdr: ResetEngine node` 与 `ddi: CollectDbgInfo reason`；复位之后那一轮 `RESULT pass=<n> fail=0 exit=0`、这一步内核日志没有 `E` 行；设备状态 `0 OK`。复位落在后台某一轮中间时那一轮可能失败，只记录、不判。按片前提同第 7 条：vdec0 有节点。判据步骤之间不重启；收尾（`restore`，`Finally = $true`，前序成败都做）重启一次 GPU 设备，结果行 `restore.restart` 判固件重新启动、设备 `0 OK`：手动慢复位把各组置 DEAD、等用户 `GROUP_DESTROY`，死组的新提交当场作废而进度栅栏照推，系统与 dwm 收不到设备丢失，桌面合成停到下次 GPU 设备重启；不重启时同批下一片的屏上取点全黑（2026-12-26 开发板实测，`D12-LAYR-ON12:d9on12-groups` 的 `-tri`）。重启时屏幕黑约 2 秒后恢复，一次变黑一次恢复。
+
+没有可见画面：本模块不绘制任何内容（第 12 条收尾重启 GPU 设备时屏幕黑约 2 秒，是系统动作，不是绘制）。
 
 > 警告：硬复位写 CRU 的 `SOFTRST_CON(40)`，出错时整机停止响应。需要手动断电重启；日志文件的最后一行是出错前的步骤。
 
@@ -99,13 +101,14 @@
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/vdec.c` | — |
+| `code` | 源码 | `gpu-win:driver/vid_reset.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `unit-kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_video` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `enginetdr` | 切片 | `VID-ENG-RST:enginetdr` | — |
 | `proc-exit` | 切片 | `VID-ENG-RST:proc-exit` | — |
+| `slow-reset-decode` | 切片 | `VID-ENG-RST:slow-reset-decode` | — |
 
-- `code` 只写 `driver/vdec.c`：[README.md](README.md)"代码位置"表里复位的执行（`RkgVidRecoverEngine`、`RkgVidTdrReset`、`RkgVidTdrRestart`、`RkgVidSlowReset`）、定时器与工作项的建拆（`RkgVidRstInit`、`RkgVidRstDone`）与页错误的上报（`vidPfReport`）都在这里。这个文件同时是[作业执行与完成](../jobs/README.md)（`VID-ENG-JOB`）的主体，那边的改动同样让本模块的读数变旧。超时判定、复位计划与动作清单的纯函数在各视频模块共用的 `driver/video_calc.h`；`ResetEngine` 的分流与整卡复位时的清队列在 `driver/ddi.c` 与 `driver/reset.c`，`INT_MASK` 的补写在 `driver/video_hw.c`，编码核的软复位入口在 `driver/video_venc_hw.c`，这些文件都由多个模块共用或归编码一侧，不写进来。
+- `code` 只写 `driver/vid_reset.c`：[README.md](README.md)"代码位置"表里复位的执行（`RkgVidRecoverEngine`、`RkgVidTdrReset`、`RkgVidTdrRestart`、`RkgVidSlowReset`）、定时器与工作项的建拆（`RkgVidRstInit`、`RkgVidRstDone`）与页错误的上报（`vidPfReport`）都在这里。这个文件同时是[作业执行与完成](../jobs/README.md)（`VID-ENG-JOB`）的主体，那边的改动同样让本模块的读数变旧。超时判定、复位计划与动作清单的纯函数在 `driver/video_rst_calc.h`（经各视频模块共用的 `driver/video_calc.h` 包含）；`ResetEngine` 的分流与整卡复位时的清队列在 `driver/ddi_tdr.c`、`driver/ddi.c` 与 `driver/reset.c`，`INT_MASK` 的补写在 `driver/video_hw.c`，编码核的软复位入口在 `driver/video_venc_hw.c`，这些文件都由多个模块共用或归编码一侧，不写进来。
 - `unit` 运行整份核心主机自测，"单元测试"一表的 `VID-ENG-RST` 三组与 `VID-PLAT-RST vdec1 reset plan` 是其中几节；别的节失败时这一项同样不通过。本机实跑一次约 42 秒，末行 `SELFTEST-CORE: PASS`。
 - `unit-kshim` 只运行 `test/kshim/test_kmd_video.c`：在 kshim 上由 `RkgVidRstInit` 建引擎 0 的超时定时器与复位工作项，核对工作项的 `IoObject` 与再排一次，拆卸时经 `RkgVidRstDone` 释放，缺省开 AddressSanitizer。本机实跑一次约 43 秒，末行 `SELFTEST-KSHIM: PASS (47 ok, 0 warnings)`。
 - `enginetdr` 判系统经 `DxgkDdiResetEngine` 复位视频节点（`vdecprobe -enginetdr`）与复位之后另起一个进程解 `-pcm` 一组，见"验证记录"的 `VID-ENG-RST:enginetdr` 一行；离屏、没有可见画面、不需要有人在场。

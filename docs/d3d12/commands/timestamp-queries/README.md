@@ -8,7 +8,9 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_query.c
   - mesa:src/panfrost/d3d12/d3d12_query_area.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_cmd.h
   - mesa:src/panfrost/vulkan/panvk_physical_device.c
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 时间戳查询
 

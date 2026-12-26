@@ -34,7 +34,7 @@
 
 ## 接口
 
-入口声明在 `src/panfrost/vulkan/panvk_d3d12.h` 的"队列"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_queue.c`。
+入口声明在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_queue.h`）的"队列"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_queue.c`。
 
 | 接口 | 调用条件 | 返回 | 所有权 |
 |---|---|---|---|
@@ -48,7 +48,7 @@
 
 ## 后端表
 
-设备后端表的提交项在 `src/panfrost/d3d12/d3d12_device.h` 的 `struct d3d12_device_backend` 末尾，实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`。
+设备后端表的提交项在 `src/panfrost/d3d12/d3d12_device_backend.h` 的 `struct d3d12_device_backend`（主表）里，实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`。
 
 | 入口 | 入参 | 返回 | 说明 |
 |---|---|---|---|

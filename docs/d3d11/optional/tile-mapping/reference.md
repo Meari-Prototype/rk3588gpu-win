@@ -28,7 +28,7 @@
 
 ## 函数
 
-都在 `src/gallium/frontends/d3d10umd/TileMapping.h`，命名空间 `d3d10umd_tmap`。
+都在 `src/gallium/frontends/d3d10umd/d3d11/TileMapping.h`，命名空间 `d3d10umd_tmap`。
 
 | 函数 | 用途 |
 |---|---|

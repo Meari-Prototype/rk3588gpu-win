@@ -362,7 +362,7 @@ Sanctuary.exe -video_app direct3d9 -sound_app openal -video_fullscreen 0 -video_
 后续在板上取（这一版在 `pan_csf.c` 加了开关）：
 
 - `d9-apps.ps1 run dxut-HDRPipeline -Arch <架构> -Env RK_UMD_BATCHLOG=1`：每个 GPU 批次一行 `panfrost: batch group <组号> cs <字节> B draws <n> compute <n> fb <w>x<h> range [...] rt0 <w>x<h> vm wait <点> paging wait <点> (paging current <值>)`。按"组号 + CS 字节数"把它与 KMD 的 `sched: fence ... stream X+size` 对上，即可确认停住批次的帧缓冲尺寸、绘制数与两个 GPU 等待点。
-- 若停住批次的 `paging wait` 大于 `paging current` 且一直不变，把该值与同时刻 KMD 的 `ddi: paging fence` 序列一起交给 KMD 侧；若 `vm wait` 正是本批要发的信号点，则是同队列 / 跨队列同步点的死等。
+- 若停住批次的 `paging wait` 大于 `paging current` 且一直不变，把该值与同时刻 KMD 的 `ddi: paging fence` 序列一起交给 KMD 侧（KMD 的 `sched: fence … (push #n)` 前 32 次之后、`ddi: paging fence` 首次之后都只每 1024 次写一行，反常的分页包照常每次写，见 [内核日志](../../../kmd/diagnostics/kernel-log/reference.md)的“限频的行”：要逐批对上时取前 32 次以内的批次，或交行尾的累计数 `#n`）；若 `vm wait` 正是本批要发的信号点，则是同队列 / 跨队列同步点的死等。
 - `driver/` 不在本文的改动范围内：这一段复位属于 KMD 的 mid-packet 挂起与固件确认，证据与建议交 KMD 侧，要求板上在 `suspend not acked` 时转储该 CS 的 `CSG_STATUS_UPDATE`（blocked reason、scoreboard）与两个同步对象的值。
 
 `ShadowMap` 的退出码 4 是示例找不到媒体文件，不是驱动问题：退出码 4 是 DXUT 的 `DXUTERR_MEDIANOTFOUND`（"Could not find required media."）[参考: DXSDK_Jun10.exe 包内 DXSDK/Samples/C++/DXUT/Core/DXUT.cpp:5173-5174]。板上实测设备已建成（用户态驱动日志有 `panfrost screen ok`）之后以 4 退出：OnCreateDevice 按 `g_aszMeshFile` 表加载第一个对象 `room.x` 时 `DXUTFindDXSDKMediaFileCch` 失败，OnCreateDevice 网格循环里的 `V_RETURN` 原样返回这个错误，DXUT 把它判成退出码 4；`ShadowMap.fx`、`ring.x`、`spotlight.x` 在 ShadowMap 目录里，经典型目录的 exe 同名目录一步命中，不会先失败。`room.x` 在下载件里的位置与补法见"安装与准备"；只解 `Bin`、`Media`、`Redist` 时同样是退出码 4（开发板实测），因为那时连示例目录也没有，`.fx` 先一步找不到。解出清单属于 `d9-apps.ps1` 的准备规则。

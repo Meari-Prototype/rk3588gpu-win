@@ -41,10 +41,10 @@ meson test -C <x64 构建目录> --suite d3d10umd-d3d9
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/D3D9Caps.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9CapsR1.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9CapsR1.h`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp` | — |
 | `unit` | L2 | `pwsh -NoProfile -File mesa/build.ps1 -D3d12 -Arch x64 -Src {mesa-src} -BuildDir {mesa-build-x64} -Test -Suites d3d10umd-d3d9` | `^meson test 退出码 0` |
 | `caps` | 切片 | `D9-LOAD-CAPS:caps` | — |
 
-- `code` 取 [README.md](README.md)"代码位置"表里的判定头、退回表头与 `D3D9Adapter.cpp`（不含单测与只给单测用的 `D3D9CapsPanBridge.c`）。`ArchCaps.h` 与 D3D10/11 一侧共用，不写进来；`D3D9Adapter.cpp` 里还有打开适配器的其余代码，别的模块改动这个文件时本模块的读数同样变旧。
+- `code` 取 [README.md](README.md)"代码位置"表里的判定头、退回表头与 `D3D9Adapter.cpp`（不含单测；读表的桥 `PanFormatBridge.c` 与 D3D10/11 一侧共用，也不写进来）。`ArchCaps.h` 与 D3D10/11 一侧共用，不写进来；`D3D9Adapter.cpp` 里还有打开适配器的其余代码，别的模块改动这个文件时本模块的读数同样变旧。
 - `unit` 在 `{mesa-build-x64}`（D3D12 档的 x64 构建目录）里运行 `d3d10umd-d3d9` 套件，即上面"主机单测"一节的套件，`d3d10umd_d3d9_caps` 是其中一项（登记在 `src/panfrost/lib/kmod/meson.build`，这个目录里有）；套件里别的 D3D9 单测失败时这一项同样不通过。
 - `caps` 是判据文件里唯一的切片：每个探针架构的 `d3d9probe -clear` 运行一次，离屏，不需要人在场。

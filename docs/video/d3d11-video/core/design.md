@@ -3,13 +3,14 @@
 上级：[视频前端公共层](README.md)。
 
 本文件写公共层的库边界与包含路径、解码器公共层的接点表、kmod 的视频一层、日志回调的接法、
-C 外壳、构建次序与设计选择。各入口逐项一句用途见 [reference.md](reference.md)，单测见
+C 外壳、编码的码率状态与 POC 类型 2 改写、构建次序与设计选择。各入口逐项一句用途见 [reference.md](reference.md)，单测见
 [testing.md](testing.md)。
 
 ## 库的边界
 
-`rkvcore` 是一份静态库，放解码器公共层的实现 `vcore_decode.cpp` 与 C 外壳的实现 `vcore_c.cpp`；
-同目录其余文件是仅含类型与内联函数的头。库的包含与依赖仅有下列几项：
+`rkvcore` 是一份静态库，放解码器公共层的实现 `vcore_decode.cpp`（结束帧的分派在 `vcore_decode_endframe.cpp`，各格式的结束帧在 `vcore_decode_<格式>.cpp`，共用声明在私有头 `vcore_decode_priv.h`）、C 外壳的实现 `vcore_c.cpp`、
+RGA3 分流判定 `vcore_rga3_route.c`、IEP2 一次运行的编排 `vcore_iep2_runner.c` 与编码的公共层
+`vcore_encode.c`；同目录其余文件是仅含类型与内联函数的头。库的包含与依赖仅有下列几项：
 
 | 类别 | 内容 |
 |---|---|
@@ -17,10 +18,10 @@ C 外壳、构建次序与设计选择。各入口逐项一句用途见 [referen
 | Windows SDK | `<windows.h>` 与 `<dxva.h>`；`VideoCaps.h` 用 `dxva.h` 的枚举与结构，包含它之前先有 `<windows.h>` |
 | 主仓库契约头 | `rk3588gpu_wddm.h`：转义信封、`rkgpu_video_state` 与写表的 `RKG_VID_SUB_PRIV` |
 | 寄存器库的公开头 | `rockchip/vcodec/vcodec_layout.h`、`vcodec_h264.h`、`vcodec_vp9.h` 等，由 `idep_rkvcodec` 提供 |
-| d3d10umd 的一个头 | `UmdPolicy.h`：专利开关的读数表，仅包含、不修改，与 D3D12 前端用 `d3d12_policy.cpp` 的做法相同 |
+| 编码库的公开头 | `venc_rc.h`、`venc_h264.h`（`vcore_encode.h` 用），由 `idep_rkvenc` 提供 |
 
-库不包含 gallium 的 `pipe/*` 与 `util/u_inlines.h`、kmod 的 `pan_wddm_*`、d3d10umd 的其它头
-（`Debug.h`、`VideoCore.h`、`VideoKmod.h`）。当公共层直接调用这些头里的函数时，库就要求链接
+库不包含 gallium 的 `pipe/*` 与 `util/u_inlines.h`、kmod 的 `pan_wddm_*`、d3d10umd 的任何头
+（如 `Debug.h`、`VideoCore.h`、`VideoKmod.h`）。当公共层直接调用这些头里的函数时，库就要求链接
 gallium 与 kmod，而 D3D12 的前端不链 gallium、视频分配经 kmod、绘制经 PanVK。因此，与 gallium
 和 kmod 的全部接点改由调用方填一张接点表，库本身不链这两个库。
 
@@ -28,15 +29,15 @@ gallium 与 kmod，而 D3D12 的前端不链 gallium、视频分配经 kmod、�
 
 ## 包含路径
 
-库与单测的包含目录取五项：本目录；`src/rockchip/vcodec`；`src`（源文件里的包含写成
-`rockchip/vcodec/…`）；契约头目录（`-I` 加根 `meson.build` 的 `rk3588gpu_drv_dir`）；
-`src/gallium/frontends/d3d10umd`（仅为 `UmdPolicy.h`，它再包含同目录的 `TileLayout.h` 与
-`AfbcPrimary.h`）。
+库的包含目录取四项：本目录；`src/rockchip/vcodec`；`src`（源文件里的包含写成
+`rockchip/vcodec/…`）；契约头目录（`-I` 加根 `meson.build` 的 `rk3588gpu_drv_dir`）。单测取
+三项：本目录；`src/rockchip/vcodec`（寄存器库的向量数据头按裸名包含）；契约头目录。
 
-`idep_rkvcore` 导出本体（`link_with`）、本目录与 `idep_rkvcodec`，不导出 d3d10umd 的目录。
-当使用者的源文件包含 `vcore_decode.h` 时，`UmdPolicy.h` 要由使用者自己的包含目录提供；D3D11
-与 D3D9 一侧本来就有这个目录。D3D12 一侧仅包含 C 外壳 `vcore_c.h` 与能按 C 编译的
-`VideoFormat.h`，不需要 d3d10umd 的目录。
+`idep_rkvcore` 导出本体（`link_with`）、本目录与 `idep_rkvcodec`、`idep_rkrga3`、`idep_rkiep2`、
+`idep_rkvenc`：`vcore_rga3_route.h` 包含 RGA3 库的公开头，`vcore_iep2_runner.h` 包含 IEP2 库的
+两个公开头，`vcore_encode.h` 包含编码库的两个公开头，链接分别要 `lib_rkrga3`、`lib_rkiep2`、
+`lib_rkvenc`。公共层的头不含 d3d10umd 的头，使用者不需要 d3d10umd 的目录；开关读数到种类的
+换算在 d3d10umd 的 `VideoCapsWire.h`。
 
 ## 回调表与每帧的接点
 
@@ -218,7 +219,7 @@ C 层不包含那个 C++ 头，两份由单测逐值对照。
 
 - D3D11、D3D9 一侧的写一行接 `DebugPrintf("%s", line)`，限频接 `d3d10umd_log_slot`，写出的行
   因此与该驱动其它日志同一格式、同一开关。
-- 解码公共层在 `vcore_decode.cpp` 里用两个文件内局部宏，把两个写日志的调用点指到表里的两项：
+- 解码公共层在私有头 `vcore_decode_priv.h` 里用两个局部宏（公共层各 `.cpp` 共用），把两个写日志的调用点指到表里的两项：
   `DebugPrintf` 改为经 `core_log` 格式化后交 `ops.log`，`d3d10umd_log_slot` 改为交
   `ops.log_slot`。格式串一字不改，格式化缓冲取 4 KiB，与 `DebugPrintf` 的截断口径相同。
 - 每原因一位的限频（`VideoLogOnce`）留在公共层；按调用点分格的限频表在 kmod 的视频一层，
@@ -251,26 +252,96 @@ C 一侧与 D3D11、D3D9 经过同一套判定。出参是本层自有的 C 结�
 代价：C 结构要靠人工与 C++ 一侧保持同值同序。一处取值改动忘了同步时，编译期的
 `static_assert` 报出，运行期不报。
 
+## 编码的码率状态与 POC 类型 2 改写（vcore_encode）
+
+`vcore_encode.{h,c}` 是 D3D12 编码与 PanVK（Vulkan Video）编码共用的一层：纯 C，只包含 C 标准头
+与编码库的两个公开头 `venc_rc.h`、`venc_h264.h`；不分配内存、不访问设备、不写日志、不加锁。
+两端各自保留参数映射（应用的码率参数换成 `VENC_RC_CFG`）、线程判定、日志原文与整份回退。
+各入口的入参与返回值见 [reference.md](reference.md) 的"编码的码率状态与 POC 类型 2"。
+
+**两份结构。** `struct vcore_enc_rc` 是一路编码的模型：编码库的 `VENC_RC_STATE`（第一个成员，
+偏移 0）加 `configured`。`struct vcore_enc_rc_frame` 是一帧的进度：本帧决定
+`VENC_RC_FRAME decision`（交给 `*_ENCODE_EXT` 的 `Rc`、重编与帧结束）加 `started`、`reencoded`
+两个标志。模型与本帧进度分开，是因为两端的寿命不同：D3D12 的本帧进度只活一次执行，PanVK
+的要跨接点留在会话里。
+
+**状态表。**
+
+| 入口 | 前提与结果 |
+|---|---|
+| `vcore_enc_rc_configure` | 没配过走 `venc_rc_init`，配过走 `venc_rc_reinit`（保留 `NextIRatio`）；通过置 `configured`、回 `OK`；库拒绝回 `REJECTED`，整份不动 |
+| `vcore_enc_rc_frame_start` | 先清 `started`、`reencoded`；没配过回 `NOT_CONFIGURED`（`err` 为 `{REJ_INPUT, "configured"}`）；库拒绝回 `REJECTED`（库把 `decision` 清零）；通过置 `started`、回 `OK` |
+| `vcore_enc_rc_reencode` | 没开始回 `NOT_STARTED`（`err` 为 `{REJ_INPUT, "started"}`，原因码不是 0）；已重编过一次回 `LIMIT`；库拒绝回 `REJECTED`，`decision` 不动；不重编回 `OK`；要重编时置 `reencoded`、回 `REENCODE`，`decision` 的 `Qp`、`Ratio`、`CurScaleQp` 已更新 |
+| `vcore_enc_rc_frame_end` | 没开始回 `NOT_STARTED`；否则把 `extra_bits` 加进结果的 `FrameBits` 交给 `venc_rc_frame_end`，无论通过与否都清 `started`；库拒绝回 `REJECTED`，模型不动 |
+| `vcore_enc_rc_skip` | 本帧已开始时清 `started`、回真（这一帧不进模型）；否则回假 |
+
+**两端把结构放在哪、锁归谁。**
+
+- D3D12：模型在编码器对象 `struct d3d12_video_enc` 的 `rc` 里，旁边的 `rc_cfg` 记它按哪一份
+  配置初始化（要不要重配仍由 `d3d12_video_enc_rc_frame_start` 判定）。三个包装
+  `d3d12_video_enc_rc_frame_start`、`_reencode`、`_frame_end` 在编码器的 `SRWLOCK lock` 里取独占锁调，
+  `d3d12_video_enc_rc_progress` 取共享锁。本帧进度是工作线程栈上的 `struct vcore_enc_rc_frame`，
+  一帧执行完即作废；失败的帧只写一行日志，不调 `vcore_enc_rc_skip`。重编判定只在第一遍做
+  （`D3D12_VIDEO_ENC_MAX_PASSES` 为 2），`LIMIT` 与 `NOT_STARTED` 在这一侧只是防御。
+- PanVK：两份结构按字节内嵌在会话码率状态 `struct panvk_video_enc_rc_state` 的 `model[]` 里：
+  模型在前，本帧进度按 8 字节对齐在后。x64、arm64 与 x86 上都是 8,496 + 64 = 8,560 字节，
+  容量 `PANVK_VIDEO_ENC_RC_MODEL_BYTES` 为 8,576；`panvk_video_enc_rc.c` 用编译期核对守住容量、
+  对齐与模型的偏移 0（单测把这块字节直接当 `VENC_RC_STATE` 读）。CONTROL、帧开始、帧结束、
+  重编与丢帧五个接点在会话的编码锁内、工作线程上调。
+
+**`extra_bits` 的两种取值。** PanVK 传应用写在本帧之前的外部编码字节数乘 8
+（`precedingExternallyEncodedBytes`）；D3D12 传 0，结果换算已经给出本帧的全部位数。
+
+**POC 类型 2 改写的主机侧。** 码流缓冲（D3D12 是暂存块）的 CPU 映射是写合并、不经缓存，
+`venc_h264_slice_poc2` 逐位读片头与片数据，直接在映射上做每字节要多次不经缓存的读。
+`vcore_enc_h264_poc2` 因此把片拷进调用方分配的主机工作区，在工作区上改写，通过后整段拷到
+目标。工作区按 `vcore_enc_h264_poc2_host_bytes(src_len, dst_cap)` 取，等于 `src_len` 加上界
+`min(dst_cap, src_len + src_len / 2 + 16)`：去掉 `pic_order_cnt_lsb` 后 RBSP 不会变长，重新转义时
+每个防竞争字节前面至少有两个零字节，`n` 字节的 RBSP 转义后不超过 `n + n / 2 + 1` 字节；超过
+目标容量的结果本来就装不下。三种情形：
+
+| 工作区 | 做法 |
+|---|---|
+| 非空且不小于片长 | 片拷进前段，在后段改写（容量取上界与后段大小中较小的一个），通过后拷到 `dst`；`dst` 可以与 `src` 是同一块 |
+| 非空但小于片长 | 回 `REJ_BUFFER`，`Field` 为 `"host"`，`Value` 为工作区的字节数 |
+| 空 | 直接调 `venc_h264_slice_poc2`；`src` 与 `dst` 重叠时库按 `REJ_INPUT` 拒绝 |
+
+两端：D3D12 的 `enc_exec_poc2_on_host` 分配工作区，分配失败时交空工作区，在暂存块的前后两半上
+直接改写（结果相同，只是慢）；PanVK 的 `enc_slice_rewrite` 分配工作区（超过 32 位或分配失败时
+这一帧失败），格式的 `h264_rewrite` 以码流映射同时作 `src` 与 `dst` 调 `vcore_enc_h264_poc2`。
+
+**第二期。** 逐帧的 runner（写表 → 提交 → `0xE0A` 取结果 → 判定 → 重编循环 → 收尾，整改计划
+里的 `VcoreEncOps`）叠在这一层上：每一遍调本层的帧开始、重编、帧结束、丢帧与
+`vcore_enc_h264_poc2`，映射与缓存维护经回调。两端现有的行为差异（结果判定的闸门、结果换算
+失败、用户序号的分配时机、超时语义）在那时统一，本层不改。
+
+代价：PanVK 一侧要靠编译期核对守住按字节内嵌的容量与偏移 0；D3D12 一侧多一层间接调用。
+
 ## 构建次序
 
-根 `meson.build` 里，`rockchip/vcodec`、`rockchip/venc`、`rockchip/vcore` 三个子目录排在
-`panfrost` 之前，条件是 Windows 且至少一档 panfrost 开着：
+`src/meson.build` 里，`rockchip/vcodec`、`rockchip/venc`、`rockchip/rga3`、`rockchip/iep2`、
+`rockchip/vcore` 五个子目录排在 `panfrost` 之前，条件是 Windows 且至少一档 panfrost 开着：
 
 ```
 if host_machine.system() == 'windows' and (with_gallium_panfrost or with_panfrost_vk)
   subdir('rockchip/vcodec')
   subdir('rockchip/venc')
+  subdir('rockchip/rga3')
+  subdir('rockchip/iep2')
   subdir('rockchip/vcore')
 endif
 ```
 
 meson 按书写次序处理 `subdir`，一个目录里声明的依赖仅能被之后的目录取用。而 kmod 视频一层
 的单测、`src/panfrost/lib/kmod/meson.build`、D3D12 前端与 d3d10umd 都要取 `idep_rkvcodec`、
-`idep_rkvenc`、`idep_rkvcore`。三个目录本身仅引用根 `meson.build` 的 `rk3588gpu_drv_dir` 与
+`idep_rkvenc`、`idep_rkvcore`。五个目录本身仅引用根 `meson.build` 的 `rk3588gpu_drv_dir` 与
 `with_tests`，不引用 panfrost 的任何对象，因此可以提前。
 
-代价：这三个库在 Vulkan 主档（panfrost 任一档开着即满足条件）也会配置与编译，Vulkan 驱动
-本身不用它们。
+`rockchip/vcore` 排在另外四个之后是硬依赖：`lib_rkvcore` 与 `idep_rkvcore` 要取 `idep_rkvcodec`、
+`idep_rkrga3`、`idep_rkiep2` 与 `idep_rkvenc`（`vcore_encode.c` 链编码库），把 vcore 挪到 venc
+之前就配置不过。编码库不引用 vcore，两者之间不成环。
+
+代价：这五个库在 Vulkan 主档（panfrost 任一档开着即满足条件）也会配置与编译。
 
 ## 设计选择
 
@@ -280,8 +351,9 @@ meson 按书写次序处理 `subdir`，一个目录里声明的依赖仅能被�
 | `0xE08` 的请求与解析、能力汇总行的拼法原样移进 `vcore_state.h`，`VideoCore.h` 改为包含它 | 三侧读 `0xE08` 要同一份信封与门槛；汇总行的节点部分三侧同一格式，开发板判读仅认一种；移入不改一字 | 其他做法：D3D12 一侧照 D3D9 的做法另抄信封与拼行（约 80 行两份），以后改一处要记得改另一处 | [推断] |
 | 纯逻辑头迁移时不改内容，注释里过时的路径另写一次，迁移本身以逐字相同与重命名相似度核对 | 迁移与改注释混在一起时，无法证明内容未动；注释留旧路径会让读者按旧位置找文件 | 代价：迁移与改注释分两次做，另多一次注释比对 | [推断] |
 | 公共层放进不链 gallium 与 kmod 的静态库，接点全经回调表 | D3D12 的 C 前端不链 gallium，视频分配经 kmod、绘制经 PanVK；D3D11、D3D9 一侧的回调实现就是各自的 pipe 与 kmod 调用 | 代价：调用方每个解码器填一张表。其他做法：公共层直接调 gallium 与 kmod，仅 D3D 一侧能用 | [推断] |
-| `idep_rkvcore` 仅导出本目录与 `idep_rkvcodec`，不导出 d3d10umd 的目录 | 仅有 `VideoCaps.h` 的 `UmdPolicy.h` 需要那个目录，D3D11 与 D3D9 一侧本来就有；D3D12 一侧不需要 | 代价：使用者包含 `VideoCaps.h` 时自己要有该目录。其他做法：把 d3d10umd 的目录一并导出，D3D12 会因此包含到 C++ 头 | [推断] |
+| 读数换算放前端一侧（`src/gallium/frontends/d3d10umd/video/VideoCapsWire.h`）、公共层只认种类 | 开关读数的类型 `RegSwitchRead` 属于 d3d10umd，公共层包含它就成了公共层到前端的反向依赖，`src/rockchip/` 与 `libpanvk` 都要带 d3d10umd 的目录；搬走换算的一个函数后公共层只含标准头、Windows SDK 与契约头 | 代价：D3D12 暂借 d3d10umd 的这个头，以后再移入 `win32_umd_common/`。其他做法：把读数类型移进公共层，读数与解析又要跟着搬，牵动三侧前端 | [推断] |
 | 三个 rockchip 子目录排到 `panfrost` 之前 | meson 按次序处理 `subdir`，而 kmod 的视频一层、D3D12 与 d3d10umd 要取这三个库 | 代价：Vulkan 主档也会配置这三个库。其他做法：留在 panfrost 之后，kmod 的单测与 D3D12 前端取不到依赖 | [推断] |
 | 行为以三条核对：不改期望的单测即过、日志格式串逐字相同、导出表相同 | 三侧共用一条解码路径，能观察到的行为仅有这三类 | 代价：日志行要按原来的格式串逐字写进新单测；导出表要在三个架构上各比对一次 | [推断] |
 | 日志经两项回调，格式串不改 | 公共层不认 D3D 的日志模块，D3D12 有自己的 `d3d12_log` | 代价：每条日志多一次格式化缓冲与一层间接调用。其他做法：公共层包含 `Debug.h`，D3D12 无法链接 | [推断] |
+| 编码的码率帧级状态机与 POC 类型 2 的主机侧改写收进 `vcore_encode`，参数映射留在两端 | D3D12 与 PanVK 各写过一份同样的 init/reinit、帧开始、重编最多一次、帧结束与丢帧，以及拷进拷出主机内存的改写；两端的参数来自不同的 API 结构，换算各不相同 | 代价：PanVK 一侧按字节内嵌两份结构，要靠编译期核对守容量与偏移 0。其他做法：把换算也收进来，要认 D3D12 与 Vulkan 两套结构 | [推断] |
 | 接点表仅用 C 类型，函数与类型保留原名 | C 外壳要原样把表转给 C 前端；保留原名时 D3D11 与 D3D9 的调用点不改名，差异仅在包含行，逐字相同好核 | 代价：类型的名字里仍带 `d3d10umd_viddec` 一类命名空间前缀，读者要靠注释知道它已与 D3D 无关 | [推断] |

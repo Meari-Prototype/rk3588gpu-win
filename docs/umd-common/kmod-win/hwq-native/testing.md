@@ -72,7 +72,7 @@ meson test -C mesa/build/x64 pan_wddm_kmod_hwq --print-errorlogs
 
 ### PresentHwq_test.cpp（`d3d10umd_present_hwq`）
 
-覆盖 D3D 用户态驱动呈现时选哪个回调（`src/gallium/frontends/d3d10umd/PresentHwq.h` 的 `DxgiHwqCallbackReadable`、`SelectPresentHwqCallback`、`CallbackState` 与 `PathLogDue`）。只包含头文件，不依赖 D3D 运行时；注册在 `src/panfrost/lib/kmod/meson.build`，属 `panfrost` 套件。
+覆盖 D3D 用户态驱动呈现时选哪个回调（`src/gallium/frontends/d3d10umd/d3d11/PresentHwq.h` 的 `DxgiHwqCallbackReadable`、`SelectPresentHwqCallback`、`CallbackState` 与 `PathLogDue`）。只包含头文件，不依赖 D3D 运行时；注册在 `src/panfrost/lib/kmod/meson.build`，属 `panfrost` 套件。
 
 | 用例 | 输入 | 检查 |
 |---|---|---|
@@ -154,7 +154,7 @@ meson test -C mesa/build/x64 pan_wddm_kmod_hwq --print-errorlogs
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/panfrost/lib/kmod/pan_wddm_kmod_submit.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_fence.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c`、`mesa:src/gallium/frontends/d3d10umd/PresentHwq.h` | — |
+| `code` | 源码 | `mesa:src/panfrost/lib/kmod/pan_wddm_kmod_submit.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_fence.c`、`mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c`、`mesa:src/gallium/frontends/d3d10umd/d3d11/PresentHwq.h` | — |
 | `hwsch-on` | 切片 | `UMC-KMOD-HWQ:hwsch-on` | — |
 
 - `code` 取建上下文与探测、建队列与提交、队列上的等待与信号、回调传输与呈现选回调四处。`pan_wddm_fence.c` 也在[同步](../sync/testing.md)判据表的 `源码` 行里，两个模块改它时彼此的读数都变旧；能力查询所在的 `pan_wddm_kmod.c` 是设备与显存等模块共用的大文件，不写进来。

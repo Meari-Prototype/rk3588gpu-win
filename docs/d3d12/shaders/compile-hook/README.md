@@ -5,11 +5,14 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/tests/d3d12_shader_compile_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_kmod.c
   - mesa:src/panfrost/vulkan/panvk_shader.h
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
 ---
 # 编译接入
 
@@ -39,11 +42,12 @@ D3D12 前端取得的是 SPIR-V 码流（由[DXIL 转 NIR](../dxil-to-nir/README
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_shader.c` | 计算阶段的编译入口与销毁入口、五种拒绝与失败日志 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 图形一至五段一起编与链接的入口、按段销毁入口、九种原因、十行拒绝与失败日志（每段的码流头各占一行） |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | "着色器"一节与"图形着色器"一节：六个原型、两个信息结构、图形状态子集 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 只给 D3D12 的静态库 `d3d12_panvk_dev_shader`（含上面两份源文件）与单测 `D12-DXIL-HOOK`、`D12-GSH-COMP` 的登记 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_shader.h`） | "着色器"一节与"图形着色器"一节：六个原型、两个信息结构、图形状态子集 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 只给 D3D12 的静态库 `d3d12_panvk_dev_shader`（含上面两份源文件，父级）；单测 `D12-DXIL-HOOK`、`D12-GSH-COMP` 的登记（`tests/meson.build`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shader_compile_test.c` | 计算阶段的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_gfx_shader_compile_test.c` | 图形一至五段的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_kmod.c`、`.h` | 单测共用的假 kmod 设备（内部设备的单测也用） |
+| mesa 的 `src/panfrost/d3d12/d3d12_shader_backend.h` | 设备后端表的 shader 子表 `struct d3d12_shader_backend`：本模块的 `gfx_shader_compile`、`shader_compile` |
 
 `panvk_d3d12_shader.c` 与 `panvk_d3d12_gfx_shader.c` 编进静态库 `d3d12_panvk_dev_shader`，不并进 `libpanvk`：Vulkan 驱动那一档的编译单元一个也不多。这个库与内部设备那份库一起链进 `rk3588gpu_umd12.dll` 与 D3D12 的单测。计算入口由前端的后端表调用，图形入口由图形管线状态的组装经同一后端表调用，两份源文件都在 DLL 里；库的导出仍只有 `OpenAdapter12`。
 

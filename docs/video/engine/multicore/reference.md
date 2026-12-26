@@ -24,10 +24,10 @@
 
 | 常量 | 值 | 位置 | 含义 |
 |---|---|---|---|
-| `RKG_VID_ENGINE_COUNT` | 14 | `driver/video_calc.h` | 有引擎描述（`driver/vdec.c` 的 `vidEngDesc`）的引擎数：`Eng[]` 的长度与按引擎号遍历的上界 |
-| `RKG_VID_ENGINE_MASTER_COUNT` | 11 | `driver/video_calc.h` | 主引擎数。节点上限跟随它，不跟随 `RKG_VID_ENGINE_COUNT` |
-| `RKG_VID_ENGINE_SLOTS` | 14 | `driver/video_calc.h` | 引擎号的上界：主引擎表与建表的"已上电"数组的长度 |
-| `RKG_VID_NODE_MAX` | `RKG_VID_ENGINE_MASTER_COUNT` | `driver/video_calc.h` | 视频节点序的上限 |
+| `RKG_VID_ENGINE_COUNT` | 14 | `driver/vid_ids.h` | 有引擎描述（描述对象在各单元文件，`driver/vdec.c` 的指针表 `vidEngDesc`）的引擎数：`Eng[]` 的长度与按引擎号遍历的上界 |
+| `RKG_VID_ENGINE_MASTER_COUNT` | 11 | `driver/vid_ids.h` | 主引擎数。节点上限跟随它，不跟随 `RKG_VID_ENGINE_COUNT` |
+| `RKG_VID_ENGINE_SLOTS` | 14 | `driver/vid_ids.h` | 引擎号的上界：主引擎表与建表的"已上电"数组的长度 |
+| `RKG_VID_NODE_MAX` | `RKG_VID_ENGINE_MASTER_COUNT` | `driver/vid_ids.h` | 视频节点序的上限 |
 | `RKG_REPORT_NODES` | 1 + `RKG_VID_ENGINE_MASTER_COUNT` | `driver/rk3588gpu.h` | 有中断上报器的节点数（含节点 0） |
 | `RKG_PREEMPT_VIDEO_NODE_MAX` | 11 | `driver/wddmif.h` | 可抢占的视频节点上限；`driver/ddi.c` 的编译期断言把它与主引擎数绑在一起 |
 | `RKG_VID_MC_PICK_NONE` | 2 | `driver/video_mcore_calc.h` | 分派没有可用的引擎；单引擎节点"没有第二引擎"也用这个值 |
@@ -50,10 +50,10 @@
 
 | 函数 | 位置 | 说明 |
 |---|---|---|
-| `RkgVidNodeLayoutEng` | `driver/video_calc.h` | 启动设备时按"已上电"数组建节点表：主引擎依次编节点序，在运行的第二引擎把自己的引擎号位置进主引擎那一项的 `RKG_VID_NODE.Set` |
-| `RkgVidNodeEngines(T, NodeOrdinal)` | `driver/video_calc.h` | 节点序 → 引擎集合（bit = 引擎号）；节点 0、越界与空项回 0 |
+| `RkgVidNodeLayoutEng` | `driver/video_node_calc.h` | 启动设备时按"已上电"数组建节点表：主引擎依次编节点序，在运行的第二引擎把自己的引擎号位置进主引擎那一项的 `RKG_VID_NODE.Set` |
+| `RkgVidNodeEngines(T, NodeOrdinal)` | `driver/video_node_calc.h` | 节点序 → 引擎集合（bit = 引擎号）；节点 0、越界与空项回 0 |
 | `RkgVidMcSetPair(Set, Master, &Second)` | `driver/video_mcore_calc.h` | 集合 → 引擎数（1 或 2）与第二引擎的引擎号 |
-| `RkgVidJobNodeOfEngine`、`RkgVidJobUnitOfEngine` | `driver/video_calc.h` | 引擎号 → 节点序、提交私有数据的单元号；第二引擎先换成主引擎再查节点表 |
+| `RkgVidJobNodeOfEngine`、`RkgVidJobUnitOfEngine` | `driver/video_node_calc.h` | 引擎号 → 节点序、提交私有数据的单元号；第二引擎先换成主引擎再查节点表 |
 
 ### 2.2 分派与按序上报
 
@@ -61,25 +61,25 @@
 |---|---|---|
 | `RkgVidMcPick` | `driver/video_mcore_calc.h` | 分派的纯判定：输入上下文的在途数与绑定、两个引擎的队列深度与可用性，回节点内引擎序或 `RKG_VID_MC_PICK_NONE` |
 | `RkgVidMcUsable(Running, RtpmOff, RtpmHold, Broken, ResetAsk)` | `driver/video_mcore_calc.h` | 分派的"可用"口径：能接作业（在运行，或由运行时电源关着、扣着）、没有失效、没有复位待处理 |
-| `vidMcSubmit`、`vidMcSubmitAbort` | `driver/vdec.c` | 提交入口 `RkgVidSubmit` 的接入点：在节点的上报表锁内查绑定、分派、登记；受理失败时撤回登记 |
-| `vidJobFinishMc` | `driver/vdec.c` | 完成路径：标结果、取可上报的前缀、逐项上报并移出，更新暂存计数 |
-| `vidMcOrderDrop` | `driver/vdec.c` | 清队列清掉而不补报的作业在释放前摘出上报表 |
+| `vidMcSubmit`、`vidMcSubmitAbort` | `driver/vid_mcore.c` | 提交入口 `RkgVidSubmit` 的接入点：在节点的上报表锁内查绑定、分派、登记；受理失败时撤回登记 |
+| `vidJobFinishMc` | `driver/vid_mcore.c` | 完成路径：标结果、取可上报的前缀、逐项上报并移出，更新暂存计数 |
+| `vidMcOrderDrop` | `driver/vid_mcore.c` | 清队列清掉而不补报的作业在释放前摘出上报表 |
 | `RkgVidMcOrderTake`、`RkgVidMcOrderPop`、`RkgVidMcStFinal` | `driver/video_mcore_calc.h` | 取前缀与"有没有结果"的判定，内核与主机单测同一份 |
 | `RkgVidMcCtxBound`、`RkgVidMcCtxBind`、`RkgVidMcCtxRelease`、`RkgVidMcOrderBound` | `driver/video_mcore_calc.h` | 上下文绑定表的查、绑、放与表满时的链表回退 |
 | `RkgVidMcPfReady` | `driver/video_mcore_calc.h` | 页错误上报是否可以发出（肇事栅栏号不高于节点最后上报值） |
 | `RkgVidPfTakeVerdict(Pending, TwoEng, Fence, Last)` | `driver/video_mcore_calc.h` | 在上报表锁内判推迟的页错误现场取不取：`RKG_VID_PFT_NONE`（没有现场）、`_DEFER`（还不到上报次序，留着）、`_TAKE`（拷出现场并清待上报位） |
-| `vidJobAnswerPreempt` | `driver/vdec.c` | 按节点应答抢占：节点的全部引擎都空闲时由最后一个空闲的引擎应答 |
+| `vidJobAnswerPreempt` | `driver/vid_mcore.c` | 按节点应答抢占：节点的全部引擎都空闲时由最后一个空闲的引擎应答 |
 
 ### 2.3 复位与查询
 
 | 函数 | 位置 | 说明 |
 |---|---|---|
-| `RkgVidMcNodeResetEngines(Set, Master, Out)` | `driver/video_calc.h` | 节点复位要复位的引擎，引擎号小的在前；单引擎节点只有主引擎 |
-| `RkgVidRecoverEngine` | `driver/vdec.c` | 系统的节点复位（`DxgkDdiResetEngine` 经 `driver/ddi.c` 的 `RkgErRunReset`）的视频入口：对节点的每个引擎依次复位 |
-| `RkgVidMcAbortFence` | `driver/video_calc.h` | 节点复位回给系统的 `LastAbortedFenceId`：两个引擎各自最后中止的栅栏号与节点最后上报值三者取最大 |
-| `RkgVidMcNodeQuery` | `driver/video_calc.h` | `QueryEngineStatus` 按节点的回答：任一引擎复位进行中报不响应，`StallMs` 取两个引擎的较大者 |
-| `RkgVidRstInit`、`RkgVidRstDone` | `driver/vdec.c`（声明在 `driver/video.h`） | 每个引擎一套超时定时器、DPC 与复位工作项的建立与停止。vdec1 与编码核 1 的上电链在置"在运行"之后、打开屏蔽之前调前者，下电链开头调后者 |
-| `RkgVidEngPowerDownStop` | `driver/vdec.c` | 下电链的"停单元"一段：清本引擎的整队，清掉了已启动的队首或本引擎还有扣留时先复位单元。vdec0、AV1、编码核 0 与 vdec1 的下电链共用 |
+| `RkgVidMcNodeResetEngines(Set, Master, Out)` | `driver/video_rst_calc.h` | 节点复位要复位的引擎，引擎号小的在前；单引擎节点只有主引擎 |
+| `RkgVidRecoverEngine` | `driver/vid_reset.c` | 系统的节点复位（`DxgkDdiResetEngine` 经 `driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`（`RkgErResetVideoNode`））的视频入口：对节点的每个引擎依次复位 |
+| `RkgVidMcAbortFence` | `driver/video_rst_calc.h` | 节点复位回给系统的 `LastAbortedFenceId`：两个引擎各自最后中止的栅栏号与节点最后上报值三者取最大 |
+| `RkgVidMcNodeQuery` | `driver/video_rst_calc.h` | `QueryEngineStatus` 按节点的回答：任一引擎复位进行中报不响应，`StallMs` 取两个引擎的较大者 |
+| `RkgVidRstInit`、`RkgVidRstDone` | `driver/vid_reset.c`（声明在 `driver/video.h`） | 每个引擎一套超时定时器、DPC 与复位工作项的建立与停止。vdec1 与编码核 1 的上电链在置"在运行"之后、打开屏蔽之前调前者，下电链开头调后者 |
+| `RkgVidEngPowerDownStop` | `driver/vid_reset.c` | 下电链的"停单元"一段：清本引擎的整队，清掉了已启动的队首或本引擎还有扣留时先复位单元。vdec0、AV1、编码核 0 与 vdec1 的下电链共用 |
 
 ## 3. 诊断出参
 

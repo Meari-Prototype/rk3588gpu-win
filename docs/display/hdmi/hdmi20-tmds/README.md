@@ -7,6 +7,7 @@ paths:
   - driver/dispout_hdmiqp.h
   - driver/dispout_hdmiqp.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_core.c
   - driver/dispout_hpd.c
   - driver/dispout_mode.c
@@ -45,7 +46,8 @@ TMDS 字符率在 340～600 MHz 之间的输出：源端开扰码、TMDS 时钟�
 | `driver/dispout_calc.c` | `0xF4` 的三段取值、链路计划、这一拍的写入决定、SCDC 字节的取值与校验、宽限期与健康判定（纯函数） |
 | `driver/dispout_hdmiqp.h` | 链路计划的接口与拒因码、`SCRAMB_CONFIG0` 的偏移、SCDC 寄存器号与位、开与关与重写的执行入口原型 |
 | `driver/dispout_hdmiqp.c` | 开扰码、关扰码与重写显示器 SCDC 的三个执行入口 |
-| `driver/dispout.h` | `Disp->Link[]`（每口的链路状态与最后读数）、`Disp->DdcLock[]` 与 SCDC 失败的去重位图、计数 |
+| `driver/dispout.h` | `Disp->Link[]`（每口的链路状态与最后读数） |
+| `driver/dispout_state.h` | 链路记录的类型 `RKG_DISP_LINK`；`Disp->Ddc.DdcLock[]` 与 SCDC 失败的去重位图、计数；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_core.c` | `Disp->Link[]` 与 `DdcLock[]` 的初值 |
 | `driver/dispout_hpd.c` | 热插拔线程里每秒一次的 SCDC 守护 |
 | `driver/dispout_mode.c` | 诊断查询 0xE04 的现场读错误计数 |

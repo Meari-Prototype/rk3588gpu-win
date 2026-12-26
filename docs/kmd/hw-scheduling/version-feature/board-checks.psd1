@@ -10,7 +10,7 @@
   Minutes = 1
   Visible = 'none'
   # 只列本模块自己实现开关读取、握手判定与节点三个位的文件，两份 INF 的缺省值是本模块的输入。
-  Paths   = @('driver/ddi.c', 'driver/hwq.h', 'driver/hwq_calc.c', 'driver/rk3588gpu.inf', 'driver/rk3588gpu-mcdm.inf')
+  Paths   = @('driver/ddi.c', 'driver/ddi_ctx.c', 'driver/ddi_misc.c', 'driver/hwq.h', 'driver/hwq_calc.c', 'driver/rk3588gpu.inf', 'driver/rk3588gpu-mcdm.inf')
   Slices  = @(
     # 从缺省状态验证：不写开关、不重启 GPU 设备。
     # state 步（服务会话，只读）：读 Parameters\HwSch 与持久状态键里的同名值、读本次驱动加载的内核日志

@@ -3,7 +3,8 @@ id: VRT-KPV-SUB
 title: 提交与私有数据
 paths:
   - driver/vmpolicy.h
-  - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_submit.c
   - driver/alloc.c
   - test/hosttest_core.c
 ---
@@ -23,8 +24,8 @@ paths:
 |---|---|---|---|
 | `RKG_QAI_PRIV_HDR` | 20 B | `QueryAdapterInfo` 的 UMDRIVERPRIVATE | `driver/qai.c`，观测归[能力声明与观测日志](../caps/README.md) |
 | `RKG_ALLOC_PRIV`、`RKG_ALLOC_PRIV2` | 32 B、48 B | `CreateAllocation` 每个分配一份 | `driver/alloc.c` 的 `RkgAllocParsePriv` |
-| `RKG_CTX_PRIV` | 104 B | `CreateContext(Virtual)` 一份 | `driver/ddi.c`，权限归[虚拟机进程的权限与优先级](../vm-process/README.md) |
-| `RKG_SUB_PRIV` | 336 B | `SubmitCommandVirtual` 一份 | `driver/ddi.c` 的 `RkgSubmitUser` |
+| `RKG_CTX_PRIV` | 104 B | `CreateContext(Virtual)` 一份 | `driver/ddi_ctx.c`，权限归[虚拟机进程的权限与优先级](../vm-process/README.md) |
+| `RKG_SUB_PRIV` | 336 B | `SubmitCommandVirtual` 一份 | `driver/ddi_submit.c` 的 `RkgSubmitUser` |
 | `RKG_SURF_PRIV` | 56 B | `CreateAllocation` 的资源级私有数据（共享表面） | `driver/alloc.c` 的 `RkgAllocNoteSurf` |
 
 布局都在共享头 `driver/rk3588gpu_wddm.h`，与其他模块共用的用户态驱动、mesa 读同一份；改布局要停下来的规则写在[中模块 README](../README.md)。核对只读这些结构，不改任何布局。
@@ -54,7 +55,7 @@ paths:
 | `driver/vmpolicy.h` 的 `RkgPvSubmitFlagsVirtual` | 整个提交 flags 值判是不是虚拟机提交（位 0x100），观测入口用它 |
 | `driver/vmpolicy.h` 的 `RkgPvAllocPrivNote` | 虚拟机进程建分配的观测分类：bit0 记 `Label`，bit1 记 `F_EXCLUSIVE` |
 | `driver/vmpolicy.h` 的 `RkgPvPrivMsgMaxCount` 与 `RKG_PV_VMBUS_MSG_MAX` | 128 KB 上限按结构尺寸换算成个数 |
-| `driver/ddi.c` 的 `RkgPvNoteSubmit` | 虚拟机提交的观测入口（判定用整 flags 形式） |
+| `driver/ddi_submit.c` 的 `RkgPvNoteSubmit` | 虚拟机提交的观测入口（判定用整 flags 形式） |
 | `driver/alloc.c` 的 `RkgAllocPvNote` | 虚拟机进程建分配的两行观测日志，GUID 取虚拟机记录，取不到写 `vm unknown` |
 | `driver/alloc.c` 的 `RkgAllocPvLabelSeen` 等四个量 | 两行观测的"已记过"位图与计数 |
 | `test/hosttest_core.c` 的 VRT-KPV-SUB submit-private | 三个纯判定的单元测试，含开发板实测的提交 flags 0x100 |

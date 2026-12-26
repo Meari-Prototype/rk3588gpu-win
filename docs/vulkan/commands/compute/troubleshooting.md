@@ -73,7 +73,7 @@ Assertion failed: cache->object_cache->entries == 0, file .../vk_pipeline_cache.
 
 | 返回 `VK_ERROR_DEVICE_LOST` 的位置 | 是否写原因 |
 |---|---|
-| `csf/panvk_vX_gpu_queue.c` 的 `gpu_queue_check_status` | 写：`group state: hContext=…, err=…, state=…, fatal_queues=…`；子队列命令流出错时写 `CS_FAULT` |
+| `csf/panvk_vX_gpu_queue.c` 的 `gpu_queue_check_status`（WDDM 状态核查钩子在 `csf/panvk_vX_gpu_queue_wddm.c`） | 写：`group state: hContext=…, err=…, state=…, fatal_queues=…`；子队列命令流出错时写 `CS_FAULT` |
 | 同文件的建组与初始化子队列 | 写：`panvk_errorf` 带一句说明 |
 | `panvk_vX_device.c` 的 `panvk_device_check_status` | 写：`vm state: not usable`；队列那一路的原因在 `gpu_queue_check_status` 里 |
 | `panvk_vX_query_pool.c`、`csf/panvk_vX_bind_queue.c`、`gpu_queue_submit` 的入口 | 不写：队列或设备已经标记丢失，原因在标记时写过（`vk_queue_set_lost`、`vk_device_set_lost`） |

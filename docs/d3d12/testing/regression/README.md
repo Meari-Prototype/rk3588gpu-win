@@ -8,6 +8,10 @@ paths:
   - tools/d12/gen-d12-regress-files.ps1
   - tools/vkd3d/run-vkd3d-tests.ps1
   - mesa/tests/d3d12probe/d3d12probe.c
+  - mesa/tests/d3d12probe/d3d12probe_priv.h
+  - mesa/tests/d3d12probe/d3d12probe_core.c
+  - mesa/tests/d3d12probe/d3d12probe_device.c
+  - mesa/tests/d3d12probe/d3d12probe_usage.c
   - mesa/tests/d3d12probe/gen-pso-dxil.ps1
   - tools/run-stage2-t4b.ps1
   - tools/board/d12-apps.ps1
@@ -72,8 +76,9 @@ pwsh -NoProfile -File C:\rock5t\drivers\rk3588gpu\<版本>\d12-regress.ps1 -Modu
    1. 含 `src/panfrost/d3d12/tests/`：电脑上的单测，不选组，理由 `host unit test only`。
    2. 含 `src/panfrost/d3d12/`：取文件表里这个文件的中模块；结果只有 `VID` 时不选组，理由 `video: vid-regress.ps1 -D3d12Video`；文件不在表里时全选，理由 `not in the map`。
    3. 以 `src/panfrost/vulkan/`、`src/panfrost/lib/`、`src/panfrost/compiler/`、`src/compiler/`、`subprojects/dxil-spirv`、`subprojects/dxbc-spirv`、`driver/` 开头（或路径中间含 `/` 加这些前缀）：全选，理由 `shared code`。
-   4. 是 `mesa/tests/d3d12probe/d3d12probe_<名>.h`（含 `_dxil.h`、`_dxbc.h`）：只选探针组 `<名>`；是 `d3d12probe.c` 或 `gen-pso-dxil.ps1`：选全部探针组；组表里没有 `<名>` 时全选，理由 `not in the map`。
-   5. 其余（文档、别的 API、工具）：不选组，理由 `outside D3D12`。
+   4. 是 `mesa/tests/d3d12probe/` 下的 `d3d12probe*.c`（主程序 `d3d12probe.c` 与拆出的各 `.c`，例如 `d3d12probe_core.c`）、`d3d12probe*_priv.h`（私有头）、`d3d12probe.h` 或 `gen-pso-dxil.ps1`：选全部探针组，理由 `probe main`。
+   5. 是 `mesa/tests/d3d12probe/d3d12probe_<名>[_<后缀>…].h`（含 `_dxil.h`、`_dxbc.h`，以及 `d3d12probe_draw_ops.h` 这类拆出的组头）：只选探针组 `<名>`（`d3d12probe_` 后的第一段），理由 `probe <名>`；组表里没有 `<名>` 时全选，理由 `not in the map`（新加的探针组不能静默漏测）。
+   6. 其余（文档、别的 API、工具）：不选组，理由 `outside D3D12`。
 4. 模块集合与每个组的模块集合有交集即选；`-Suite` 没给时不选测试集的组。
 5. 要 `-Session1` 的组（`present`、`dflip`）、要 `-Fault` 的组（`hang`）、要包里有 x64 与 x86 两份探针的组（`arch`）在条件不满足时不选，计划里写 `skipped: needs -Session1`、`skipped: needs -Fault` 或 `skipped: no probe-x64 and probe-x86 in the package`。
 6. 选出来是空集时不运行任何程序，末行 `RESULT: PASS (nothing selected)`，退出码 0。

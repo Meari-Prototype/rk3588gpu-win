@@ -10,10 +10,12 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_heap.c
   - mesa:src/panfrost/d3d12/d3d12_texture.c
   - mesa:src/panfrost/d3d12/d3d12_displayable.c
-  - mesa:src/gallium/frontends/d3d10umd/SharedDesc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9SharedDesc.h
+  - mesa:src/gallium/frontends/d3d10umd/common/SharedDesc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9SharedDesc.h
   - mesa:src/panfrost/d3d12/tests/d3d12_shared_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_shared_rules_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_texture.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 共享堆与资源
 
@@ -49,9 +51,11 @@ D3D12 建的堆与提交资源带一段跨进程可读的资源级私有数据�
 | mesa 的 `src/panfrost/d3d12/d3d12_heap.c`、`.h` | 由借来的分配建堆、打开时的销毁分支 |
 | mesa 的 `src/panfrost/d3d12/d3d12_texture.c`、`.h` | 在打开的堆上按布局路线建纹理 |
 | mesa 的 `src/panfrost/d3d12/d3d12_displayable.c` | 交换链缓冲在可显示计划的头部之后接描述块 |
-| mesa 的 `src/gallium/frontends/d3d10umd/SharedDesc.h` | D3D 用户态驱动把描述块换算成打开模板并核对 |
-| mesa 的 `src/gallium/frontends/d3d10umd/D3D9SharedDesc.h` | D3D9 用户态驱动打开描述块的来源判定（含视频格式退回头部）、四条 D3D9 拒绝、格式换算与各级子资源的几何 |
+| mesa 的 `src/gallium/frontends/d3d10umd/common/SharedDesc.h` | D3D 用户态驱动把描述块换算成打开模板并核对 |
+| mesa 的 `src/gallium/frontends/d3d10umd/d3d9/D3D9SharedDesc.h` | D3D9 用户态驱动打开描述块的来源判定（含视频格式退回头部）、四条 D3D9 拒绝、格式换算与各级子资源的几何 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_shared_test.c`、`d3d12_shared_rules_test.c` | 本模块的单测 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_texture.h` | 内部接口的"纹理"一节（子头，只经伞头 `panvk_d3d12.h` 包含） |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `image_explicit_usable`、`image_query`、`memory_free`、`memory_open` |
 
 ## 依赖
 

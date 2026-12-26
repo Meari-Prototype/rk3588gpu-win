@@ -364,7 +364,7 @@ RkgVidAv1CanAccess (const RKG_VID_AV1_SNAP *Snap, RKG_VID_CHK *Fail)
 
 // ---- 上电与下电的步骤表 ----------------------------------------------------------------------------------------------
 // 表按 docs\video\platform\power-clock\design.md 的 AV1 两张表逐值生成，是纯代码，执行器 RkgVidSeqRun 原样复用
-//   （video_calc.h）：经 RKG_VID_SEQ_CB 的四个回调访问寄存器，主机单测用模拟寄存器运行同一份代码。每笔写都是
+//   （video_seq_calc.h）：经 RKG_VID_SEQ_CB 的四个回调访问寄存器，主机单测用模拟寄存器运行同一份代码。每笔写都是
 //   整字直写，不读改写，不写表外的位。调用前提："能否为 AV1 上电"判定已通过，且 vdec0 的上电链已完成
 //   （GATE_CON(44) 的 bit0、bit2 已打开，本表不写 GATE_CON(44) 与 GATE_CON(40)、(45)）。
 // 上电入口 RkgVidUnitPowerOn、下电入口 RkgVidUnitPowerOff 在 video_av1_hw.c：做两项判定、提供 MMIO
@@ -567,7 +567,8 @@ RkgVidAv1RstMarksBroken (uint32_t Kind)
 
 // ---- AV1 的中断位与认领（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 AV1 一节）--------------------------
 // 按 interrupts/design.md 的 AV1 一节：AV1 的两路电平中断（VDPU981 的 SPI 108 与 VSI 的 SPI 109）进 GPU 的同一个
-//   ISR，hw.c 在 vdec0 的分支（RkgVidIsr）之后调用 RkgVidAv1Isr，在 DPC 里调用 RkgVidAv1Dpc（各一行调用）。ISR 只在
+//   ISR，由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经单元描述调用 RkgVidAv1Isr，排在 vdec0 的分支（RkgVidIsr）
+//   之后；RkgVidDpcAll 按 RkgVidDpcOrder 调用 RkgVidAv1Dpc，排在 RkgVidDpc 之后。ISR 只在
 //   "AV1 在运行"为真时读解码器窗口的 swreg1 与 VSI 的 0x384，认领后清源，把读数用原子操作并进待处理位；DPC 取走位
 //   之后按本段的解码表写日志与计数，同一原因只写第一次。本段是 ISR 与 DPC 共用的纯代码：认领判据、位解码、计数项
 //   与上电链、下电链里标志、分页与 0x384 的先后（RkgVidAv1IrqOrderStep）；硬件侧在 video_av1_hw.c。
@@ -824,7 +825,7 @@ RkgVidAv1ProbeFillOut (const uint32_t *Val, uint32_t *HwId, uint32_t *Mmu)
 // 按 docs\video\engine\jobs\{design,reference}.md 的 AV1 一节：AV1 的作业与 vdec0 同形，逐笔生成、完成判定与补写都是
 //   video_calc.h 的那一份（RkgVidJobStep、RkgVidJobJudge、RkgVidJobDumpLine），本节只给描述 RkgVidJobAv1。启动前的
 //   五道判定共用 RkgVidJobStartCheck（本引擎"在运行"取 AV1 单元的 Running、失效取 AV1 单元的 State、影子目录取 VSI 的影子 PTA 页）；
-//   第一段是本进程 VSI 页目录的切换（RkgVidVsiSwitch，执行体在 vdec.c 的 vidEngAv1Switch），失败时第二段一笔都不写。
+//   第一段是本进程 VSI 页目录的切换（RkgVidVsiSwitch，执行体在 video_av1_hw.c 的 vidEngAv1Switch），失败时第二段一笔都不写。
 //   第二段：swreg1 ← 0（清上一个作业留下的状态位）→ 地址表每项的高半 ← 0 → 用户条目 → 内存屏障 → swreg1 ← bit0。
 //   AV1 的寄存器号本身就是窗口内的字节偏移（swreg1 在 0x004，最大 0x628），没有 function 段的前缀。地址寄存器成对排列
 //   （高半在前、低半在后，高半 = 低半 − 4），高半按 video_wtab.h 的地址表 RkgVidValidVdpu981Address 生成，与校验用同一张

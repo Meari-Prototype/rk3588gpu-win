@@ -53,7 +53,7 @@
  * 本文件取得、也由本文件的函数释放：建段的图像、帧与子段表取自 VclGrow 的 realloc，VclM2Free 释放，MPEG-4
  * 的 VOP 与子段表同样取自 VclGrow，VclM4Free 释放；参照的
  * 三个缓冲与文件句柄取自 VclRefOpen，VclRefClose 释放并关闭；整段摘要的缓冲取自 VclHashBegin 的 malloc，
- * VclHashFree 释放。由 vdecprobe_conffile.h 在 VCF_* 结果码与 VDC_* 之后包含；vdecprobe_test.c 经它包含到
+ * VclHashFree 释放。由 vdecprobe_conffile.h 在 VCF_* 结果码与 VDC_* 之后包含；vdecprobe_test_conf_priv.h 经它包含到
  * 纯逻辑段里。程序输出的字符串用英文，注释用中文。
  */
 #ifndef VDECPROBE_CONFLEGACY_H

@@ -160,13 +160,13 @@
 
 PanVK 的几何着色器模拟是本模块的直接参考：
 
-- `src\panfrost\vulkan\panvk_vX_shader.c` 的 `MESA_SHADER_GEOMETRY` 一支：变体标志、拆段之前的降低、光栅段重新预处理。
+- `src\panfrost\vulkan\panvk_vX_shader_variants.c` 的 `compile_variants_gs`：变体标志、拆段之前的降低、光栅段重新预处理。
 - `src\panfrost\vulkan\panvk_nir_lower_gs.c`、`panvk_nir_lower_poly.c`：`panvk_nir_fixup_rast_outputs` 的 `num_slots`、按位置排的 base、层号、视口号、图元号只留 `.x`；`panvk_nir_lower_poly_to_compute` 的降成计算。
 - `src\panfrost\vulkan\panvk_passthrough_gs.c`、`panvk_nir_mesh_setup.c`：用 `nir_builder` 生成内部着色器的写法。
 - `src\panfrost\vulkan\panvk_io16.h`：`panvk_io16_rast_src_type`，16 位槽收窄后的类型。
 - `src\panfrost\vulkan\csf\panvk_vX_cmd_gs.c`：`cmd_gs_launch_compute`、`cmd_gs_compute_barrier`、`cmd_gs_compute_reset_idvs`、`cmd_gs_launch_chain`、`panlib_gs_prefix_sum` 的调用。
 - `src\panfrost\vulkan\csf\panvk_vX_cmd_draw.c`：`prepare_vs`、`prepare_draw`、`panvk_cmd_draw`、`panvk_cmd_draw_indirect_body`；`panvk_cmd_gs_params.h` 的 `panvk_vertex_tiler_stages`。
-- `src\panfrost\vulkan\csf\panvk_cmd_buffer.h` 的 `poly_heap_state`、`poly_heap_buffer`；`src\panfrost\vulkan\panvk_device.h` 的 `PANVK_POLY_HEAP_SIZE`；`src\panfrost\vulkan\csf\panvk_vX_cmd_buffer.c` 的 `cmd_init_poly_heap`、`cmd_poly_heap_cell`。
+- `src\panfrost\vulkan\csf\panvk_cmd_buffer.h` 的 `poly_heap_state`、`poly_heap_buffer`；`src\panfrost\vulkan\panvk_device.h` 的 `PANVK_POLY_HEAP_SIZE`；`src\panfrost\vulkan\csf\panvk_vX_cmd_poly_heap.c` 的 `cmd_init_poly_heap`、`cmd_poly_heap_cell`。
 - `src\panfrost\vulkan\csf\panvk_vX_cmd_query.c`：计数器的 Begin 清零、End 等全部 iter 槽、刷缓存与置可用位，以及多视图的多报告处理。
 - `src\panfrost\vulkan\csf\panvk_vX_cmd_mesh.c`：三条绘制命令、控制块的写法、GPU 侧的批循环与间接绘制。
 

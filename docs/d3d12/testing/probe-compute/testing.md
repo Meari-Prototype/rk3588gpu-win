@@ -27,7 +27,9 @@
 | `-hang -dry -remove` | `<工作树>\mesa\tests\out\x64\d3d12probe.exe -hang -dry -remove -warp` | 十六行 `D12P-HANG`：九个 `PASS`，比 `-hang -dry` 多 `remove_device` 一行 `PASS qi_hr=0x00000000 called=1`，少 `removed_reason` 一个 `PASS`（改为 `INFO hr=0x887a0005 name=device_removed`）；`breadcrumbs` 为 `PASS qi_hr=0x00000000 hr=0x00000000 nodes=0 found=0 count=0 last=0 op=-1 removed_by_app=1`（WARP 上运行时交出的链表为空，见 [DRED 的测试](../../integration/dred/testing.md)）；`page_fault` 为 `INFO hr=0x00000000`；末行 `RESULT pass=9 fail=0 exit=0` |
 | `-remove` 的参数检查 | `-hang -remove -warp`、`-remove -warp` | 退出码 2；stderr 写 `d3d12probe: -remove requires -hang -dry` |
 | `-bgp`（WARP 与 `-core`） | `<工作树>\mesa\tests\out\x64\d3d12probe.exe -bgp -warp` 与 `-bgp -warp -core` | `bgp_caps`、`bgp_mode`、`bgp_commit`、`bgp_disable` 四项 `TEST` 均 `PASS`，末行 `RESULT pass=4 fail=0 exit=0`；`-bgp -warp` 建 `11_0` 设备，`-bgp -warp -core` 直接按 `1_0_core` 建设备；`bgp_commit` 的 `hr=0x00000000 wait=0x00000000` 并写出 `wait_ms=` 与 `pso_ms=`；不开窗口 |
-| 用法 | `-h` | 退出码 0；用法中列出 `-device`、`-loop`、`-devloop`、`-mem`、`-bgp`、`-hang`、`-dry` 与 `-remove` |
+| `-gva`（WARP） | `<工作树>\mesa\tests\out\x64\d3d12probe.exe -gva -warp` | `TEST gva_high` 与 `TEST gva_frag` 都 `PASS`；`gva_high` 的汇总行 `created=11 planned=11 … judged=0`，`step=rw copy_ok=1 cs_ok=1 mismatch=0`；`gva_frag` 三轮的 `big_hr=0x00000000`；末行 `RESULT pass=2 fail=0 exit=0 skip=0`。WARP 上地址只记录、不判；本机实测 0.84 秒 |
+| `-gva` 的参数检查 | `-gva -mem -warp` | 退出码 2；stderr 写 `d3d12probe: -gva cannot be used with any other subcommand` |
+| 用法 | `-h` | 退出码 0；用法中列出 `-device`、`-loop`、`-devloop`、`-mem`、`-gva`、`-bgp`、`-hang`、`-dry` 与 `-remove` |
 
 - 电脑上只用 WARP：本项目的适配器与开发板上的驱动只在开发板上测。
 
@@ -43,6 +45,7 @@
 | 只做建拆循环 | `d3d12probe.exe -devloop 50` 的 `D12P-DEVLOOP` 为 `ok=50`，`TEST devloop PASS`；`handles` 与 `private_bytes` 的前后差值与同一次运行中 WARP 的差值在同一量级 |
 | 内存与缓冲（建不成设备时） | `d3d12probe.exe -mem` 对每个适配器打二十行 `TEST <测试名> SKIP a<序号> hr=0x<建设备的返回值>`，返回值与同一适配器的 `-device` 相同；末行 `RESULT pass=0 fail=0 exit=0` |
 | 驱动一侧 | 驱动日志中 `CreateDevice` 与 `DestroyDevice` 的次数相同，最后一行的 `DestroyDevice` 为 `live=0` |
+| 应用堆的 GPU 地址 | `d3d12probe.exe -gva`（arm64 与 x64）：切片 `D12-MEM-GVA:gva`，判据与期望见 [GPU 地址的测试](../../memory/gpu-va/testing.md)的"开发板上的检查" |
 
 | 着色器模型 | `-device` 两个架构的 `feat=shader_model` 一行为 `max=0x68 requested=0x68`：`max=` 是设备回答的最高档，`requested=` 是探针的输入值 |
 | 无界 SRV 范围（资源绑定层级 2 及以上） | `-pso` 的 `shader=cs_table_unbounded` 一行为 `stage=pso hr=0x00000000 binding_tier=2 expect=create`，`TEST pso_tables PASS` |

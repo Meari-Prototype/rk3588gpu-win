@@ -3,6 +3,10 @@ id: D12-TEST-PCS
 title: 探针：能力与计算
 paths:
   - mesa/tests/d3d12probe/d3d12probe.c
+  - mesa/tests/d3d12probe/d3d12probe_priv.h
+  - mesa/tests/d3d12probe/d3d12probe_core.c
+  - mesa/tests/d3d12probe/d3d12probe_device.c
+  - mesa/tests/d3d12probe/d3d12probe_usage.c
   - mesa/tests/d3d12probe/d3d12probe_mem.h
   - mesa/tests/d3d12probe/d3d12probe_pso.h
   - mesa/tests/d3d12probe/d3d12probe_pso_dxil.h
@@ -17,6 +21,7 @@ paths:
   - mesa/tests/d3d12probe/d3d12probe_hang.h
   - mesa/tests/d3d12probe/d3d12probe_hang_dxil.h
   - mesa/tests/d3d12probe/hlsl/hang_cs.hlsl
+  - mesa/tests/d3d12probe/d3d12probe_gva_dxil.h
   - mesa/tests/build-tests.ps1
 ---
 # 探针：能力与计算
@@ -28,6 +33,8 @@ paths:
 `-devloop` 只做建拆循环，打印进程前后的句柄数与私有字节数。
 
 `-mem` 建出设备后建拆五种堆、查三种缓冲的分配信息、建两个提交缓冲看 GPU 地址，再在自建的分配上做映射往返、放置、驻留与显存预算四项，查运行时特性 54 后做四项紧密放置对齐的查询、放置与纹理对齐。
+
+`-gva` 建出设备后建满几 GiB 的应用堆，核对堆的 GPU 地址越过首窗、地址最高的一块上拷贝与根 SRV/UAV 的计算读回都对，再重现文明 6 的碎片形态（小堆建满、拆一半，再建一块 126.19 MiB 的上传堆）。子测试与判据归 [GPU 地址](../../memory/gpu-va/testing.md)（`D12-MEM-GVA`），探针源码 `d3d12probe_gva.h`。
 
 `-pso` 建出设备后创建计算管线状态。
 
@@ -63,6 +70,7 @@ paths:
 | `-cmd` | 对每个目标适配器建一次 `1_0_CORE` 设备：建命令分配器与命令列表并逐项判 `Close` 与 `Reset`，列表执行之后立即复位，同一分配器先后给两张列表，建拆命令列表 1000 次；上传堆 1 MiB 递增图案经 `CopyBufferRegion` 到默认堆、再到回读堆，执行、栅栏等待后逐字节比对，再用源偏移 3、目的偏移 1、长度 5 拷一次，`CopyResource` 整段一次，复制队列把整段链再拷一次；一张列表上写 16 个 `WriteBufferImmediate`（三种模式都有）拷到回读堆逐个双字比对，取不到 `ID3D12GraphicsCommandList2` 时打 `SKIP`；转换屏障夹住的拷贝链、一对拆分屏障与资源为空的 UAV 屏障各读回比对一次；拷贝 16 MiB 前后各写一个时间戳解析读回判时长，`CopyQueueTimestampQueriesSupported` 为真时在复制队列用 `COPY_QUEUE_TIMESTAMP` 堆再做一次，为假打 `SKIP`；新建 8 项的时间戳堆只写下标 0、解析全部 8 个；同一张已关闭的列表执行两次，栅栏到达后复位分配器再录；分配器与命令列表建拆 200 次并打印前后的句柄数与私有字节数；建不成设备时八个子测试打 `SKIP`；与 `-device`、`-devloop`、`-mem`、`-pso`、`-queue`、`-bind`、`-compute`、`-tex` 互斥 |
 | `-compute` | 对每个目标适配器建一次 `1_0_CORE` 设备：录计算命令并派发。`compute_root` 用根 UAV、根 CBV 与 4 个双字的根常量各派发 1 组，读回 1、`0x11223344` 与四者之和；`compute_table` 在一块着色器可见堆上写原始 UAV、结构化 SRV 与类型化 UAV 三张表并派发，读回 6、`0x1000` 与 `id+1`；`compute_counter` 派发 32 组后读回结构化 UAV 的计数器为 32；`compute_queues` 在计算队列上五次派发写满 1 MiB，复制队列等待栅栏后拷到回读堆，读回逐双字比对；`compute_clear` 对四种缓冲 UAV 各做整视图与元素 8～24 的两轮清除并读回；`compute_indirect` 用四条派发参数的命令签名做间接派发，带与不带计数缓冲各一轮；`compute_e2e` 在一张列表上依次录时间戳、五次派发、UAV 屏障、清除另一块 UAV、两次拷贝与时间戳解析，执行后三块回读缓冲全部核对；`compute_loop` 建拆管线状态与列表 200 次，打印句柄数与私有字节数。建不成设备时八个子测试打 `SKIP`。与 `-device`、`-devloop`、`-mem`、`-pso`、`-queue`、`-bind`、`-cmd`、`-tex` 互斥 |
 | `-hang [<毫秒>]` | 对每个目标适配器先经 `D3D12GetDebugInterface` 取 DRED 设置接口，把自动面包屑与页错误都设成强制打开，再按 `1_0_CORE` 建一次设备：先打印 `existing_heaps`、`wbi_support`、`open_existing_heap` 三项 `INFO`（`D3D12_FEATURE_EXISTING_HEAPS` 的回答、`D3D12_FEATURE_D3D12_OPTIONS3` 的立即写入支持位、按 64 KiB 系统内存建一个已有内存堆的结果），再提交一张名为 `d12p_hang_list` 的列表，把 4 字节的默认堆 UAV 缓冲拷进去、转到 `UNORDERED_ACCESS`、派发死循环的计算着色器；等栅栏的完成事件，上限是这里的毫秒数（取 1000～60000，缺省 10000）；读 `GetDeviceRemovedReason` 的移除原因、栅栏值与自动面包屑；按相反次序释放全部对象，再在同一适配器上新建一台设备运行一次 1024 元素的读回。不带 `-dry` 时会让 GPU 整卡复位，只能在开发板上按"上板时要核对的项"的 B 段运行；与其它组互斥，不开窗口。步骤与判据见"`-hang` 的步骤" |
+| `-gva` | 对每个硬件适配器建一次 `1_0_CORE` 设备（只有计算与复制队列，不开窗口），运行 `gva_high` 与 `gva_frag` 两项：`gva_high` 按 512 MiB 一块建默认堆（`CREATE_NOT_RESIDENT`）到 5.5 GiB，地址越过首窗，地址最高的一块上做拷贝与根 SRV/UAV 的计算读回；`gva_frag` 按 1～24 MiB 建小堆到 3.9 GiB、拆掉偶数号，再建一块 `0x7E30000` 字节的上传堆，三轮。每建一块堆之前查内存，可用物理内存低于 2 GiB 时停下、本项 `SKIP reason=low_memory`；32 位进程两项 `SKIP reason=wow32`；`-warp` 时地址只记录、不判。与其余任一组互斥（向 stderr 写 `d3d12probe: -gva cannot be used with any other subcommand`，退出码 2）。步骤与判据见 [GPU 地址的测试](../../memory/gpu-va/testing.md) |
 | `-dry` | 只与 `-hang` 同用：把死循环换成 4096 次的有界循环，设备不会移除；移除原因与面包屑两步按"没有移除"判（`S_OK` 与 `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` 即 `0x887A0022`）。电脑上只用这一种写法 |
 | `-remove` | 只与 `-hang -dry` 同用：有界循环执行完、读回之后调 `ID3D12Device5::RemoveDevice` 由应用移除设备，使运行时交出 DRED 输出；移除原因只打印，面包屑一步只要求取输出返回 `S_OK`，节点与计数只打印（运行时只为移除时仍未完成的 GPU 工作串节点，这时列表已执行完，可能没有节点）。电脑上与开发板上都可运行，不会让 GPU 复位 |
 | `-bgp` | 对每个目标适配器按 `11_0`（建不成或给了 `-core` 时退回 `1_0_CORE`）建一次设备，依次运行后台处理四项子测试：`bgp_caps` 查 `D3D12_FEATURE_D3D12_OPTIONS6` 的 `BackgroundProcessingSupported`（只打印）；`bgp_mode` `QueryInterface` 取 `ID3D12Device6`（取不到时剩余子测试整组打 `SKIP reason=no_device6`）并调用 `SetBackgroundProcessingMode(ALLOWED, KEEP_ALL, NULL, &further)` 核对 `hr == S_OK` 且打印 `further`；`bgp_commit` 建一份计算管线状态后 `CreateEvent` 并调用 `SetBackgroundProcessingMode(ALLOWED, COMMIT_RESULTS, hEvent, &further)`、`WaitForSingleObject(hEvent, 5000)` 核对等待完成并打印建管线与等待耗时；`bgp_disable` 调用 `SetBackgroundProcessingMode(DISABLE_BACKGROUND_WORK, KEEP_ALL, NULL, NULL)` 记录 `disable_hr`、再建一份计算管线状态后恢复 `ALLOWED`（只记录，计入 `PASS`）。建不成设备时四项打 `SKIP`；不开窗口、不绘制；与其它组互斥，步骤与明细格式见"`-bgp` 的步骤" |
@@ -496,9 +504,9 @@ paths:
 
 ## 构建
 
-- 源码 `mesa/tests/d3d12probe/d3d12probe.c` 与同目录的 `d3d12probe_*.h`，登记在 `mesa/tests/build-tests.ps1`，编 ARM64、x64 与 x86 三份。x86 版给 32 位进程用，随驱动包放在 `probe-x86\`（见[构建与装载的参考](../../loading/build-load/reference.md#打包)）。
-- 十二份计算着色器由 `gen-pso-dxil.ps1` 编成 DXBC 容器，写入 `d3d12probe_pso_dxil.h`。脚本不进入构建。容器随 `d3d12probe.c` 编译进程序。`-compute` 复用这份容器，另有一份 `cs_table_struct_id`：HLSL 在 `mesa/tests/d3d12probe/hlsl/`，由同一脚本加 `-Set compute` 编成容器，写入 `d3d12probe_compute_dxil.h`。两套各写各的头文件，重新生成一套不改另一套的字节。`-hang` 的两份着色器（死循环与恢复一步的写入）同样由这个脚本加 `-Set hang` 编成容器，写入 `d3d12probe_hang_dxil.h`。
-- 链接 `dxgi.lib`、`d3d12.lib`、`dxcore.lib` 与 `gdi32.lib`（`D3DKMT*` 由 `gdi32.dll` 导出）。只用 Windows SDK 的头，不用 WDK 的头：`D3DKMT*` 的声明在 SDK 的 `shared\d3dkmthk.h`；SDK 的 `dxcore_interface.h` 整段包在 `#ifdef __cplusplus` 里（C 模式展开为空），`dxcore.h` 的 `DXCoreCreateAdapterFactory` 又带只有 C++ 能过的模板重载，因此 DXCore 的三个接口与工厂声明由 `d3d12probe.c` 自带最小 C 定义，GUID 与虚表顺序逐字取自 SDK 头。
+- 源码 `mesa/tests/d3d12probe/d3d12probe.c`、拆出的 `d3d12probe_core.c`、`d3d12probe_device.c`、`d3d12probe_usage.c`、私有头 `d3d12probe_priv.h` 与同目录的 `d3d12probe_*.h`，登记在 `mesa/tests/build-tests.ps1`，编 ARM64、x64 与 x86 三份。x86 版给 32 位进程用，随驱动包放在 `probe-x86\`（见[构建与装载的参考](../../loading/build-load/reference.md#打包)）。
+- 十二份计算着色器由 `gen-pso-dxil.ps1` 编成 DXBC 容器，写入 `d3d12probe_pso_dxil.h`。脚本不进入构建。容器随 `d3d12probe.c` 编译进程序。`-compute` 复用这份容器，另有一份 `cs_table_struct_id`：HLSL 在 `mesa/tests/d3d12probe/hlsl/`，由同一脚本加 `-Set compute` 编成容器，写入 `d3d12probe_compute_dxil.h`。两套各写各的头文件，重新生成一套不改另一套的字节。`-hang` 的两份着色器（死循环与恢复一步的写入）同样由这个脚本加 `-Set hang` 编成容器，写入 `d3d12probe_hang_dxil.h`。`-gva` 的根 SRV/UAV 计算着色器 `hlsl/gva_root_copy.hlsl` 由 `-Set gva` 编成容器，写入 `d3d12probe_gva_dxil.h`。
+- 链接 `dxgi.lib`、`d3d12.lib`、`dxcore.lib` 与 `gdi32.lib`（`D3DKMT*` 由 `gdi32.dll` 导出）。只用 Windows SDK 的头，不用 WDK 的头：`D3DKMT*` 的声明在 SDK 的 `shared\d3dkmthk.h`；SDK 的 `dxcore_interface.h` 整段包在 `#ifdef __cplusplus` 里（C 模式展开为空），`dxcore.h` 的 `DXCoreCreateAdapterFactory` 又带只有 C++ 能过的模板重载，因此 DXCore 的三个接口与工厂声明由 `d3d12probe_priv.h` 自带最小 C 定义，GUID 与虚表顺序逐字取自 SDK 头。
 - `-device` 的私有内存取 `psapi.h` 的 `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage`；入口 `K32GetProcessMemoryInfo` 由 `kernel32.dll` 导出，不另链 `psapi.lib`。
 - x86 版与另两份编同一份源码。开发板的 `C:\Windows\SysWOW64\dxcore.dll` 存在（10.0.26100.9278），因此 x86 版照样链 `dxcore.lib`、静态导入它，不在运行期按名字取入口。
 - DLL 装载通知经 `LdrRegisterDllNotification`（ntdll 的导出，SDK 头不声明，程序自带类型定义）；缺这个导出的系统上 `loaded=` 与 `unloaded=` 恒为 `-`。
@@ -507,7 +515,11 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/tests/d3d12probe/d3d12probe.c` | 全部子命令；各子命令的分派与参数；各组共用的部分：`d12p_devcaps` 在一台设备上取适配器的最高功能等级、资源绑定层级与 `ComputeOnlyCustomHeapSupported`（各组按它选期望与写法），`d12p_highest_sm` 取运行时写回的最高着色器模型，`d12p_buffer_create` 与 `d12p_queue_create` 建提交缓冲与队列，`d12p_run_group` 运行一张子测试表并在设备被移除后换新设备 |
+| `mesa/tests/d3d12probe/d3d12probe.c` | 全部子命令的参数解析、分派与 `main`，以及片段包含区 |
+| `mesa/tests/d3d12probe/d3d12probe_priv.h` | 跨源文件原型、`extern` 全局、DXCore/LDR 最小 C 定义、`d12p_printf` 宏与 `D12P_SDK_EXPORT_TEXT` |
+| `mesa/tests/d3d12probe/d3d12probe_core.c` | 各组共用的部分：`d12p_printf`、`d12p_create_device`、`d12p_devcaps`、`d12p_highest_sm`、`d12p_buffer_create`、`d12p_queue_create`、`d12p_run_group` 与句柄/线程统计 |
+| `mesa/tests/d3d12probe/d3d12probe_device.c` | `-device`、`-devloop` 与 DXGI/DXCore/KMT 适配器枚举 |
+| `mesa/tests/d3d12probe/d3d12probe_usage.c` | `d12p_usage` 用法说明 |
 | `mesa/tests/d3d12probe/d3d12probe_mem.h` | `-mem` 的十九个子测试（随 `d3d12probe.c` 编译） |
 | `mesa/tests/d3d12probe/d3d12probe_pso.h` | `-pso` 的九个子测试（随 `d3d12probe.c` 编译） |
 | `mesa/tests/d3d12probe/d3d12probe_pso_dxil.h` | 十二份 HLSL 编成的 DXBC 容器 |
@@ -521,6 +533,8 @@ paths:
 | `mesa/tests/d3d12probe/d3d12probe_hang.h` | `-hang` 的十六步与 `-dry`、`-remove` 的判定（随 `d3d12probe.c` 编译） |
 | `mesa/tests/d3d12probe/d3d12probe_hang_dxil.h` | 死循环与恢复一步的着色器的 DXBC 容器 |
 | `mesa/tests/d3d12probe/hlsl/hang_cs.hlsl`、`hlsl/hang_fill_cs.hlsl` | 上面两份着色器的 HLSL |
+| `mesa/tests/d3d12probe/d3d12probe_gva.h` | `-gva` 的两个子测试（随 `d3d12probe.c` 编译；文档归 [GPU 地址](../../memory/gpu-va/README.md)） |
+| `mesa/tests/d3d12probe/d3d12probe_gva_dxil.h`、`mesa/tests/d3d12probe/hlsl/gva_root_copy.hlsl` | `gva_high` 的根 SRV/UAV 计算着色器的容器与 HLSL |
 | `mesa/tests/build-tests.ps1` | 构建登记 |
 
 ## 依赖

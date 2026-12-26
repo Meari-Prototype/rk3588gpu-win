@@ -3,9 +3,10 @@ id: VRT-KPV-ESC
 title: Escape 与诊断接口的限制
 paths:
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/vmpolicy.h
   - driver/escape.c
-  - driver/ddi.c
+  - driver/ddi_ctx.c
   - driver/paging.c
   - test/hosttest_core.c
 ---
@@ -29,7 +30,7 @@ paths:
 
 虚拟机进程能发哪些码，是码表的逐码属性：`driver/rk3588gpu_wddm.h` 第 2 节的 `RKGPU_ESCF_GUEST`（0x20），与 `RKGPU_ESCF_ADMIN`、`RKGPU_ESCF_DEVICE`、`RKGPU_ESCF_LEVEL2` 等同在码表的属性列里。放行判定只看这一位（`RkgPvEscGuestAllowed`），不另存名单；新增码时在码表行上决定带不带这一位。
 
-带这一位的是用户态驱动实际会发的七个码。统计口径：在 mesa 的 `d3d10umd`、`panfrost/lib/kmod`、`panfrost/vulkan`、`panfrost/d3d12` 下按 `RKGPU_ESC_*`、`RKGPU_FN_*` 统计引用的码（不含测试文件，去掉 `ARGS_OFFSET`、`MAGIC`）。kmod 发 `0xC00`、`0xC04`、`0xC0A`、`0xC0B`、`0xC0C`；D3D 用户态驱动的交帧登记发 `0xC41`（宏 `RKGPU_FN_PRESENT_BLT_REG`，与码表的 `0xC41` 同值）；D3D 用户态驱动的视频能力查询与 kmod 读视频状态发 `0xE08` `[参考: mesa 334d7bfc:src/gallium/frontends/d3d10umd/VideoCaps.cpp:213]` `[参考: mesa 334d7bfc:src/panfrost/lib/kmod/pan_wddm_kmod_video.c:64]`。漏置这一位来宾就用不了那个码，多置违反"只收紧"。
+带这一位的是用户态驱动实际会发的七个码。统计口径：在 mesa 的 `d3d10umd`、`panfrost/lib/kmod`、`panfrost/vulkan`、`panfrost/d3d12` 下按 `RKGPU_ESC_*`、`RKGPU_FN_*` 统计引用的码（不含测试文件，去掉 `ARGS_OFFSET`、`MAGIC`）。kmod 发 `0xC00`、`0xC04`、`0xC0A`、`0xC0B`、`0xC0C`；D3D 用户态驱动的交帧登记发 `0xC41`（宏 `RKGPU_FN_PRESENT_BLT_REG`，与码表的 `0xC41` 同值）；D3D 用户态驱动的视频能力查询与 kmod 读视频状态发 `0xE08` `[参考: mesa 334d7bfc:src/gallium/frontends/d3d10umd/video/VideoCaps.cpp:213]` `[参考: mesa 334d7bfc:src/panfrost/lib/kmod/pan_wddm_kmod_video.c:64]`。漏置这一位来宾就用不了那个码，多置违反"只收紧"。
 
 | 码 | 名字 | 用户态哪里发的 | 虚拟机进程 | 安全虚拟机 | 理由 |
 |---|---|---|---|---|---|
@@ -105,7 +106,7 @@ paths:
 | `driver/vmpolicy.h` 的 `RkgPvEscCallerIsVm`、`RkgPvEscGuestAllowed` | 调用方判定与码属性判定（纯函数，单测 `VRT-KPV-ESC` 编同一份） |
 | `driver/vmpolicy.h` 的 `RkgPvEscSecureAction`、`RkgPvKnownEscTypeKnown`、`RkgPvKnownEscHaveType` | 安全虚拟机的处理分类与 `DriverKnownEscape` 类型字段的判定（纯函数，单测 `VRT-KPV-DATA secure-vm` 编同一份） |
 | `driver/escape.c` 的 `RkgEscVmAllowed` | 取调用方进程对象、判虚拟机进程、安全虚拟机判定、看码的来宾属性、经 `RkgEscRefuse` 写两种拒绝日志 |
-| `driver/escape.c` 的 `RkgEscVmProcs`、`RkgEscCallerSecure` | 调用方的两个进程对象（设备经 `driver/ddi.c` 的 `RkgDeviceLookup` 认）与安全位（虚拟机记录；工作者进程读本对象的记录） |
+| `driver/escape.c` 的 `RkgEscVmProcs`、`RkgEscCallerSecure` | 调用方的两个进程对象（设备经 `driver/ddi_ctx.c` 的 `RkgDeviceLookup` 认）与安全位（虚拟机记录；工作者进程读本对象的记录） |
 | `driver/escape.c` 的 `RkgEscSecureKnownEscape` | 安全虚拟机带 `DriverKnownEscape` 的 Escape：信封校验之前分类，返回 `STATUS_NOT_SUPPORTED` |
 | `driver/paging.c` 的 `RkgProcessVmName` | 进程对象里的进程名 → 日志的 `%wZ`；没名字写 `(none)`（各处共用这一个） |
 | `driver/escape.c` 的 `RkgDxgkEscape` 权限段 | 管理员位与 Level 2 核对之后调 `RkgEscVmAllowed`，拒绝时信封返回 `STATUS_ACCESS_DENIED`；信封校验之前调 `RkgEscSecureKnownEscape` |
@@ -115,7 +116,7 @@ paths:
 
 ## 依赖
 
-- 依赖：[能力声明与观测日志](../caps/README.md) 在建进程时记下进程标志；[虚拟机数据与安全虚拟机](../vm-data/README.md) 的 `RkgProcessVmRecord` 取所属虚拟机的 GUID；`driver/paging.c` 的 `RkgProcessFromHandle` 由句柄取进程对象。
+- 依赖：[能力声明与观测日志](../caps/README.md) 在建进程时记下进程标志；[虚拟机数据与安全虚拟机](../vm-data/README.md) 的 `RkgProcessVmRecord` 取所属虚拟机的 GUID；`driver/render.h` 的 `RkgProcessFromHandle`（内联） 由句柄取进程对象。
 - 被依赖：[虚拟机数据与安全虚拟机](../vm-data/README.md) 的安全虚拟机限制在本模块落实（来宾属性判定之前叠加一层，见"安全虚拟机"一节）；上板判据用 [testing.md](testing.md) 的预期表。
 
 ## 本目录的文件

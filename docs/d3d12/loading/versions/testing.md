@@ -79,9 +79,9 @@ python -I src/panfrost/d3d12/gen_ddi_members.py --check --wdk-um <同上> --sdk-
 单测按目标编出后直接运行：
 
 ```
-& "<构建目录>\src\panfrost\d3d12\d3d12_versions_test.exe"
-& "<构建目录>\src\panfrost\d3d12\d3d12_device_test.exe"
-& "<构建目录>\src\panfrost\d3d12\d3d12_ddi_tables_test.exe"
+& "<构建目录>\src\panfrost\d3d12\tests\d3d12_versions_test.exe"
+& "<构建目录>\src\panfrost\d3d12\tests\d3d12_device_test.exe"
+& "<构建目录>\src\panfrost\d3d12\tests\d3d12_ddi_tables_test.exe"
 ```
 
 末行 `… : PASS (0 checks failed)`，退出码 0。

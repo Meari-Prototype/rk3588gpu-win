@@ -16,6 +16,7 @@
 
 #include "rk3588gpu_wddm.h"
 #include "dispout_s3d.h"
+#include "rk_yuv420_layout.h"
 
 #define RKG_SURF_MAX_DIM    16384u               // 同 UMD OpenResource 的上限（Resource.cpp RKG_SURF_MAX_DIM）与 alloc.c RKG_STD_MAX_DIM
 #define RKG_SURF_MAX_PITCH  (16384u * 16u)       // 同 UMD：最大边长 × 最大每像素 16 B
@@ -60,10 +61,11 @@
 #define RKG_D3DFMT_YUY2          0x32595559u
 
 // RKG_SURF_PRIV.BindFlags 里的 BIND_DECODER 位（WDK d3d10umddi.h 的 D3D11_DDI_BIND_DECODER）。带这一位的视频表面按
-//   64 行对齐高度，色度平面的起点随之后移；带这一位的 P010 另在两个平面之后留一块紧凑区，见下面的 RkgSurfYuvLayout
-#define RKG_SURF_BIND_DECODER    0x200u
-#define RKG_SURF_YUV_DECODER_HEIGHT_ALIGN 64u
-#define RKG_SURF_YUV_COMPACT_PITCH_ALIGN  256u
+//   64 行对齐高度，色度平面的起点随之后移；带这一位的 P010 另在两个平面之后留一块紧凑区，见下面的 RkgSurfYuvLayout。
+//   三个值的真源在 rk_yuv420_layout.h（与 mesa vcore 共用），这里保留旧名作别名
+#define RKG_SURF_BIND_DECODER    RKG_YUV420_BIND_DECODER
+#define RKG_SURF_YUV_DECODER_HEIGHT_ALIGN RKG_YUV420_DECODER_HEIGHT_ALIGN
+#define RKG_SURF_YUV_COMPACT_PITCH_ALIGN  RKG_YUV420_COMPACT_PITCH_ALIGN
 
 typedef struct _RKG_SURF_DESC {
   uint32_t Width;                // 像素
@@ -74,15 +76,13 @@ typedef struct _RKG_SURF_DESC {
   uint64_t ChromaOffset;         // 两平面格式（NV12、P010）的色度平面在分配内的起点（字节）；单平面格式为 0
 } RKG_SURF_DESC;
 
-// NV12 与 P010 共享表面的布局（亮度平面在前、交错的 UV 平面紧随其后，两平面同一行距；P010 每样本 2 字节）：
-//   对齐高度 = 带 BIND_DECODER 时 align(高, 64)，否则 = 高；
-//   色度起点 = 行距 × 对齐高度；两平面的总长 = 色度起点 + 行距 × 对齐高度 ÷ 2。
-//   带 BIND_DECODER 的 P010 另有紧凑区（解码单元写 RK 紧凑 10 位，用户态驱动每帧再转成 P010 写进两个平面）：紧凑行距 =
-//   align(ceil(宽 × 10 ÷ 8), 256)，紧凑区接在色度平面之后，长 = 紧凑行距 × 对齐高度 × 3 ÷ 2，计入总长。紧凑区只由本驱动
-//   读写，紧凑行距不随创建方的行距变。
-// 这与 D3D 用户态驱动建视频格式资源的布局是同一条公式（mesa d3d10umd 的 VideoFormat.h 的 vfmtComputeLayout 与
-// vfmtLayoutWithPitch，单层时层大小另按 4 KiB 取整，不影响色度起点）；两端各有一份单测，按同一组取值核对色度起点、
-// 行距与总长。行距由创建方写进 RKG_SURF_PRIV.Pitch，打开方与内核都不重算它。全用 64 位乘法。
+// NV12 与 P010 共享表面的布局（亮度平面在前、交错的 UV 平面紧随其后，两平面同一行距；P010 每样本 2 字节）：对齐高度
+//   （带 BIND_DECODER 时 align(高, 64)）、色度起点、紧凑行距（只有带 BIND_DECODER 的 P010 有）与总长的公式只在
+//   rk_yuv420_layout.h 写一份，本函数只按格式与 BindFlags 选参数（两平面；紧凑区只给带 BIND_DECODER 的 P010）。
+// 用户态一侧是 mesa src/rockchip/vcore/VideoFormatLayout.h 的 vfmtComputeLayout 与 vfmtLayoutWithPitch，调同一份公式
+// （单层时层大小另按 4 KiB 取整，不影响色度起点）；两端的单测共用 rk_yuv420_vectors.h 的向量表，逐行核对色度起点、
+// 行距与总长。行距由创建方写进 RKG_SURF_PRIV.Pitch，打开方与内核都不重算它。全用 64 位乘法（对齐高度按 64 位相乘，
+// 出参 AlignedHeight 截成 32 位）。
 typedef struct _RKG_SURF_YUV_LAYOUT {
   uint32_t AlignedHeight;
   uint64_t ChromaOffset;
@@ -94,20 +94,16 @@ static void
 RkgSurfYuvLayout (uint32_t Format, uint32_t Width, uint32_t Height, uint32_t Pitch, uint32_t BindFlags,
                   RKG_SURF_YUV_LAYOUT *Out)
 {
-  int      Decoder = (BindFlags & RKG_SURF_BIND_DECODER) != 0u;
-  uint32_t Align = Decoder ? RKG_SURF_YUV_DECODER_HEIGHT_ALIGN : 1u;
-  uint64_t Ah = (((uint64_t)Height + Align - 1u) / Align) * Align;
-  uint64_t Cp = 0;
+  int               Decoder = (BindFlags & RKG_SURF_BIND_DECODER) != 0u;
+  uint64_t          Ah = RkgYuv420AlignedHeight(Height, Decoder);
+  uint64_t          Cp = (Format == RKG_DXGI_P010 && Decoder) ? RkgYuv420CompactPitch(Width) : 0u;
+  RKG_YUV420_PLANES Pl;
 
+  RkgYuv420Planes(Pitch, Ah, 2u, Cp, &Pl);
   Out->AlignedHeight = (uint32_t)Ah;
-  Out->ChromaOffset = (uint64_t)Pitch * Ah;
-  Out->Total = Out->ChromaOffset + (uint64_t)Pitch * (Ah / 2u);
-  if (Format == RKG_DXGI_P010 && Decoder) {
-    Cp = ((((uint64_t)Width * 10u + 7u) / 8u + RKG_SURF_YUV_COMPACT_PITCH_ALIGN - 1u) / RKG_SURF_YUV_COMPACT_PITCH_ALIGN) *
-         RKG_SURF_YUV_COMPACT_PITCH_ALIGN;
-    Out->Total += Cp * Ah + Cp * (Ah / 2u);
-  }
+  Out->ChromaOffset = Pl.ChromaOffset;
   Out->CompactPitch = Cp;
+  Out->Total = Pl.RawTotal;
 }
 
 // DXGI_FORMAT → D3DDDIFORMAT 数值；*Bpp 出每像素字节。不认的格式返回 0（D3DDDIFMT_UNKNOWN），*Bpp 为 0。

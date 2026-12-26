@@ -49,7 +49,7 @@ Vulkan 的规则：`viewMask` 非 0 时不读 `layerCount`，图层号就是视�
 - 视图号表：第 i 个视图的编号写在 `RenderTargetArrayIndex × 2` 起的两位。翻译库按 Vulkan 给出的层号反查 D3D12 的 `SV_ViewID`。
 - 视口表：第 i 个视图的 `ViewportArrayIndex` 写在 `8 × i` 起的八位。翻译库按视图号取这一段，得到 `ViewportIndex` 输出。
 
-两张表都走特化常量（号 1 与号 2，定义在 `d3d12_device.h`）：号 1 恒设；视口表非 0 时设号 2，为 0 时写 `UINT32_MAX`，翻译库于是不写 `ViewportIndex` 输出。全 0 的视口表表示所有视图的视口号都是 0。
+两张表都走特化常量（号 1 与号 2，定义在 `d3d12_draw_types.h`）：号 1 恒设；视口表非 0 时设号 2，为 0 时写 `UINT32_MAX`，翻译库于是不写 `ViewportIndex` 输出。全 0 的视口表表示所有视图的视口号都是 0。
 
 样例（探针与单测用的四组，与规则头单测逐值相同）：
 

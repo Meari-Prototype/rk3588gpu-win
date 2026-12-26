@@ -20,8 +20,8 @@
 
 | 数据 | 内容 | 位置 |
 |---|---|---|
-| 光标缓冲 | 64 KiB，分成 4 个 16 KiB 的槽，每槽一张 64×64、行距 256 的 ARGB 图。槽 0 是绑定时清成全透明的那张，之后不再写；槽 1～3 放形状，两个源各占一个，新形状写进两个源都没在用的那一个。两个口的光标窗口共用这块缓冲。`vop_mmu` 未就绪时光圈不可用，硬件光标不开；就绪后是驱动自己取的 64 KiB 非分页页，映射在自管区的 IOVA `0x00400000`～`0x0040FFFF` | `RKG_DISP.CursorPa`（扫描基址：就绪后是 IOVA）、`CursorVa`；槽长与槽号 `RKG_DISP_CURSOR_SLOT_*` |
-| 每个口的光标图层 | `CursorLayer[口]`（`RKG_DISP_CURSOR_LAYER`）：`Bound` = 1 表示光标窗口已绑到本口；`Failed` = 1 表示上一次绑定被拒或失败；`AlphaOff`、`AlphaOld` 是绑定时写的混合器与它绑定前的四个 Alpha；`Ctrl1Saved`、`Ctrl1Old` 是第一次绑定前的 `CTRL1`（撤回只用其中两个读通道号）；上一次被拒的原因与累计次数 | `driver/dispout.h` |
+| 光标缓冲 | 64 KiB，分成 4 个 16 KiB 的槽，每槽一张 64×64、行距 256 的 ARGB 图。槽 0 是绑定时清成全透明的那张，之后不再写；槽 1～3 放形状，两个源各占一个，新形状写进两个源都没在用的那一个。两个口的光标窗口共用这块缓冲。`vop_mmu` 未就绪时光圈不可用，硬件光标不开；就绪后是驱动自己取的 64 KiB 非分页页，映射在自管区的 IOVA `0x00400000`～`0x0040FFFF` | `RKG_DISP.Pointer.CursorPa`（扫描基址：就绪后是 IOVA）、`CursorVa`；槽长与槽号 `RKG_DISP_CURSOR_SLOT_*` |
+| 每个口的光标图层 | `CursorLayer[口]`（`RKG_DISP_CURSOR_LAYER`）：`Bound` = 1 表示光标窗口已绑到本口；`Failed` = 1 表示上一次绑定被拒或失败；`AlphaOff`、`AlphaOld` 是绑定时写的混合器与它绑定前的四个 Alpha；`Ctrl1Saved`、`Ctrl1Old` 是第一次绑定前的 `CTRL1`（撤回只用其中两个读通道号）；上一次被拒的原因与累计次数 | `driver/dispout_state.h`（`RKG_DISP` 的 `Pointer.CursorLayer[]`） |
 | 每个源的指针 | `CursorSrc[源]`：形状装好没有、在哪个槽、宽高与热点；系统最近一次给这个源的位置与 Visible | `RKG_DISP_CURSOR_SRC` |
 | 每个口的窗口 | `CursorPort[口]`：硬件上 `WIN_EN` 的现值、窗口扫的槽、窗口开着时写进去的放置、上一次写的放置带不带缩放 | `RKG_DISP_CURSOR_PORT` |
 | 计数与拒绝 | 两个 DDI 的调用数、真写了寄存器的次数、每种拒绝原因的次数（窗口该开没开的原因按口分开计） | `RKG_DISP` 尾部的一组 |
@@ -324,13 +324,13 @@ X、Y 是图的左上角在源里的坐标，热点已由系统减过；Visible 
 ## 依赖
 
 - 依赖：VOP2 的寄存器映射，见[第一个口接管](../port0-takeover/README.md)。
-- 依赖：端口 0 的当前窗口（`RKG_DISP.Port0Win`）与整组写回，见
+- 依赖：端口 0 的当前窗口（`RKG_DISP.Port0.Port0Win`）与整组写回，见
   [第一个口的模式切换](../../hdmi/port0-mode-switch/README.md)。
 - 依赖：层序计划（`RkgDispCalcLayerPlan`）、层序的写法（`RkgDispVop2OvlApply`）与两个共享层序寄存器最后写入的值
   （`RkgDispVop2OvlRead`），见[视频端口与图层](../../hdmi/vp-layers/design.md)。
 - 依赖：源与目标的对应（`Tgt[].Feed`），见
   [翻页 › 源的目标位图在哪几步建立](../flip/design.md#源的目标位图在哪几步建立)。
-- 依赖：每个口桌面窗口的几何记录（`RKG_DISP.DeskGeom`）与第二个口当前窗口的记录（`RKG_DISP.Port1Win`），见
+- 依赖：每个口桌面窗口的几何记录（`RKG_DISP.Desk.DeskGeom`）与第二个口当前窗口的记录（`RKG_DISP.Port1.Port1Win`），见
   [视频端口与图层](../../hdmi/vp-layers/README.md)。
 - 依赖：读通道号表与窗口身份三笔、开着的窗口现在用着的号（`RkgDispCalcMpoWinIds`、`RkgDispCalcMpoEnableIds`、
   `RkgDispCalcMpoWinLiveIds`），见

@@ -13,11 +13,13 @@
 //   两行与 VDPU 的复位位一节，步骤表与判定见 docs\video\platform\power-clock\design.md 的 VEPU121 一节与
 //   docs\video\platform\reset\design.md 的 VEPU121 四核一节，出参与日志行见
 //   docs\video\platform\diagnostics\reference.md。
+//   文件末尾是本单元的引擎适配段（从 vdec.c 迁来）：作业路径上按引擎不同的读数、日志行与引擎描述 RkgVidEngDescJpege0～3。
 // 文档：VID-PLAT-PWR
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "rk3588gpu.h"
 #include "video.h"
+#include "video_eng.h"     // 引擎描述 RKG_VID_ENG_DESC、作业结构与日志表的类型，vdec 一族给适配函数的入口（文件末尾的适配段用）
 
 // ---- 单元描述 --------------------------------------------------------------------------------------------------------
 // 四个核的描述只有按核的项不同：两项判定的核号、上下电序列的核号、日志里的核名与失效行的主语。四份由同一个宏出，
@@ -59,18 +61,6 @@ VID_JPEGE_SEQ(3)
 static BOOLEAN vidJpeProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In,
                                 const RKG_VID_USNAP *Vdec0On, rkgpu_esc_video_probe_out *Out);
 
-// 运行期电源切换的序列起点落盘：运行期按需切换（含第 1 次）只叫醒落盘线程（同步写穿把每次 F0 拖长约 100 ms），
-//   冷启动、失败回退与复位（RkgVidSeqSyncPersist 为 1）照常同步写穿。D 行是否省略另由 RkgVidSeqQuiet 决定
-static VOID
-vidPersistForSeq (PGPU_DEVICE Dev)
-{
-  if (RkgVidSeqSyncPersist(Dev) == 0u) {
-    (VOID)GpuLogPersistAsync();
-  } else {
-    GpuLogPersist();
-  }
-}
-
 // 四条链（每个核一条上电链与一条下电链，运行时电源按单元调用）：定义在"上电链与下电链"一段
 #define VID_JPEGE_CHAIN_DECL(N)                                                                            \
 static BOOLEAN vidJpe##N##ChainUp (PGPU_DEVICE Dev);                                                       \
@@ -82,9 +72,12 @@ VID_JPEGE_CHAIN_DECL(3)
 
 // 四个描述：开关名四个核共用 Parameters\VideoJpegeCores 与 Parameters\VideoJpege（读法与写回在 video_hw.c 的
 //   vidUnitSwitchRead，核掩码由本文件的 RkgVidJpegeCoresRead 读）。视频开关由核 0 的描述读一次，其余三个描述的同
-//   名字段留作日志里的对象名。上电链与下电链各按核一份：整设备下电时 RkgVidLifeDown 也调它们，运行时电源按单元
-//   调用（四核各有自己的组件，节点接入之后才会被调）
-#define VID_JPEGE_DESC(NAME, N, TAG, BROKEN, SWUNIT, BODY)                                                \
+//   名字段留作日志里的对象名。上电链与下电链各按核一份（ChainUp / ChainDown），运行时电源按单元调用（四核各有自己
+//   的组件，节点接入之后才会被调）。整族一份的四个槽只填核 0 的描述（宏参数 ISR、DPC、DOWN、CORES，核 1～3 传 NULL，
+//   与 BODY 同一约定）：RkgVidJpegeIsr 自己循环四核、RkgVidJpegeDpc 一次计四核、RkgVidJpegeLifeDown 一起关四核
+//   （video_hw.c 的 RkgVidIsrAll、RkgVidDpcAll、RkgVidLifeDown 按次序表经核 0 的描述调它们），
+//   RkgVidJpegeCoresRead 由 RkgVidSwitchesRead 经核 0 的描述读一次
+#define VID_JPEGE_DESC(NAME, N, TAG, BROKEN, SWUNIT, BODY, ISR, DPC, DOWN, CORES)                         \
 const RKG_VID_UNIT_DESC NAME = {                                                                          \
   .Ix = RKG_VID_UNIT_JPEGE##N, .Tag = TAG, .Broken = BROKEN,                                               \
   .SeqUp = "jpe" #N "-power-on", .SeqDown = "jpe" #N "-power-off", .SeqRoll = "jpe" #N "-rollback",        \
@@ -95,6 +88,7 @@ const RKG_VID_UNIT_DESC NAME = {                                                
   .CanPowerOn = vidJpeCanPowerOn, .CanAccess = vidJpe##N##CanAccess,                                       \
   .SeqPowerOn = vidJpe##N##SeqUp, .SeqPowerOff = vidJpe##N##SeqDown,                                       \
   .ChainUp = vidJpe##N##ChainUp, .ChainDown = vidJpe##N##ChainDown,                                        \
+  .Isr = ISR, .Dpc = DPC, .LifeDown = DOWN, .ReadCores = CORES,                                            \
   /* 缺省开：值不存在时按 1 处理，节点照报、第一次用到时上电（四核共用一个开关） */                 \
   .SwName = L"VideoJpege", .SwNameA = "VideoJpege", .SwUnit = SWUNIT,                                      \
   .SwOnWhen = "when the node is first used (a video context or the first submission)",                    \
@@ -108,10 +102,13 @@ const RKG_VID_UNIT_DESC NAME = {                                                
 
 
 VID_JPEGE_DESC(RkgVidUnitDescJpege0, 0, "jpe0 ", "the core is marked broken", "the jpege core 0",
-               vidJpeProbeBody)
-VID_JPEGE_DESC(RkgVidUnitDescJpege1, 1, "jpe1 ", "the core is marked broken", "the jpege core 1", NULL)
-VID_JPEGE_DESC(RkgVidUnitDescJpege2, 2, "jpe2 ", "the core is marked broken", "the jpege core 2", NULL)
-VID_JPEGE_DESC(RkgVidUnitDescJpege3, 3, "jpe3 ", "the core is marked broken", "the jpege core 3", NULL)
+               vidJpeProbeBody, RkgVidJpegeIsr, RkgVidJpegeDpc, RkgVidJpegeLifeDown, RkgVidJpegeCoresRead)
+VID_JPEGE_DESC(RkgVidUnitDescJpege1, 1, "jpe1 ", "the core is marked broken", "the jpege core 1", NULL,
+               NULL, NULL, NULL, NULL)
+VID_JPEGE_DESC(RkgVidUnitDescJpege2, 2, "jpe2 ", "the core is marked broken", "the jpege core 2", NULL,
+               NULL, NULL, NULL, NULL)
+VID_JPEGE_DESC(RkgVidUnitDescJpege3, 3, "jpe3 ", "the core is marked broken", "the jpege core 3", NULL,
+               NULL, NULL, NULL, NULL)
 
 // ---- Parameters\VideoJpegeCores --------------------------------------------------------------------------------------
 // 四位掩码：0xF 缺省（四个核）；有 bit4 及以上取低 4 位并写一行 W；低 4 位为 0 时不选任何核并写一行 W。换算纯函数是
@@ -134,32 +131,32 @@ RkgVidJpegeCoresRead (PGPU_DEVICE Dev)
   // 键或值不存在按缺省 0xF；读到别的失败按"值存在但读不出来"，按缺省处理并写一行 W（同一原因只写第一次）
   Present = NT_SUCCESS(St) ? 1u : 0u;
   if (!NT_SUCCESS(St) && St != STATUS_OBJECT_NAME_NOT_FOUND) {
-    if ((Dev->Vid.JpegeCoresShown & RKG_VID_JPEGE_CORES_W_READ) == 0u) {
-      Dev->Vid.JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_READ;
+    if ((Dev->Vid->JpegeCoresShown & RKG_VID_JPEGE_CORES_W_READ) == 0u) {
+      Dev->Vid->JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_READ;
       GpuLog('W', "video: jpege cores: Parameters\\VideoJpegeCores is not a readable REG_DWORD (0x%08x); using 0x%x",
              St, RKG_VID_JPEGE_CORES_ALL);
     }
     Present = 0u;
   }
   Mask = RkgVidJpegeCoresPlan(Present, (uint32_t)Value, &Warn);
-  Dev->Vid.JpegeCores = Mask;
+  Dev->Vid->JpegeCores = Mask;
   if (Warn != 0u) {
     if ((Warn & RKG_VID_JPEGE_CORES_W_EXCESS) != 0u &&
-        ((Dev->Vid.JpegeCoresShown & RKG_VID_JPEGE_CORES_W_EXCESS) == 0u ||
-         Dev->Vid.JpegeCoresValue != Value)) {
-      Dev->Vid.JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_EXCESS;
+        ((Dev->Vid->JpegeCoresShown & RKG_VID_JPEGE_CORES_W_EXCESS) == 0u ||
+         Dev->Vid->JpegeCoresValue != Value)) {
+      Dev->Vid->JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_EXCESS;
       GpuLog('W', "video: jpege cores: Parameters\\VideoJpegeCores 0x%08lx has bits above bit 3; using the low four "
              "bits (mask 0x%x)", Value, Mask);
     }
     if ((Warn & RKG_VID_JPEGE_CORES_W_ZERO) != 0u &&
-        ((Dev->Vid.JpegeCoresShown & RKG_VID_JPEGE_CORES_W_ZERO) == 0u ||
-         Dev->Vid.JpegeCoresValue != Value)) {
-      Dev->Vid.JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_ZERO;
+        ((Dev->Vid->JpegeCoresShown & RKG_VID_JPEGE_CORES_W_ZERO) == 0u ||
+         Dev->Vid->JpegeCoresValue != Value)) {
+      Dev->Vid->JpegeCoresShown |= RKG_VID_JPEGE_CORES_W_ZERO;
       GpuLog('W', "video: jpege cores: Parameters\\VideoJpegeCores 0x%08lx selects no core; the jpege units stay off "
              "for this probe or power-on chain", Value);
     }
   }
-  Dev->Vid.JpegeCoresValue = Value;
+  Dev->Vid->JpegeCoresValue = Value;
   return (ULONG)Mask;
 }
 
@@ -185,7 +182,7 @@ vidJpeFillCru (const RKG_VID_JPE_SNAP *S, uint32_t *Clksel98, uint32_t *Gate44, 
 static volatile UCHAR *
 vidJpeWin (PGPU_DEVICE Dev, uint32_t Core)
 {
-  return Dev->Vid.Jpege + (ULONG)Core * RKG_VID_JPEGE_CORE_STRIDE;
+  return Dev->Vid->Jpege + (ULONG)Core * RKG_VID_JPEGE_CORE_STRIDE;
 }
 
 // 读核 n 的一组 IOMMU（+0x800，组 0）的四个寄存器：DTE_ADDR、STATUS、INT_MASK、AUTO_GATING。调用前提："能否访问
@@ -269,7 +266,7 @@ vidJpeProbePowerOn (PGPU_DEVICE Dev, uint32_t Core, PCSTR Seq, RKG_VID_SEQ_FAIL 
 {
   ULONG                     Ix = RKG_VID_UNIT_JPEGE0 + Core;
   const RKG_VID_UNIT_DESC  *U = RkgVidUnitDescOf(Ix);
-  RKG_VID_UNIT_ST          *S = &Dev->Vid.Unit[Ix];
+  RKG_VID_UNIT_ST          *S = &Dev->Vid->Unit[Ix];
   RKG_VID_USNAP             Snap;
   RKG_VID_CHK               Chk;
   RKG_VID_SEQ_CTX           Ctx;
@@ -298,7 +295,7 @@ vidJpeProbePowerOn (PGPU_DEVICE Dev, uint32_t Core, PCSTR Seq, RKG_VID_SEQ_FAIL 
     RkgVidUnitChkLog(Dev, Ix, U->ChkPowerOn, &Chk);
     return STATUS_DEVICE_NOT_READY;
   }
-  vidPersistForSeq(Dev);
+  RkgVidPersistForSeq(Dev);
   RkgVidSeqCtxInit(&Ctx, Dev, Ix, Seq, 0u);
   Ctx.Up = 1u;
   RtlZeroMemory(&FailUp, sizeof(FailUp));
@@ -326,7 +323,7 @@ vidJpeProbePowerOff (PGPU_DEVICE Dev, uint32_t Core, RKG_VID_SEQ_FAIL *Fail)
 {
   ULONG                     Ix = RKG_VID_UNIT_JPEGE0 + Core;
   const RKG_VID_UNIT_DESC  *U = RkgVidUnitDescOf(Ix);
-  RKG_VID_UNIT_ST          *S = &Dev->Vid.Unit[Ix];
+  RKG_VID_UNIT_ST          *S = &Dev->Vid->Unit[Ix];
   RKG_VID_SEQ_CTX           Ctx;
   RKG_VID_SEQ_FAIL          FailDown;
 
@@ -489,7 +486,7 @@ vidJpeProbeReclaim (PGPU_DEVICE Dev, ULONG Mode, BOOLEAN *Pow, BOOLEAN LowHeld, 
     GpuLog('E', "video: jpege probe mode %lu failed (0x%08x at stage %lu step %lu); turned off again in reverse order: "
            "power-off table done on cores 0x%lx, failed on cores 0x%lx; low-speed segment %s; common segment %s "
            "(vdpu refs 0x%02lx, low-speed refs 0x%02lx)", Mode, Result, (ULONG)Stage, (ULONG)Step, (ULONG)*OffOk,
-           (ULONG)*OffBad, LowRes, VdpuRes, Dev->Vid.VdpuRefs, Dev->Vid.VdpuLows);
+           (ULONG)*OffBad, LowRes, VdpuRes, Dev->Vid->VdpuRefs, Dev->Vid->VdpuLows);
   }
   return Bad;
 }
@@ -540,24 +537,24 @@ vidJpeProbeBody (PGPU_DEVICE Dev, const rkgpu_esc_video_probe_in *In, const RKG_
     return FALSE;
   }
   // 模式 1 与 2 要读写四核的窗口与 IOMMU：资源表里没有时不为一次必然失败的读写上电
-  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid.HaveJpege == FALSE || Dev->Vid.Jpege == NULL)) {
+  if (In->mode != RKG_VID_PROBE_MODE_OFF && (Dev->Vid->HaveJpege == FALSE || Dev->Vid->Jpege == NULL)) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_NOWIN_JPEGE, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_NOT_READY;
     return FALSE;
   }
   // 选中的核里有一个失效时按状态拒绝，不执行任何阶段
   for (Core = 0u; Core < RKG_VID_JPEGE_CORES; Core++) {
-    if ((Mask & (1u << Core)) != 0u && Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + Core].State == RKG_VID_ST_BROKEN) {
+    if ((Mask & (1u << Core)) != 0u && Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + Core].State == RKG_VID_ST_BROKEN) {
       RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BROKEN_JPEGE, (ULONG)In->unit, (ULONG)In->mode);
       Out->Result = (uint32_t)STATUS_INVALID_DEVICE_STATE;
       return FALSE;
     }
   }
   // 任一视频单元或四核之一在运行时三种模式都按"设备忙"拒绝
-  if (RkgVidIsRunning(Dev) || Dev->Vid.Unit[RKG_VID_UNIT_VDEC1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_VDPU121].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGD].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGE1].Running ||
-      Dev->Vid.Unit[RKG_VID_UNIT_JPEGE2].Running || Dev->Vid.Unit[RKG_VID_UNIT_JPEGE3].Running) {
+  if (RkgVidIsRunning(Dev) || Dev->Vid->Unit[RKG_VID_UNIT_VDEC1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_VDPU121].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGD].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGE1].Running ||
+      Dev->Vid->Unit[RKG_VID_UNIT_JPEGE2].Running || Dev->Vid->Unit[RKG_VID_UNIT_JPEGE3].Running) {
     RkgVidProbeRefuseLog(Dev, RKG_VID_PROBE_REF_BUSY_JPEGE, (ULONG)In->unit, (ULONG)In->mode);
     Out->Result = (uint32_t)STATUS_DEVICE_BUSY;
     return FALSE;
@@ -876,7 +873,7 @@ vidJpeIrqMask (PGPU_DEVICE Dev, uint32_t Core, PCSTR Seq, uint32_t Val, RKG_VID_
   return 1u;
 }
 
-// ---- 引擎回调（vdec.c 的 vidEngDesc 的 RKG_VID_ENGINE_JPEGE0～3 项引用）------------------------------------------------------------------
+// ---- 引擎回调（本文件末尾的引擎描述 RkgVidEngDescJpege0～3 引用）----------------------------------------------------
 // 四个引擎的差别只在按核号的表与引擎描述里，公共函数不按引擎号分支：窗口、切换页目录与屏蔽补写由同一个宏按核生成
 //   四份，核号（窗口基址 + 核号 × 0x4000、Bank、单元号）是唯一的差别。作业描述两份四核共用（video_jpege_calc.h 的
 //   RkgVidJobJpege / RkgVidJobJpegeNoClr，按单元状态选），单元复位是上面的 RkgVidJpegeReset（按核号入参），不在宏里。
@@ -887,7 +884,7 @@ vidJpeIrqMask (PGPU_DEVICE Dev, uint32_t Core, PCSTR Seq, uint32_t Val, RKG_VID_
 static VOID
 vidJpeClrCacheRead (PGPU_DEVICE Dev, uint32_t Core)
 {
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + Core];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + Core];
   HANDLE           Key = NULL;
   ULONG            Value = 0ul;
   ULONG            Have = 0ul;
@@ -913,7 +910,7 @@ vidJpeClrCacheRead (PGPU_DEVICE Dev, uint32_t Core)
 volatile UCHAR *                                                                                           \
 RkgVidJpege##N##Window (PGPU_DEVICE Dev)                                                                   \
 {                                                                                                          \
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE || Dev->Vid.Jpege == NULL) {                \
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE || Dev->Vid->Jpege == NULL) {                \
     return NULL;                                                                                           \
   }                                                                                                        \
   return vidJpeWin(Dev, (N));                                                                              \
@@ -939,7 +936,7 @@ RkgVidJpege##N##MaskOn (PGPU_DEVICE Dev)                                        
 {                                                                                                          \
   RKG_VID_SEQ_FAIL Fail;                                                                                   \
                                                                                                            \
-  if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE || Dev->Vid.Jpege == NULL) {                \
+  if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE || Dev->Vid->Jpege == NULL) {                \
     return STATUS_DEVICE_NOT_READY;                                                                        \
   }                                                                                                        \
   /* 复位体重新打开分页之后的一笔屏蔽补写（引擎描述的 MaskOn）：一组 INT_MASK ← 页错误与总线错两位，写后读回核对 */ \
@@ -962,7 +959,7 @@ vidJpeCoreChainUp (PGPU_DEVICE Dev, uint32_t Core)
 {
   ULONG                    Ix = RKG_VID_UNIT_JPEGE0 + Core;
   const RKG_VID_UNIT_DESC *U = RkgVidUnitDescOf(Ix);
-  RKG_VID_UNIT_ST         *S = &Dev->Vid.Unit[Ix];
+  RKG_VID_UNIT_ST         *S = &Dev->Vid->Unit[Ix];
   RKG_VID_USNAP            Snap;
   RKG_VID_CHK              Chk;
   RKG_VID_SEQ_FAIL         Fail;
@@ -992,19 +989,19 @@ vidJpeCoreChainUp (PGPU_DEVICE Dev, uint32_t Core)
   vidJpeClrCacheRead(Dev, Core);
   // 资源表的视频中断少于 RKG_VID_IRQ_RES_JPEGE 路（旧的十六路表没有 VEPU121 的八路）时整条不执行：认领与清除它的
   //   八路中断做不到，上电并打开屏蔽之后中断无人认领、电平线保持。原因行只在第一次写，之后只计数
-  if (Dev->Vid.IrqResCount < RKG_VID_IRQ_RES_JPEGE) {
+  if (Dev->Vid->IrqResCount < RKG_VID_IRQ_RES_JPEGE) {
     if (InterlockedIncrement(&vidJpeIrqRefused) == 1) {
       GpuLog('W', "video: jpe%lu power-on chain skipped: the resource table has no jpege interrupt pairs (irq lines %lu, "
-             "need %lu); the jpege cores stay off", (ULONG)Core, Dev->Vid.IrqResCount, (ULONG)RKG_VID_IRQ_RES_JPEGE);
+             "need %lu); the jpege cores stay off", (ULONG)Core, Dev->Vid->IrqResCount, (ULONG)RKG_VID_IRQ_RES_JPEGE);
     }
     return;
   }
   // 窗口没有映射与状态为失效两项各写一行 W（同一原因只在第一次写，之后只计数）；已在运行（重复的 D0）静默返回
-  if (Dev->Vid.HaveJpege == FALSE || Dev->Vid.Jpege == NULL) {
+  if (Dev->Vid->HaveJpege == FALSE || Dev->Vid->Jpege == NULL) {
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpe%lu power-on chain skipped: the jpege window is not mapped (window 0x%08llx, mapped %p); "
-             "the core stays off", (ULONG)Core, (unsigned long long)Dev->Vid.JpegePhys.QuadPart, Dev->Vid.Jpege);
+             "the core stays off", (ULONG)Core, (unsigned long long)Dev->Vid->JpegePhys.QuadPart, Dev->Vid->Jpege);
     }
     return;
   }
@@ -1019,7 +1016,7 @@ vidJpeCoreChainUp (PGPU_DEVICE Dev, uint32_t Core)
     return;
   }
   // 1：取公共段的引用（先取再判定：判定要求公共段已上电）
-  vidPersistForSeq(Dev);
+  RkgVidPersistForSeq(Dev);
   Res = RkgVidVdpuGet(Dev, Ix, &Fail, &Roll);
   if (Res != RKG_VID_SEQ_DONE) {
     St = (Roll.Step != 0u || Fail.Step != 0u) ? STATUS_IO_DEVICE_ERROR : STATUS_DEVICE_NOT_READY;
@@ -1063,7 +1060,7 @@ vidJpeCoreChainUp (PGPU_DEVICE Dev, uint32_t Core)
   Rec[RKG_VID_REC_VDPU] = 0u;
   Rec[RKG_VID_REC_RKVDEC0] = 0u;
   RtlZeroMemory(&Fail, sizeof(Fail));
-  vidPersistForSeq(Dev);
+  RkgVidPersistForSeq(Dev);
   if (RkgVidJpeSeqGuard(Core, &RkgVidSeqCbCru, &Ctx, &Fail) == 0u) {
     RkgVidSeqLogFail(vidJpeChainGuardSeq[Core], &Fail);
     St = STATUS_IO_DEVICE_ERROR;
@@ -1218,7 +1215,7 @@ static VOID
 vidJpeCoreChainDown (PGPU_DEVICE Dev, uint32_t Core)
 {
   ULONG            Ix = RKG_VID_UNIT_JPEGE0 + Core;
-  RKG_VID_UNIT_ST *S = &Dev->Vid.Unit[Ix];
+  RKG_VID_UNIT_ST *S = &Dev->Vid->Unit[Ix];
   RKG_VID_SEQ_CTX  Ctx;
   RKG_VID_SEQ_FAIL Fail;
   RKG_VID_MMU_RUN  MmuRun;
@@ -1233,13 +1230,13 @@ vidJpeCoreChainDown (PGPU_DEVICE Dev, uint32_t Core)
     return;                              // 本核没有上电（链没有成功，或已经下电）：一笔寄存器都不写
   }
   // 窗口已经解映射：屏蔽与关闭分页都要访问窗口，一笔都不写，只清标志（ISR 另判窗口为空），写一行原因
-  if (Dev->Vid.HaveJpege == FALSE || Dev->Vid.Jpege == NULL) {
+  if (Dev->Vid->HaveJpege == FALSE || Dev->Vid->Jpege == NULL) {
     RkgVidUnitSetRunning(Dev, Ix, FALSE);
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpe%lu power-off chain skipped: the jpege window is not mapped (window 0x%08llx, mapped %p); "
              "the core is left as it is and its power state is checked by the next power-on check", (ULONG)Core,
-             (unsigned long long)Dev->Vid.JpegePhys.QuadPart, Dev->Vid.Jpege);
+             (unsigned long long)Dev->Vid->JpegePhys.QuadPart, Dev->Vid->Jpege);
     }
     return;
   }
@@ -1253,7 +1250,7 @@ vidJpeCoreChainDown (PGPU_DEVICE Dev, uint32_t Core)
   if (!KeepRun) {
     RkgVidUnitSetRunning(Dev, Ix, FALSE);
   }
-  // 停单元（vdec.c 的 RkgVidEngPowerDownStop，与 vdec1、VDPU121、rkjpegd 的下电链同一段）：清本核引擎的整队（被中止的
+  // 停单元（vid_reset.c 的 RkgVidEngPowerDownStop，与 vdec1、VDPU121、rkjpegd 的下电链同一段）：清本核引擎的整队（被中止的
   //   作业按失败上报完成）；清掉了已经启动、还没报完成的队首，或本核引擎还有扣留时，先复位本核（引擎描述的 UnitReset，
   //   即 RkgVidJpegeReset）——核可能还在执行那个作业，复位之后再关闭分页。复位失败时核可能仍在访存：不关闭分页、
   //   不下电、不放两段引用，原因行由它写。FailBreaks 为假，这里不补标失效（复位入口自己按失败的种类决定）
@@ -1309,8 +1306,8 @@ vidJpeCoreChainDown (PGPU_DEVICE Dev, uint32_t Core)
   // 两段都放好之后才计下电次数并写完成行：完成行与 down 计数只在这时成立，失败的那两支写到 E 行为止
   S->DownCount++;
   GpuLog('I', "video: jpe%lu power-off chain done (chains up %lu, down %lu; irq isr %lu dpc %lu; 0x1b4 words %lu)",
-         (ULONG)Core, S->UpCount, S->DownCount, Dev->Vid.IrqJpegeIsrCount, Dev->Vid.IrqJpegeDpcCount,
-         Dev->Vid.IrqJpegeStCount[Core]);
+         (ULONG)Core, S->UpCount, S->DownCount, Dev->Vid->IrqJpegeIsrCount, Dev->Vid->IrqJpegeDpcCount,
+         Dev->Vid->IrqJpegeStCount[Core]);
 }
 
 // 四个描述里的两条链（运行时的 VEPU121 节点上电与下电）：上电完成 = 本核"在运行"为真；下电完成 = 它不在运行且本核
@@ -1320,14 +1317,14 @@ static BOOLEAN                                                                  
 vidJpe##N##ChainUp (PGPU_DEVICE Dev)                                                                      \
 {                                                                                                         \
   vidJpeCoreChainUp(Dev, (N));                                                                            \
-  return (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running != FALSE) ? TRUE : FALSE;                       \
+  return (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running != FALSE) ? TRUE : FALSE;                       \
 }                                                                                                         \
 static BOOLEAN                                                                                            \
 vidJpe##N##ChainDown (PGPU_DEVICE Dev)                                                                    \
 {                                                                                                         \
   vidJpeCoreChainDown(Dev, (N));                                                                          \
-  return ((Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE) &&                                   \
-          (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + (N)].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;           \
+  return ((Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + (N)].Running == FALSE) &&                                   \
+          (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + (N)].State != RKG_VID_ST_BROKEN)) ? TRUE : FALSE;           \
 }
 
 VID_JPEGE_CHAIN(0)
@@ -1362,7 +1359,7 @@ NTSTATUS
 RkgVidJpegeReset (struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stage, RKG_VID_SEQ_FAIL *Fail, RKG_VID_CHK *Chk)
 {
   ULONG                    Ix = RKG_VID_UNIT_JPEGE0 + Core;
-  RKG_VID_UNIT_ST         *S = &Dev->Vid.Unit[Ix];
+  RKG_VID_UNIT_ST         *S = &Dev->Vid->Unit[Ix];
   RKG_VID_SEQ_CTX          Ctx;
   RKG_VID_SEQ_FAIL         FailRst;
   RKG_VID_MMU_RUN          Mmu;
@@ -1380,12 +1377,12 @@ RkgVidJpegeReset (struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stage, RKG_V
   if (Chk != NULL) {
     RtlZeroMemory(Chk, sizeof(*Chk));
   }
-  if (Dev->Vid.HaveJpege == FALSE || Dev->Vid.Jpege == NULL) {
+  if (Dev->Vid->HaveJpege == FALSE || Dev->Vid->Jpege == NULL) {
     // 窗口：CRU 复位表的两笔窗口写与重新打开分页都要写它。没有映射时不写任何寄存器，也不标失效（主机的资源问题）
     S->WinRefused++;
     if (S->WinRefused == 1u) {
       GpuLog('W', "video: jpe%lu reset refused: the jpege window is not mapped (window 0x%08llx, mapped %p); not a single "
-             "register is written", (ULONG)Core, (unsigned long long)Dev->Vid.JpegePhys.QuadPart, Dev->Vid.Jpege);
+             "register is written", (ULONG)Core, (unsigned long long)Dev->Vid->JpegePhys.QuadPart, Dev->Vid->Jpege);
     }
     return STATUS_DEVICE_NOT_READY;
   }
@@ -1491,8 +1488,9 @@ RkgVidJpegeReset (struct _GPU_DEVICE *Dev, uint32_t Core, uint32_t *Stage, RKG_V
 
 // ---- 中断分派（VID-PLAT-IRQ，docs\video\platform\interrupts\design.md 的 VEPU121 一节）----------------------------------
 // 四核各有一路电平中断（SPI 122/124/126/128、GSIV 154/156/158/160）与它自己 IOMMU 的一路（SPI 121/123/125/127、GSIV
-//   153/155/157/159），八路进 GPU 的同一个 ISR：hw.c 在 rkjpegd 的分支之后调用 RkgVidJpegeIsr（一行调用），DPC 里在
-//   RkgVidJpgdDpc 之后调用 RkgVidJpegeDpc（一行调用）。ISR 按核号的表循环四核：核 n 的"在运行"为假时跳过、不读它的
+//   153/155/157/159），八路进 GPU 的同一个 ISR：由 video_hw.c 的 RkgVidIsrAll 按 RkgVidIsrOrder 经核 0 描述的 Isr 槽
+//   调用 RkgVidJpegeIsr（只调一次），排在 rkjpegd 的分支之后；RkgVidDpcAll 按 RkgVidDpcOrder 经核 0 描述的 Dpc 槽调用
+//   RkgVidJpegeDpc，排在 RkgVidJpgdDpc 之后。ISR 按核号的表循环四核：核 n 的"在运行"为假时跳过、不读它的
 //   窗口；为真时读 0x1B4，bit0 为 0 时不认领，否则写 0x1B4 ← 0（厂商 vepu_irq 的清源写法；本驱动不写主线的
 //   AXI_CTRL ← 0，每作业写全 184 个寄存器时那一笔随下一作业重写），把读数用原子操作并进该核的待处理位，再读该核一组
 //   INT_STATUS 并按第 2 版的顺序清源（与 vdec0 同一个函数 RkgVidMmuIsrGroup，组基址 0x800），排 DPC 并返回 TRUE。
@@ -1517,13 +1515,13 @@ RkgVidJpegeIsr (PGPU_DEVICE Dev)
   uint32_t St;
   uint32_t Claimed = 0u;
 
-  if (Dev->Vid.Jpege == NULL) {
+  if (Dev->Vid->Jpege == NULL) {
     return FALSE;                                  // 窗口没有映射：一笔寄存器都不读
   }
   for (Core = 0u; Core < RKG_VID_JPEGE_CORES; Core++) {
     volatile UCHAR *Win;
 
-    if (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + Core].Running == FALSE) {
+    if (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + Core].Running == FALSE) {
       continue;                                    // 这个核没有上电或正在下电：不读它的窗口与 IOMMU 组
     }
     Win = vidJpeWin(Dev, Core);
@@ -1531,18 +1529,18 @@ RkgVidJpegeIsr (PGPU_DEVICE Dev)
     if (RkgVidJpeIrqClaimed(St)) {
       // 先撤电平线（0x1B4 ← 0），再把读数并进待处理位。顺序与厂商的 vepu_irq 相同
       WRITE_REGISTER_ULONG((volatile ULONG *)(Win + RKG_VID_JPEGE_INT), 0u);
-      InterlockedOr((volatile LONG *)&Dev->Vid.IrqPendJpege[Core], (LONG)St);
+      InterlockedOr((volatile LONG *)&Dev->Vid->IrqPendJpege[Core], (LONG)St);
       Claimed = 1u;
     }
-    if (RkgVidMmuIsrGroup(Win, vidJpeMmuIsrBase, RKG_VID_JPEGE_MMU_GROUP, &Dev->Vid.IrqPendJpegeMmu[Core],
-                          &Dev->Vid.IrqJpegeIova[Core], &Dev->Vid.IrqJpegeStatus[Core]) != 0u) {
+    if (RkgVidMmuIsrGroup(Win, vidJpeMmuIsrBase, RKG_VID_JPEGE_MMU_GROUP, &Dev->Vid->IrqPendJpegeMmu[Core],
+                          &Dev->Vid->IrqJpegeIova[Core], &Dev->Vid->IrqJpegeStatus[Core]) != 0u) {
       Claimed = 1u;
     }
   }
   if (Claimed == 0u) {
     return FALSE;                                  // 八处都是 0：不是 VEPU121 的中断，交给后面的 GPU 三路判断
   }
-  InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpegeIsrCount);
+  InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpegeIsrCount);
   (VOID)Dev->Iface.DxgkCbQueueDpc(Dev->DxgkDeviceHandle);
   return TRUE;
 }
@@ -1563,13 +1561,13 @@ RkgVidJpegeDpc (PGPU_DEVICE Dev)
   LONG              Ist;
 
   for (Core = 0u; Core < RKG_VID_JPEGE_CORES; Core++) {
-    RKG_VID_JOB_ENG   *E = &Dev->Vid.Eng[RKG_VID_ENGINE_JPEGE0 + Core];
+    RKG_VID_JOB_ENG   *E = &Dev->Vid->Eng[RKG_VID_ENGINE_JPEGE0 + Core];
 
     St = InterlockedExchange(&E->VidJobTakeVdec0, 0);
     if (St != 0) {
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpegeDpcCount);
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpegeStCount[Core]);
-      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqJpegeStShown[Core], 1, 0) == 0) {
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpegeDpcCount);
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpegeStCount[Core]);
+      if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqJpegeStShown[Core], 1, 0) == 0) {
         // 第一次写原值：之后到达的状态字由引擎的完成判定（RkgVidJobJudge）处置，这里只计数
         GpuLog('W', "video: jpe%lu status word set, 0x1b4 = 0x%08x (first time; later ones are only counted)",
                (ULONG)Core, (uint32_t)St);
@@ -1577,17 +1575,17 @@ RkgVidJpegeDpc (PGPU_DEVICE Dev)
     }
     Ist = InterlockedExchange(&E->VidJobTakeMmu[0], 0);
     if (Ist != 0) {
-      InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpegeDpcCount);
-      RkgVidMmuFault((uint32_t)Ist, Dev->Vid.IrqJpegeStatus[Core], Dev->Vid.IrqJpegeIova[Core], &F);
+      InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpegeDpcCount);
+      RkgVidMmuFault((uint32_t)Ist, Dev->Vid->IrqJpegeStatus[Core], Dev->Vid->IrqJpegeIova[Core], &F);
       Kinds = RkgVidIrqFaultKinds(&F);
       for (K = 0u; K < RKG_VID_IRQ_KIND_COUNT; K++) {
         if ((Kinds & (1u << K)) == 0u) {
           continue;
         }
-        InterlockedIncrement((volatile LONG *)&Dev->Vid.IrqJpegeMmuCount[Core][K]);
-        if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid.IrqJpegeMmuShown[Core][K], 1, 0) == 0) {
+        InterlockedIncrement((volatile LONG *)&Dev->Vid->IrqJpegeMmuCount[Core][K]);
+        if (InterlockedCompareExchange((volatile LONG *)&Dev->Vid->IrqJpegeMmuShown[Core][K], 1, 0) == 0) {
           GpuLog('E', "video: jpe%lu iommu %s at iova 0x%08x (INT_STATUS 0x%08x, STATUS 0x%08x; first time, later ones are "
-                 "only counted)", (ULONG)Core, FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid.IrqJpegeStatus[Core]);
+                 "only counted)", (ULONG)Core, FaultName[K], F.Iova, (uint32_t)Ist, Dev->Vid->IrqJpegeStatus[Core]);
         }
       }
     }
@@ -1615,7 +1613,7 @@ RkgVidJpegeResultSnap (PGPU_DEVICE Dev, uint32_t Core, uint32_t Fence, uint32_t 
     return;
   }
   if ((Read == 0u) || (Core >= RKG_VID_JPEGE_CORES) ||
-      (Dev->Vid.Unit[RKG_VID_UNIT_JPEGE0 + Core].Running == FALSE) || (Dev->Vid.Jpege == NULL)) {
+      (Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + Core].Running == FALSE) || (Dev->Vid->Jpege == NULL)) {
     RkgVidJpeResultFill(Out, Fence, Verdict, 0u, NULL, 0u, 0u);   /* 没有读：核没有上电或正在下电、窗口没有映射 */
     return;
   }
@@ -1629,3 +1627,450 @@ RkgVidJpegeResultSnap (PGPU_DEVICE Dev, uint32_t Core, uint32_t Fence, uint32_t 
   }
   RkgVidJpeResultFill(Out, Fence, Verdict, 1u, IsrStatus, StrmLen, MbCtrl);
 }
+
+// ---- 引擎适配（VID-ENG-JOB）：VEPU121 四核（引擎 7～10）在作业路径上按引擎不同的部分 ----
+//   窗口、切换页目录、单元复位、页错误的状态与故障解码、结果锁存、日志行与本单元的引擎描述对象（video_eng.h 声明，
+//   vdec.c 的指针表按引擎号排）。公共的判定与动作在 vdec 一族（vdec.c、vid_reset.c），这里只放读数、行文与描述；
+//   行文逐字沿用，探针与开发板判据按行首找行
+
+// VEPU121 四核的一组 IOMMU 的诊断读数（组 0 在核 n 窗口 +0x800，组 1 不存在：第二组的各项填 0xFFFFFFFF）。字段与
+//   vidMmuSnap 相同，窗口是核 n 的寄存器组基址（Dev->Vid->Jpege + 核号 × 0x4000）。"在运行"取本核单元的标志；不在运行
+//   或窗口没有映射时一笔都不读。用途同上：作业失败、页错误的现场与复位开始/完成各读一次写进日志。四个包装只差核号，
+//   公共体不按核号分支
+static VOID
+vidEngJpegeMmuSnapCore (PGPU_DEVICE Dev, uint32_t Core, VID_MMU_SNAP *S)
+{
+  volatile UCHAR *Win;
+  uint32_t        G;
+  uint32_t        Base;
+
+  for (G = 0u; G < RKG_VID_MMU_GROUPS; G++) {
+    S->Status[G] = 0xFFFFFFFFu;
+    S->Raw[G] = 0xFFFFFFFFu;
+    S->Mask[G] = 0xFFFFFFFFu;
+    S->Iova[G] = 0xFFFFFFFFu;
+    S->Dte[G] = 0xFFFFFFFFu;
+  }
+  if ((Dev->Vid->Unit[RKG_VID_UNIT_JPEGE0 + Core].Running == FALSE) || (Dev->Vid->Jpege == NULL)) {
+    return;
+  }
+  Win = Dev->Vid->Jpege + Core * RKG_VID_JPEGE_CORE_STRIDE;
+  Base = RKG_VID_JPEGE_MMU_BASE + RKG_VID_JPEGE_MMU_GROUP * 0x40u;
+  S->Status[0] = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_STATUS));
+  S->Raw[0] = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_INT_RAWSTAT));
+  S->Mask[0] = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_INT_MASK));
+  S->Iova[0] = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_PAGE_FAULT));
+  S->Dte[0] = READ_REGISTER_ULONG((volatile ULONG *)(Win + Base + RKG_VID_MMU_DTE_ADDR));
+}
+
+#define VID_JPEGE_MMUSNAP(N)                                                                              \
+static VOID                                                                                               \
+vidEngJpege##N##MmuSnap (PGPU_DEVICE Dev, VID_MMU_SNAP *S)                                                \
+{                                                                                                         \
+  vidEngJpegeMmuSnapCore(Dev, (N), S);                                                                    \
+}
+
+VID_JPEGE_MMUSNAP(0)
+VID_JPEGE_MMUSNAP(1)
+VID_JPEGE_MMUSNAP(2)
+VID_JPEGE_MMUSNAP(3)
+
+// VEPU121 四核的故障解码：与 vdec0、编码核同一种（RkgVidMmuFault），读数取 ISR 记下的那一核的组（video_jpege_hw.c 的
+//   RkgVidJpegeIsr 并进核 n 自己的待处理位之前记下；每核只有一组 RKG_VID_JPEGE_MMU_GROUP，组号恒为 0，所以存根按核号
+//   而不是按组号排）。四个包装只差核号，公共体不按核号分支
+static VOID
+vidEngJpegeFaultCore (PGPU_DEVICE Dev, uint32_t Core, uint32_t Ist, RKG_VID_MMU_FAULT *F)
+{
+  RkgVidMmuFault(Ist, Dev->Vid->IrqJpegeStatus[Core], Dev->Vid->IrqJpegeIova[Core], F);
+}
+
+#define VID_JPEGE_FAULT(N)                                                                                \
+static VOID                                                                                               \
+vidEngJpege##N##Fault (PGPU_DEVICE Dev, uint32_t Ist, uint32_t Group, RKG_VID_MMU_FAULT *F)                \
+{                                                                                                         \
+  UNREFERENCED_PARAMETER(Group);                                                                          \
+  vidEngJpegeFaultCore(Dev, (N), Ist, F);                                                                 \
+}
+
+VID_JPEGE_FAULT(0)
+VID_JPEGE_FAULT(1)
+VID_JPEGE_FAULT(2)
+VID_JPEGE_FAULT(3)
+
+// VEPU121 核 n 的单元复位：CRU 复位表（拉住与撤销本核的两根复位线）、通路核对、已打开分页的一组关闭、强制复位并重新
+//   打开一组分页（video_jpege_hw.c 的 RkgVidJpegeReset，按核号入参；四个包装只差核号，公共体不按核号分支）。VEPU2
+//   没有软复位，整条是硬复位：成功时累加本引擎的硬复位计数。失败时入口把该核标为失效（分页关不掉的那一支分页状态
+//   不明）；屏蔽的补写在复位体的第 3 步（RkgVidJpege<n>MaskOn）
+static NTSTATUS
+vidEngJpegeUnitResetCore (PGPU_DEVICE Dev, RKG_VID_JOB_ENG *E, uint32_t Core)
+{
+  NTSTATUS St = RkgVidJpegeReset(Dev, Core, NULL, NULL, NULL);
+
+  if (NT_SUCCESS(St)) {
+    InterlockedIncrement(&E->VidRecoverHard);
+  }
+  return St;
+}
+
+#define VID_JPEGE_UNITRESET(N)                                                                            \
+static NTSTATUS                                                                                           \
+vidEngJpege##N##UnitReset (PGPU_DEVICE Dev, RKG_VID_JOB_ENG *E)                                            \
+{                                                                                                         \
+  return vidEngJpegeUnitResetCore(Dev, E, (N));                                                           \
+}
+
+VID_JPEGE_UNITRESET(0)
+VID_JPEGE_UNITRESET(1)
+VID_JPEGE_UNITRESET(2)
+VID_JPEGE_UNITRESET(3)
+
+// VEPU121 四核的清队列原因段：错误位一档写 engine reset (encoder error)（与 RkgVidJpeRstWhyName 一致），其余与解码
+//   单元相同。行首仍是 engine reset：这四核的复位行首是 "video: jpe<n> engine reset"
+static PCSTR
+vidJpeRstPurgeWhy (uint32_t Why)
+{
+  return (Why == RKG_VID_RST_WHY_ERROR) ? "engine reset (encoder error)" : vidRstPurgeWhy(Why);
+}
+
+// VEPU121 四核的页错误行与事件的状态字段：该核的 ISR 记下的那一组 STATUS（每核只有一组）。四个包装只差核号，公共体
+//   不按核号分支
+static uint32_t
+vidEngJpegePfStatusCore (PGPU_DEVICE Dev, uint32_t Core)
+{
+  return Dev->Vid->IrqJpegeStatus[Core];
+}
+
+#define VID_JPEGE_PFSTATUS(N)                                                                             \
+static uint32_t                                                                                           \
+vidEngJpege##N##PfStatus (PGPU_DEVICE Dev, uint32_t Group, const RKG_VID_MMU_FAULT *F)                     \
+{                                                                                                         \
+  UNREFERENCED_PARAMETER(Group);                                                                          \
+  UNREFERENCED_PARAMETER(F);                                                                              \
+  return vidEngJpegePfStatusCore(Dev, (N));                                                               \
+}
+
+VID_JPEGE_PFSTATUS(0)
+VID_JPEGE_PFSTATUS(1)
+VID_JPEGE_PFSTATUS(2)
+VID_JPEGE_PFSTATUS(3)
+
+// VEPU121 核 n 的窗口缺失（在运行标志为真而四核共用的那个窗口先没了）：一笔寄存器都没有写、没有步号与读数。回非 0 的
+//   原因，调用者因此不再补写"page directory switch, no step was written"。四个包装只差核号，公共体不按核号分支
+static uint32_t
+vidEngJpegeNoWindowCore (PGPU_DEVICE Dev, const RKG_VID_JOB *J, LONG Fails, uint32_t Core)
+{
+  if (Fails <= RKG_VID_SW_LOG_FIRST) {
+    GpuLog('E', "video: jpe%lu job %u failed (window): pid %p, dir %llx: the window (0xFDBA0000, core %u) is not mapped "
+           "(%p); no register is written (n=%ld)", Core, J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, Core,
+           (PVOID)Dev->Vid->Jpege, Fails);
+    (VOID)GpuLogPersistAsync();
+  }
+  return 1u;
+}
+
+#define VID_JPEGE_NOWINDOW(N)                                                                             \
+static uint32_t                                                                                           \
+vidEngJpege##N##NoWindow (PGPU_DEVICE Dev, const RKG_VID_JOB *J, LONG Fails)                               \
+{                                                                                                         \
+  return vidEngJpegeNoWindowCore(Dev, J, Fails, (N));                                                     \
+}
+
+VID_JPEGE_NOWINDOW(0)
+VID_JPEGE_NOWINDOW(1)
+VID_JPEGE_NOWINDOW(2)
+VID_JPEGE_NOWINDOW(3)
+
+// VEPU121 四核的结果读回（引擎描述的 EncSnap 与 ResultPut）：DPC 在 VidJobLock 内、出队清忙标志之前经 EncSnap 调用
+//   RkgVidJpegeResultSnap 锁存 0x0D4 与 0x1A0（缓冲满时同步清零本核 0x19C、0x0D8 并写 0x1B4 清除位），放锁后再由
+//   ResultPut 写进上下文结果环；非 DPC 收尾路径（软件超时、清队列）未走 EncSnap 时由 ResultPut 直接调用同一份读回。
+//   当作业以完成结束且 0x1B4 带 bit5（输出缓冲满）时，每核首次输出一行 I 级日志写明核号、栅栏号、0x1B4 原值、BsBytes
+//   读回值及同步静默寄存器且不复位引擎的处置，后续仅计数（每次启动设备在 RkgVidInflightReset 清零）。
+
+static VOID
+vidEngJpegeEncSnapCore (PGPU_DEVICE Dev, RKG_VID_JOB *J, uint32_t Verdict, const uint32_t *IsrStatus, uint32_t Core)
+{
+  RtlZeroMemory(&J->EncSnap, sizeof(J->EncSnap));
+  RkgVidJpegeResultSnap(Dev, Core, (uint32_t)J->FenceId, Verdict, 1u, IsrStatus, &J->EncSnap);
+  J->HaveEncSnap = 1u;
+}
+
+static VOID
+vidEngJpegeResultPutCore (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Verdict, uint32_t Read,
+                          const uint32_t *IsrStatus, uint32_t Core)
+{
+  rkgpu_video_enc_result Res;
+
+  if (J->HaveEncSnap != 0u) {
+    Res = J->EncSnap;
+  } else {
+    RtlZeroMemory(&Res, sizeof(Res));
+    RkgVidJpegeResultSnap(Dev, Core, (uint32_t)J->FenceId, Verdict, Read, IsrStatus, &Res);
+  }
+  RkgVidEncResPut(Dev, J->Ctx, J->VmSeq, J->RingSeq, J->UserSeq, &Res);
+  if ((Verdict == RKG_VID_JOB_DONE) && (IsrStatus != NULL) &&
+      ((*IsrStatus & RKG_VID_JPEGE_JOB_BUF_FULL_BIT) != 0u) && (Core < RKG_VID_JPEGE_CORES)) {
+    if (InterlockedIncrement(&RkgVidJpeBufFullCount[Core]) == 1) {
+      GpuLog('I', "video: jpe%lu job %u buffer full: pid %p, 0x1b4 = 0x%08x, bs_bytes %u (read_ok %u); "
+             "core registers quiesced and result written back, no engine reset; first time, later ones are only counted",
+             (ULONG)Core, J->FenceId, (PVOID)(ULONG_PTR)J->Pid, *IsrStatus, Res.BsBytes, Res.ReadOk);
+    }
+  }
+}
+
+#define VID_JPEGE_RESULT_PUT(N)                                                                             \
+static VOID                                                                                                 \
+vidEngJpege##N##EncSnap (PGPU_DEVICE Dev, RKG_VID_JOB *J, uint32_t Verdict, const uint32_t *IsrStatus)      \
+{                                                                                                           \
+  vidEngJpegeEncSnapCore(Dev, J, Verdict, IsrStatus, (N));                                                  \
+}                                                                                                           \
+static VOID                                                                                                 \
+vidEngJpege##N##ResultPut (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Verdict, uint32_t Read,           \
+                           const uint32_t *IsrStatus)                                                        \
+{                                                                                                           \
+  vidEngJpegeResultPutCore(Dev, J, Verdict, Read, IsrStatus, (N));                                           \
+}
+
+VID_JPEGE_RESULT_PUT(0)
+VID_JPEGE_RESULT_PUT(1)
+VID_JPEGE_RESULT_PUT(2)
+VID_JPEGE_RESULT_PUT(3)
+
+// ---- VEPU121 四核（引擎 7～10）的日志行：一份代码按核生成四份（VID_ENG_LOG 一份、行首 "video: jpe<n> "），行文照
+//      VDPU121 的同类行，读数换成该核的状态字 0x1B4 与核 n 的一组 IOMMU（+0x800）。页错误的越界、现场与上报三行与
+//      vdec0 共用（行文不读窗口，组号与地址由现场给）；生命周期四行用引擎号与节点序的那一套。描述的 PfWaitEnd 为真，
+//      "硬件看门狗结束作业"一行（PfEnd）必有（编码核 0 同一做法）
+static VOID
+vidLogJpeBodyStart (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换页目录之前本核那一组的 IOMMU 状态：上一个作业留下的页错误或停顿在这里就能看到。第二组不存在，各项是 0xFFFFFFFF */
+  vidEngJpegeMmuSnapCore(Dev, Core, &Mmu);
+  GpuLog('D', "%sjob %u start: pid %p, %u entry(ies), dir %llx (dte 0x%08x), %u step(s); iommu status 0x%08x raw 0x%08x "
+         "mask 0x%08x dte 0x%08x", Who, J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->Count, J->ShadPa,
+         RkgVidMmuEnt(J->ShadPa, RKG_VID_MMU_ENT_VALID), Steps, Mmu.Status[0], Mmu.Raw[0], Mmu.Mask[0], Mmu.Dte[0]);
+}
+
+static VOID
+vidLogJpeBodySwFail (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte,
+                     const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)
+{
+  VID_MMU_SNAP Mmu;
+
+  vidEngJpegeMmuSnapCore(Dev, Core, &Mmu);
+  GpuLog('E', "%sjob %u failed (page directory switch): pid %p, dir %llx dte 0x%08x: group %u step %u (%s) reg 0x%x "
+         "expected 0x%08x last 0x%08x after %u read(s); iommu status 0x%08x dte 0x%08x; the start bit is not written "
+         "(n=%ld)", Who, J->FenceId, (PVOID)(ULONG_PTR)J->Pid, J->ShadPa, Dte, Sw->Group, Sw->Seq.Step,
+         RkgVidMmuSwitchStepName(Sw->Seq.Step), Sw->Seq.Off, Sw->Seq.Expect, Sw->Seq.Last, Sw->Seq.Polls, Mmu.Status[0],
+         Mmu.Dte[0], Fails);
+}
+
+static VOID
+vidLogJpeBodySwitched (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte,
+                       const RKG_VID_MMU_SW_RUN *Sw)
+{
+  VID_MMU_SNAP Mmu;
+
+  /* 切换之后的读回：本核那一组的 DTE_ADDR 应为写值去掉低 4 位，STATUS 的 bit0 为 1、bit2 为 0（分页打开、不在停顿中） */
+  vidEngJpegeMmuSnapCore(Dev, Core, &Mmu);
+  GpuLog('D', "%sjob %u page directory switched: dte 0x%08x read back 0x%08x, iommu status 0x%08x; paging was off on "
+         "group mask 0x%x, pending fault acknowledged on group mask 0x%x", Who, J->FenceId, Dte, Mmu.Dte[0],
+         Mmu.Status[0], Sw->PagingOff, Sw->FaultAck);
+}
+
+// 失败行写 0x1B4 的读数、置起的错误位与本核那一组 IOMMU 的读数。VEPU121 没有可读的出错状态字（DecErrSnap 为 NULL）
+static VOID
+vidLogJpeBodyFail (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status,
+                   uint32_t FailBits, const RKG_VID_DEC_ERR *Err)
+{
+  VID_MMU_SNAP Mmu;
+
+  UNREFERENCED_PARAMETER(Err);
+  vidEngJpegeMmuSnapCore(Dev, Core, &Mmu);
+  GpuLog('E', "%sjob %u failed (%s): pid %p, 0x1b4 = 0x%08x, fail bits 0x%08x; iommu status 0x%08x raw 0x%08x mask "
+         "0x%08x fault addr 0x%08x; the jpege core %lu is reset before the next job", Who, S->FenceId,
+         RkgVidJobVerdictName(Verdict), (PVOID)(ULONG_PTR)S->Pid, Status, FailBits, Mmu.Status[0], Mmu.Raw[0],
+         Mmu.Mask[0], Mmu.Iova[0], Core);
+}
+
+static VOID
+vidLogJpeBodyPfHit (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Status, uint32_t Fault)
+{
+  GpuLog('E', "%sjob %u hit an IOMMU fault (0x1b4 = 0x%08x, INT_STATUS 0x%08x): the job stays at the head of the queue "
+         "and the jpege core %lu is reset after the watchdog; node %u stalls until then", Who, S->FenceId, Status, Fault,
+         Core, (ULONG)vidJobNodeOf(Dev, RKG_VID_ENGINE_JPEGE0 + Core));
+}
+
+static VOID
+vidLogJpeBodyPfNoJob (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  GpuLog('W', "%siommu group %u addr 0x%08x with no job in flight: counted, not reported (there is no fence to "
+         "attribute it to); the jpege core %lu is reset to reopen paging and unmask the group", Who, Group, F->Iova, Core);
+}
+
+static VOID
+vidLogJpeBodyPfInReset (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const RKG_VID_MMU_FAULT *F, uint32_t Group)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  GpuLog('D', "%siommu group %u addr 0x%08x while the jpege core %lu is being reset: counted, not reported", Who, Group,
+         F->Iova, Core);
+}
+
+static VOID
+vidLogJpeBodyPfEnd (uint32_t Core, PCSTR Who, PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Status, ULONG Group,
+                    ULONG Iova)
+{
+  UNREFERENCED_PARAMETER(Dev);
+  GpuLog('E', "%sjob %u ended by the hardware watchdog after a page fault (0x1b4 = 0x%08x, group %u addr 0x%08x): pid %p; "
+         "reported failed, the jpege core %lu is reset before the next job and the page fault is reported after that",
+         Who, S->FenceId, Status, Group, Iova, (PVOID)(ULONG_PTR)S->Pid, Core);
+}
+
+static VOID
+vidLogJpeBodyPfReport (uint32_t Core, PCSTR Who, const VID_PF_SEEN *P, BOOLEAN Sent)
+{
+  UNREFERENCED_PARAMETER(Core);
+  if (Sent == FALSE) {
+    GpuLog('E', "%spage fault group %lu addr 0x%08x (kind %lu, fence %u) not reported: the synchronize routine is not "
+           "available", Who, P->Group, P->Iova, P->Kind, P->Fence);
+    return;
+  }
+  GpuLog('I', "%spage fault reported: group %lu addr 0x%08x%s, fence %u process %p (reported %ld)", Who, P->Group,
+         P->Iova, (P->Write != 0ul) ? " write" : " read", P->Fence, P->Process, P->Reported);
+}
+
+// 四份实例（vidLogJpe0～3）：包装只把核号与行首传给上面的公共体，公共体不按核号分支。队列就绪一行在本核没有上电时
+//   不写（与编码核、VDPU121、rkjpegd 同一做法）
+#define VID_JPEGE_LOG(N)                                                                                   \
+static VOID vidLogJpe##N##Start (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Steps)                     \
+{ vidLogJpeBodyStart((N), "video: jpe" #N " ", Dev, J, Steps); }                                            \
+static VOID vidLogJpe##N##SwFail (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte,                      \
+                                  const RKG_VID_MMU_SW_RUN *Sw, LONG Fails)                                 \
+{ vidLogJpeBodySwFail((N), "video: jpe" #N " ", Dev, J, Dte, Sw, Fails); }                                  \
+static VOID vidLogJpe##N##Switched (PGPU_DEVICE Dev, const RKG_VID_JOB *J, uint32_t Dte,                    \
+                                    const RKG_VID_MMU_SW_RUN *Sw)                                           \
+{ vidLogJpeBodySwitched((N), "video: jpe" #N " ", Dev, J, Dte, Sw); }                                       \
+static VOID vidLogJpe##N##Fail (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Verdict, uint32_t Status,  \
+                                uint32_t FailBits, const RKG_VID_DEC_ERR *Err)                              \
+{ vidLogJpeBodyFail((N), "video: jpe" #N " ", Dev, S, Verdict, Status, FailBits, Err); }                    \
+static VOID vidLogJpe##N##PfNoJob (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F,             \
+                                   uint32_t Group)                                                          \
+{ UNREFERENCED_PARAMETER(EngIx); vidLogJpeBodyPfNoJob((N), "video: jpe" #N " ", Dev, F, Group); }           \
+static VOID vidLogJpe##N##PfInReset (PGPU_DEVICE Dev, uint32_t EngIx, const RKG_VID_MMU_FAULT *F,           \
+                                     uint32_t Group)                                                        \
+{ UNREFERENCED_PARAMETER(EngIx); vidLogJpeBodyPfInReset((N), "video: jpe" #N " ", Dev, F, Group); }         \
+static VOID vidLogJpe##N##PfEnd (PGPU_DEVICE Dev, const VID_JOB_SEEN *S, uint32_t Status, ULONG Group,      \
+                                 ULONG Iova)                                                                \
+{ vidLogJpeBodyPfEnd((N), "video: jpe" #N " ", Dev, S, Status, Group, Iova); }                              \
+static VOID vidLogJpe##N##PfHit (PGPU_DEVICE Dev, uint32_t EngIx, const VID_JOB_SEEN *S, uint32_t Status,          \
+                                 uint32_t Fault)                                                                   \
+{ UNREFERENCED_PARAMETER(EngIx); vidLogJpeBodyPfHit((N), "video: jpe" #N " ", Dev, S, Status, Fault); }     \
+static VOID vidLogJpe##N##PfReport (const VID_PF_SEEN *P, uint32_t EngIx, BOOLEAN Sent)                     \
+{ UNREFERENCED_PARAMETER(EngIx); vidLogJpeBodyPfReport((N), "video: jpe" #N " ", P, Sent); }                \
+static const VID_ENG_LOG vidLogJpe##N = {                                                                   \
+  .ShadWord = "dir ", .Start = vidLogJpe##N##Start, .SwFail = vidLogJpe##N##SwFail,                         \
+  .Switched = vidLogJpe##N##Switched, .Fail = vidLogJpe##N##Fail, .PfHit = vidLogJpe##N##PfHit,             \
+  .PfNoJob = vidLogJpe##N##PfNoJob, .PfRange = vidLogVdec0PfRange, .PfScene = vidLogVdec0PfScene,           \
+  .PfInReset = vidLogJpe##N##PfInReset, .PfEnd = vidLogJpe##N##PfEnd, .PfReport = vidLogJpe##N##PfReport,   \
+  .QueueReady = vidLogVencQueueReady, .RstFlag = vidLogEngRstFlag, .RstWorkFail = vidLogEngRstWorkFail,     \
+  .RstWorkKept = vidLogEngRstWorkKept,                                                                      \
+};
+
+VID_JPEGE_LOG(0)
+VID_JPEGE_LOG(1)
+VID_JPEGE_LOG(2)
+VID_JPEGE_LOG(3)
+
+// 复位完成一行按 [组][种类] 读页错误计数（IrqJpegeMmuCount 是 [核][种类]）：组 0 的槽位取本核那一行的偏移，按核号排；
+//   组 1 的槽位对本核没有意义（每核只有一组，VDPU121、rkjpegd 的同一口径），照共享行文的布局读下一核的计数
+#define VID_JPEGE_MMU_COUNT_OFF(N)                                                                        \
+  (FIELD_OFFSET(GPU_VIDEO, IrqJpegeMmuCount) +                                                            \
+   (ULONG)((N) * sizeof(((GPU_VIDEO *)0)->IrqJpegeMmuCount[0])))
+
+// ---- VEPU121 四核（引擎 7～10）---------------------------------------------------------------------------------------------------
+//   VEPU121 的四个编码核各是一个主引擎、各产生一个节点（接在 rkjpegd 节点之后），不是谁的第二引擎：按序上报与分派
+//   不用于它（引擎集合只有一个成员的节点走直接上报）。四个引擎的差别只在按核号的表与引擎描述的几项
+//   里（窗口、Bank、电源单元、复位入口、故障解码、页错误读数、日志行首），公共函数不按引擎号分支。
+//   子单元号 RKG_VID_SUB_UNIT_VEPU121（6）；作业描述两份四核共用（video_jpege_calc.h 的 RkgVidJobJpege /
+//   RkgVidJobJpegeNoClr，按本核单元状态的 ClrCache 选——开关 VideoJpegeClrCache 在每核的上电链读一次，机制照
+//   VDPU121）；窗口回调与切换页目录用核 n 的寄存器组基址与 Bank（video_jpege_hw.c 按核生成的四份）；单元复位是
+//   核 n 的单元复位入口（RkgVidJpegeReset）；屏蔽补写是 RkgVidJpege<n>MaskOn（复位重新打开分页时把
+//   一组 INT_MASK 写成 0）。PfMasked、PfWaitEnd 取 TRUE（照厂商：ISR 屏蔽本核 IOMMU 的中断，作业由硬件超时或软件
+//   超时收尾之后再复位，与编码核 0 相同）；JudgeAfterStart 取 FALSE（用户段写 0x1B4 时状态位为 0，启动前没有残留位；
+//   RkgVidVencJudgeGate 是编码核 0 专用的）。结果环照编码核 0：UserSeqOff 是 RKG_VID_SUB_ENC_PRIV.UserSeq 的偏移
+//   （16400，提交私有数据末尾的 8 字节），ResultPut 是四个包装 vidEngJpege0ResultPut～3 各传各的核号——DPC 判定之后
+//   读执行作业的核的 0x0D4 与 0x1A0，读数交给 RkgVidJpeResultFill 换算后写进上下文的结果环；RkgVidEngHasResultRing
+//   对这四个引擎为真，建单元 6 的上下文时经 RkgVidEncResAttach 挂环。Sys 四核共用同一份
+//   （查询一行写单元名 VEPU121）；日志一份代码按核生成（行首 "video: jpe<n> "）；没有 SRAM 行缓冲
+const RKG_VID_ENG_DESC RkgVidEngDescJpege0 = {
+  .Unit = RKG_VID_SUB_UNIT_VEPU121, .PwrUnit = RKG_VID_UNIT_JPEGE0, .Window = RkgVidJpege0Window,
+  .Job = &RkgVidJobJpege, .JobNoClr = &RkgVidJobJpegeNoClr,
+  .SwitchDir = RkgVidJpege0Switch, .UnitReset = vidEngJpege0UnitReset,
+  .MaskOn = RkgVidJpege0MaskOn, .MmuSnap = vidEngJpege0MmuSnap, .RstLine = "video: jpe0 engine reset",
+  .RstWhyName = RkgVidJpeRstWhyName, .RstPurgeWhy = vidJpeRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqJpegeIsrCount),
+  .MmuCountOff = VID_JPEGE_MMU_COUNT_OFF(0), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: jpe0", .FaultDecode = vidEngJpege0Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = TRUE, .NoWindow = vidEngJpege0NoWindow, .DecErrSnap = NULL, .EncSnap = vidEngJpege0EncSnap,
+  .JobSoftReset = NULL, .ResultPut = vidEngJpege0ResultPut,
+  .PfStatus = vidEngJpege0PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogJpe0, .Sys = &RkgVidEngSysJpege, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 编码核的节点没有 SRAM
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescJpege1 = {
+  .Unit = RKG_VID_SUB_UNIT_VEPU121, .PwrUnit = RKG_VID_UNIT_JPEGE1, .Window = RkgVidJpege1Window,
+  .Job = &RkgVidJobJpege, .JobNoClr = &RkgVidJobJpegeNoClr,
+  .SwitchDir = RkgVidJpege1Switch, .UnitReset = vidEngJpege1UnitReset,
+  .MaskOn = RkgVidJpege1MaskOn, .MmuSnap = vidEngJpege1MmuSnap, .RstLine = "video: jpe1 engine reset",
+  .RstWhyName = RkgVidJpeRstWhyName, .RstPurgeWhy = vidJpeRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqJpegeIsrCount),
+  .MmuCountOff = VID_JPEGE_MMU_COUNT_OFF(1), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: jpe1", .FaultDecode = vidEngJpege1Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = TRUE, .NoWindow = vidEngJpege1NoWindow, .DecErrSnap = NULL, .EncSnap = vidEngJpege1EncSnap,
+  .JobSoftReset = NULL, .ResultPut = vidEngJpege1ResultPut,
+  .PfStatus = vidEngJpege1PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogJpe1, .Sys = &RkgVidEngSysJpege, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 编码核的节点没有 SRAM
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescJpege2 = {
+  .Unit = RKG_VID_SUB_UNIT_VEPU121, .PwrUnit = RKG_VID_UNIT_JPEGE2, .Window = RkgVidJpege2Window,
+  .Job = &RkgVidJobJpege, .JobNoClr = &RkgVidJobJpegeNoClr,
+  .SwitchDir = RkgVidJpege2Switch, .UnitReset = vidEngJpege2UnitReset,
+  .MaskOn = RkgVidJpege2MaskOn, .MmuSnap = vidEngJpege2MmuSnap, .RstLine = "video: jpe2 engine reset",
+  .RstWhyName = RkgVidJpeRstWhyName, .RstPurgeWhy = vidJpeRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqJpegeIsrCount),
+  .MmuCountOff = VID_JPEGE_MMU_COUNT_OFF(2), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: jpe2", .FaultDecode = vidEngJpege2Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = TRUE, .NoWindow = vidEngJpege2NoWindow, .DecErrSnap = NULL, .EncSnap = vidEngJpege2EncSnap,
+  .JobSoftReset = NULL, .ResultPut = vidEngJpege2ResultPut,
+  .PfStatus = vidEngJpege2PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogJpe2, .Sys = &RkgVidEngSysJpege, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 编码核的节点没有 SRAM
+};
+
+const RKG_VID_ENG_DESC RkgVidEngDescJpege3 = {
+  .Unit = RKG_VID_SUB_UNIT_VEPU121, .PwrUnit = RKG_VID_UNIT_JPEGE3, .Window = RkgVidJpege3Window,
+  .Job = &RkgVidJobJpege, .JobNoClr = &RkgVidJobJpegeNoClr,
+  .SwitchDir = RkgVidJpege3Switch, .UnitReset = vidEngJpege3UnitReset,
+  .MaskOn = RkgVidJpege3MaskOn, .MmuSnap = vidEngJpege3MmuSnap, .RstLine = "video: jpe3 engine reset",
+  .RstWhyName = RkgVidJpeRstWhyName, .RstPurgeWhy = vidJpeRstPurgeWhy, .Quiesce = NULL,
+  .FailBreaks = FALSE, .IsrOff = FIELD_OFFSET(GPU_VIDEO, IrqJpegeIsrCount),
+  .MmuCountOff = VID_JPEGE_MMU_COUNT_OFF(3), .ShadFmt = RKG_VID_HELD_FMT_V2, .PfWalk = vidPfWalk,
+  .MmuGroups = 1u,
+  .LogWho = "video: jpe3", .FaultDecode = vidEngJpege3Fault,
+  .UserSeqOff = (ULONG)FIELD_OFFSET(RKG_VID_SUB_ENC_PRIV, UserSeq), .JudgeAfterStart = FALSE, .PfMasked = TRUE,
+  .PfWaitEnd = TRUE, .NoWindow = vidEngJpege3NoWindow, .DecErrSnap = NULL, .EncSnap = vidEngJpege3EncSnap,
+  .JobSoftReset = NULL, .ResultPut = vidEngJpege3ResultPut,
+  .PfStatus = vidEngJpege3PfStatus, .PfDirRead = vidPfDirV2One,
+  .Log = &vidLogJpe3, .Sys = &RkgVidEngSysJpege, .NodeEarly = RKG_VID_NODE_3D,
+  .Rcb = NULL,                                 // 编码核的节点没有 SRAM
+};

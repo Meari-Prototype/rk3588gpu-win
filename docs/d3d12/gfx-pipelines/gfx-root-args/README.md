@@ -29,7 +29,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_root.c`、`.h` | 通用设置函数、推常量归属、图形上传（与计算上传共用实现） |
-| mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c`、`.h` | 命令列表对象内嵌的图形根参数状态与七个入口 |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c`、`.h` | 命令列表对象内嵌的图形根参数状态（对象定义在 `d3d12_cmd_list_state.h`）与七个入口 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_area.c` | 七个入口装进命令列表表 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_cmd_root_test.c` | 通用入口与图形上传的单测（`D12-BIND-RARG` 套件） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_cmd_list_test.c` | 七个入口经命令列表表的单测（`D12-CMD-LIST` 套件） |

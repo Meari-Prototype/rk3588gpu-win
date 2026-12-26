@@ -190,7 +190,7 @@ RkgVidJpgdIdOk (uint32_t Id)
 
 // ---- 上电、下电与失败回退 --------------------------------------------------------------------------------------------
 // 表按 docs\video\platform\power-clock\design.md 的 rkjpegd 一节逐值生成，执行器 RkgVidSeqRun 原样复用
-//   （video_calc.h）。每笔写都是整字直写，写使能只覆盖本单元的四位；bit0、2 与选源 CLKSEL_CON(99) 属公共段，本表不写。
+//   （video_seq_calc.h）。每笔写都是整字直写，写使能只覆盖本单元的四位；bit0、2 与选源 CLKSEL_CON(99) 属公共段，本表不写。
 //   不写 PMU、不发空闲请求：jpegd 节点带 rockchip,skip-pmu-idle-request，对 PD_VDPU 发空闲请求会停下 vdec0、vdec1、
 //   AV1 与 VDPU121
 //   [参考: ext-src/rockchip-kernel-6.1-mpp/arch/arm64/boot/dts/rockchip/rk3588s.dtsi:4727]

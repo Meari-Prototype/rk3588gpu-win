@@ -2,8 +2,8 @@
 id: D3D-PRES-PRIM
 title: 主表面与切换显示模式
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPresent.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPresent.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp

@@ -61,7 +61,9 @@
 #include "resvlink.h"  // 预留区脱链与页错误时对在槽组的处理判定（RkgResvGroupDecide，主机单测用同一份）
 #include "suspack.h"   // 挂起请求记录的发起方位、固件确认上限与在途判据（RkgSuspInFlight）
 #include "pfplan.h"    // 组终止时带页错误的保留项留不留（RkgPfHeldKeep）
-#include "vopmmu.h"    // 挂起卡住时的现场行：显示 IOMMU 两组 STATUS、光圈扫描就绪位（RkgVopMmuStatusNow / Ready / FaultCount）
+#include "vmfault.h"   // 页错误处置（RkgSchedHandleMmuFaults）调的 vm.c 分段入口：读现场、关 AS、归属行与现场扫描
+#include "core_hooks.h" // RKG_CORE_HOOKS：挂起卡住时的现场行——显示 IOMMU 两组 STATUS、光圈扫描就绪位与页错误数（VopStatusNow / VopReady / VopFaultCount）
+#include "sched_int.h"  // RkgRbIn / RkgRbOut：环的取址（与 submit.c、hwq_exec.c、jtdiag.c 同一份）
 
 // 组的私有外壳：render.h 的 RKG_GROUP 在最前面；队列对象与组一次分配
 typedef struct _RKG_GROUP_X {
@@ -86,18 +88,6 @@ RkgPopcount64 (ULONG64 X)
     N++;
   }
   return N;
-}
-
-FORCEINLINE volatile CSF_RINGBUF_OUTPUT *
-RkgRbOut (RKG_QUEUE *Q)
-{
-  return (volatile CSF_RINGBUF_OUTPUT *)(Q->Iface->Cpu + CSF_RINGBUF_OUTPUT_OFFSET);
-}
-
-FORCEINLINE volatile CSF_RINGBUF_INPUT *
-RkgRbIn (RKG_QUEUE *Q)
-{
-  return (volatile CSF_RINGBUF_INPUT *)Q->Iface->Cpu;
 }
 
 _Use_decl_annotations_
@@ -694,6 +684,71 @@ RkgGroupSuspRequested (RKG_GROUP *G)
   return (BOOLEAN)(S != NULL && S->Origin != 0);
 }
 
+// ---- 挂起在途期间的 CS_FAULT（规则见 suspack.h 的"挂起在途期间的 CS 故障"） ----
+// 每个 CSG 槽一份，按发出时刻认请求：只有记下时那一笔请求（RKG_CSG_SUSP.SentAt 相同）读得到，换了一笔就读作 0。写 SUSPEND 时
+// （RkgCsgSuspendRequestLocked）、清记录时（RkgCsgSuspClearLocked）与挂起请求判定结束时（RkgCsgSuspendStepLocked）清零。
+// 模块级的一张表：驱动只管一块 GPU（同 hwq.c 的暂扣表）。SchedLock。
+typedef struct _RKG_SUSP_FAULT_REC {
+  ULONG64         SentAt;        // 记下故障时那一笔挂起请求的发出时刻（GpuNow100ns）；0 = 空
+  ULONG           Cs;            // 挂起在途期间出现 CS_FAULT 的 CS（位 = 1 << CS 号）
+} RKG_SUSP_FAULT_REC;
+static RKG_SUSP_FAULT_REC RkgSuspFaultTab[RKG_MAX_CSG_SLOTS];
+
+static VOID
+RkgSuspFaultClear (ULONG Slot)
+{
+  if (Slot < RKG_MAX_CSG_SLOTS) {
+    RtlZeroMemory(&RkgSuspFaultTab[Slot], sizeof(RkgSuspFaultTab[Slot]));
+  }
+}
+
+// 槽 Slot 上发出时刻为 SentAt 的那一笔请求在途期间记下的 CS_FAULT 位图；没有记过、或记的是别的一笔时为 0。
+static ULONG
+RkgSuspFaultCsOf (ULONG Slot, ULONG64 SentAt)
+{
+  if (Slot >= RKG_MAX_CSG_SLOTS || SentAt == 0 || RkgSuspFaultTab[Slot].SentAt != SentAt) {
+    return 0;
+  }
+  return RkgSuspFaultTab[Slot].Cs;
+}
+
+// CS_FAULT 处理（RkgCsProcessIrqLocked）调：槽上的挂起请求在途时把 CS Cs 记进这一笔的位图，不在途时不记。
+static VOID
+RkgSuspFaultNoteLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG Cs)
+{
+  const RKG_CSG_SUSP *S;
+  RKG_SUSP_FAULT_REC *R;
+
+  RkgLockAssertHeld(&Eng->SchedLock);
+  if (Slot >= RKG_MAX_CSG_SLOTS) {
+    return;
+  }
+  S = &Eng->Slots[Slot].Susp;
+  if (RkgSuspInFlight(S->Origin, S->SentAt) == 0u) {
+    return;
+  }
+  R = &RkgSuspFaultTab[Slot];
+  if (R->SentAt != S->SentAt) {                      // 上一笔留下的（或空）：换成这一笔
+    R->SentAt = S->SentAt;
+    R->Cs = 0;
+  }
+  R->Cs = RkgSuspFaultNote(S->Origin, S->SentAt, R->Cs, Cs);
+}
+
+// 挂起请求因"挂起在途期间有 CS_FAULT"按致命错误收尾时的原因行（随后是解绑、杀组与 group %u killed … cause suspended with a
+// pending CS fault 一行）。FaultCs 是这一笔请求记下的 CS 位图，Where 写这些故障是在哪一步看到的。带探测位时写
+// "fault during probe suspend"：板上一眼认出作业超时的抢占探测没有判通过、组按挂起带故障收掉（不是挂起超时）。
+static VOID
+RkgCsgSuspFaultLogLocked (ULONG Slot, RKG_GROUP *G, const RKG_ER_SUSPEND_INPUT *SIn, ULONG Origin, ULONG FaultCs, ULONG64 Us,
+                          PCSTR Where)
+{
+  GpuLog('W', "sched: CSG %u suspend ended (group %u, origin %02lx, 0x%08x acked %08x state %u, %llu us) with a fault during "
+         "%s: CS_FAULT on CS mask %02lx while the SUSPEND was in flight (%s; the exceptions are in the CS_FAULT lines): fatal "
+         "finish this CSG only, the group is killed as suspended with a pending CS fault", Slot,
+         G->Handle, Origin, SIn->Status, SIn->Acked, SIn->State, Us,
+         ((Origin & RKG_SUSP_PROBE) != 0) ? "probe suspend (the job timeout probe does not pass)" : "suspend", FaultCs, Where);
+}
+
 // 清一个槽的记录。中途抢占在等这个组离槽时，少等一个（RKG_ENGINE.PreemptSuspWaits）。SchedLock。
 static VOID
 RkgCsgSuspClearLocked (PRKG_ENGINE Eng, ULONG Slot)
@@ -704,6 +759,7 @@ RkgCsgSuspClearLocked (PRKG_ENGINE Eng, ULONG Slot)
     InterlockedDecrement(&Eng->PreemptSuspWaits);
   }
   RtlZeroMemory(S, sizeof(*S));
+  RkgSuspFaultClear(Slot);                           // 这一笔请求在途期间记下的 CS_FAULT 随记录一起清
 }
 
 // ---- 挂起在途时不回复的 TILER_OOM 之后的去向（诊断，只写日志；状态与事件见 suspack.h 的 RkgOomDropStep） ----------------
@@ -1075,6 +1131,7 @@ RkgCsgStatusUpdateAsyncLocked (PRKG_ENGINE Eng, ULONG Slot, BOOLEAN Want, PULONG
   volatile CSF_CSG_OUTPUT *Out = Eng->Slots[Slot].Out;
   ULONG64                  Now = GpuNow100ns();
   uint32_t                 Step;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (G == NULL) {
     return STATUS_SUCCESS;
@@ -1112,6 +1169,7 @@ RkgCsgStatusUpdateRingLocked (PRKG_ENGINE Eng, ULONG SendMask)
 {
   RKG_CSG_UPD_CTX C;
   ULONG           s;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (SendMask == 0) {
     return;
@@ -1332,7 +1390,9 @@ RkgGroupTermPostLocked (RKG_GROUP *G, BOOLEAN WaitForTdr)
 static RKG_ER_DEFER RkgDeferFatal;
 static PRKG_ENGINE  RkgDeferFatalEng;
 
-// ENGINE_CTL op 5 的设定入口（escape.c 调；入参范围与引擎状态由 escape.c 核过）。一次性，盖掉旧设定。
+// ENGINE_CTL op 5 的设定入口（engine.c 的 RkgIo_ENGINE_CTL 调，入参范围与引擎状态由它核过；原型在 render.h）。一次性，
+// 盖掉旧设定。
+_Use_decl_annotations_
 NTSTATUS
 RkgSchedDeferFatalArm (PRKG_ENGINE Eng, ULONG Ms)
 {
@@ -1412,6 +1472,8 @@ RkgQueueOomDropPollLocked (PRKG_ENGINE Eng, RKG_GROUP *G, ULONG Slot, ULONG Cs, 
   CHAR            Head[64];
   uint32_t        Log;
   LONG            Nth;
+  RkgHwGateAssertHeld(Eng);
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (Q == NULL || Q->OomDropState == RKG_OOM_DROP_NONE) {
     return;
@@ -1447,6 +1509,8 @@ VOID
 RkgGroupSceneAtPushLocked (PRKG_ENGINE Eng, RKG_GROUP *G, ULONG Nth, ULONG Cs, ULONG64 Seqno)
 {
   ULONG k;
+  RkgHwGateAssertHeld(Eng);
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (G->Slot < 0 || (ULONG)G->Slot >= Eng->CsgSlotCount || Eng->Slots[G->Slot].Group != G) {
     GpuLog('W', "pfscene ctl #%lu: group %u is not on a CSG slot before cs%lu seqno %llu is written to the ring", Nth, G->Handle,
@@ -1624,6 +1688,9 @@ RkgCsProcessIrqLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG Cs, BOOLEAN AllowDefer
            "status snapshot cmd_ptr %llx blocked_reason %u status_wait %08x scoreboards %08x", G->Handle, Slot, Cs,
            CSF_CS_EXCEPTION_TYPE(Fault), CSF_CS_EXCEPTION_DATA(Fault), Info, Snap.Extract, Snap.Insert, Snap.CmdPtr,
            Snap.BlockedReason, Snap.Wait, Snap.Scoreboards);
+    // 挂起在途时应答掉的 CS_FAULT 记下来，挂起判定照样按规则 1 收组（开发板实测：探测挂起期间全部 CS 报 0x69 逐出超时，
+    // 应答之后判定看不到，探测被判通过；suspack.h 的"挂起在途期间的 CS 故障"）
+    RkgSuspFaultNoteLocked(Eng, Slot, Cs);
     // CPU 事件：CS_FAULT 与 CS_FATAL 归同一个种类（组号用来过滤），目标同样是组的进程
     RkgCpuEvPost(Eng->Dev, (G->Vm != NULL) ? G->Vm->Process : NULL, RKG_CPUEV_KIND_GROUP_FAULT, G->Handle);
   }
@@ -1694,6 +1761,8 @@ _Use_decl_annotations_
 VOID
 RkgCsgFaultEventsLocked (PRKG_ENGINE Eng, ULONG Slot)
 {
+  RkgHwGateAssertHeld(Eng);
+  RkgLockAssertHeld(&Eng->SchedLock);
   if (Slot < Eng->CsgSlotCount) {
     RkgCsgProcessIrqLocked(Eng, Slot, FALSE);
   }
@@ -1915,6 +1984,7 @@ RkgGroupSuspendGateLocked (RKG_GROUP *G, ULONG Slot, ULONG Cause)
   RKG_RESV_GROUP_ACT Act;
   BOOLEAN            Mapped;
   LONG               Nth = 0;
+  RkgLockAssertHeld(&G->Eng->SchedLock);
 
   Mapped = RkgProcessResvLinked((HANDLE)G->Vm->Process);
   Act = RkgGroupResvAction(G, Cause, Mapped);
@@ -2023,6 +2093,7 @@ RkgSchedPickSuspendLocked (PRKG_ENGINE Eng, BOOLEAN Busy, ULONG MaxTier)
   ULONG64    Now = GpuNow100ns();
   RKG_GROUP *Any;
   RKG_GROUP *Cold;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (Busy) {
     return RkgSchedPickSuspendScanLocked(Eng, Busy, MaxTier, Now, FALSE);   // 轮转不用宽限门
@@ -2040,7 +2111,7 @@ RkgSchedPickSuspendLocked (PRKG_ENGINE Eng, BOOLEAN Busy, ULONG MaxTier)
 }
 
 // 挂起请求推进时的致命错误收尾（实现见文件末尾"挂起请求的致命错误收尾"一节）。
-static ULONG RkgCsgSuspendPlanLocked(PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *SIn, ULONG64 Us);
+static ULONG RkgCsgSuspendPlanLocked(PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *SIn, ULONG Origin, ULONG64 Us);
 
 // 记最长的一次挂起确认时长（µs），进 sched counts 的 mid_susp_ack_max。
 // 只在持 SchedLock 时写；读的一方（RkgWStatLog）不持锁，只取一个近似值。
@@ -2143,6 +2214,7 @@ RkgCsgSuspendRequestLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG Origin, BOOLEAN S
   ULONG64           Now;
   ULONG             Why, Queue;
   LONG              Nth;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (P.WaitDelta != 0) {
     InterlockedIncrement(&Eng->PreemptSuspWaits);    // 中途抢占要等这个组离槽才回报；解绑清记录时减（RkgCsgSuspClearLocked）
@@ -2189,6 +2261,7 @@ RkgCsgSuspendRequestLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG Origin, BOOLEAN S
   RkgCsgUpdInit(&C);
   RkgCsgUpdQueue(&C, Slot, CSF_CSG_STATE_SUSPEND, CSF_CSG_STATE_MASK);
   RkgT501SnapSlotLocked(Eng, Slot, G, "suspend-before");    // 现场定位探针：挂起请求写下去之前那一刻
+  RkgSuspFaultClear(Slot);                           // 新的一笔：挂起在途期间的 CS_FAULT 从这里记起
   RkgCsgUpdRingLocked(Eng, &C);
   S->SentAt = GpuNow100ns();
   RkgT501SnapSlotLocked(Eng, Slot, G, "suspend-after");     // 与上面一行对照：req 已被翻位、ack 还是旧状态
@@ -2299,7 +2372,7 @@ RkgCsgSuspStuckNoteLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_GROUP *G)
     In.PmuIdleAck = GpuPmuRd(Dev, PMU_BUS_IDLE_ACK0);
     PmuIdle = GpuPmuRd(Dev, PMU_BUS_IDLE_ST0);
   }
-  In.VopMapped = RkgVopMmuStatusNow(&In.VopStatus[0], &In.VopStatus[1]);
+  In.VopMapped = Dev->CoreHooks->VopStatusNow(&In.VopStatus[0], &In.VopStatus[1]);
   Row[0] = '\0';
   for (a = 0; a < GPU_AS_COUNT; a++) {
     ULONG   St = GpuRd(Dev, AS_STATUS(a));
@@ -2331,8 +2404,8 @@ RkgCsgSuspStuckNoteLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_GROUP *G)
          (ULONG)(In.PmuIdleAck & PMU_GPU_BIT), PmuIdle & PMU_GPU_BIT, (ULONG)((In.PmuIdleAck >> 13) & 0x3u),
          (PmuIdle >> 13) & 0x3u, (In.VopMapped != 0u) ? "(registers mapped)" : "(no window mapped)", (ULONG)In.VopStatus[0],
          (ULONG)In.VopStatus[1], (ULONG)((In.VopStatus[0] & RKG_SUSP_STUCK_VOP_FAULT_ST) >> 1),
-         (ULONG)((In.VopStatus[1] & RKG_SUSP_STUCK_VOP_FAULT_ST) >> 1), (ULONG)RkgVopMmuReady(),
-         (ULONG64)RkgVopMmuFaultCount());
+         (ULONG)((In.VopStatus[1] & RKG_SUSP_STUCK_VOP_FAULT_ST) >> 1), (ULONG)Dev->CoreHooks->VopReady(),
+         (ULONG64)Dev->CoreHooks->VopFaultCount());
   GpuLog('E', "sched: CSG %lu suspend stuck (group %u) AS:%s", Slot, G->Handle, Row);
   KeMemoryBarrier();
   for (q = 0; q < G->QueueCount && q < RKG_MAX_CS_PER_CSG; q++) {
@@ -2380,8 +2453,11 @@ RkgSuspAckDropArmed (PGPU_DEVICE Dev, ULONG64 SentAt)
 // 一个槽的挂起请求推进一步（SUSPEND 已发出）：看确认，交给 engreset_calc.c 的 RkgErSuspendPlan 判定，再按
 // suspack.h 的 RkgSuspStepActs 执行：
 //   OK       → 收残留事件（panthor :2339-2342）、解绑（AS 仍然 RkgVmIdle 进 LRU）、按发起方收尾；带作业超时的抢占探测位
-//              时各队列重算截止时间（RkgGroupJtProbePassedLocked）；
-//   FATAL    → 只终止这个 CSG（不判引擎死）；挂起其实已确认时先解绑、按发起方收尾；
+//              时各队列重算截止时间（RkgGroupJtProbePassedLocked）。收残留事件时写出 CS_FAULT 的改判 FATAL
+//              （suspack.h 的 RkgSuspResidualPlan）；
+//   FATAL    → 只终止这个 CSG（不判引擎死）；挂起其实已确认时先解绑、按发起方收尾。挂起在途期间已被事件轮应答掉的
+//              CS_FAULT（RkgSuspFaultCsOf）与未应答的一样算（suspack.h 的"挂起在途期间的 CS 故障"），原因是
+//              RKG_KILL_SUSPEND_FAULT，不是挂起超时；
 //   ESCALATE → 到上限仍未确认：照 panthor_sched_suspend 改为终止这个 CSG（升级前还能跑的组算连带），TERMINATE 也
 //              不确认时由杀组路径排复位、组留槽 [参考: ref/linux/panthor/panthor_sched.c:2849-2902]；
 //   WAIT / RESET → 不动。
@@ -2442,11 +2518,23 @@ RkgCsgSuspendStepLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG64 Now)
                                                       (ULONG64)InterlockedCompareExchange64(&Eng->Dev->Node0ProgressAt,
                                                                                             0, 0),
                                                       RKG_PREEMPT_PROGRESS_LIMIT_US));
-  Plan = RkgCsgSuspendPlanLocked(Eng, Slot, &SIn, Us);   // FATAL 时已应答 CS 事件并写原因行
-  Acts = RkgSuspStepActs(Plan, G->State);
+  // 挂起在途期间已被事件轮应答掉的 CS_FAULT 并进判定（未应答的由 RkgCsgScanCsFaultLocked 再并），按规则 1 收组：
+  // 所有发起方都并，不只是抢占探测（suspack.h 的"挂起在途期间的 CS 故障"）
+  SIn.FaultCs = RkgSuspFaultCsOf(Slot, Rec.SentAt);
+  Plan = RkgCsgSuspendPlanLocked(Eng, Slot, &SIn, Rec.Origin, Us);   // FATAL 时已应答 CS 事件并写原因行
   if (Plan == RKG_ER_SUSPEND_OK) {
+    ULONG Late;
+
     RkgCsgProcessIrqLocked(Eng, Slot, FALSE);        // 收残留事件（panthor :2339-2342）
+    // 收残留事件时才写出的 CS_FAULT（固件在判定与收取之间翻的位）同样记进了位图：改判 FATAL，探测不判通过。事件已在
+    // 上一行应答，组按挂起带故障收掉（下面的解绑、收尾与 RKG_KILL_SUSPEND_FAULT）。
+    Late = RkgSuspFaultCsOf(Slot, Rec.SentAt);
+    Plan = RkgSuspResidualPlan(Plan, Late);
+    if (Plan == RKG_ER_SUSPEND_FATAL) {
+      RkgCsgSuspFaultLogLocked(Slot, G, &SIn, Rec.Origin, Late, Us, "written by the residual event pass after the check");
+    }
   }
+  Acts = RkgSuspStepActs(Plan, G->State);
   if ((Acts & RKG_SUSP_DO_UNBIND) != 0) {
     BOOLEAN ResumeSameSlot = (BOOLEAN)((Rec.Origin & RKG_SUSP_PREEMPT) != 0 && Plan == RKG_ER_SUSPEND_OK);
     ULONG64 SlotGen;
@@ -2472,8 +2560,8 @@ RkgCsgSuspendStepLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG64 Now)
       RkgSchedNoteSuspendAckLocked(Eng, Us);
       GpuLog('I', "sched: group %u suspended: CSG %u AS %ld, origin %02lx, ack %llu us", G->Handle, Slot, G->Vm->AsId,
              Rec.Origin, Us);
-      if ((Rec.Origin & RKG_SUSP_PROBE) != 0) {
-        RkgGroupJtProbePassedLocked(Eng, G, Slot, Us);   // 作业超时的抢占探测确认：各队列重算截止时间
+      if (RkgSuspProbePassed(Plan, Rec.Origin) != 0u) {
+        RkgGroupJtProbePassedLocked(Eng, G, Slot, Us);   // 作业超时的抢占探测确认、没有故障：各队列重算截止时间
       }
     }
   }
@@ -2507,6 +2595,9 @@ RkgCsgSuspendStepLocked (PRKG_ENGINE Eng, ULONG Slot, ULONG64 Now)
     RkgGroupKillExLocked(G, ((Acts & RKG_SUSP_DO_ESCALATE) != 0) ? RKG_KILL_SUSPEND_TIMEOUT : RKG_KILL_SUSPEND_FAULT,
                          WaitForTdr);
   }
+  if (Plan == RKG_ER_SUSPEND_OK || Plan == RKG_ER_SUSPEND_FATAL || Plan == RKG_ER_SUSPEND_ESCALATE) {
+    RkgSuspFaultClear(Slot);                         // 这一笔请求判完了（确认、致命、超时）：位图清零（解绑时已清过的再清一次无妨）
+  }
   RkgGroupPut(G);
   return Plan;
 }
@@ -2517,6 +2608,7 @@ _Use_decl_annotations_
 VOID
 RkgGroupNoteMidHeldLocked (PRKG_ENGINE Eng, RKG_GROUP *G)
 {
+  RkgLockAssertHeld(&Eng->SchedLock);
   if (G->HeldCount != 0 && !G->MidHeld && G->Slot < 0 && G->State == RKG_GROUP_SUSPENDED && RkgGroupHeldInFlight(G)) {
     G->MidHeld = TRUE;
     InterlockedIncrement(&Eng->WStat.MidSuspends);
@@ -2569,6 +2661,7 @@ RkgSchedSuspendPollLocked (PRKG_ENGINE Eng, ULONG64 *Next)
   ULONG64 Now = GpuNow100ns();
   BOOLEAN Usable = (BOOLEAN)(Eng->State == RKGPU_ENGINE_READY && Eng->Faulted == 0 && RkgSchedHwOk(Eng));
   ULONG   Left = 0, s;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (Next != NULL) {
     *Next = 0;
@@ -3408,6 +3501,7 @@ _Use_decl_annotations_
 VOID
 RkgGroupKillLocked (RKG_GROUP *G, RKG_KILL_CAUSE Cause)
 {
+  RkgLockAssertHeld(&G->Eng->SchedLock);
   RkgGroupKillExLocked(G, Cause, FALSE);
 }
 
@@ -3419,6 +3513,7 @@ VOID
 RkgSchedProcessEventsLocked (PRKG_ENGINE Eng)
 {
   ULONG s;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   RkgSchedDeferExpireLocked(Eng);
   for (s = 0; s < Eng->CsgSlotCount; s++) {
@@ -3472,7 +3567,7 @@ RkgGroupResvAction (RKG_GROUP *G, uint32_t Cause, BOOLEAN Mapped)
   return RkgResvGroupDecide(&In);
 }
 
-// 页错误（vm.c RkgVmHandleFaults，调度线程，不持锁）：该 VM 上在槽组全部队列 FATAL，杀掉。
+// 页错误（RkgSchedHandleMmuFaults，调度线程，不持锁）：该 VM 上在槽组全部队列 FATAL，杀掉。
 // 肇事作业已由 RkgHwqFaultPlanFor 在杀组之前选定（CS_FAULT 标错的 → 覆盖取出点的 → 未完成表头），fence 在 F 里，这里不再
 // 另选。没有 CS 故障事件时与 panthor 相同，判该组全部队列出错
 // [参考: ref/linux/panthor/panthor_sched.c:2135-2144]。只有 MMU 真报了页错误才走这里；预留区脱链走 RkgGroupVmUnlinked，
@@ -3498,6 +3593,78 @@ RkgGroupKillVm (PRKG_ENGINE Eng, RKG_VM *Vm, const RKG_FAULT_INFO *F)
   }
   RkgLockRelease(&Eng->SchedLock);
   RkgHwGateRelease(Eng);
+}
+
+// ---- 页错误的处置次序（panthor_mmu_irq_handler :1862） -----------------------------------------------------------------
+// 原型与说明在 vmfault.h。vm.c 只读现场、关 AS、写归属与扫描行（vmfault.h 的分段入口），处置次序在这里：
+// 门 → 现场扫描第 1 步（各 AS 的子队列现场）→ 读现场、关 AS（AsLock 循环；AS0 的复位请求与 CPU 事件在 vm.c 的循环里）
+// → 放门 → 逐个故障 VM：归属行与现场扫描 → 推入记录（Parameters\PushTrace，缺省关；submit.c 的 RkgPushTraceLog）→ 硬件
+// 队列归属 → 杀组 → 放引用 → 放现场扫描取的引用。
+_Use_decl_annotations_
+VOID
+RkgSchedHandleMmuFaults (PRKG_ENGINE Eng, ULONG AsBits, RKG_FAULT_INFO *Out, PULONG OutCount)
+{
+  RKG_VM *Faulted[GPU_AS_COUNT];
+  ULONG   FaultIdx[GPU_AS_COUNT];                    // Faulted[i] 对应的 Out[] 下标
+  RKG_VM *ScanVm[GPU_AS_COUNT];                      // 现场扫描：各 AS 上出错的 VM（引用；NULL = 不扫描）
+  ULONG   ScanNth[GPU_AS_COUNT];                     // 现场扫描：pfscan #n 的 n（0 = 不扫描）
+  ULONG   Count;
+  ULONG   As;
+  ULONG   i;
+
+  *OutCount = 0;
+  AsBits &= MMU_INT_FAULT_MASK;                      // bit16..31 是 REQ_COMPLETE，不是故障（panthor_mmu_fault_mask）
+  if (AsBits == 0) {
+    return;
+  }
+  RkgHwGateShared(Eng);
+  if (!RkgVmFaultHwOk(Eng)) {
+    RkgHwGateRelease(Eng);                           // 引擎已停：AS 已全部收回
+    return;
+  }
+  // 现场扫描的第 1 步（Parameters\PfScan，缺省关；关时这一段只清两个数组）：在停用出错的地址空间之前写各队列的现场。
+  // 先在 AsLock 下取出错的 VM 并加引用，放掉 AsLock 再读队列现场：读现场要取 SchedLock，而锁序是 SchedLock 在 AsLock 之外。
+  RtlZeroMemory(ScanNth, sizeof(ScanNth));
+  RkgVmFaultScanVms(Eng, AsBits, ScanVm);
+  for (As = 1; As < GPU_AS_COUNT; As++) {
+    ULONG64 Va;
+
+    if (ScanVm[As] == NULL) {
+      continue;
+    }
+    ScanNth[As] = RkgVmPfScanClaim(Eng, ScanVm[As], As, &Va);
+    if (ScanNth[As] != 0) {
+      RkgGroupPfSceneLog(Eng, ScanVm[As], ScanNth[As], As, Va);
+    }
+  }
+  Count = RkgVmFaultsTake(Eng, AsBits, Out, OutCount, Faulted, FaultIdx);
+  RkgHwGateRelease(Eng);
+  for (i = 0; i < Count; i++) {
+    RKG_FAULT_INFO    *F = &Out[FaultIdx[i]];
+    RKG_HWQ_FAULT_PLAN Hwq;
+
+    // 归属行与现场扫描的第 2～5 步（vm.c）：在杀组之前、不持锁。现场扫描只在本次第 1 步登记过、且此刻该 AS 上仍是同一个
+    // VM 时做
+    RkgVmFaultDiag(Eng, Faulted[i], F,
+                   (F->As < GPU_AS_COUNT && ScanNth[F->As] != 0 && ScanVm[F->As] == Faulted[i]) ? ScanNth[F->As] : 0);
+    // 推入记录（Parameters\PushTrace，缺省关时直接返回）：杀组之前写出页错误前后本 GPU 最近的推入
+    RkgPushTraceLog(Eng, F);
+    // 页错误归属在杀组之前取得。杀组会把未完成的作业全部退役（RkgJobRetire 摘表），之后再扫描该表就是空的。
+    // 候选只限本次要杀的"在槽 ACTIVE"组（见 RkgHwqFaultPlanFor）；软件调度的表头不判给硬件队列。
+    if (RkgHwqFaultPlanFor(Eng, F, &Hwq) && Hwq.Kind == RKG_HWQ_FAULT_HWQUEUE) {
+      F->HwqProgress = Hwq.Progress;
+      F->HwqRtHandle = Hwq.RtHandle;
+      F->HwqValid = TRUE;
+    }
+    // 该 VM 上在槽组 FATAL_FAULT 并杀掉（不持任何锁）；肇事包的 fence 已由上面的归属写进 F
+    RkgGroupKillVm(Eng, Faulted[i], F);
+    RkgVmPut(Faulted[i]);
+  }
+  for (As = 1; As < GPU_AS_COUNT; As++) {
+    if (ScanVm[As] != NULL) {
+      RkgVmPut(ScanVm[As]);                          // 现场扫描第 1 步取的引用：不持锁、PASSIVE
+    }
+  }
 }
 
 // 预留区脱链（分页执行线程）等挂起确认的上限：不能无限等，到这个时刻仍没确认就照常脱链（之后照旧由调度线程
@@ -5000,6 +5167,7 @@ RkgGroupZombieTakeLocked (PRKG_ENGINE Eng)
 {
   RKG_KBO    *Bo = NULL;
   PLIST_ENTRY E;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   for (E = Eng->WddmGroups.Flink; E != &Eng->WddmGroups; E = E->Flink) {
     RKG_GROUP *G = CONTAINING_RECORD(E, RKG_GROUP, WddmLink);
@@ -5078,6 +5246,7 @@ RkgSchedNoteOffSlotBackLocked (PRKG_ENGINE Eng, RKG_GROUP *G, ULONG64 Now)
 {
   ULONG  Us;
   LONG64 Since;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   if (G == NULL) {
     return 0;
@@ -5137,6 +5306,7 @@ RkgSchedBindWaitingLocked (PRKG_ENGINE Eng)
   ULONG64     Now = GpuNow100ns();
   ULONG64     OldestSince = 0;                     // 本轮之后仍等绑槽的组里等得最久的那个（未绑槽看护的发布值）
   ULONG       OldestGroup = 0;
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   // 焦点出现（NotifyFocusPresent）→ 本轮做一次让出检查。让出检查允许轮转跳过时间片的等待（Eng->FocusYield，
   // RkgSchedRotateLocked 消费），把在槽的低档忙组换出去给等槽的高档组；没有可换的组时什么也不做，只计数。
@@ -5264,9 +5434,14 @@ RkgSchedBindWaitingLocked (PRKG_ENGINE Eng)
       GpuLog('I', "sched: focus present: yield check #%ld rotated one in-slot group out without waiting a time slice",
              Eng->FocusChecks);
     } else {
-      InterlockedIncrement(&Eng->FocusSkipped);
-      GpuLog('D', "sched: focus present: yield check #%ld found nothing to rotate (no higher-band group waiting, or no idle "
-             "interchangeable group)", Eng->FocusChecks);
+      // 每次呈现都可能走到，按提交频率出现：首次与每 1024 次一行，行尾 skip #n 是 FocusSkipped 的累计数，
+      // 见 rk3588gpu.h 的 GpuLogSampled
+      LONG n = InterlockedIncrement(&Eng->FocusSkipped);
+
+      if (GpuLogSampled(n, 1)) {
+        GpuLog('D', "sched: focus present: yield check #%ld found nothing to rotate (no higher-band group waiting, or no idle "
+               "interchangeable group) (skip #%ld)", Eng->FocusChecks, n);
+      }
     }
   }
   return Waiting;
@@ -5338,6 +5513,8 @@ RkgSchedTerminateVictimsLocked (PRKG_ENGINE Eng, const ULONG *Victims, ULONG Vic
   ULONG           VicN = 0;
   ULONG           s;
   PLIST_ENTRY     E;
+  RkgHwGateAssertExclusive(Eng);
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   *AckFailSlot = -1;
   /* 找已知主因组：复位前已置 Timedout / Fatal / FatalQueues 的组，以及驱动先杀、带 PendInvalidate 等本次
@@ -5481,7 +5658,9 @@ RkgSchedTerminateVictimsLocked (PRKG_ENGINE Eng, const ULONG *Victims, ULONG Vic
 // CS 输出的 Fatal/Fault 字段可能是上一次的旧值，单独看会把好组判成致命错误。CSG 的 cs_irq 位也不参与：
 // 它同时承载 TILER_OOM 等可恢复事件。只读接口页，不改任何位。
 // 输出第一个致命事件的 CS 号、异常码与 info（没有致命、只有故障时给第一个故障的），供日志。
-static VOID
+// 事件位图并进 In 已有的位（调用者先填了挂起在途期间已被应答的 CS_FAULT，suspack.h 的"挂起在途期间的 CS 故障"）。
+// 返回 TRUE = 有未应答的致命错误或故障（BadCs、BadCode、BadInfo 有效）。
+static BOOLEAN
 RkgCsgScanCsFaultLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *In, PULONG BadCs, PULONG BadCode,
                          PULONG64 BadInfo)
 {
@@ -5515,35 +5694,44 @@ RkgCsgScanCsFaultLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *In, 
       }
     }
   }
-  In->FatalCs = FatalCs;
-  In->FaultCs = FaultCs;
+  In->FatalCs |= FatalCs;
+  In->FaultCs |= FaultCs;
   In->FatalCode = FatalCode;
   *BadCs = FatalSeen ? FatalAt : FaultAt;
   *BadCode = FatalSeen ? FatalCode : FaultCode;
   *BadInfo = FatalSeen ? FatalInfo : FaultInfo;
+  return (BOOLEAN)(FatalSeen || FaultSeen);
 }
 
-// 挂起请求每一步（RkgCsgSuspendStepLocked）判定怎么推进：读 CS 事件位填 SIn，再按 RkgErSuspendPlan 判定。
+// 挂起请求每一步（RkgCsgSuspendStepLocked）判定怎么推进：读 CS 事件位并进 SIn，再按 RkgErSuspendPlan 判定。调用者已把
+// 这一笔请求在途期间被应答掉的 CS_FAULT 填进 SIn->FaultCs（Origin 是请求的发起方，只进原因行）。
 // 返回 RKG_ER_SUSPEND_FATAL 时已写原因行并应答 CS 事件——固件在事件没应答时不处理 CSG 状态请求；随后由调用者按
 // RkgSuspStepActs 收掉这个 CSG（挂起已确认就先解绑，再走杀组路径：在槽就 TERMINATE 等 ack，已离槽就只做簿记），
 // 组的包带错完成。不排复位，引擎仍然用。其余结果只做判定。
 static ULONG
-RkgCsgSuspendPlanLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *SIn, ULONG64 Us)
+RkgCsgSuspendPlanLocked (PRKG_ENGINE Eng, ULONG Slot, RKG_ER_SUSPEND_INPUT *SIn, ULONG Origin, ULONG64 Us)
 {
   RKG_GROUP *G = Eng->Slots[Slot].Group;
+  ULONG      During = SIn->FaultCs;                   // 挂起在途期间已被应答掉的 CS_FAULT（下面的扫描再并上未应答的）
   ULONG      BadCs = 0, BadCode = 0, Plan;
   ULONG64    BadInfo = 0;
+  BOOLEAN    Pending;
 
-  RkgCsgScanCsFaultLocked(Eng, Slot, SIn, &BadCs, &BadCode, &BadInfo);
+  Pending = RkgCsgScanCsFaultLocked(Eng, Slot, SIn, &BadCs, &BadCode, &BadInfo);
   Plan = RkgErSuspendPlan(SIn);
   if (Plan != RKG_ER_SUSPEND_FATAL) {
     return Plan;
   }
-  GpuLog('W', "sched: CSG %u suspend ended (group %u, 0x%08x acked %08x state %u, %llu us) with a pending %s on CS %u "
-         "(exception 0x%x data 0x%x info 0x%llx): fatal finish this CSG only, treat it as yielded",
-         Slot, G->Handle, SIn->Status, SIn->Acked, SIn->State, Us, (SIn->FatalCs != 0) ? "fatal error" : "fault", BadCs,
-         CSF_CS_EXCEPTION_TYPE(BadCode), CSF_CS_EXCEPTION_DATA(BadCode), BadInfo);
-  if (RkgDeferFatalEng == Eng) {                       // 推迟中的这次事件由挂起检查收走（一次性用掉），
+  if (Pending) {
+    GpuLog('W', "sched: CSG %u suspend ended (group %u, 0x%08x acked %08x state %u, %llu us) with a pending %s on CS %u "
+           "(exception 0x%x data 0x%x info 0x%llx): fatal finish this CSG only, treat it as yielded",
+           Slot, G->Handle, SIn->Status, SIn->Acked, SIn->State, Us, (SIn->FatalCs != 0) ? "fatal error" : "fault", BadCs,
+           CSF_CS_EXCEPTION_TYPE(BadCode), CSF_CS_EXCEPTION_DATA(BadCode), BadInfo);
+  }
+  if (During != 0) {
+    RkgCsgSuspFaultLogLocked(Slot, G, SIn, Origin, During, Us, "acknowledged by the event round before the check");
+  }
+  if (Pending && RkgDeferFatalEng == Eng) {            // 推迟中的这次事件由挂起检查收走（一次性用掉），
     (VOID)RkgErDeferSuspendTakes(&RkgDeferFatal, G->Handle, Slot, BadCs);   // 下面的事件应答不再被推迟挡住
   }
   RkgCsgProcessIrqLocked(Eng, Slot, FALSE);            // 应答 CS 事件（含 CS_FATAL / CS_FAULT），置 FatalQueues
@@ -5634,6 +5822,8 @@ RkgSchedSuspendAllLocked (PRKG_ENGINE Eng)
   NTSTATUS        Ret;
   BOOLEAN         HwOk = RkgSchedHwOk(Eng);
   BOOLEAN         AnySuspend = FALSE;
+  RkgHwGateAssertExclusive(Eng);
+  RkgLockAssertHeld(&Eng->SchedLock);
 
   RtlZeroMemory(&In, sizeof(In));
   RtlZeroMemory(&Plan, sizeof(Plan));

@@ -237,7 +237,7 @@
 | 0x812 | `Phys`、`Value`、`Flags`（bit0 = 不回读） | `Before`、`After` |
 
 - 两个码都要过管理级的现场复核（设备的管理员位、调用线程的有效令牌、不是虚拟机进程）。
-- 另要开关 `Parameters\DiagPhysAccess`（`REG_DWORD`，缺省 0）：启动设备时读一次作初始值，此后每一笔 0x811、0x812 在判定之前重读（`driver/device.c` 的 `GpuDiagPhysAccessRefresh`），改后不必重启 GPU 设备，下一次调用即按新值。只有读到 1 才受理；没有这个值、类型不对、取值不是 1 都返回 `STATUS_ACCESS_DENIED`，日志写一行拒绝行，写出码、步骤 `diag phys access`、值名 `DiagPhysAccess` 与三种状态之一（`is absent`、`is not a REG_DWORD`、`0x<取值> (want REG_DWORD 1, read again for this escape)`）。值或状态变化时另写一行 `escape diag phys access: … -> …`。发行版的两份 INF 不写这个值；开发板的安装脚本在设备启动之前写 1。开关只管这两个码。
+- 另要开关 `Parameters\DiagPhysAccess`（`REG_DWORD`，缺省 0）：启动设备时读一次作初始值，此后每一笔 0x811、0x812 在判定之前重读（`driver/core_state.c` 的 `GpuDiagPhysAccessRefresh`），改后不必重启 GPU 设备，下一次调用即按新值。只有读到 1 才受理；没有这个值、类型不对、取值不是 1 都返回 `STATUS_ACCESS_DENIED`，日志写一行拒绝行，写出码、步骤 `diag phys access`、值名 `DiagPhysAccess` 与三种状态之一（`is absent`、`is not a REG_DWORD`、`0x<取值> (want REG_DWORD 1, read again for this escape)`）。值或状态变化时另写一行 `escape diag phys access: … -> …`。发行版的两份 INF 不写这个值；开发板的安装脚本在设备启动之前写 1。开关只管这两个码。
 - 只允许两个常开窗口：PMU1 `0xFD8D8000` 起 0x400、CRU `0xFD7C0000` 起 0x1000。
 - 0x811 另有第三个只读窗口：VOP2 主窗前 0x2000 字节（`0xFDD90000`～`0xFDD92000`）。这个窗口经显示上下文已有的 VOP2 映射读，不另映射；适配器不在 D0（与 0xE03、0xE04 同一判据），或显示上下文不在、映射不到 0x2000 时返回 `STATUS_DEVICE_NOT_READY`。驱动日志写第一次原因，内容是显示上下文（在或不在）、字段 `Vop2` 与 `Vop2Len`、读到或需要的长度，之后只计数。
 - 0x811 另有第四个只读窗口：两个 HDMI 控制器各一页（`RkgDispPortHw[Port].HdmiPa` 起 `RKG_DISP_HDMIQP_HDMI_LEN` = 0x1000 字节；端口 0 是 `0xFDE80000` 的 `hdmi0`，端口 1 是 `0xFDEA0000` 的 `hdmi1`）。两个口只许读同样 14 个字：`PKTSCHED_PKT_EN`（`0xAA8`）、`PKT_AVI_CONTENTS0～4`（`0xBE0`～`0xBF0`，5 个字）、`PKT_DRMI_CONTENTS0～7`（`0xC60`～`0xC7C`，8 个字）；整段请求必须落在其中一个连续段内（`Count` ≤ 8），跨段与整段跨出控制器页的请求同样拒绝。判定次序：适配器在 D0、显示上下文在、端口点亮（与 HDR 开关同一个门判：端口 0 看 `Port0AppliedValid`、端口 1 看 `RkgDispVpLit`，`PortPowerOff` 非 0 是"显示器关着"）、开关 `DiagPhysAccess` 为 1（分发层先判）→ 本笔映射本口控制器窗（`PAGE_READONLY | PAGE_NOCACHE`，同 `RkgDispHdmiQpCmuPeek`）→ 映射内先读 `CMU_STATUS`（`0xB0`）过时钟守卫（三路时钟没全开就解映射、不读许可表）→ 按许可表读；所有返回路径先解映射。这个窗口不建常驻映射：与 DDC、控制器配置、音频三处同一口径，用时映射、用完解映射，不填 `RKG_DISP` 的 `Hdmi[]`/`Phy[]`。适配器不在 D0、显示上下文不在、端口没点亮、显示器关着、映射失败或时钟守卫不过回 `STATUS_DEVICE_NOT_READY`；偏移不在许可表、跨段与整段跨出控制器页回 `STATUS_ACCESS_DENIED`。第一次拒绝写全原因（物理地址、字数、端口、控制器基址、读到的 `CMU_STATUS` 与时钟关闭位、哪一条不满足），之后只计数。
@@ -421,7 +421,7 @@ ABI 5 在偏移 1048 追加 16 字节 `process_alloc`，已有字段偏移不变
 
 ### 0xE03 末尾追加的九块
 
-调用方是管理员时，出参在 `rkgpu_disp_state`（200 字节）之后按顺序追加九块，缓冲容得下哪一块就写哪一块，前面的字节一个都不动。调用方不是管理员时一块都不写，下表不适用。每块以 `Size`、`Version` 开头，计数用完整宽度的字段。块的顺序、大小与填充函数是 `driver/escape.c` 里的一张表（`RkgEscDispTail`），新块只加在表尾；写几块由 `driver/escape_calc.h` 的 `RkgEscTailPlan` 判，与主机单测同一份。结构都在 `driver/dispout.h` 末尾，不进共享头。
+调用方是管理员时，出参在 `rkgpu_disp_state`（200 字节）之后按顺序追加九块，缓冲容得下哪一块就写哪一块，前面的字节一个都不动。调用方不是管理员时一块都不写，下表不适用。每块以 `Size`、`Version` 开头，计数用完整宽度的字段。块的顺序、大小与填充函数是 `driver/escape.c` 里的一张表（`RkgEscDispTail`），新块只加在表尾；写几块由 `driver/escape_calc.h` 的 `RkgEscTailPlan` 判，与主机单测同一份。结构都在 `driver/dispout_diagout.h`（wire 块在 `driver/dispout_state.h`），不进共享头。
 
 | 出参缓冲（减 32 字节信封） | 驱动写什么 | 出参 `args_size` |
 |---|---|---|
@@ -495,7 +495,7 @@ ABI 5 在偏移 1048 追加 16 字节 `process_alloc`，已有字段偏移不变
 | 8 | `SetTimings`、`FirstPortModeset` | 两个开关的生效取值（0 或 1） |
 | 16 | `Port[2]` | 每口 24 字节：`Valid`、`Encoding`、`Bits`、`ColorSpace`（`0xFFFFFFFF` = 未定）、`ContentType`、`ContentItc`、`ContentCn` |
 
-`RKG_DISP_PRESENT_STATE` 报 Present 的计数（`ddi.c` 累加）：
+`RKG_DISP_PRESENT_STATE` 报 Present 的计数（`ddi_disp.c` 累加）：
 
 | 偏移 | 字段 | 含义 |
 |---|---|---|
@@ -533,10 +533,10 @@ ABI 5 在偏移 1048 追加 16 字节 `process_alloc`，已有字段偏移不变
 
 `RKG_DISP_DP_STATE` 报目标 2（DP）的状态：开关、窗口与连接器绑定、连接器驱动的状态快照、DP0 控制器与链路、目标 2 的连接态与时序、计数与最近一次失败。字段表见[显示目标接入 › reference.md](../../../usbc-dp/output/target/reference.md#0xe03%20末尾的%20dp%20块)。
 
-- 这一块由 `driver/escape.c` 的 `RkgEscDispFillDp` 填：只搬 `RKG_DP`、`RKG_DPCONN` 与 `Tgt[2]` 的记录，不读寄存器、不发 AUX、不等待，因此不看适配器在不在 D0、也不看这次 Escape 的 `Flags`。没有显示上下文时只写 `Size`、`Version` 与几个"未读取"的哨兵。
+- 这一块由 `driver/dispout_diag.c` 的 `RkgDispDpStateFill` 填：只搬 `RKG_DP`、`RKG_DPCONN` 与 `Tgt[2]` 的记录，不读寄存器、不发 AUX、不等待，因此不看适配器在不在 D0、也不看这次 Escape 的 `Flags`。没有显示上下文时只写 `Size`、`Version` 与几个"未读取"的哨兵。
 - 读不到的字段写 `0xFFFFFFFF`：连接器驱动的状态快照（`Available`、`DpConfigured`、`PinAssignment`、`DpLanes`、`HpdHigh`、`HpdSeq`、`IrqHpdSeq`、`PhyFailed`）与目标 2 的接上、断开次数由热插拔处置记录，还没有记录时是这个值，不是 0。
 
-- 多平面叠加、桌面窗口与多平面 DDI 三块的填充函数在 `driver/dispout_mpo.c` 与 `driver/dispout_vop2.c`；中断块的填充函数在 `driver/dispout_irq.c`；wire、Present、多平面计数、Gamma 与 DP 五块的填充函数在 `driver/escape.c`，从显示上下文的记录直接搬。都在 PASSIVE、只读寄存器或只搬计数，不写寄存器、不拿锁、不分配；除 Gamma 块的那一行 `W` 外不写日志。没读成的地方留 0；没有显示上下文时各块只写 `Size`、`Version`，wire 块的内容类型写"没有请求"。
+- 多平面叠加、桌面窗口与多平面 DDI 三块的填充函数在 `driver/dispout_mpo.c` 与 `driver/dispout_vop2.c`；中断块的填充函数在 `driver/dispout_irq.c`；wire、Present、多平面计数、Gamma 与 DP 五块的填充函数在 `driver/dispout_diag.c`（`RkgDispWireStateFill`、`RkgDispPresentStateFill`、`RkgDispMpoCountStateFill`、`RkgDispGammaStateFill`、`RkgDispDpStateFill`），从显示上下文的记录直接搬；`driver/escape.c` 只留块表与九个一行的薄包装。都在 PASSIVE、只读寄存器或只搬计数，不写寄存器、不拿锁、不分配；除 Gamma 块的那一行 `W` 外不写日志。没读成的地方留 0；没有显示上下文时各块只写 `Size`、`Version`，wire 块的内容类型写"没有请求"。
 - 原因名与原因码、字段码的对照见[多平面翻页 › design.md](../../../display/mpo/plane-flip/design.md)与[图层池](../../../display/mpo/layer-pool/README.md)；同一个原因只写第一次日志、之后只计数的规矩不变，这几块只是把“最近一次”也报出来。
 - 工具侧：`gpudiag disp` 要 1276 字节，打 `present`、`mpo`、`desk`、`wire`、`mpo` 计数、`color`、`vop2 irq` 与 `dp` 各行；驱动没写某一块时打一行 `not reported`，最后一块（DP）没写时整段不打。
 
@@ -591,7 +591,7 @@ ABI 5 在偏移 1048 追加 16 字节 `process_alloc`，已有字段偏移不变
 
 - `IntRaw` 是锁存的事件位，不是这一瞬间的电平：按位写 `INT_CLR` 清得掉。查询不写它，因为 `INT_CLR` 是中断服务例程清源的寄存器，诊断抢先清一位可能抹掉未处理的锁存事件。
 - 第一个口不参与现场读 SCDC 那一段：查询在端口 0 不发 DDC 事务、不访问 hdmi0 控制器窗，因此出参里没有端口 0 的错误计数四格；端口 0 的 VP2 四个时序、`DSP_CTRL` 与 `INT_RAW` 仍然读。
-- 错误计数的门判与新鲜度、等待预算、SCDC 读事务的字节数见 HDMI 2.0 那一节；查询在放掉 `Disp->Lock` 之后才拿 `Disp->DdcLock[1]`，不影响出图。
+- 错误计数的门判与新鲜度、等待预算、SCDC 读事务的字节数见 HDMI 2.0 那一节；查询在放掉 `Disp->Lock` 之后才拿 `Disp->Ddc.DdcLock[1]`，不影响出图。
 
 第 2 版的诊断段：`rkgpu_disp_link2.Tgt[3]`，目标号即下标（0、1 是 HDMI 口，2 是 DP），每段 40 字节 = 10 个 `u32`，次序即偏移。三个目标的段首依次是 272、312、352。
 
@@ -966,7 +966,7 @@ VOP2 写回通道的校准、取帧、读出与释放：把一个显示口混合
 
 - 入参：`Op`（1 = 校准、2 = 取帧、3 = 读出、4 = 释放）、`Port`（显示口 0～1；0 是第一个口 VP2，1 是第二个口 VP1）、`Offset` 与 `Bytes`（读出用，按 4 字节对齐）。`Op` 不在 1～4 回 `BAD_OP`，`Port` 越出端口表回 `BAD_PORT`。
 - 校准（`Op` 1）：同一次设备启动里已有结论时直接返回结论、不碰硬件；否则优先入参的口、其次另一个口，挑一个在出帧、有打开的图层且有效宽不超过 1920 的口，按厂商读法写 bit7 = 1、输出宽取源宽的一半。尾段 `[输出宽 × 输出高 × 4, 源宽 × 输出高 × 4)` 全是哨兵为厂商读法、全部被写为 TRM 读法、其余为"两种都不是"，结论存进显示上下文直到设备重启。1920×1080 的口校准一次核 1,036,800 个字（半宽帧 4,147,200 字节，整帧末尾 8,294,400 字节）。
-- 取帧（`Op` 2）：前提依次核对适配器在 D0、显示上下文在、端口在出帧（`RkgDispVpScanning`）、该口至少一个图层打开（桌面窗口或任一叠加窗口的 `WIN_EN`）、`vop_mmu` 分页就绪、极性已定；任一项不成立按对应原因码拒绝。持 `Disp->Lock`：整段填哨兵 `0x5A5A5A5A`，再跑寄存器序列 `RkgDispCalcWbRun`（`driver/dispout_calc.c`，执行层只接钩子）：读下 `LUT_PORT_SEL`、`VAR_FREQ_CTRL`、`AUTO_GATING_CTRL`（0x008）、系统中断 0 与该口 `INT_RAW` → `AUTO_GATING_CTRL` 清 bit31 `auto_gating_en` 与 bit11 `wb_aclk_gating_en`（`RkgDispCalcWbAutoGating`）→ 预装填（`RkgDispCalcWbArmWrites`，`Enable` = 0，次序照厂商 `vop2_wb_commit`）：`LUT_PORT_SEL`（只动 `[9:8]`）、`WB_YRGB_MST`（缓冲 IOVA）、`WB_CBR_MST`（缓冲 IOVA + 8,294,400，CbCr 停放处）、`WB_XSPD_FACTOR`、不带 bit0 的 `WB_CTRL0`、`VAR_FREQ_CTRL`（原值），最后是提交值 bit14 加本口提交位（`RkgDispCalcWbCommit` 的 `PORT`，VP2 是 0x4004C004），整表在中断同步里写 → 每个帧开始之后核对两个地址、因子与 `WB_CTRL0` 的 `[9:1]`（`RkgDispCalcWbLatched`），最多等两个；装不上就不写打开表、按 `NOT_LATCHED` 拒绝（备用写法 `PORT_SYS`，VP2 是 0x4044C044，不是厂商写法，只在 `Parameters\DiagWbCommitSys` 为 `REG_DWORD` 1 时才试）→ 用 `INTR_CLR0` 的写掩码只清写回三位、读基线 → 同一张表带 bit0 与 `VAR_FREQ_CTRL` bit3、用装上的那种提交值再写一遍 → 每个帧开始之后核对 `WB_CTRL0` 的生效 bit0，最多等两个，没生效按 `NOT_LATCHED` 关闭并拒绝 → 关闭写表（`RkgDispCalcWbOffWrites`：`WB_CTRL0` 清 bit0、`VAR_FREQ_CTRL` bit3 换回、只有 bit14 的 `0x4000C000`）→ 等帧开始直到 `WB_CTRL0` 的生效 bit0 读回 0，最多两个 → 写回关上才把 `LUT_PORT_SEL` 写回原值（关不上时留在写回所选的口：`vp_id` 立即生效，改走会让写回转去别的口），`VAR_FREQ_CTRL` 只换回 bit3、`AUTO_GATING_CTRL` 只换回两位 → 判定（`RkgDispCalcWbJudge`）：帧区全是哨兵按 `NO_WRITE` 拒绝、不记极性，其后依次是新置起位、校准读法与尾段 → 放锁。超时同样写关闭表，再用失败收尾的预算等它关上，`Step` 写明停在哪一步。
+- 取帧（`Op` 2）：前提依次核对适配器在 D0、显示上下文在、端口在出帧（`RkgDispVpScanning`）、该口至少一个图层打开（桌面窗口或任一叠加窗口的 `WIN_EN`）、`vop_mmu` 分页就绪、极性已定；任一项不成立按对应原因码拒绝。持 `Disp->Lock`：整段填哨兵 `0x5A5A5A5A`，再跑寄存器序列 `RkgDispCalcWbRun`（`driver/dispout_wb_calc.c`，执行层只接钩子）：读下 `LUT_PORT_SEL`、`VAR_FREQ_CTRL`、`AUTO_GATING_CTRL`（0x008）、系统中断 0 与该口 `INT_RAW` → `AUTO_GATING_CTRL` 清 bit31 `auto_gating_en` 与 bit11 `wb_aclk_gating_en`（`RkgDispCalcWbAutoGating`）→ 预装填（`RkgDispCalcWbArmWrites`，`Enable` = 0，次序照厂商 `vop2_wb_commit`）：`LUT_PORT_SEL`（只动 `[9:8]`）、`WB_YRGB_MST`（缓冲 IOVA）、`WB_CBR_MST`（缓冲 IOVA + 8,294,400，CbCr 停放处）、`WB_XSPD_FACTOR`、不带 bit0 的 `WB_CTRL0`、`VAR_FREQ_CTRL`（原值），最后是提交值 bit14 加本口提交位（`RkgDispCalcWbCommit` 的 `PORT`，VP2 是 0x4004C004），整表在中断同步里写 → 每个帧开始之后核对两个地址、因子与 `WB_CTRL0` 的 `[9:1]`（`RkgDispCalcWbLatched`），最多等两个；装不上就不写打开表、按 `NOT_LATCHED` 拒绝（备用写法 `PORT_SYS`，VP2 是 0x4044C044，不是厂商写法，只在 `Parameters\DiagWbCommitSys` 为 `REG_DWORD` 1 时才试）→ 用 `INTR_CLR0` 的写掩码只清写回三位、读基线 → 同一张表带 bit0 与 `VAR_FREQ_CTRL` bit3、用装上的那种提交值再写一遍 → 每个帧开始之后核对 `WB_CTRL0` 的生效 bit0，最多等两个，没生效按 `NOT_LATCHED` 关闭并拒绝 → 关闭写表（`RkgDispCalcWbOffWrites`：`WB_CTRL0` 清 bit0、`VAR_FREQ_CTRL` bit3 换回、只有 bit14 的 `0x4000C000`）→ 等帧开始直到 `WB_CTRL0` 的生效 bit0 读回 0，最多两个 → 写回关上才把 `LUT_PORT_SEL` 写回原值（关不上时留在写回所选的口：`vp_id` 立即生效，改走会让写回转去别的口），`VAR_FREQ_CTRL` 只换回 bit3、`AUTO_GATING_CTRL` 只换回两位 → 判定（`RkgDispCalcWbJudge`）：帧区全是哨兵按 `NO_WRITE` 拒绝、不记极性，其后依次是新置起位、校准读法与尾段 → 放锁。超时同样写关闭表，再用失败收尾的预算等它关上，`Step` 写明停在哪一步。
 - 帧开始的来源是硬件的行计数 `dsp_vcnt`（`SYS_CTRL_STATUS<VP>` 的 `[28:16]`）：它由扫描产生，与中断使能无关（`dispout_irq.c` 的每口计数只在 `FS_FIELD` 使能时递增，`ControlInterrupt` 关掉垂直同步上报后就停）。看到计数回绕即一个帧开始；全部等待共享一个总预算 `RkgDispCalcWbBudget` = 2 × 最多等待次数 × (帧长 + 睡眠粒度)：最多等待次数缺省 6、开了 `DiagWbCommitSys` 是 8，帧长取 `PortPeriod100ns`（没有实测值时按 60 Hz 的 16.7 ms），睡眠粒度取 `KeQueryTimeIncrement`（1 ms 的睡眠按时钟中断取整，缺省 15.625 ms）。失败收尾的关闭另有两次等待的预算，超过按 `FS_TIMEOUT` 拒绝。不改中断服务例程。
 - 读出（`Op` 3）：只拷缓冲、不碰硬件；没有成功的取帧回 `READ_NONE`，`Offset` 或 `Bytes` 越出 8 MiB 缓冲、非 4 对齐或为 0 回 `READ_RANGE`，超过信封余量（1 MiB 减信封头与固定部分）回 `READ_SIZE`。出参固定部分之后的字节数就是 `Bytes`。
 - 释放（`Op` 4）：放 8 MiB 缓冲；没有显示上下文时也算成功。缓冲另在停机、设备移除与进休眠时释放，下一次校准或取帧重新取。

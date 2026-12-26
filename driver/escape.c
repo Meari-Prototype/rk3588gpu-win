@@ -11,9 +11,9 @@
 // 结束再判一次（见 RkgEscEngineEnter）。
 #include "gpuversion.h"                              // GPU_DRIVER_VERSION：驱动版本串（取自 MSBuild 属性 Rk3588GpuVersion，见 gpuversion.h），本文件报告它
 #include "wddmif.h"
+#include "video.h"            // 视频诊断与探测的出参（RkgVidUnitsFill、RkgVidProbe、RkgVidDiagFill、RkgVidNodeTableGet、RkgVid*ResGet）
 #include "dispout.h"                                 // 显示状态查询读显示上下文的中断计数与扫描地址
 #include "vopmmu.h"                                  // 显示状态查询的光圈规划、MAP/UNMAP 计数与页错误计数
-#include "dispout_hdmiqp.h"                          // 显示状态查询的 wire 块内容类型编号 RKG_DISP_CONTENT_*
 #include "pwrsave.h"                                 // RkgPsEntryGate——引擎入口放行判定（与 engine.c 同一份）
 #include "escape_calc.h"                             // 显示状态查询的追加块容量判定、HDCP 查询的端口号（与主机单测同一份）
 
@@ -271,15 +271,6 @@ RkgEscClampMs (_Inout_ uint32_t *Ms, _In_ ULONG Max)
 // =====================================================================================================================
 
 #define GPU_QUERY_LOCK_TIMEOUT_MS  2000              // AS_DUMP / MCU_READ 等操作锁的上限
-
-// 状态名
-_Use_decl_annotations_
-PCSTR
-GpuStateName (ULONG HwState)
-{
-  static const PCSTR Names[] = { "OFF", "ON", "FW_LOADED", "FW_RUNNING", "BROKEN", "OFF_KEPT" };
-  return (HwState < ARRAYSIZE(Names)) ? Names[HwState] : "?";
-}
 
 // 输入"必须等于"——码表层已核对 args_size == 入参大小，这里只取分发层拷好的入参副本（Req->In，不与出参重叠）
 static NTSTATUS
@@ -583,8 +574,8 @@ GpuQueryReadPhysHdmi (PGPU_DEVICE Dev, const RK3588GPU_PHYS_READ_IN *In, PULONG 
     (VOID)RkgEscRefuse(RKG_ESC_STEP_HANDLER, RKGPU_ESC_READ_PHYS, NULL, "phys %016llx (%lu words): port %lu controller "
                        "%016llx offset 0x%lx: %s (display context %s, PortPowerOff %lu, Port0AppliedValid %lu)", In->Phys,
                        In->Count, Port, Base, (ULONG)(In->Phys - Base), RkgDispHdmiQpPktReasonName(Result.Reason),
-                       (Dev->Disp == NULL) ? "absent" : "present", (Dev->Disp != NULL) ? Dev->Disp->PortPowerOff[Port] : 0UL,
-                       (Dev->Disp != NULL) ? Dev->Disp->Port0AppliedValid : 0UL);
+                       (Dev->Disp == NULL) ? "absent" : "present", (Dev->Disp != NULL) ? Dev->Disp->Mon.PortPowerOff[Port] : 0UL,
+                       (Dev->Disp != NULL) ? Dev->Disp->Port0.Port0AppliedValid : 0UL);
   }
   // 端口没点亮、显示器关着、映射失败、时钟守卫不过与显示上下文不在都按"设备还没就绪"；许可表之外与跨段按拒绝访问
   switch (Result.Reason) {
@@ -1822,95 +1813,10 @@ RkgEscDiagCounters (_In_ PGPU_DEVICE Dev, _In_ const DXGKARG_ESCAPE *pEscape, _I
 // =====================================================================================================================
 // 5b. 页表遍历（PT_WALK）：走一个 GPU VA 的进程页表（共享头 rk3588gpu_wddm.h）
 //     进程事实（根表 PA、预留区、KMD 叶表 PA、地址空间绑定状态）来自 RkgProcessQueryPt（render.h 的声明，只读快照）；
-//     VidMm 的各级表只有物理地址，按 PA 用 MmCopyMemory(MM_COPY_MEMORY_PHYSICAL) 逐级读 8 字节。只读、不改任何表。
+//     逐级按物理地址读描述符由 vm.c 的 RkgVmWalkGpuVa 做，本节只取进程事实、调它、填出参。只读、不改任何表。
 // =====================================================================================================================
 
 #define RKG_ESC_VA_LIMIT   (1ull << 48)                // 4 级 × 9 位 × 4 KiB = 48 位 VA
-
-// [Pa, Pa+Bytes) 是否整段落在 Windows 管的物理内存里（MmGetPhysicalMemoryRanges 的表，以全 0 项结尾）。
-// 不在 → 不读：PTE 地址单位判错时表描述符里的 PA 是错的，可能落在 MMIO 或固件保留区（读安全区会外部中止）——这恰是走表
-// 要查的情形，所以每一级先核对再读【推断：UEFI 保留区不进 Windows 物理内存表】。PASSIVE。
-static BOOLEAN
-RkgEscPaIsRam (_In_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 Pa, _In_ ULONG Bytes)
-{
-  for (; Ram->BaseAddress.QuadPart != 0 || Ram->NumberOfBytes.QuadPart != 0; Ram++) {
-    ULONG64 Base = (ULONG64)Ram->BaseAddress.QuadPart;
-    ULONG64 Len = (ULONG64)Ram->NumberOfBytes.QuadPart;
-
-    if (Pa >= Base && Pa - Base < Len && Bytes <= Len - (Pa - Base)) {
-      return TRUE;
-    }
-  }
-  return FALSE;
-}
-
-// 按物理地址读一个 8 字节描述符（8 对齐、< 2^40、在物理内存表里才读）。PASSIVE（MmCopyMemory ≤ APC）。
-static NTSTATUS
-RkgEscReadPhys64 (_In_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 Pa, _Out_ ULONG64 *Val)
-{
-  MM_COPY_ADDRESS Src;
-  SIZE_T          Got = 0;
-  NTSTATUS        St;
-
-  *Val = 0;
-  if ((Pa & 7u) != 0 || Pa >= MCUPT_OA_LIMIT || !RkgEscPaIsRam(Ram, Pa, sizeof(*Val))) {
-    return STATUS_INVALID_ADDRESS;
-  }
-  RtlZeroMemory(&Src, sizeof(Src));
-  Src.PhysicalAddress.QuadPart = (LONGLONG)Pa;
-  St = MmCopyMemory(Val, Src, sizeof(*Val), MM_COPY_MEMORY_PHYSICAL, &Got);
-  if (NT_SUCCESS(St) && Got != sizeof(*Val)) {
-    St = STATUS_PARTIAL_COPY;
-  }
-  return St;
-}
-
-// 只读走表的内部入口（声明与 RKG_GPU_WALK 在 video.h）：从 RootPa 起逐级读 Va 的描述符；表描述符（低 2 位 = 3）继续往下，
-//   无效或块描述符停，第 4 级（叶）有效时置 MAPPED 并给出物理地址。0xE02 与视频页错误的读回诊断共用这一段。Ram 为 NULL
-//   时自己取物理内存表并释放。只读、不改任何表。PASSIVE（MmGetPhysicalMemoryRanges 与 MmCopyMemory 的要求）。
-_IRQL_requires_(PASSIVE_LEVEL)
-VOID
-RkgEscWalkGpuVa (_In_opt_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 RootPa, _In_ ULONG64 Va, _Out_ RKG_GPU_WALK *W)
-{
-  PPHYSICAL_MEMORY_RANGE Own = NULL;
-  ULONG64                Pa;
-  ULONG64                Desc;
-  ULONG                  Lvl;
-
-  RtlZeroMemory(W, sizeof(*W));
-  if (Ram == NULL) {
-    Own = MmGetPhysicalMemoryRanges();
-    if (Own == NULL) {
-      W->Flags |= RKG_GPU_WALK_READ_FAIL;
-      return;
-    }
-    Ram = Own;
-  }
-  Pa = RootPa & MCUPT_PA_MASK;
-  for (Lvl = 0; Lvl < RKG_GPU_WALK_LEVELS; Lvl++) {
-    ULONG Idx = (ULONG)((Va >> (39u - 9u * Lvl)) & 0x1FFu);   // LPAE 级 Lvl（0 = 根 = WDDM Level 3）的下标
-
-    W->TablePa[Lvl] = Pa;
-    if (!NT_SUCCESS(RkgEscReadPhys64(Ram, Pa + (ULONG64)Idx * 8u, &Desc))) {
-      W->Flags |= RKG_GPU_WALK_READ_FAIL;
-      break;
-    }
-    W->Desc[Lvl] = Desc;
-    W->Levels = Lvl + 1;
-    if ((Desc & MCUPT_DESC_TYPE_MASK) != MCUPT_DESC_TABLE) {
-      break;                                         // 无效项或块描述符（GPUMMUCAPS 不报大页）：停
-    }
-    if (Lvl == RKG_GPU_WALK_LEVELS - 1) {
-      W->Flags |= RKG_GPU_WALK_MAPPED;               // 叶表里的页描述符
-      W->OutPa = (Desc & MCUPT_PA_MASK) | (Va & 0xFFFull);
-      break;
-    }
-    Pa = Desc & MCUPT_PA_MASK;                       // 下一级表（本驱动写的表描述符 = MCUPT_DESC_TABLE | 字节地址）
-  }
-  if (Own != NULL) {
-    ExFreePool(Own);
-  }
-}
 
 // 页表遍历入口。hDevice 已由分发层按管理级核过（Req->Device 在 DevList 里且 elevated）。
 // 走"创建该 hDevice 的进程"（RKG_DEVICE.hKmdProcess）的页表：根表 PA 起逐级读描述符；表描述符（低 2 位 = 3）继续往下，
@@ -1965,7 +1871,7 @@ RkgEscPtWalk (_In_ const DXGKARG_ESCAPE *pEscape, _Inout_ PRKG_REQ Req, _Out_ PU
 
   C_ASSERT(RKG_GPU_WALK_LEVELS == RKGPU_PT_WALK_LEVELS);
   if (Q.RootPa != 0) {
-    RkgEscWalkGpuVa(NULL, Q.RootPa, In.va, &W);
+    RkgVmWalkGpuVa(NULL, Q.RootPa, In.va, &W);
     for (Lvl = 0; Lvl < RKGPU_PT_WALK_LEVELS; Lvl++) {
       Out->table_pa[Lvl] = W.TablePa[Lvl];
       Out->desc[Lvl] = W.Desc[Lvl];
@@ -2011,7 +1917,9 @@ RkgEscPtWalk (_In_ const DXGKARG_ESCAPE *pEscape, _Inout_ PRKG_REQ Req, _Out_ PU
 
 // ---- 0xE03 出参末尾的追加块 -------------------------------------------------------------------------------------------
 // 每块一个填充函数：Disp 为空（两个显示开关都为 0）时整块清 0，只写 Size、Version（另有说明的除外）。PASSIVE。
-// 结构都在 dispout.h 末尾，不进共享头；字段表见 docs/kmd/diagnostics/diag-escapes/reference.md 的 0xE03 一节。
+// 九块的填充都在显示域（dispout_mpo.c、dispout_vop2.c、dispout_irq.c、dispout_diag.c），这里只转调。
+// 结构都在 dispout_diagout.h（wire 块在 dispout_state.h），不进共享头；字段表见
+// docs/kmd/diagnostics/diag-escapes/reference.md 的 0xE03 一节。
 // Regs 是本次查询能不能读 VOP2 寄存器（RkgEscDispRegsReadable，整次查询只判一次）：为 FALSE 时各块不读寄存器，
 // 寄存器来的字段留 0。
 typedef VOID RKG_ESC_DISP_FILL(_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block);
@@ -2069,139 +1977,34 @@ RkgEscDispFillMpoDdi (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEA
   RkgDispMpoDdiStateFill(Disp, (RKG_DISP_MPO_DDI_STATE *)Block);
 }
 
-// 每口的线路编码、位深、色彩空间与内容类型。没有显示上下文时色彩空间写"未定"、内容类型写"没有请求"。
 static VOID
 RkgEscDispFillWire (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block)
 {
-  PRKG_DISP_WIRE_STATE W = (PRKG_DISP_WIRE_STATE)Block;
-  ULONG                i;
-
   UNREFERENCED_PARAMETER(Dev);
   UNREFERENCED_PARAMETER(Regs);                      // 只搬记录，不读寄存器
-  RtlZeroMemory(W, sizeof(*W));
-  W->Size = sizeof(*W);
-  W->Version = RKG_DISP_WIRE_STATE_VERSION;
-  for (i = 0; i < RKG_DISP_PORT_COUNT; i++) {
-    W->Port[i].ColorSpace = RKG_DISP_WIRE_CS_NOT_SET;
-    W->Port[i].ContentType = RKG_DISP_CONTENT_NONE;
-  }
-  if (Disp == NULL) {
-    return;
-  }
-  W->SetTimings = RkgDispVidpnSetTimings(Disp);
-  W->FirstPortModeset = Disp->FirstPortModeset;
-  for (i = 0; i < RKG_DISP_PORT_COUNT; i++) {
-    W->Port[i].Valid = Disp->Wire.Port[i].Valid;
-    W->Port[i].Encoding = Disp->Wire.Port[i].Encoding;
-    W->Port[i].Bits = Disp->Wire.Port[i].Bits;
-    // SetTimings = 0 或这条路径没被收下时，目标记录里的 0 与 G22_P709 同值，所以写"未定"。
-    if (W->SetTimings != 0u && Disp->Tgt[i].SetTimingValid != 0u) {
-      W->Port[i].ColorSpace = Disp->Tgt[i].SetTimingColorSpace;
-    }
-    if (Disp->Tgt[i].ContentValid != 0u) {
-      W->Port[i].ContentType = Disp->Tgt[i].ContentType;
-    }
-    W->Port[i].ContentItc = Disp->Wire.Port[i].ContentItc;
-    W->Port[i].ContentCn = Disp->Wire.Port[i].ContentCn;
-  }
+  RkgDispWireStateFill(Disp, (RKG_DISP_WIRE_STATE *)Block);
 }
 
-// Present 计数：ddi.c 在 Disp 非空时累加，这里原子读
 static VOID
 RkgEscDispFillPresent (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block)
 {
-  RKG_DISP_PRESENT_STATE *P = (RKG_DISP_PRESENT_STATE *)Block;
-  ULONG                   i;
-
   UNREFERENCED_PARAMETER(Dev);
   UNREFERENCED_PARAMETER(Regs);                      // 只搬计数，不读寄存器
-  RtlZeroMemory(P, sizeof(*P));
-  P->Size = sizeof(*P);
-  P->Version = RKG_DISP_PRESENT_STATE_VERSION;
-  if (Disp == NULL) {
-    return;
-  }
-  P->Calls = (ULONG64)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PresentCalls, 0, 0);
-  P->Reject = (ULONG64)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PresentReject, 0, 0);
-  for (i = 0; i < RKG_DISP_PRESENT_KINDS; i++) {
-    P->Kinds[i] = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PresentKinds[i], 0, 0);
-  }
+  RkgDispPresentStateFill(Disp, (RKG_DISP_PRESENT_STATE *)Block);
 }
 
-// 两版多平面翻页 DDI 的计数。第 3 版的 Reject 就是源 1 每帧翻页被拒的次数；gpudiag disp 打这一组。
 static VOID
 RkgEscDispFillMpoCount (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block)
 {
-  RKG_DISP_MPO_COUNT_STATE *M = (RKG_DISP_MPO_COUNT_STATE *)Block;
-
   UNREFERENCED_PARAMETER(Dev);
   UNREFERENCED_PARAMETER(Regs);                      // 只搬计数，不读寄存器
-  RtlZeroMemory(M, sizeof(*M));
-  M->Size = sizeof(*M);
-  M->Version = RKG_DISP_MPO_COUNT_STATE_VERSION;
-  if (Disp == NULL) {
-    return;
-  }
-  M->V1Count = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoCount, 0, 0);
-  M->V1Off = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoOff, 0, 0);
-  M->V1Reject = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->MpoReject, 0, 0);
-  M->V3Count = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Mpo3Count, 0, 0);
-  M->V3Off = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Mpo3Off, 0, 0);
-  M->V3Reject = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Mpo3Reject, 0, 0);
+  RkgDispMpoCountStateFill(Disp, (RKG_DISP_MPO_COUNT_STATE *)Block);
 }
 
-// 驱动加载以来 Gamma 块因不能读 VOP2 而没读寄存器的次数（第一次写一行 W，之后只计数，计数报在块里）
-static volatile LONG RkgEscGammaRegsSkipped;
-
-// Gamma 查找表：每口的结果码、是否装表、装表次数取装表层的记录；LUT_PORT_SEL 与每口 DSP_CTRL 的两位现场读 VOP2。
-// 只在 Regs 为 TRUE（RkgEscDispRegsReadable）时读，否则 RegsValid 为 0、寄存器字段留 0，并写原因；同一次查询的
-// 多平面叠加块也按这个 Regs 决定读不读寄存器，RegsValid 因此同样说明那一块的寄存器字段读没读。装表状态不加锁：
-// 写侧持 Disp->Lock，这里是一份非原子快照，两次装表之间可能读到混合值，只用于诊断。
 static VOID
 RkgEscDispFillGamma (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block)
 {
-  RKG_DISP_GAMMA_DIAG *G = (RKG_DISP_GAMMA_DIAG *)Block;
-  ULONG                 Port;
-
-  RtlZeroMemory(G, sizeof(*G));
-  G->Size = sizeof(*G);
-  G->Version = RKG_DISP_GAMMA_DIAG_VERSION;
-  if (Disp == NULL) {
-    return;
-  }
-  G->Valid = 1u;
-  for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-    G->Port[Port].Last = Disp->GammaPortLast[Port];
-    G->Port[Port].On = Disp->GammaPortOn[Port] ? 1u : 0u;
-    G->Port[Port].Count = Disp->GammaPortCount[Port];
-  }
-  if (!Regs) {
-    LONG Nth = InterlockedIncrement(&RkgEscGammaRegsSkipped);
-
-    if (Nth == 1) {
-      GpuLog('W', "escape 0xE03: gamma block: VOP2 registers not read (adapter power D%d, VOP2 window %s); "
-             "LUT_PORT_SEL and DSP_CTRL are reported as not read, later queries only count",
-             (int)Dev->PowerState - 1, (Disp->Vop2 != NULL) ? "mapped" : "not mapped");
-    }
-  } else {
-    G->RegsValid = 1u;
-    if (RKG_DISP_VOP2_LUT_PORT_SEL + sizeof(ULONG) <= Disp->Vop2Len) {
-      G->LutPortSel = (READ_REGISTER_ULONG(&Disp->Vop2[RKG_DISP_VOP2_LUT_PORT_SEL / sizeof(ULONG)]) >>
-                       RKG_DISP_VOP2_LUT_PORT_SEL_SHIFT) & 3u;
-    }
-    for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
-      ULONG Off = RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[Port].Vp);
-      ULONG Ctrl;
-
-      if (Off + sizeof(ULONG) > Disp->Vop2Len) {
-        continue;
-      }
-      Ctrl = READ_REGISTER_ULONG(&Disp->Vop2[Off / sizeof(ULONG)]);
-      G->Port[Port].LutEn = (Ctrl & RKG_DISP_VOP2_VP_DSP_LUT_EN) ? 1u : 0u;
-      G->Port[Port].GammaUpdate = (Ctrl & RKG_DISP_VOP2_VP_DSP_GAMMA_UPDATE) ? 1u : 0u;
-    }
-  }
-  G->RegsSkipped = (ULONG)InterlockedCompareExchange(&RkgEscGammaRegsSkipped, 0, 0);
+  RkgDispGammaStateFill(Dev, Disp, Regs, (RKG_DISP_GAMMA_DIAG *)Block);
 }
 
 // VOP2 系统中断块：两组 BUS_ERRPR 的次数（每次设备启动以来）与最近一次非 0 的 INT_STATUS，由 dispout_irq.c 的
@@ -2214,83 +2017,12 @@ RkgEscDispFillIrq (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN R
   RkgDispIrqStateFill(Disp, (RKG_DISP_IRQ_STATE *)Block);
 }
 
-// 目标 2（DP）的状态块：从 RKG_DP、RKG_DPCONN、Tgt[2] 与 DpStats 搬记录，不读寄存器、不发 AUX，因此不看 Regs。
-// 连接器快照、接上与断开的次数、训练与 AUX 的计数、最近一次失败由热插拔处置记进 DpStats；没有显示上下文、或热插拔
-// 线程还没有取过快照时，那几个快照字段写 RKG_DISP_DP_UNREAD：这是"读不到"，与读到的 0 分开。RKG_DP 与 DpStats 的
-// 字段在别的线程改动，这里不持锁，只用于诊断，可能读到半更新的一份（与本文件其他块的口径相同）。
 static VOID
 RkgEscDispFillDp (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_DISP Disp, _In_ BOOLEAN Regs, _Out_ PVOID Block)
 {
-  RKG_DISP_DP_STATE *S = (RKG_DISP_DP_STATE *)Block;
-
   UNREFERENCED_PARAMETER(Dev);
   UNREFERENCED_PARAMETER(Regs);                      // 只搬记录，不读寄存器
-  RtlZeroMemory(S, sizeof(*S));
-  S->Size = sizeof(*S);
-  S->Version = RKG_DISP_DP_STATE_VERSION;
-  if (Disp == NULL) {
-    // 没有显示上下文：快照与两个连接计数由热插拔线程记，一个都没有；其余字段是 0 或"没有记录失败"。
-    S->Available = RKG_DISP_DP_UNREAD;
-    S->DpConfigured = RKG_DISP_DP_UNREAD;
-    S->PinAssignment = RKG_DISP_DP_UNREAD;
-    S->DpLanes = RKG_DISP_DP_UNREAD;
-    S->HpdHigh = RKG_DISP_DP_UNREAD;
-    S->HpdSeq = RKG_DISP_DP_UNREAD;
-    S->IrqHpdSeq = RKG_DISP_DP_UNREAD;
-    S->PhyFailed = RKG_DISP_DP_UNREAD;
-    S->Connects = RKG_DISP_DP_UNREAD;
-    S->Disconnects = RKG_DISP_DP_UNREAD;
-    return;
-  }
-  S->Valid = 1u;
-  S->DpPort = Disp->DpPort;
-  S->Mapped = (Disp->Dp.Regs != NULL) ? 1u : 0u;
-  S->Bound = (Disp->DpConn.Bound != 0) ? 1u : 0u;
-  S->Binds = Disp->DpConn.Binds;
-  if (Disp->DpStats.SnapValid != 0u) {
-    S->Available = Disp->DpStats.Available;
-    S->DpConfigured = Disp->DpStats.DpConfigured;
-    S->PinAssignment = Disp->DpStats.PinAssignment;
-    S->DpLanes = Disp->DpStats.DpLanes;
-    S->HpdHigh = Disp->DpStats.HpdHigh;
-    S->HpdSeq = Disp->DpStats.HpdSeq;
-    S->IrqHpdSeq = Disp->DpStats.IrqHpdSeq;
-    S->PhyFailed = Disp->DpStats.PhyFailed;
-  } else {
-    // 热插拔线程没有起来（PortMask 不含 bit2、或者线程没建起来）：连接器快照一次都没查过。
-    S->Available = RKG_DISP_DP_UNREAD;
-    S->DpConfigured = RKG_DISP_DP_UNREAD;
-    S->PinAssignment = RKG_DISP_DP_UNREAD;
-    S->DpLanes = RKG_DISP_DP_UNREAD;
-    S->HpdHigh = RKG_DISP_DP_UNREAD;
-    S->HpdSeq = RKG_DISP_DP_UNREAD;
-    S->IrqHpdSeq = RKG_DISP_DP_UNREAD;
-    S->PhyFailed = RKG_DISP_DP_UNREAD;
-  }
-  S->Powered = Disp->Dp.Powered ? 1u : 0u;
-  S->DpcdRevision = Disp->Dp.Dpcd[0];
-  S->MaxRate = Disp->Dp.MaxRate;
-  S->MaxLanes = Disp->Dp.MaxLanes;
-  S->Rate = Disp->Dp.Rate;
-  S->Lanes = Disp->Dp.Lanes;
-  S->Trained = Disp->Dp.Trained ? 1u : 0u;
-  S->StreamOn = Disp->Dp.StreamOn ? 1u : 0u;
-  S->EdidLen = Disp->Dp.EdidLen;
-  S->Connected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
-  S->ModeW = Disp->Dp.Timing.HActive;
-  S->ModeH = Disp->Dp.Timing.VActive;
-  S->ModeKhz = Disp->Dp.Timing.ClockKhz;
-  S->Connects = (ULONG)Disp->DpStats.Connects;
-  S->Disconnects = (ULONG)Disp->DpStats.Disconnects;
-  S->TrainOk = (ULONG)Disp->DpStats.TrainOk;
-  S->TrainFail = (ULONG)Disp->DpStats.TrainFail;
-  S->Retrain = (ULONG)Disp->DpStats.Retrains;
-  S->AuxFail = (ULONG)Disp->DpStats.AuxFails;
-  S->FailStage = Disp->DpStats.FailStage;
-  S->FailRead = Disp->DpStats.FailRead;
-  S->AuxLastAddress = Disp->Dp.AuxLastAddress;
-  S->AuxLastStatus = Disp->Dp.AuxLastStatus;
-  S->AuxLastResult = Disp->Dp.AuxLastResult;
+  RkgDispDpStateFill(Disp, (RKG_DISP_DP_STATE *)Block);
 }
 
 // 追加块表：顺序就是出参里的顺序，只能在末尾加行
@@ -2385,10 +2117,10 @@ RkgEscDispState (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutByt
     Out->AddrForm = (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->Src[0].AddrForm, 0, 0);
     Out->ScanPa[0] = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[0].ScanPa, 0, 0);
     Out->ScanPa[1] = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[1].ScanPa, 0, 0);
-    Out->VsyncCount = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->VsyncCount, 0, 0);
-    Out->IsrCount = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IsrCount, 0, 0);
-    Out->FlipCount = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->FlipCount, 0, 0);
-    Out->FlipReject = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->FlipReject, 0, 0);
+    Out->VsyncCount = (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Irq.VsyncCount, 0, 0);
+    Out->IsrCount = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IsrCount, 0, 0);
+    Out->FlipCount = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Flip.FlipCount, 0, 0);
+    Out->FlipReject = (uint64_t)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Flip.FlipReject, 0, 0);
   } else {
     Out->ScanPa[0] = 0;                              // 没有显示上下文时全部写 0
     Out->ScanPa[1] = 0;
@@ -2475,16 +2207,13 @@ RkgEscDispPorts (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutByt
 //     记录（GPU_VIDEO 的 Ready[]、单元状态与运行时电源的组件表），不读写视频寄存器，因此设备在任何电源状态下都可以
 //     查询；启动设备还没跑到建表时只回块头（单元数为 0、每个单元 flags 为 0）。判定口径见
 //     docs\video\platform\power-clock\design.md 的"按需上电"与"结论行"。PASSIVE。
+//     取数在 video_hw.c 的 RkgVidUnitsFill；本函数只管出参容量的防御、出参指针与 OutBytes。
 // =====================================================================================================================
-
-#define RKG_ESC_VID_UNITS_TRIES 2u
 
 static NTSTATUS
 RkgEscVideoUnits (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes)
 {
   rkgpu_video_units_out *Out;
-  ULONG64                Now;
-  ULONG                  Unit;
 
   *OutBytes = 0;
   // 分发层已按码表核对过出参容量；短缓冲在到本函数之前就以 STATUS_INVALID_PARAMETER 返回，这一句是防御
@@ -2492,81 +2221,7 @@ RkgEscVideoUnits (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBy
     return STATUS_INVALID_PARAMETER;
   }
   Out = (rkgpu_video_units_out *)((PUCHAR)Req->Buffer + RKGPU_ESC_ARGS_OFFSET);
-  RtlZeroMemory(Out, sizeof(*Out));
-  Out->size = sizeof(*Out);
-  Out->version = RKGPU_VIDEO_UNITS_VERSION;
-  Now = KeQueryInterruptTime();                       // 100 ns 计数
-  Out->query_ms = (uint32_t)(Now / 10000ull);
-  Out->unit_count = RKGPU_VIDEO_UNITS_COUNT;
-  Out->nodes = RkgVidNodes(Dev);                      // 与 DRIVERCAPS、0xE08 同一个来源
-  Out->components = Dev->Vid.Rtpm.Count;
-  Out->reported = Dev->Vid.Rtpm.Reported;
-  Out->rtpm_mode = Dev->Vid.Rtpm.Mode;
-  Out->switching = (uint32_t)InterlockedCompareExchange(&Dev->Vid.RtpmSwitching, 0, 0);
-  for (Unit = 0; Unit < RKGPU_VIDEO_UNITS_COUNT && Unit < (ULONG)RKG_VID_UNIT_COUNT; Unit++) {
-    RKG_VID_UNIT_READY             *Rec = &Dev->Vid.Ready[Unit];
-    RKG_VID_UNIT_ST                *St  = &Dev->Vid.Unit[Unit];
-    rkgpu_video_units_unit         *P   = &Out->Unit[Unit];
-    RKG_VID_UNIT_READY              Snap;
-    ULONG                           Tries;
-    BOOLEAN                         Valid = FALSE;
-
-    P->step = RKGPU_VIDEO_UNIT_STEP_NONE;
-    P->age_ms = RKGPU_VIDEO_UNITS_AGE_NONE;
-    RtlZeroMemory(&Snap, sizeof(Snap));
-    /* 结论记录由持 CtlLock 的上电与下电链写、这里不持锁读：写者前后各加一次 Seq，读到两次相同的偶数就说明这一份是
-       完整的一行（与 0xE0E 每口的记录同一写法） */
-    for (Tries = 0; Tries < RKG_ESC_VID_UNITS_TRIES; Tries++) {
-      LONG Before = InterlockedCompareExchange(&Rec->Seq, 0, 0);
-      LONG After;
-
-      if ((Before & 1) != 0) {
-        break;                                       // 正在写：这一次按"没有结论"回，问一次就有
-      }
-      Snap = *Rec;
-      After = InterlockedCompareExchange(&Rec->Seq, 0, 0);
-      if (Before == After) {
-        Valid = TRUE;
-        break;
-      }
-    }
-    /* 开关与状态是单元的常读字段（写者持 CtlLock），放锁读到的是某一时刻的值 */
-    if (St->Enable != 0u) {
-      P->flags |= RKGPU_VIDEO_UNITS_FLAG_SWITCH;
-    }
-    if (St->State == RKG_VID_ST_BROKEN) {
-      P->flags |= RKGPU_VIDEO_UNITS_FLAG_BROKEN;
-    }
-    P->state = St->State;
-    P->up_count = St->UpCount;
-    P->down_count = St->DownCount;
-    (VOID)RtlStringCchCopyA(P->name, ARRAYSIZE(P->name), RkgVidCalcUnitName(Unit));
-    if (Valid != FALSE && Snap.Have != 0) {
-      P->flags |= RKGPU_VIDEO_UNITS_FLAG_HAVE;
-      P->flags |= (Snap.Ready != 0) ? RKGPU_VIDEO_UNITS_FLAG_READY : 0u;
-      P->flags |= (Snap.Powered != 0) ? RKGPU_VIDEO_UNITS_FLAG_POWERED : 0u;
-      P->step = (uint32_t)Snap.Step;
-      P->chain_step = (uint32_t)Snap.ChainStep;
-      P->elapsed_ms = (uint32_t)Snap.ElapsedMs;
-      P->hwid = (uint32_t)Snap.Hwid;
-      P->last_value = (uint32_t)Snap.LastValue;
-      P->last_read = (uint32_t)Snap.LastRead;
-      P->age_ms = 0u;                                // 结论行没有时刻字段，见下
-      (VOID)RtlStringCchCopyA(P->line, ARRAYSIZE(P->line), Snap.Line);
-      if (P->line[0] == 0) {                         // 记录里还没有组装好的行：按读数重写一次（判据只读这一行）
-        (VOID)RkgVidCalcUnitLine(Unit, RkgVidCalcUnitName(Unit), (Snap.Ready != 0) ? 1u : 0u,
-                                 (uint32_t)Snap.ElapsedMs, (uint32_t)Snap.Hwid, (uint32_t)Snap.Step, Snap.Reason,
-                                 (uint32_t)Snap.ChainStep, St->Enable, St->State, St->UpCount, St->DownCount,
-                                 P->line, (uint32_t)ARRAYSIZE(P->line));
-      }
-      if (Snap.Powered != 0) {
-        Out->powered++;
-      }
-      if (Snap.Ready != 0) {
-        Out->ready++;
-      }
-    }
-  }
+  RkgVidUnitsFill(Dev, Out);                          // 取数在 video_hw.c
   *OutBytes = sizeof(*Out);
   return STATUS_SUCCESS;
 }
@@ -2603,7 +2258,7 @@ RkgEscDispFlipReject (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG O
     return STATUS_DEVICE_NOT_READY;
   }
   Applied = RkgDispFlipRejectOnceSet(Dev->Disp, In.Value);
-  Packed = (ULONG)InterlockedCompareExchange(&Dev->Disp->FlipRejectOnce, 0, 0);
+  Packed = (ULONG)InterlockedCompareExchange(&Dev->Disp->Flip.FlipRejectOnce, 0, 0);
   Out->size = sizeof(*Out);
   Out->version = RKGPU_DISP_FLIP_REJECT_VERSION;
   Out->applied = Applied;
@@ -2876,93 +2531,19 @@ RkgEscVideoProbe (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBy
 // 5e3. 视频计数（VIDEO_STATE）：节点数与作业计数（共享头 rk3588gpu_wddm.h）
 //      公开级、只读：码表属性 RKGPU_ESCF_GUEST，入参 0 字节、最小出参是版本 3 的长度。只读 GPU_VIDEO 里已经记着的数，
 //      不读写任何视频寄存器，视频关闭、窗口没有映射时也可以调用。计数不清零。PASSIVE。
-//      版本 2 在末尾追加 AV1 段（引擎 1）：计数与最近一次判过的 swreg1 读数都取自 Eng[RKG_VID_ENGINE_AV1]；已有字段
-//      的偏移不变。Av1Last 不取 ISR 的读数：ISR 对每一路 GPU 中断都会读 swreg1，读到的可能是清源之后的 0 或作业
-//      判定之后迟到的完成位，会盖掉作业判定所依据的读数。
-//      版本 3 再在末尾追加编码段（引擎 2 / 编码核 0）：换算是纯函数 RkgpuVidStateEncFill 的事（主机单测
-//      按同一份走），本函数只负责取值。编码单元曾上电（UpCount != 0）、节点表已发布编码节点（按需上电下尚未上电时
-//      节点已存在）或已有提交/拒收计数时置 Seen = 1，使未上电期间的拒收当场可见；三者皆无时整段写 0，与其它引擎口径一致。
-//      EncReject 按 64 位求和再饱和（按原因的计数合计可能超过 32 位）。
-//      版本 4 再在末尾追加在途作业段：每个引擎的节点序（节点表）与在途作业数的最大值（VidInflightMax，启动设备时
-//      清零）。写几字节、报哪个版本由 RkgpuVidStateOutBytes 按出参容量定：容量只够版本 3、4 时只写
-//      144、168 字节的前缀，不写到调用方缓冲之外。
-//      版本 5 再在末尾追加 VDPU121 段与 rkjpegd 段（各 12 个字段），两段都按各自引擎的计数填写，口径与 vdec0、
-//      AV1 与编码段相同。引擎没有运行过时计数与在途最大值本来就是 0、节点表里也没有它的节点，整段仍为 0；
-//      上电而没有作业时只有 LegNode 或 JpgNode 非 0（gpudiag 据此打印 vdpu121、rkjpegd 一项）。
-//      版本 6 再在末尾追加 vdec1 段与编码核 1 段（各 12 个字段）与节点 1、编码节点的四项两核调度计数。第二引擎的
-//      一段只在它出现在主引擎那一节点的引擎集合里（启动设备建表时它在运行）时填写，否则整段保持 0；节点段只在节点是
-//      两引擎节点（集合有两位）时填写。节点计数取自 video.h 的 RKG_VID_MC_NODE.Cnt：那四个数是诊断计数，由提交与
-//      完成路径在节点的上报表锁内改；本函数在 PASSIVE 读同一块内存（32 位对齐的单字读写是原子的），不取上报表锁。
-//      版本 8 再在末尾追加 VEPU121（JPEG 编码）四个核的四段（各 12 个字段），填法与版本 5 的 VDPU121、rkjpegd 两段
-//      相同：十项计数取本核引擎的现有计数，Node 取节点表按本核引擎号取的节点序，InflightMax 取 VidInflightMax。
-//      段号按核号（Jpe0～Jpe3 对应核 0～3），不按节点序：判读时段号就是核号，节点序写在 Jpe<n>Node 里。某核没有
-//      运行过时它的计数与在途最大值本来就是 0、节点表里也没有它的节点，整段为 0；上电而没有作业时只有 Jpe<n>Node
-//      非 0。容量只够版本 7 的调用方收 1048 字节的版本 7 前缀（运行时电源段照给），只够版本 8 时才写这四段。
-//      版本 9 再在末尾追加 RGA3 两核的两段（各 12 个字段）与 "RGA3" 节点的两核调度段（4 个字段）。Rg0 段照版本 8
-//      的填法：段号按核号（Rg0、Rg1 对应核 0、1），十项计数取本核引擎的现有计数，Node 取节点表按本核引擎号取的
-//      节点序，InflightMax 取 VidInflightMax；核 0 没有运行过时整段为 0，上电而没有作业时只有 Rg0Node 非 0。
-//      Rg1 段照版本 6 的 vdec1 段（第二引擎段）的填法：核 1 只在 "RGA3" 节点的引擎集合里（启动设备建表时它在运行）
-//      时填写，否则整段保持 0；字段的口径与 Rg0 段相同，Rg1Node 与主引擎（核 0）的节点序相同。RgMc 段照版本 6 的
-//      DecMc、EncMc 两段（节点段）的填法："RGA3" 节点是两引擎节点（引擎集合有两位）时才写，四项取节点的诊断计数
-//      （McNode[节点序].Cnt），单引擎节点没有上报表，四项保持 0。容量只够版本 8 的调用方收 1240 字节的版本 8 前缀
-//      （VEPU121 四段照给），只够版本 9 时才写这三段。
-//      版本 10 再在末尾追加 IEP2 段（12 个字段），填法与版本 5 的 VDPU121、rkjpegd 两段相同：十项计数取引擎
-//      RKG_VID_ENGINE_IEP2 的现有计数，校验拒绝与页错误按 64 位求和再饱和，Node 取节点表按该引擎号取的节点序，
-//      InflightMax 取 VidInflightMax。IEP2 没有运行过时计数与在途最大值本来就是 0、节点表里也没有它的节点，整段
-//      为 0；上电而没有作业时只有 IepNode 非 0（gpudiag 据此打印 iep2 一项）。容量只够版本 9 的调用方收 1352 字节的
-//      版本 9 前缀（RGA3 三段照给），容量够版本 10 时才写这一段。
+//      取数（各版本各段怎么填）在 video_hw.c 的 RkgVidDiagFill；本函数只管信封（出参容量、出参指针、OutBytes）与
+//      来宾裁剪。
 // =====================================================================================================================
 
 // 0xE08 交给来宾的次数：第一次由 RkgEscVideoState 写一行 I（码、字节数与调用方进程），之后只计数
 static volatile LONG RkgEscVidStateGuestCalls;
 
-static uint32_t
-RkgEscVidU32 (_In_ volatile LONG *P)
-{
-  return (uint32_t)InterlockedCompareExchange(P, 0, 0);
-}
-
-// 节点引擎集合里主引擎之外的那一个引擎号：位掩码 Set 里除 Master 之外第一个置起的位；没有时回
-//   RKG_VID_ENGINE_COUNT。每个节点现在至多两位（主引擎与一个第二引擎），编码节点在编码核 1 接入后是编码核 0
-//   与编码核 1 两位，按下标（引擎号）的次序找。版本 6 取编码节点的第二引擎号用它，不必先有编码核 1 的引擎号常量。
-static uint32_t
-RkgEscVidSecondEngine (uint32_t Set, uint32_t Master)
-{
-  uint32_t E;
-
-  for (E = 0u; E < RKG_VID_ENGINE_COUNT; E++) {
-    if ((E != Master) && ((Set & (1u << E)) != 0u)) {
-      return E;
-    }
-  }
-  return RKG_VID_ENGINE_COUNT;
-}
-
 static NTSTATUS
 RkgEscVideoState (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes)
 {
   rkgpu_video_state *Out;
-  RKG_VID_STATE_ENC_CNT Enc;
-  const RKG_VID_NODE_TABLE *Tab;
   uint32_t           Bytes;
   uint32_t           Version = 0;
-  uint32_t           Reject = 0;
-  uint32_t           NoStart = 0;
-  uint32_t           Av1Reject = 0;
-  uint64_t           EncReject = 0;
-  uint32_t           I;
-  uint32_t           N;
-  uint32_t           EngIx;
-  uint32_t           Vd1Node;
-  uint32_t           Ve1Node;
-  uint32_t           Ve1Eng;
-  uint32_t           EncNode;
-  uint32_t           RgNode;
-  uint32_t           NodeSet;
-  uint32_t          *Seg;
-  uint64_t           Sum;
-  const RKG_VID_MC_NODE *M;
-  RKG_VID_RTPM_SNAP  Snap;
 
   *OutBytes = 0;
   Out = (rkgpu_video_state *)((PUCHAR)Req->Buffer + RKGPU_ESC_ARGS_OFFSET);   // 出参容量已由分发层按码表核对
@@ -2970,329 +2551,7 @@ RkgEscVideoState (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBy
   if (Bytes == 0u) {
     return STATUS_INVALID_PARAMETER;                 // 分发层已按版本 3 的长度核过，走不到；分发层补写原因行
   }
-  RtlZeroMemory(Out, Bytes);
-  Tab = RkgVidNodeTableGet(Dev);
-  Out->Size = Bytes;
-  Out->Version = Version;
-  Out->Nodes = RkgVidNodes(Dev);                     // 与 DRIVERCAPS、PHYSICALADAPTERCAPS 同一个来源
-  Out->VideoEnable = Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable;                // 生效值：1 = 这一次要上电
-  // Running 报 vdec0 能否接作业（开关开、未失效且节点表有 vdec0 节点；按需上电下当前未上电也为 1）；真实的上电状态由
-  //   0xE11 VIDEO_UNITS（gpudiag video units）读，不改结构体布局与版本
-  Out->Running = RkgVidVdec0AcceptsJobs(Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].Enable,
-                                        (Dev->Vid.Unit[RKG_VID_UNIT_VDEC0].State == RKG_VID_ST_BROKEN) ? 1u : 0u,
-                                        RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VDEC0));
-  Out->Submit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidSubmit);
-  Out->Ok = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidSubmitOk);
-  Out->Start = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidJobStart);
-  Out->Done = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidJobDone);
-  Out->Fail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidJobFail);
-  Out->Timeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidTimeout);
-  for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-    Reject += RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidReject[I]);
-  }
-  for (I = 0; I < RKG_VID_JOB_GO_TOTAL; I++) {
-    NoStart += RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidRefused[I]);
-  }
-  Out->Reject = Reject;
-  Out->Nostart = NoStart;
-  Out->Queued = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidQueueDepth);
-  Out->Preempt = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidPreemptDone);
-  Out->Last = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidLastStatus);
-  // AV1 段（版本 2）：引擎 1 的计数与最近一次 swreg1 读数
-  Out->Av1Submit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidSubmit);
-  Out->Av1Ok = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidSubmitOk);
-  Out->Av1Start = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidJobStart);
-  Out->Av1Done = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidJobDone);
-  Out->Av1Fail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidJobFail);
-  Out->Av1Timeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidTimeout);
-  Out->Av1Reset = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidRecover);
-  for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-    Av1Reject += RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidReject[I]);
-  }
-  Out->Av1Reject = Av1Reject;
-  Out->Av1Fault = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidPfReported);
-  Out->Av1Last = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidLastStatus);
-  // 编码段（版本 3）：引擎 2 的计数与最近一次 0x02C 读数；按需上电下未上电时提交被拒也须当场可见，Seen 判据
-  //   包含节点已发布与已有提交/拒收（不再只看 UpCount），换算与饱和在 RkgpuVidStateEncFill 里
-  Enc.Submit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidSubmit);
-  Enc.Ok = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidSubmitOk);
-  Enc.Start = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidJobStart);
-  Enc.Done = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidJobDone);
-  Enc.Fail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidJobFail);
-  Enc.Timeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidTimeout);
-  Enc.Reset = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidRecover);
-  for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-    EncReject += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidReject[I]);
-  }
-  Enc.Reject = EncReject;
-  Enc.Fault = (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidPfReported);
-  Enc.Last = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidLastStatus);
-  Enc.Seen = ((Dev->Vid.Unit[RKG_VID_UNIT_VENC0].UpCount != 0ul) ||
-              (RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VENC0) != RKG_VID_NODE_3D) ||
-              (Enc.Submit != 0u) || (EncReject != 0ull)) ? 1u : 0u;
-  RkgpuVidStateEncFill(Out, &Enc);
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V4) {
-    // 在途作业段（版本 4）：节点序取启动设备时算好的节点表，0 = 这次没有为该引擎报节点
-    Tab = RkgVidNodeTableGet(Dev);
-    Out->VdecNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VDEC0);
-    Out->VdecInflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC0].VidInflightMax);
-    Out->Av1Node = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_AV1);
-    Out->Av1InflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_AV1].VidInflightMax);
-    Out->EncNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VENC0);
-    Out->EncInflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VENC0].VidInflightMax);
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V5) {
-    // VDPU121 段（版本 5）：引擎 5 的计数，口径与 vdec0、AV1 与编码段相同——十项计数原样搬，校验拒绝与页错误按
-    //   64 位求和再饱和到 32 位（与编码段同一换算），节点序与在途最大值照在途作业段。VDPU121 没有运行过时计数
-    //   与在途最大值本来就是 0，节点表里也没有它的节点（RkgVidJobNodeOfEngine 返回 0），整段仍是 0；上电而没有
-    //   作业时只有 LegNode 非 0（gpudiag 据此打印 vdpu121 一项）
-    Tab = RkgVidNodeTableGet(Dev);
-    Out->LegSubmit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidSubmit);
-    Out->LegOk = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidSubmitOk);
-    Out->LegStart = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidJobStart);
-    Out->LegDone = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidJobDone);
-    Out->LegFail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidJobFail);
-    Out->LegTimeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidTimeout);
-    Out->LegReset = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidRecover);
-    Sum = 0u;
-    for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-      Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidReject[I]);
-    }
-    Out->LegReject = RkgpuVidStateSat32(Sum);
-    Out->LegFault = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidPfReported));
-    Out->LegLast = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidLastStatus);
-    Out->LegNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VDPU121);
-    Out->LegInflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDPU121].VidInflightMax);
-    // rkjpegd 段（版本 5）：引擎 6 的计数，口径与 VDPU121 段相同。没有运行过时整段仍是 0；上电而没有作业时
-    //   只有 JpgNode 非 0（gpudiag 据此打印 rkjpegd 一项）
-    Out->JpgSubmit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidSubmit);
-    Out->JpgOk = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidSubmitOk);
-    Out->JpgStart = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidJobStart);
-    Out->JpgDone = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidJobDone);
-    Out->JpgFail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidJobFail);
-    Out->JpgTimeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidTimeout);
-    Out->JpgReset = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidRecover);
-    Sum = 0u;
-    for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-      Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidReject[I]);
-    }
-    Out->JpgReject = RkgpuVidStateSat32(Sum);
-    Out->JpgFault = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidPfReported));
-    Out->JpgLast = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidLastStatus);
-    Out->JpgNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_JPEGD);
-    Out->JpgInflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_JPEGD].VidInflightMax);
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V6) {
-    // 两个第二引擎段与两个节点段（版本 6）：第二引擎是节点的一个引擎，不是节点；节点表建表时在运行的引擎才在
-    //   引擎集合里，第二引擎不在集合里时整段保持 RtlZeroMemory 后的 0
-    Tab = RkgVidNodeTableGet(Dev);
-    Vd1Node = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VDEC1);
-    if ((Vd1Node != RKG_VID_NODE_3D) &&
-        ((RkgVidNodeEngines(Tab, Vd1Node) & (1u << RKG_VID_ENGINE_VDEC1)) != 0u)) {
-      Out->Vd1Submit = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidSubmit);
-      Out->Vd1Ok = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidSubmitOk);
-      Out->Vd1Start = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidJobStart);
-      Out->Vd1Done = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidJobDone);
-      Out->Vd1Fail = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidJobFail);
-      Out->Vd1Timeout = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidTimeout);
-      Out->Vd1Reset = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidRecover);
-      Sum = 0u;
-      for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-        Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidReject[I]);
-      }
-      Out->Vd1Reject = RkgpuVidStateSat32(Sum);
-      Out->Vd1Fault = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidPfReported));
-      Out->Vd1Last = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidLastStatus);
-      Out->Vd1Node = Vd1Node;                        // 与主引擎 vdec0 的节点序相同
-      Out->Vd1InflightMax = RkgEscVidU32(&Dev->Vid.Eng[RKG_VID_ENGINE_VDEC1].VidInflightMax);
-    }
-    // 编码核 1 段的第二引擎号从编码节点的引擎集合里找：编码核 1 接入之前的包里集合只有编码核 0 一位，找到的是
-    //   RKG_VID_ENGINE_COUNT，整段保持 0
-    EncNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_VENC0);
-    Ve1Eng = RKG_VID_ENGINE_COUNT;
-    Ve1Node = RKG_VID_NODE_3D;
-    if (EncNode != RKG_VID_NODE_3D) {
-      Ve1Node = EncNode;
-      Ve1Eng = RkgEscVidSecondEngine(RkgVidNodeEngines(Tab, EncNode), RKG_VID_ENGINE_VENC0);
-    }
-    if (Ve1Eng < RKG_VID_ENGINE_COUNT) {
-      Out->Ve1Submit = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidSubmit);
-      Out->Ve1Ok = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidSubmitOk);
-      Out->Ve1Start = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidJobStart);
-      Out->Ve1Done = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidJobDone);
-      Out->Ve1Fail = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidJobFail);
-      Out->Ve1Timeout = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidTimeout);
-      Out->Ve1Reset = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidRecover);
-      Sum = 0u;
-      for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-        Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidReject[I]);
-      }
-      Out->Ve1Reject = RkgpuVidStateSat32(Sum);
-      Out->Ve1Fault = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidPfReported));
-      Out->Ve1Last = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidLastStatus);
-      Out->Ve1Node = Ve1Node;                        // 与主引擎（编码核 0）的节点序相同
-      Out->Ve1InflightMax = RkgEscVidU32(&Dev->Vid.Eng[Ve1Eng].VidInflightMax);
-    }
-    // 节点 1 的两核调度计数：节点 1 是两引擎节点（引擎集合有两位）时才写；单引擎节点没有上报表，四项保持 0
-    if (Vd1Node != RKG_VID_NODE_3D) {
-      NodeSet = RkgVidNodeEngines(Tab, Vd1Node);
-      if ((NodeSet & (NodeSet - 1u)) != 0u) {
-        M = &Dev->Vid.McNode[Vd1Node];
-        Out->DecMcNodeInflightMax = M->Cnt.NodeInflightMax;
-        Out->DecMcPairStart = M->Cnt.PairStart;
-        Out->DecMcOrderHeld = M->Cnt.OrderHeld;
-        Out->DecMcOrderHeldMax = M->Cnt.OrderHeldMax;
-      }
-    }
-    // 编码节点的两核调度计数：判据与节点 1 相同，编码核 1 接入之前四项保持 0
-    if (EncNode != RKG_VID_NODE_3D) {
-      NodeSet = RkgVidNodeEngines(Tab, EncNode);
-      if ((NodeSet & (NodeSet - 1u)) != 0u) {
-        M = &Dev->Vid.McNode[EncNode];
-        Out->EncMcNodeInflightMax = M->Cnt.NodeInflightMax;
-        Out->EncMcPairStart = M->Cnt.PairStart;
-        Out->EncMcOrderHeld = M->Cnt.OrderHeld;
-        Out->EncMcOrderHeldMax = M->Cnt.OrderHeldMax;
-      }
-    }
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V7) {
-    // 运行时电源段（版本 7）：开关、组件数、电源管理状态与空闲时长，其后每个组件一段。取数在 video_rtpm.c 的
-    //   RkgVidRtpmStateFill 里于运行时电源的自旋锁下拷贝（本函数只搬运，不再读 GPU_VIDEO 的字段）；没有的组件
-    //   整段为 0。视频开关 VideoRtpm 为 0 时四项为 0；段 0 在开关 GpuRtpm 不为 0 时取整个 GPU 运行时电源的读数
-    //   （不取锁），其余段为 0
-    RkgVidRtpmStateFill(Dev, &Snap);
-    Out->RtpmMode = Snap.Mode;
-    Out->RtpmComps = Snap.Comps;
-    Out->RtpmPmState = Snap.PmState;
-    Out->RtpmIdleMs = Snap.IdleMs;
-    for (I = 0; I < (uint32_t)RKGPU_VIDEO_STATE_RTPM_COMPS; I++) {
-      Out->RtpmSeg[I].Node = Snap.Seg[I].Node;
-      Out->RtpmSeg[I].FState = Snap.Seg[I].FState;
-      Out->RtpmSeg[I].ToF1 = Snap.Seg[I].ToF1;
-      Out->RtpmSeg[I].ToF0 = Snap.Seg[I].ToF0;
-      Out->RtpmSeg[I].Refused = Snap.Seg[I].Refused;
-      Out->RtpmSeg[I].ArrivedInF1 = Snap.Seg[I].ArrivedInF1;
-      Out->RtpmSeg[I].Fail = Snap.Seg[I].Fail;
-      Out->RtpmSeg[I].LastDownUs = Snap.Seg[I].LastDownUs;
-      Out->RtpmSeg[I].LastUpUs = Snap.Seg[I].LastUpUs;
-      Out->RtpmSeg[I].MaxUpUs = Snap.Seg[I].MaxUpUs;
-    }
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V8) {
-    // VEPU121 四核的四段（版本 8）：段号按核号，核 n 的引擎号是 RKG_VID_ENGINE_JPEGE0 + n（连续编号，共享头的
-    //   静态断言核过）；每段 12 个 uint32 平铺，四段从 Jpe0Submit 起（偏移有静态断言）。填法与 VDPU121、rkjpegd
-    //   两段相同：十项计数原样搬，校验拒绝与页错误按 64 位求和再饱和到 32 位，节点序取节点表（没有为它报节点
-    //   时 0），在途最大值原样搬。核没有运行过时计数与在途最大值本来就是 0、节点表里也没有它的节点，整段仍是 0；
-    //   上电而没有作业时只有 Jpe<n>Node 非 0（gpudiag 据此打印 vepu121-<n> 一项）
-    Tab = RkgVidNodeTableGet(Dev);
-    for (N = 0u; N < 4u; N++) {
-      EngIx = RKG_VID_ENGINE_JPEGE0 + N;
-      Seg = &Out->Jpe0Submit + 12u * N;            // 段内下标：0～5 Submit..Timeout、6 Reset、7 Reject、8 Fault、
-                                                   //   9 Last、10 Node、11 InflightMax（共享头 rk3588gpu_wddm.h 的字段序）
-      Seg[0] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmit);
-      Seg[1] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmitOk);
-      Seg[2] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobStart);
-      Seg[3] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobDone);
-      Seg[4] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobFail);
-      Seg[5] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidTimeout);
-      Seg[6] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidRecover);
-      Sum = 0u;
-      for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-        Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidReject[I]);
-      }
-      Seg[7] = RkgpuVidStateSat32(Sum);
-      Seg[8] = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidPfReported));
-      Seg[9] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidLastStatus);
-      Seg[10] = RkgVidJobNodeOfEngine(Tab, EngIx);
-      Seg[11] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidInflightMax);
-    }
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V9) {
-    // RGA3 两核的两段与节点段（版本 9）：段号按核号，核 n 的引擎号是 RKG_VID_ENGINE_RGA3_0 + n（连续编号）。
-    //   Rg0 段照 VEPU121 四段（版本 8）的填法：每段 12 个 uint32 平铺（段内下标 0～5 Submit..Timeout、6 Reset、
-    //   7 Reject、8 Fault、9 Last、10 Node、11 InflightMax，共享头 rk3588gpu_wddm.h 的字段序），十项计数原样搬，校验拒绝与页
-    //   错误按 64 位求和再饱和到 32 位，节点序取节点表（没有为它报节点时 0），在途最大值原样搬。核 0 没有运行过时
-    //   计数与在途最大值本来就是 0、节点表里也没有它的节点，整段仍是 0；上电而没有作业时只有 Rg0Node 非 0
-    Tab = RkgVidNodeTableGet(Dev);
-    RgNode = RkgVidJobNodeOfEngine(Tab, RKG_VID_ENGINE_RGA3_0);
-    EngIx = RKG_VID_ENGINE_RGA3_0;
-    Seg = &Out->Rg0Submit;
-    Seg[0] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmit);
-    Seg[1] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmitOk);
-    Seg[2] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobStart);
-    Seg[3] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobDone);
-    Seg[4] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobFail);
-    Seg[5] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidTimeout);
-    Seg[6] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidRecover);
-    Sum = 0u;
-    for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-      Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidReject[I]);
-    }
-    Seg[7] = RkgpuVidStateSat32(Sum);
-    Seg[8] = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidPfReported));
-    Seg[9] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidLastStatus);
-    Seg[10] = RgNode;
-    Seg[11] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidInflightMax);
-    // Rg1 段与 RgMc 段：判据与版本 6 的 vdec1 段、节点 1 段相同——主引擎（核 0）有节点且引擎集合里有核 1 的位
-    //   （启动设备建表时核 1 在运行）时才写；核 1 不在集合里时 Rg1 段整段保持 0、Rg1Node 解出 0，RgMc 段四项保持 0
-    if ((RgNode != RKG_VID_NODE_3D) &&
-        ((RkgVidNodeEngines(Tab, RgNode) & (1u << RKG_VID_ENGINE_RGA3_1)) != 0u)) {
-      EngIx = RKG_VID_ENGINE_RGA3_1;
-      Seg = &Out->Rg1Submit;
-      Seg[0] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmit);
-      Seg[1] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmitOk);
-      Seg[2] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobStart);
-      Seg[3] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobDone);
-      Seg[4] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobFail);
-      Seg[5] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidTimeout);
-      Seg[6] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidRecover);
-      Sum = 0u;
-      for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-        Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidReject[I]);
-      }
-      Seg[7] = RkgpuVidStateSat32(Sum);
-      Seg[8] = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidPfReported));
-      Seg[9] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidLastStatus);
-      Seg[10] = RgNode;                            // 与主引擎（核 0）的节点序相同
-      Seg[11] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidInflightMax);
-    }
-    if (RgNode != RKG_VID_NODE_3D) {
-      NodeSet = RkgVidNodeEngines(Tab, RgNode);
-      if ((NodeSet & (NodeSet - 1u)) != 0u) {
-        M = &Dev->Vid.McNode[RgNode];
-        Out->RgMcNodeInflightMax = M->Cnt.NodeInflightMax;
-        Out->RgMcPairStart = M->Cnt.PairStart;
-        Out->RgMcOrderHeld = M->Cnt.OrderHeld;
-        Out->RgMcOrderHeldMax = M->Cnt.OrderHeldMax;
-      }
-    }
-  }
-  if (Bytes >= RKGPU_VIDEO_STATE_SIZE_V10) {
-    // IEP2 段（版本 10）：填法与 VDPU121、rkjpegd 两段（版本 5）相同——十项计数原样搬，校验拒绝与页错误按 64 位
-    //   求和再饱和到 32 位，节点序取节点表（没有为它报节点时 0），在途最大值原样搬。IEP2 没有运行过时计数与在途
-    //   最大值本来就是 0、节点表里也没有它的节点，整段仍是 0；上电而没有作业时只有 IepNode 非 0（gpudiag 据此
-    //   打印 iep2 一项）
-    Tab = RkgVidNodeTableGet(Dev);
-    EngIx = RKG_VID_ENGINE_IEP2;
-    Seg = &Out->IepSubmit;
-    Seg[0] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmit);
-    Seg[1] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidSubmitOk);
-    Seg[2] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobStart);
-    Seg[3] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobDone);
-    Seg[4] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidJobFail);
-    Seg[5] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidTimeout);
-    Seg[6] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidRecover);
-    Sum = 0u;
-    for (I = 0; I < RKG_VID_REJ_TOTAL; I++) {
-      Sum += (uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidReject[I]);
-    }
-    Seg[7] = RkgpuVidStateSat32(Sum);
-    Seg[8] = RkgpuVidStateSat32((uint64_t)RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidPfReported));
-    Seg[9] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidLastStatus);
-    Seg[10] = RkgVidJobNodeOfEngine(Tab, EngIx);
-    Seg[11] = RkgEscVidU32(&Dev->Vid.Eng[EngIx].VidInflightMax);
-  }
+  RkgVidDiagFill(Dev, Out, Bytes, Version);          // 取数在 video_hw.c（各版本各段的填法见那里）
   // 来宾分级（共享头的 0xE08 来宾段）：调用方是虚拟机进程时只交头五项（Size、Version、Nodes、VideoEnable、Running），其余字段
   //   清 0——宿主各引擎的作业计数与节点序对来宾是信息外泄，来宾的能力查询也只读这五项。第一次遇到时写一行 I，
   //   之后只在 RkgEscVidStateGuestCalls 里累加，不再写（同一个原因只写第一次）。来宾位由分发层写进 Req
@@ -3681,9 +2940,9 @@ RkgEscDispCtm (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_REQ Req, _Out_ PULONG OutBytes
     *OutBytes = sizeof(*Out);
     return STATUS_SUCCESS;
   }
-  if (Disp->Ctm.Enable != 1u) {
+  if (Disp->Color.Ctm.Enable != 1u) {
     (VOID)RkgEscRefuse(RKG_ESC_STEP_HANDLER, Req->EscapeCode, NULL, "ColorTransform is %lu, not 1; target %lu preset %lu, "
-                       "nothing written", Disp->Ctm.Enable, In.target, In.preset);
+                       "nothing written", Disp->Color.Ctm.Enable, In.target, In.preset);
     return STATUS_NOT_SUPPORTED;
   }
   if (RkgDispCalcTgtIsHdmiPort((uint32_t)In.target) == 0u || In.preset > 3u) {

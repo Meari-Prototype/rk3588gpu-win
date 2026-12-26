@@ -6,7 +6,7 @@
 
 映射失败上报、拷贝路线判定与区域几何都是纯函数，在电脑上单测。
 
-- 组名：`D3D-RES-UPLD`（文件 `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp`，目标 `d3d10umd_umd_policy`，suite `panfrost`，注册在 `src/panfrost/lib/kmod/meson.build`）。
+- 组名：`D3D-RES-UPLD`（文件 `src/gallium/frontends/d3d10umd/common/UmdPolicyPresent_test.cpp`（与 `UmdPolicy_test.cpp` 同组），目标 `d3d10umd_umd_policy`，suite `d3d10umd`，注册在 `src/gallium/frontends/d3d10umd/hosttest/meson.build`）。
 - 命令：`pwsh -File mesa\build.ps1 -Arch x64 -Test`。明细在 `mesa/build/x64/meson-logs/testlog.txt`。
 
 | 组 | 输入 | 期望 |

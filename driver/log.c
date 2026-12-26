@@ -968,6 +968,48 @@ GpuLogStopThread (BOOLEAN Forever)
   return TRUE;
 }
 
+// "风险步骤前逐步落盘"的开关：1 = 每一次 GpuLogPersistStep 都同步写穿，推迟期内也照常同步写穿（见下面
+// GpuLogPersistDeferred）。由 device.c 的 GpuHwUpLocked 按残留状态标记（上电之前 GPU 电源域已开着，说明上一次启动没走完
+// 上电链）置、清；本项目只有一张 GPU，按文件静态变量存（同 device.c 的 g_RkgStartFailStatus）。
+static volatile LONG mStepPersist;
+
+// 处在"推迟同步落盘"期内的线程（NULL = 没有）：整卡运行时电源切换（gpu_rtpm.c 的 gpuRtpmDo）在温断电、温重启前后
+// 经 GpuLogDeferSyncEnter / GpuLogDeferSyncLeave 进出。切换在 CtlLock 下串行、本项目只有一张 GPU，记一个线程就够。
+static PVOID volatile mDeferThread;
+
+// 置/清"本线程推迟同步落盘"。期内本线程的 GpuLogPersist / GpuLogPersistIfOpen 不拿 mFileMutex、不访问文件，只叫醒
+// 落盘线程。理由（开发板读数见 docs/kmd/power/runtime-pm/design.md"温重启的耗时"）：写穿在
+// SD 卡上没有上界，等 mFileMutex、ZwWriteFile、ZwFlushBuffersFile 各段都出现过秒级，切换期间持 CtlLock、提交方都在等，
+// 一次上电被拖过 2 s 就触发了真实的整卡复位。Leave 只清本线程置的那一次，没在期内时调也无害（device.c 的失败分支先调
+// 它，失败现场照常同步写穿）。任意 IRQL（只写原子量）。
+_Use_decl_annotations_
+VOID
+GpuLogDeferSyncEnter (VOID)
+{
+  (VOID)InterlockedExchangePointer(&mDeferThread, (PVOID)KeGetCurrentThread());
+}
+
+_Use_decl_annotations_
+VOID
+GpuLogDeferSyncLeave (VOID)
+{
+  (VOID)InterlockedCompareExchangePointer(&mDeferThread, NULL, (PVOID)KeGetCurrentThread());
+}
+
+// GpuLogPersistWorker 入口的推迟判断：当前线程在推迟期内且逐步落盘没开时，叫醒落盘线程并返回 TRUE（调用方随即返回，
+// 一次都不拿 mFileMutex）。落盘线程不在（驱动加载后约 10 s 内、建线程失败或日志已关）时什么都不做，同 GpuLogPersistStep：
+// 退成"只写已开文件"也要拿 mFileMutex；这一段日志由之后的同步落盘或落盘线程补写。
+static BOOLEAN
+GpuLogPersistDeferred (VOID)
+{
+  if (InterlockedCompareExchangePointer(&mDeferThread, NULL, NULL) != (PVOID)KeGetCurrentThread() ||
+      InterlockedCompareExchange(&mStepPersist, 0, 0) != 0) {
+    return FALSE;
+  }
+  (VOID)GpuLogPersistAsync();
+  return TRUE;
+}
+
 static VOID
 GpuLogPersistWorker (BOOLEAN AllowOpen, BOOLEAN AllowRotate)
 {
@@ -994,6 +1036,9 @@ GpuLogPersistWorker (BOOLEAN AllowOpen, BOOLEAN AllowRotate)
 
   if (!mLiveLog || !mFileMutexReady || KeGetCurrentIrql() != PASSIVE_LEVEL) {
     return;
+  }
+  if (GpuLogPersistDeferred()) {
+    return;                                          // 本线程在推迟期内（整卡运行时电源切换）：只叫醒了落盘线程
   }
   if (InterlockedCompareExchange(&mNoOpen, 0, 0) != 0) {
     AllowOpen = FALSE;                               // D0 期间只写已开的文件
@@ -1175,11 +1220,7 @@ GpuLogPersistAsync (VOID)
   return TRUE;
 }
 
-// "风险步骤前逐步落盘"的开关：1 = 每一次 GpuLogPersistStep 都同步写穿。由 device.c 的 GpuHwUpLocked 按残留状态标记
-// （上电之前 GPU 电源域已开着，说明上一次启动没走完上电链）置、清；本项目只有一张 GPU，按文件静态变量存（同 device.c
-// 的 g_RkgStartFailStatus）。
-static volatile LONG mStepPersist;
-
+// mStepPersist 的说明见 GpuLogPersistWorker 之前
 _Use_decl_annotations_
 VOID
 GpuLogSetStepPersist (BOOLEAN On)

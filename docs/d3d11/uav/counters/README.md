@@ -2,9 +2,9 @@
 id: D11-UAV-CNT
 title: 计数器
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavCounterPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavCounterPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavCounterPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavCounterPolicy_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
 ---
 # 计数器
@@ -94,9 +94,9 @@ CopyStructureCount #1: REJECT hDst=000001F4A2B3C4D0 dstBytes=16 offset=16 hSrcVi
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Uav.cpp` | `UavCreateCounterBuffer`（分配并写初值）、`UavWriteInitialCount`、`UavBindCounterSlots`、`CopyStructureCount` 与它的拒绝日志 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UavCounterPolicy.h` | 纯逻辑：目的偏移的对齐与范围判定、源侧固定范围 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/UavCounterPolicy_test.cpp` | 上者的 PC 单测 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Uav.cpp` | `UavCreateCounterBuffer`（分配并写初值）、`UavWriteInitialCount`、`UavBindCounterSlots`、`CopyStructureCount` 与它的拒绝日志 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/UavCounterPolicy.h` | 纯逻辑：目的偏移的对齐与范围判定、源侧固定范围 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/UavCounterPolicy_test.cpp` | 上者的 PC 单测 |
 | `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/State.h` | `UnorderedAccessView` 的 `counter` 字段 |
 
 ## 测试

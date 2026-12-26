@@ -7,6 +7,7 @@ paths:
   - driver/dispout_hpd.c
   - driver/dispout_vidpn.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_core.c
   - driver/ddi.c
   - test/hosttest_disp.c
@@ -50,7 +51,8 @@ paths:
 | `driver/dispout_calc.h` | 队列条目与队列结构、状态值与类别、接口类型、结果码与原因码、动作码 |
 | `driver/dispout_hpd.c` | 两个 DDI、上报汇口、入队与拒绝的日志、热插拔线程的轮询唤醒、停止之后不再入队 |
 | `driver/dispout_vidpn.c` | 设置时序的输出回填：接口挂着时按队列的编号规则填 `TargetState.ConnectionChangeId`，输出回填之后状态又改成 `0xD` 的两处把记录同步（`RkgDispSetTimingLinkNote`）；聚合日志行在这条路径的状态后写 `id <n>` |
-| `driver/dispout.h` | 日志前缀、注册表名与缺省值、显示上下文里的队列与锁、事件、两个 DDI 的原型、与 SDK 结构的 `C_ASSERT` |
+| `driver/dispout.h` | 日志前缀、注册表名与缺省值、两个 DDI 的原型、与 SDK 结构的 `C_ASSERT`（连接变化一节） |
+| `driver/dispout_state.h` | 显示上下文里的队列与锁、事件（`RKG_DISP` 的 `ConnChg` 子结构）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_core.c` | 读 `ConnChange`、记下挂接结论、`RkgDispCreate` 里初始化锁、事件与队列 |
 | `driver/ddi.c` | `DriverEntry` 里读开关、按判定挂两个槽位、写启动日志 |
 | `test/hosttest_disp.c` | "DSP-MON connector change queue"一组；"DSP-MON set timings connection change id"一组（设置时序的编号） |

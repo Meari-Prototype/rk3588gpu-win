@@ -4,7 +4,7 @@ title: 队列优先级
 paths:
   - mesa:src/panfrost/d3d12/d3d12_queue_rules.h
   - mesa:src/panfrost/d3d12/d3d12_queue.c
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_rules_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c
@@ -28,7 +28,7 @@ paths:
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_queue_rules.h` | 创建标志到优先级的映射与优先级的日志名 |
 | mesa 的 `src/panfrost/d3d12/d3d12_queue.c` | 前端按映射结果传优先级、写退回行，建成行补优先级 |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1062、1067 两处注释的理由 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 1062、1067 两处注释的理由 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_rules_test.c` | 映射与日志名的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_test.c` | 前端传优先级与退回行只写一次的单测 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c` | 假 kmod 记下的 `RKG_CTX_PRIV.GroupPriority` 为 MEDIUM 的用例 |

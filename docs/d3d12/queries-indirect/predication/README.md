@@ -27,7 +27,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_predicate.c`、`.h` | `pfnSetPredication`、列表上的谓词状态、区间的开始与结束、只读查询 |
-| mesa 的 `src/panfrost/d3d12/d3d12_cmd_list.c` | 谓词状态的存放与复位、销毁时的清空 |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_list_state.c`、`d3d12_cmd_list.c` | 谓词状态的存放与三个访问器（`d3d12_cmd_list_state.c`，对象定义在 `d3d12_cmd_list_state.h`）；复位、销毁时的清空（`d3d12_cmd_list.c`） |
 | mesa 的 `src/panfrost/d3d12/internal_shaders/predicate_resolve.comp` | 64 位值按操作解析成 32 位的内部计算着色器 |
 | mesa 的 `src/panfrost/d3d12/d3d12_internal_shader.c`、`.h` | 解析着色器的派发助手与推常量结构 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_rt.c` | 谓词开着时整视图清除的那条分支 |

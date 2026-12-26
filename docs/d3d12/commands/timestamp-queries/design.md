@@ -6,7 +6,7 @@
 
 ## 本驱动收哪些查询堆
 
-本文件写其中的两类时间戳堆：`TIMESTAMP`（1）与 `COPY_QUEUE_TIMESTAMP`（5）[SDK: um/d3d12umddi.h:2271-2276]。每类各对应内部逻辑设备上的一个 `VK_QUERY_TYPE_TIMESTAMP` 查询池，经设备后端表的 `query_pool_create` 与 `query_pool_destroy` 建拆（PanVK 一侧的入口见 `panvk_d3d12.h` 的"命令"一节与[内部接口](../../backend/internal-api/design.md)的"命令"一节），另有一块 `Count × 8` 字节的内联缓冲，存每个下标已结束的时间戳（见"结束与解析"）。两类共用同一个 Vulkan 查询类型：复制队列时间戳与普通时间戳在录制与解析上没有差别，差别只在运行时建堆时声明的队列。同一个建堆入口还收遮挡、流输出统计、视频解码统计与两类管线统计，它们的建立规则与查询录制分别归[查询、预测与间接绘制](../../queries-indirect/README.md)与[流输出](../../gs-tess-so/stream-output/README.md)，不在本文件。
+本文件写其中的两类时间戳堆：`TIMESTAMP`（1）与 `COPY_QUEUE_TIMESTAMP`（5）[SDK: um/d3d12umddi.h:2271-2276]。每类各对应内部逻辑设备上的一个 `VK_QUERY_TYPE_TIMESTAMP` 查询池，经设备后端表的 `query_pool_create` 与 `query_pool_destroy` 建拆（PanVK 一侧的入口见 `panvk_d3d12.h`（子头 `panvk_d3d12_api_cmd.h`）的"命令"一节与[内部接口](../../backend/internal-api/design.md)的"命令"一节），另有一块 `Count × 8` 字节的内联缓冲，存每个下标已结束的时间戳（见"结束与解析"）。两类共用同一个 Vulkan 查询类型：复制队列时间戳与普通时间戳在录制与解析上没有差别，差别只在运行时建堆时声明的队列。同一个建堆入口还收遮挡、流输出统计、视频解码统计与两类管线统计，它们的建立规则与查询录制分别归[查询、预测与间接绘制](../../queries-indirect/README.md)与[流输出](../../gs-tess-so/stream-output/README.md)，不在本文件。
 
 运行时（`D3D12Core.dll`）的 `CreateQueryHeap` 在调用驱动之前先核对两条，任何一条不满足都抛 `E_INVALIDARG`（0x80070057），驱动的 `pfnCalcPrivateQueryHeapSize` 与 `pfnCreateQueryHeap` 不被调用，驱动日志没有任何一行 （依据是电脑上 x64 运行时 10.0.26100.9549 的反汇编，与开发板实测相符）[推断]：
 

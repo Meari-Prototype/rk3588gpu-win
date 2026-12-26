@@ -25,6 +25,8 @@
 #pragma once
 
 #include "rk3588gpu_wddm.h"   // uint32_t/uint64_t：内核态内建 typedef，用户态 <stdint.h>
+#include "rk_res_desc.h"     // RKG_DISP_RES / RKG_DISP_RES_MEMORY 与显示窗口的块序号 RKG_DISP_RES_WIN_*（与视频、vop_mmu 共用）
+#include "rk_hw_map.h"       // RKG_DISP_DP_WIN_PHYS / _LEN：DP0 窗口的基址与长度（全板已知物理块登记表）
 
 // ---- VOP2 主窗与通用偏移（archive/display/vop2.h:68-89、archive/display/start.c:65-69） ---------------------------------------------
 #define RKG_DISP_VOP2_PHYS                0xFDD90000ull
@@ -436,21 +438,7 @@ typedef struct _RKG_DISP_GAMMA_DECISION {
 // 最后一块是 VOP2 Gamma 查找表。这里只做纯判定：device.c 把翻译后资源表里的每个描述符按原样传入
 // （Type 用 CM_RESOURCE_TYPE 的值），判定六块显示窗口能否取自资源；6 块内存的表没有 Gamma 窗口，Gamma 按固定
 // 地址自映射；旧表只有 1 块内存资源时返回 0，显示侧照旧按本文件的固定地址自映射。
-#define RKG_DISP_RES_WIN_VOP2                 0u               // 顺序即 _CRS 里内存资源的顺序
-#define RKG_DISP_RES_WIN_HDMI0                1u
-#define RKG_DISP_RES_WIN_HDMI1                2u
-#define RKG_DISP_RES_WIN_PHY0                 3u
-#define RKG_DISP_RES_WIN_PHY1                 4u
-#define RKG_DISP_RES_WIN_COUNT                5u               // 五块显示控制器窗口
-#define RKG_DISP_RES_WIN_GAMMA                5u               // 第 6 块显示窗 = 第 7 块内存
-#define RKG_DISP_RES_WIN_TOTAL                6u               // 含 Gamma 的显示窗口总数
-#define RKG_DISP_RES_MEMORY               3u               // CmResourceTypeMemory [SDK: wdm.h（CM_RESOURCE_TYPE）]
-
-typedef struct _RKG_DISP_RES {
-  uint32_t Type;          // CM_RESOURCE_TYPE；只认 3 = 内存
-  uint64_t Pa;            // Type = 3 时是该资源的基址
-  uint32_t Len;           // Type = 3 时是该资源的长度
-} RKG_DISP_RES, *PRKG_DISP_RES;
+// 块序号 RKG_DISP_RES_WIN_* 与描述符结构 RKG_DISP_RES 在 rk_res_desc.h（视频与 vop_mmu 的窗口识别共用同一份）。
 
 typedef struct _RKG_DISP_WIN_RES {
   uint32_t UseResource;   // 1 = 五块显示控制器窗口取自资源；0 = 用本文件的固定地址；Gamma 另看 GammaFromRes
@@ -580,8 +568,7 @@ RkgDispCalcWinFromRes (uint32_t Count, const RKG_DISP_RES *Res, RKG_DISP_WIN_RES
 // RKG_DP_REG_WINDOW_NEEDED；0x4000 是这一块资源的大小）。
 // 依据：docs/usbc-dp/output/controller/platform.md 的"资源"一节
 // [参考: ext-src/linux-mainline-typec-dp/arch/arm64/boot/dts/rockchip/rk3588-base.dtsi:1840]
-#define RKG_DISP_DP_WIN_PHYS   0xFDE50000ull
-#define RKG_DISP_DP_WIN_LEN    0x00004000u
+// 基址与长度（RKG_DISP_DP_WIN_PHYS / _LEN）登记在 rk_hw_map.h。
 #define RKG_DISP_DP_WIN_NONE   0xFFFFFFFFu     // Index/ShortIndex 的"没有这一块"
 
 typedef struct _RKG_DISP_DP_WIN {
@@ -1425,7 +1412,7 @@ typedef struct _RKG_DISP_VP_PORT_PARAM {
 #define RKG_DISP_DESK_CL_VP0              0x1u    // bit0：第一个口接管之后桌面换到 CLUSTER2（换窗路径接线）
 #define RKG_DISP_DESK_CL_VP1              0x2u    // bit1：第二个口的桌面绑 CLUSTER1，叠加平面改 ESMART0、ESMART1
 
-// 第一个口换桌面窗口的结果码（RkgDispCalcPort0DeskFwdPlan 的回值、RKG_DISP.DeskSwLastResult 与
+// 第一个口换桌面窗口的结果码（RkgDispCalcPort0DeskFwdPlan 的回值、RKG_DISP.Desk.DeskSwLastResult 与
 // 0xE03 尾块的 LastResult）。名字见 RkgDispCalcDeskSwName（dispout_calc.c）。放本头的理由同上：换窗计划
 // （dispout_calc.c）与主机单测（test/hosttest_disp.c，只包含本头）都要用。
 #define RKG_DISP_DESK_R_OK         0u   // 提交确认且读回一致
@@ -1779,7 +1766,7 @@ typedef struct _RKG_DISP_LAYER_PLAN {
 // （换模式第 6 步最后写图层，写回就最先写它；这一块末尾接光标图层的 6 项，再接 CLUSTER2、CLUSTER3 的窗口项
 // 与混合器 4、5 的四个 Alpha——写回先关两个 Cluster，再写 ESMART2 的项）。
 // 项表本体与取值函数是纯函数（dispout_calc.c），读寄存器与按表写回由 dispout_mode.c 做，读到的值存在
-// RKG_DISP.Port0Snap（dispout.h）。主机单测逐项核对寄存器、掩码与顺序。
+// RKG_DISP.Post.Port0Snap（dispout_state.h）。主机单测逐项核对寄存器、掩码与顺序。
 //
 // 两个基址在端口表那一节定义（RKG_DISP_HDMI0_PHYS、RKG_DISP_PHY0_PHYS），端口表填同样的值：
 //   * HDMI0 0xFDE80000，控制器一页（RKG_DISP_HDMIQP_HDMI_LEN）。只访问第二个口已经访问过的偏移，

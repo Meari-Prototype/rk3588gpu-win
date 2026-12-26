@@ -3,9 +3,9 @@ id: D3D-RES-FMT
 title: 格式能力
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Format.cpp
-  - mesa:src/gallium/frontends/d3d10umd/FormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/FormatCaps.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavFormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/panfrost/lib/pan_format.c
 ---
@@ -32,7 +32,7 @@ paths:
 |---|---|
 | 格式翻译 | `src/gallium/frontends/d3d10umd/Format.cpp` 的 `FormatTranslate`、`FormatToName`；BC6H/BC7 的六个格式在 `FormatCaps.h` 的 `BptcPipeFormat` |
 | 能力问答 | `src/gallium/frontends/d3d10umd/Device.cpp` 的 `CheckFormatSupport`、`CheckFormatSupportCaps`、`FormatReportedNotSupported`（不支持名单） |
-| 可读写资源位 | 同文件调用；判定在 `src/gallium/frontends/d3d10umd/UavFormatCaps.h` 的 `TypedUavStoreFormat`、`TypedUavLoadFormat`、`MaliImageFormatRule`、`UavFormatSupportBits`（`D11-UAV-FMT`） |
+| 可读写资源位 | 同文件调用；判定在 `src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h` 的 `TypedUavStoreFormat`、`TypedUavLoadFormat`、`MaliImageFormatRule`、`UavFormatSupportBits`（`D11-UAV-FMT`） |
 | 采样档 | 同文件的 `CheckMultisampleQualityLevels`、`CheckMultisampleQualityLevelsAnswer`、`MsaaLevelsRaw`、`FormatFamily`（格式族） |
 | 日志限频 | 同文件的 `NoteFormatQuery`、`FormatLogFirst`、`SampleLogSlot` |
 | 模拟屏 | 同文件的 `SimPan10Supported`、`CapsFormatSupported`、`IsDepthStencilBindable`、`IsDepthViewOnly`；压缩格式的位判定在 `FormatCaps.h` 的 `PanFormatRowSupported`、`Pan10KnownTexFeatMask` |

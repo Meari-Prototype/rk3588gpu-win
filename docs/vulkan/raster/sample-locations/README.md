@@ -8,6 +8,7 @@ paths:
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_buffer.c
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/vulkan/tests/meson.build
   - mesa:src/panfrost/vulkan/tests/panvk_sample_locations_test.c
 state: 不实施
 ---
@@ -40,10 +41,11 @@ Mali 的帧缓冲描述符里有一个采样位置表地址（`Sample Locations`
 | `src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c` | 生成表并填指针（`get_fb_descs`）；三种沿用固定表的原因与限次日志 |
 | `src/panfrost/vulkan/csf/panvk_vX_cmd_buffer.c` | 两个动态命令的入口，转发到 `src/vulkan/runtime` 的同名实现 |
 | `src/panfrost/vulkan/panvk_vX_physical_device.c` | 扩展位、五项属性 |
-| `src/panfrost/vulkan/meson.build` | 新文件与离线单测的登记 |
+| `src/panfrost/vulkan/meson.build` | 新文件的登记 |
+| `src/panfrost/vulkan/tests/meson.build` | 离线单测的登记 |
 | `src/panfrost/vulkan/tests/panvk_sample_locations_test.c` | 离线单测 |
 
-离线单测由 `src/panfrost/vulkan/meson.build` 注册为 `panvk_sample_locations`，只在 x86_64 主机、开了单测时编。
+离线单测由 `src/panfrost/vulkan/tests/meson.build` 注册为 `panvk_sample_locations`，只在 x86_64 主机、开了单测时编。
 
 ## 限制
 

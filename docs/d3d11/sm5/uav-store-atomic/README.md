@@ -2,10 +2,10 @@
 id: D11-SM5-UATOM
 title: 可读写资源的写入与原子
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_cs.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_cs.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa/tests/sm5corpus/ps_uav_write.hlsl
   - mesa/tests/sm5corpus/cs_rwtexture.hlsl
   - mesa/tests/sm5corpus/cs_raw_buffer.hlsl
@@ -40,10 +40,10 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c` | 三种写入、21 条原子的分类与地址换算、追加与消耗计数器 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c` | 分派 `STORE_UAV_TYPED`、`STORE_RAW`、`STORE_STRUCTURED` 与 21 条原子；按目标操作数类型在 `g#` 与 `u#` 之间选择 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_cs.c` | `g#` 的声明参数（`Shader_tgsi_cs_tgsm_target`），`g#` 的写入与原子走 `ShaderTGSI_uav.c` 的同一份实现 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderSM5_test.c` | 语料的 NIR 核对、原子矩阵、计数器语义与返回错误的边界 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c` | 三种写入、21 条原子的分类与地址换算、追加与消耗计数器 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c` | 分派 `STORE_UAV_TYPED`、`STORE_RAW`、`STORE_STRUCTURED` 与 21 条原子；按目标操作数类型在 `g#` 与 `u#` 之间选择 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_cs.c` | `g#` 的声明参数（`Shader_tgsi_cs_tgsm_target`），`g#` 的写入与原子走 `ShaderTGSI_uav.c` 的同一份实现 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c` | 语料的 NIR 核对、原子矩阵、计数器语义与返回错误的边界 |
 | `mesa/tests/sm5corpus/ps_uav_write.hlsl`、`cs_rwtexture.hlsl`、`cs_raw_buffer.hlsl`、`cs_atomics.hlsl`、`cs_atomics_imm.hlsl`、`cs_atomics_plain.hlsl`、`cs_tgsm_atomics.hlsl`、`cs_append_consume.hlsl` | 三种写入、四种目标上的原子与追加与消耗计数器的语料 |
 
 ## 槽位与地址

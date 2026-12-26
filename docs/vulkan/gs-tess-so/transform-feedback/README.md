@@ -4,6 +4,9 @@ title: 变换反馈
 paths:
   - mesa:src/panfrost/vulkan/panvk_cmd_draw.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_xfb.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_trace.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_query.c
   - mesa:src/panfrost/vulkan/panvk_vX_query_pool.c
   - mesa:src/panfrost/vulkan/panvk_query_pool.h
@@ -32,7 +35,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 绑定、偏移槽与 Begin/End | `VK-GTS-XFB-BIND` | 绑定的地址与字节数、偏移槽的分配、Begin/End 用命令流读写计数缓冲 | `csf/panvk_vX_cmd_gs.c` 的 `CmdBindTransformFeedbackBuffersEXT`、`xfb_skip_bad_buffer`、`xfb_copy_counters`、`panvk_cmd_begin_end_xfb`；`panvk_cmd_draw.h` 的 `xfb` 状态 |
+| 绑定、偏移槽与 Begin/End | `VK-GTS-XFB-BIND` | 绑定的地址与字节数、偏移槽的分配、Begin/End 用命令流读写计数缓冲 | `csf/panvk_vX_cmd_xfb.c` 的 `CmdBindTransformFeedbackBuffersEXT`、`xfb_skip_bad_buffer`、`xfb_copy_counters`、`panvk_cmd_begin_end_xfb`；`panvk_cmd_draw.h` 的 `xfb` 状态 |
 | 每次绘制的截断与推进 | `VK-GTS-XFB-DRAW` | 参数缓冲里的四个绑定与偏移槽、pre-GS 截断到整图元、rast 只在位置段写 | `csf/panvk_vX_cmd_gs.c` 的 `gs_params_set_xfb`；`src/poly/cl/geometry.cl` 的 pre-GS；`src/poly/nir/poly_nir_lower_gs.c` 的 rast 写流输出 |
 | 流输出查询与按字节数绘制 | `VK-GTS-XFB-QUERY` | 两个报告的清零、累加、可用位；按字节数绘制的顶点数内核 | `csf/panvk_vX_cmd_query.c` 的 `panvk_cmd_begin_xfb_query`、`panvk_cmd_end_xfb_query`；`panvk_vX_query_pool.c`；`src/panfrost/libpan/statistics.cl` 的 `panlib_xfb_draw_byte_count`；`csf/panvk_vX_cmd_draw.c` 的 `CmdDrawIndirectByteCountEXT` |
 

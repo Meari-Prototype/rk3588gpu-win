@@ -16,6 +16,8 @@ paths:
   - mesa:src/panfrost/libpan/libpan_copy.cl
   - mesa:src/panfrost/vulkan/panvk_host_copy.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/panfrost/vulkan/vk_wddm_sync.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_submit.c
   - mesa/tests/vkcompute/vkcompute.c
@@ -52,7 +54,7 @@ paths:
 
 ## 队列建立
 
-- 一个 GPU 队列对应一个 WDDM 调度组（上下文）。组参数含计算、片元与 tiler 核掩码（tiler 恒 1 个核），每子队列的环形缓冲 64 KiB（`csf/panvk_vX_gpu_queue.c` 的 `create_group`）。
+- 一个 GPU 队列对应一个 WDDM 调度组（上下文）。组参数含计算、片元与 tiler 核掩码（tiler 恒 1 个核），每子队列的环形缓冲 64 KiB（`csf/panvk_vX_gpu_queue_wddm.c` 的 `create_group`）。
 - 应用要的全局优先级映射成 `PAN_KMOD_GROUP_ALLOW_PRIORITY_*` 单值位。当 HIGH 或 REALTIME 被内核驱动拒绝（`-EACCES`）时，降为 MEDIUM 重试一次，并写一条警告日志（同文件的 `get_group_priority` 与 `create_group`）。
 - 建队列时逐子队列提交一条初始化命令流，并在 CPU 上等它完成，之后才建成（同文件的 `init_subqueue`）。
 

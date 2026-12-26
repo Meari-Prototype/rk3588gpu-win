@@ -3,6 +3,12 @@ id: KMD
 title: GPU 内核驱动
 paths:
   - driver/ddi.c
+  - driver/ddi_priv.h
+  - driver/ddi_ctx.c
+  - driver/ddi_submit.c
+  - driver/ddi_tdr.c
+  - driver/ddi_misc.c
+  - driver/ddi_disp.c
   - driver/qai.c
   - driver/ddilevel.h
   - driver/feature.c
@@ -25,10 +31,13 @@ paths:
   - driver/mcupt.c
   - driver/mcupt.h
   - driver/paging.c
+  - driver/pgproc.h
   - driver/alloc.c
   - driver/surfdesc.h
   - driver/vm.c
+  - driver/vmfault.h
   - driver/gem.c
+  - driver/host_tblpage.h
   - driver/heap.c
   - driver/heap.h
   - driver/vamap.c
@@ -45,13 +54,17 @@ paths:
   - driver/hwq.c
   - driver/hwq.h
   - driver/hwq_calc.c
+  - driver/host_gdi.h
   - driver/reset.c
   - driver/reset.h
+  - driver/host_tdr.h
   - driver/engreset.h
   - driver/engreset_calc.c
   - driver/pwrsave_calc.c
   - driver/pwrsave.h
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_disp.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/rk3588gpu_uapi.h
   - driver/escape.c
   - driver/logring.h
@@ -66,6 +79,10 @@ paths:
   - driver/render.h
   - driver/engine.c
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
+  - driver/dispout_mode_k.h
+  - driver/dispout_diagout.h
   - driver/dispout_regs.h
   - driver/qiname.h
   - driver/vmpolicy.h
@@ -158,7 +175,13 @@ GPU 内核驱动 `rk3588gpu.sys` 是 Mali-G610 的 WDDM 适配器驱动：给硬
 
 | 中模块 | 文件 | 内容 |
 |---|---|---|
-| 设备生命周期 | `ddi.c` | `DriverEntry`、DDI 表，以及设备、上下文、提交、抢占、TDR、引擎状态等入口 |
+| 设备生命周期 | `ddi.c` | `DriverEntry`、DDI 表、`RkgLog*` 包装、`RkgDiagLogCounters`、十个记录桩与 `RkgDispResetDisplayEngine` |
+| | `ddi_priv.h` | `ddi*.c` 之间共用的观察宏/枚举与 `RkgContextFromHandle` |
+| | `ddi_ctx.c` | 设备与三类上下文的建毁（`CreateDevice`/`DestroyDevice`/`CreateContext`/`DestroyContext`）与管理员判定 |
+| | `ddi_submit.c` | `RkgSubmitUser`、`RkgSubmitNull`、`SubmitCommandVirtual` 与 `PreemptCommand` |
+| | `ddi_tdr.c` | `ResetFromTimeout`、`RestartFromTimeout`、`RkgTdrAbandon`、`CollectDbgInfo`/`2`、`QueryDependentEngineGroup`、`QueryEngineStatus` 与 `ResetEngine` |
+| | `ddi_misc.c` | 节点元数据、子设备、时钟校准、历史缓冲、虚拟机数据、`QueryInterface`、I2C、取消命令、ACPI 事件与 `DestroyProcess` 编排 `RkgDxgkDestroyProcess` |
+| | `ddi_disp.c` | 三个变体桩（含 `RkgDxgkPresentStub`）、Present 组合诊断与周期帧通知开关读取 |
 | | `device.c` | 适配器生命周期：`AddDevice`、`StartDevice`（含 bringup）、`StopDevice`、`RemoveDevice`、`SetPowerState` |
 | | `qai.c` | `QueryAdapterInfo`：驱动能力、内存段、GPU 页表格式、节点信息 |
 | | `ddilevel.h` | 接口级别到接口版本、`WDDMVersion` 与初始化表槽位的对照 |
@@ -176,10 +199,13 @@ GPU 内核驱动 `rk3588gpu.sys` 是 Mali-G610 的 WDDM 适配器驱动：给硬
 | | `mmu.c` | AS0 的启用与关闭、页表查询 |
 | | `mcupt.c`、`mcupt.h` | 纯逻辑：AS0 四级页表的生成与查询；全部地址空间共用的页描述符属性与 TLB 锁定区域计算 |
 | 显存管理 | `paging.c` | 分页引擎：`CreateProcess`、`BuildPagingBuffer`、`SetRootPageTable`、预留区叶表 |
+| | `pgproc.h` | `DestroyProcess` 在 `paging.c` 的两段（前半 `RkgPgDestroyBegin`、摘出活进程表 `RkgPgProcLiveRemove`）的原型，只给 `ddi_misc.c` 的编排包含 |
 | | `alloc.c` | 分配 DDI：创建、销毁、打开、关闭、描述，以及标准分配 |
 | | `surfdesc.h` | 纯逻辑：共享表面描述的校验与格式转换 |
-| | `vm.c` | 进程 VM、地址空间槽、TLB 刷新、内核对象映射、页错误 |
+| | `vm.c` | 进程 VM、地址空间槽、TLB 刷新、内核对象映射、页错误的分段入口 |
+| | `vmfault.h` | 页错误的处置入口 `RkgSchedHandleMmuFaults`（在 `group.c`）与 `vm.c` 分段入口的原型、锁与 IRQL 前提 |
 | | `gem.c` | 内核缓冲对象的分配与映射，例如命令环与固件接口页 |
+| | `host_tblpage.h` | 宿主窄头：表页缓存的三个取还页原型；`render.h` 包含它，视频文件只包含它、不包含 `render.h` |
 | | `heap.c`、`heap.h` | tiler 堆的创建、增长与回收 |
 | | `vamap.c`、`vamap.h` | 纯逻辑：区间树、VA 分配器 |
 | | `vopmmu.c`、`vopmmu.h`、`vopmmu_calc.c` | 光圈段（段 1）的 IOVA 规划、页表对象与 MAP/UNMAP 映射 |
@@ -190,11 +216,14 @@ GPU 内核驱动 `rk3588gpu.sys` 是 Mali-G610 的 WDDM 适配器驱动：给硬
 | | `jobtimeout.h` | 作业超时的判定 |
 | 硬件调度 | `hwq.c`、`hwq.h` | 硬件上下文与硬件队列的建毁、提交入队、进度栅栏、优先级带、挂起恢复与引擎复位 |
 | | `hwq_calc.c` | 纯逻辑：队列号分配、提交路由、栅栏记录、复位与恢复的判定 |
+| | `host_gdi.h` | 宿主窄头：给显示文件的 GDI 记录登记 `RkgGpuGdiRecRegister` 与队列参数寄存器 `RkgGpuCsParamRegs`，实现在 `hwq.c` |
 | 故障与恢复 | `reset.c`、`reset.h` | 固件看门狗、复位请求、手动慢复位 |
 | | `engreset.h`、`engreset_calc.c` | 纯逻辑：单引擎复位的成败判定、受害组与快照 |
+| | `host_tdr.h` | 宿主窄头：`RkgHostTdrActive`（实现在 `core_state.c`），视频运行时电源与显示引擎复位经它读整卡复位进行中 |
 | GPU 电源管理 | 无独立源文件 | 行为分布在 `device.c` 的 `SetPowerState`、`hw.c` 的频率段、`gpuclk.h`、`iface.c` 的核心空闲参数 |
 | 休眠与恢复 | `pwrsave_calc.c`、`pwrsave.h` | 纯逻辑：逐槽挂起、温路径选路、段保留标志、电源循环测试的判定；引擎挂起与恢复的原型 |
 | 用户态接口 | `rk3588gpu_wddm.h` | 与用户态共用的接口：Escape 码表、上下文与提交的私有数据、诊断计数结构 |
+| | `rk3588gpu_wddm_disp.h`、`rk3588gpu_wddm_video.h` | 契约头的显示段与视频段，只经 `rk3588gpu_wddm.h` 包含 |
 | | `rk3588gpu_uapi.h` | 渲染类 Escape 的参数结构，布局沿用 panthor |
 | 诊断与日志 | `escape.c` | Escape 分发与权限检查、诊断段、渲染段、诊断计数与页表遍历 |
 | | `log.c`、`logring.h` | 内存环形日志、日志文件与轮转、注册表 `SavedLog`、注册表读取函数 |
@@ -202,11 +231,12 @@ GPU 内核驱动 `rk3588gpu.sys` 是 Mali-G610 的 WDDM 适配器驱动：给硬
 | | `diaginfo.h` | 启动失败的诊断数据块 |
 | | `rk3588gpu_ioctl.h` | 诊断类 Escape 参数结构与常量的 `RK3588GPU_*` 名字：定义在 `rk3588gpu_wddm.h`，本头只写别名；另有上一代 KMDF 驱动诊断口的 IOCTL 码与驱动内部上电、复位、固件启动的结构 |
 | | `ureq.c`、`ureq.h` | 纯逻辑：Escape 参数缓冲的解析 |
-| 共用 | `rk3588gpu.h` | 设备上下文 `GPU_DEVICE`、寄存器访问函数、日志宏、计数存储 |
-| | `wddmif.h` | WDDM 部分各源文件之间的内部声明、计数下标与锁序 |
-| | `render.h` | 渲染引擎、进程、VM、组、队列、作业等内核对象与常量 |
+| 共用 | `rk3588gpu.h` | 设备上下文 `GPU_DEVICE`、寄存器访问函数、日志宏、计数存储、持锁断言宏 `RkgLockAssertHeld` |
+| | `wddmif.h` | WDDM 部分各源文件之间的内部声明、计数下标与锁序全表（第 10 节） |
+| | `render.h` | 渲染引擎、进程、VM、组、队列、作业等内核对象与常量；`HwGate` 的持锁断言宏 |
 | | `engine.c` | 引擎启停与状态、参数应用、中断分派、`DEVICE_INFO` 与 `ENGINE_CTL`、时间戳 |
 | 显示输出（另一个大模块） | `dispout_*.c`、`dispout.h`、`dispout_regs.h` | 显示源与子设备、扫描与翻页、HDMI、颜色、光标、热插拔 |
+| | `dispout_state.h`、`dispout_scan_k.h`、`dispout_mode_k.h`、`dispout_diagout.h` | 只由 `dispout.h` 包含：成员类型与显示上下文 `RKG_DISP` 的 28 个子结构；内核侧扫描与平面、模式（热插拔、电源与链路）、0xE03 出参追加块与显示诊断三组原型 |
 | | `qiname.h` | `QueryInterface` 的接口名表，归显示输出的受保护输出 |
 | 虚拟化（另一个大模块） | `vmpolicy.h` | GPU 半虚拟化的纯判定：`GpuPv` 开关、虚拟机进程的权限与优先级、按码表来宾属性判 Escape 放不放行 |
 

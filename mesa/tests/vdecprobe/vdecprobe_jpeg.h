@@ -40,9 +40,9 @@
  * 只含表的简略格式也走得完），VpjFileReject 按库的判定次序核能力（分量数、位深、尺寸、采样、扫描数、SOF），
  * 两者都在纯逻辑段里，建段（VcfBuildJpeg）与单测共用。VpjFileImage 是设备段的"按段执行"入口：调用方给好
  * VpjParse 的结果、WIC 的参照与段的字节，它在 RKJPEGD 的上下文上提交这一帧并按 -jpeg 组的判据判 PSNR
- * （VpjJudgeNv12），不写 TEST 行（CONF 行由 vdecprobe.c 的 RunJpegFile 写）。
+ * （VpjJudgeNv12），不写 TEST 行（CONF 行由 vdecprobe_filedec.h 的 RunJpegFile 写）。
  *
- * 纯逻辑段只依赖 C 标准头、<windows.h>、<dxva.h> 与 vdecprobe_jpeg_vectors.h；vdecprobe_test.c 定义
+ * 纯逻辑段只依赖 C 标准头、<windows.h>、<dxva.h> 与 vdecprobe_jpeg_vectors.h；vdecprobe_test_conf_priv.h 定义
  * VDECPROBE_JPEG_PURE 后只包含它做单测。设备段是 vdecprobe.c 的一部分：在 vdecprobe_vlunit.h 之后包含。
  */
 #ifndef VDECPROBE_JPEG_H

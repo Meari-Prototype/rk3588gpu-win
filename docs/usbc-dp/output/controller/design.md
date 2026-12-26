@@ -11,7 +11,7 @@ DP 控制器的代码在 GPU 内核驱动里（`driver/dispout_dp.c`），由[�
 | 入口 | 何时调 |
 |---|---|
 | `RkgDpInit`、`RkgDpAttach` | 启动设备时：初始化状态，交入三个已映射的窗口 |
-| `RkgDpSetConnector` | 连接器接口绑定或解绑时（由 `driver/dispout_dpconn.c` 调） |
+| `RkgDpSetConnector` | 连接器接口绑定或解绑时，与 PHY 接口表 `RKG_DP_PHY_OPS` 成对登记（由 `driver/dispout_dpconn.c` 调） |
 | `RkgDpPowerOn` | DP 目标第一次需要控制器时 |
 | `RkgDpDetect`、`RkgDpReadEdid` | 接上且 DP 已配置、HPD 为高时：组合 PHY 的 DP 侧上电、读能力、读 EDID |
 | `RkgDpLinkTrain`、`RkgDpVideoEnable` | 换模式时：视频端口已按目标时序与线路格式输出之后。两者都收本次的编码与每分量位数（`RKG_DP_TIMING` 的 `Encoding`、`Bpc`） |
@@ -169,7 +169,7 @@ DP 目标第一次需要 DP 控制器时（接上、且引脚分配已配置）�
 - IRQL：全部 PASSIVE。AUX 每 50 µs 忙等读一次应答位，DEFER 之后忙等 500 µs；训练中的等待不足 1 ms 时忙等，1 ms 起用 `KeDelayExecutionThread`。
 - `Dp->OpLock`（`RKG_LOCK`/KMUTEX，只在 PASSIVE 使用）串行目标 2 的慢操作：热插拔拍的接上/断开/守护、换模式、子设备电源、停止输出、拓扑摘除与 AUX 系统接口的真实传输。锁序固定`DpOpLock → Disp->Lock → Dp->Lock → Dp->AuxLock`；`Conn->Lock`与连接器内部锁只作下游叶子锁，不反向嵌套。
 - `Dp->Lock`：保护状态字段。`Dp->AuxLock`：串行化单笔 AUX。顺序：先 `Dp->Lock` 后 `Dp->AuxLock`；持 `Disp->Lock` 时不调本模块的任何会发 AUX 的函数。
-- 连接器接口的调用不在任何自旋锁内进行。调组合 PHY 的三处（`RkgDpPhyPower`、`RkgDpApplyVoltages`、`RkgDpLinkConfigure`）不再直接读接口表：`Dp->Conn`只指向`RKG_DPCONN`包装对象，实际调用先取`EX_RUNDOWN_REF`，再在`Conn->Lock`内复制本代`Bound`与接口表，锁外调用并释放 rundown。解绑先在`Conn->Lock`内清`Bound/File/Device`，放锁后取得一次`Dp->OpLock`，在锁内清控制器指针并让链路/缓存状态整组失效；之后放开`OpLock`，不持锁等待 rundown 归零，才注销事件、释放接口与文件对象。因此 rundown 继续保护接口表内存，`OpLock`另把训练、接上/断开、系统 AUX 与状态失效串行成整次操作。
+- 连接器接口的调用不在任何自旋锁内进行。调组合 PHY 的三处（`RkgDpPhyPower`、`RkgDpApplyVoltages`、`RkgDpLinkConfigure`）不再直接读接口表，也不直接调绑定模块的函数：经 `Dp->PhyOps` 调绑定模块登记的包装，`Conn` 与 `PhyOps` 成对登记，任一为 NULL 按未绑定；`Dp->Conn`只指向`RKG_DPCONN`包装对象，包装里先取`EX_RUNDOWN_REF`，再在`Conn->Lock`内复制本代`Bound`与接口表，锁外调用并释放 rundown。解绑先在`Conn->Lock`内清`Bound/File/Device`，放锁后取得一次`Dp->OpLock`，在锁内清控制器指针并让链路/缓存状态整组失效；之后放开`OpLock`，不持锁等待 rundown 归零，才注销事件、释放接口与文件对象。因此 rundown 继续保护接口表内存，`OpLock`另把训练、接上/断开、系统 AUX 与状态失效串行成整次操作。
 - 本模块的调用方（显示目标接入的接上、断开、链路守护、换模式、子设备电源、离开 D0 的关输出、HDR 元数据的定时写入，以及 AUX 系统接口）进入时都不持 `Disp->Lock`。
 - AUX 系统接口的`Powered/PhyOn`快照与真实传输在同一次`OpLock`持有期内完成，断开或停止不能在判定之后、第一笔 AUX 之前断电；E-DDC 整串计划也在同一把锁里，驱动自己的 EDID 重读不能在两步之间改写段指针。代价是系统 DDI 可能等一次训练或 EDID 读（数百毫秒量级），但所有入口都是 PASSIVE，且没有反向锁序。
 - `Dpcd/CapsValid/Edid/EdidLen`的写侧按整代发布：读能力先把整组能力在`Dp->Lock`内置无效，AUX 只写本地副本，成功后 16 字节能力区、解析结果、速率/通道数、MST 字节与`VscOk`在同一把锁内复制，`CapsValid`最后置位；EDID 同样先清`EdidLen`、读满本地缓冲，传完并放开`AuxLock`后在`Dp->Lock`内一次复制并写长度。DXGK 的缓存命中判定与复制也持`Dp->Lock`，ARM64 的弱序不会把半代缓存拼给系统。真实 AUX 传输仍由`OpLock`串行，不因为缓存发布而缩短。

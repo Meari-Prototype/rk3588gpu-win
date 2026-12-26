@@ -31,7 +31,7 @@ Mali 的硬件没有视口结构、裁剪平面、填充模式与自定义采样
 
 ### 绘制期
 
-1. 选内部几何着色器：多边形模式先选，直通几何着色器随后，两者共用一个绑定槽（`csf/panvk_vX_cmd_gs.c` 的 `cmd_gs_bind_polygon_mode`、`cmd_gs_bind_passthrough`）。
+1. 选内部几何着色器：多边形模式先选，直通几何着色器随后，两者共用一个绑定槽（`csf/panvk_vX_cmd_gs_bind.c` 的 `cmd_gs_bind_polygon_mode`、`cmd_gs_bind_passthrough`）。
 2. 填图形 sysval：视口数组、逐视口裁剪框、两个距离个数、剔除状态与朝向开关，见本文"图形 sysval 开关"一节。
 3. 写硬件状态：`SCISSOR_BOX` 与深度夹取写所有活动视口的并集，varying 属性描述符按同一个掩码排（`csf/panvk_vX_cmd_draw.c` 的 `prepare_vp`）。
 4. 渲染通道第一次绘制：建帧缓冲描述符，把采样位置表的地址指过去（`csf/panvk_vX_cmd_draw.c` 的 `get_fb_descs`）。

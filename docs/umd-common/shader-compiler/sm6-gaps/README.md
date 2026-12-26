@@ -5,7 +5,10 @@ paths:
   - mesa:src/panfrost/d3d12/tests/dxil/gen_dxil_corpus.py
   - mesa:src/panfrost/vulkan/panvk_vs_sidefx.h
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
   - mesa:src/poly/nir/poly_nir_lower_gs.c
   - mesa:src/panfrost/compiler/bifrost/bifrost_compile.c
@@ -79,8 +82,8 @@ paths:
 |---|---|
 | `src/panfrost/d3d12/tests/dxil/` | 本模块的语料：`sm66_typed_i64_*` 五份、`sm60_wave_*` 五份、`fp16_*` 六份的 HLSL；生成器 `gen_dxil_corpus.py` |
 | `src/panfrost/vulkan/panvk_vs_sidefx.h` | `panvk_nir_uses_lane_dependent_subgroup_ops`、`panvk_vs_lane_ops_sw_variant_needed`、`panvk_vs_compute_route_needed` |
-| `src/panfrost/vulkan/panvk_vX_shader.c` | `lane_ops_gather` 与降级日志；顶点与域着色器 `uses_lane_ops` 的收集与序列化；`subgroupSupportedStages` 随编译环境进缓存键（`panvk_shader_get_compile_env`）；`compile_shaders` 与 `mediump_vary16_candidates` 决定 16 位 varying 槽，在两段之间交接；`panvk_get_spirv_options` 交 `max_vector_components` |
-| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c` | 绘制时的选路（`cmd_gs_bind_passthrough`） |
+| `src/panfrost/vulkan/panvk_vX_shader.c`、`panvk_vX_shader_variants.c` | `lane_ops_gather` 与降级日志、顶点与域着色器 `uses_lane_ops` 收集在 `panvk_vX_shader_variants.c`；`subgroupSupportedStages` 随编译环境进缓存键（`panvk_shader_get_compile_env`）、`compile_shaders` 与 `mediump_vary16_candidates`、`panvk_get_spirv_options` 在 `panvk_vX_shader.c` |
+| `src/panfrost/vulkan/csf/panvk_vX_cmd_gs_bind.c` | 绘制时的选路（`cmd_gs_bind_passthrough`） |
 | `src/panfrost/vulkan/panvk_vX_physical_device.c` | `subgroupSupportedStages` 的取值；长向量的扩展、特性与属性 |
 | `src/poly/nir/poly_nir_lower_gs.c` | 几何着色器子组结果的转交（`is_lane_dependent_op`、`forward_results_main`、`forward_results_rast`） |
 | `src/panfrost/compiler/bifrost/bifrost_compile.c` | `bi_opt_16bit_tex_image`；`bi_emit_image_store` 接受 16 位写数据；16 位 mediump varying 的三个函数 `pan_nir_mediump_vary16_vs_candidates`、`pan_nir_lower_mediump_vary16_fs`、`pan_nir_lower_mediump_vary16_vs`（声明在 `pan_nir.h`）；`bi_optimize_loop_nir` 调 `nir_opt_loop_fuse` |

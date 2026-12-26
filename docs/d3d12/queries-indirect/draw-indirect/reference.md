@@ -50,7 +50,7 @@ HRESULT (*cmd_draw_indirect)(struct d3d12_device *dev, void *cmdbuf,
                              uint32_t max_count, uint32_t stride);
 ```
 
-`count_buffer` 为空表示没有计数缓冲。转接在 `d3d12_draw_panvk.c`，PanVK 一侧的入口在 `panvk_d3d12.h` 的"绘制"一节：
+`count_buffer` 为空表示没有计数缓冲。转接在 `d3d12_draw_panvk.c`，PanVK 一侧的入口在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"绘制"一节：
 
 ```
 VkResult panvk_d3d12_internal_cmd_draw_indirect(

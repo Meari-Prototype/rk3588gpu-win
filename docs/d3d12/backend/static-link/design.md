@@ -26,6 +26,7 @@ PanVK 的代码分两类：
 | `panvk_vX_*.c` 与 `jm/`、`csf/`、`valhall/`、`bifrost/`、`fifthgen/` 下的文件 | 五个按架构的静态库，每个文件带各自的 `-DPAN_ARCH` |
 | Vulkan 运行时（`src/vulkan/runtime/`）与 WSI（`src/vulkan/wsi/`）的库 | 由 `idep_vulkan_runtime`、`idep_vulkan_wsi` 提供，见下面的"依赖的分工" |
 | panfrost 的公共代码（`libpanfrost_shared`、`libpanfrost_lib`、`libpanfrost_compiler` 等） | 各自已有的静态库，由链接方链接 |
+| D3D12 驱动专用的 PanVK 一侧 `panvk_d3d12_*.c`（含内存互通 `panvk_d3d12_memory.c` 与光线追踪 `panvk_d3d12_rt.c`） | `src/panfrost/d3d12/meson.build` 的 `d3d12_panvk_dev` 与 `d3d12_panvk_dev_shader`，只进 D3D12 驱动与它的单测，Vulkan 驱动一个也不编 |
 
 划分依据是编译参数：架构无关的文件不带 `-DPAN_ARCH`，编出来的目标文件对任何架构都相同；带 `-DPAN_ARCH` 的文件每架构一份，无法合成一个静态库。
 

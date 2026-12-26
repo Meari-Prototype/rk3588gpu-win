@@ -72,7 +72,7 @@
      拷完之后逐份核对包里每一份 .sh 没有 CR 字节（含子目录）：有 CR 时整次生成驱动包失败，失败行写文件名与第一处 CR 的行号，
      不在生成驱动包时转换换行。工作区的 core.autocrlf 为 true 时，仓库里标 eol=lf 的 .sh 在工作区是 CRLF，git 按换行规则
      比对不报改动，脚本照原样进包，板上 sh 读到行尾的 CR 就报 set: Illegal option。
-  7. 包根放 LICENSE、THIRD-PARTY-NOTICES.md 与 LICENSES\（清单与许可正文一一对应，否则停）；
+  7. 包根放 LICENSE、THIRD-PARTY-NOTICES.md 与英文版 THIRD-PARTY-NOTICES.en.md、LICENSES\（中英两份清单各自与许可正文一一对应，否则停）；
      build-info.txt（首行写包描述，第 2 行写回退包目录；version 行之后每个组件一行 component <名> <内容标识> <说明>，
      install-resident.ps1 按它判断哪些组件不用再装，组件与源码路径的对应见脚本里的组件表；组件行之后一行
      commit gpu-win <头> 与每个不同的 mesa 头一行 commit mesa <头> <架构,…>（D3D10/11 用户态驱动那一份），再按用户态
@@ -458,7 +458,7 @@ function Save-InfVerifCache([string]$RepoRoot, [string]$InfName, [string]$Hash, 
     [IO.File]::Move($tmp, $cfile, $true)
   } catch { }
 }
-# 构造叠加件清单 overlay-manifest.json 的对象（纯函数）：供 sync-pkg -Mode overlay、board-run -Fast 与 triage-run 读取。
+# 构造叠加件清单 overlay-manifest.json 的对象（纯函数）：供 sync-pkg -Mode overlay 与 board-run -Fast 读取。
 function New-OverlayManifest {
   param(
     [string]$Version,
@@ -852,12 +852,12 @@ $ComponentTable = @(
   # 包根脚本挂在用它们的组件的 Paths 上（只选编、不计入标识）：判据从 {pkg} 调用它们，改了要出新包才上得了板；
   # 不挂时队列判"不出包"、沿用实装包里的旧脚本（开发板实测：hrx-check.ps1 加了 -StopFile，队列在旧包上运行，
   # 一启动就报参数不存在）。内容标识不变，装包时这些组件判 same，不重装驱动。
-  @{ Name = 'kmd'; Trees = @('driver', 'usbc/usbc_dpif.h', 'firmware', 'umdfwd', 'mft', 'tools/build.ps1', 'tools/install-gpu.ps1')
+  @{ Name = 'kmd'; Trees = @('driver', 'usbc/usbc_dpif.h', 'common/ratapprox.h', 'firmware', 'umdfwd', 'mft', 'tools/build.ps1', 'tools/install-gpu.ps1')
      PkgDirs = @('wddm', 'vulkan'); Exclude = @('vulkan/*.exe', 'vulkan/*.pdb'); Options = @('DdiLevel', 'WithHmft', 'WithMjpegMft')
      Paths = @('tools/uninstall-gpu.ps1'); Marker = 'wddm\rk3588gpu.inf' }
   @{ Name = 'acpi'; Trees = @('acpi', 'tools/build-ssdt.ps1'); PkgFiles = @('ACPITABL.DAT', 'ACPITABL-no-audio.DAT'); Marker = 'ACPITABL.DAT' }
   @{ Name = 'vmon'; Trees = @('idd'); Marker = 'idd\idd\rk3588idd.inf' }
-  @{ Name = 'hdmirx'; Trees = @('hdmirx'); Paths = @('tools/board/hrx-check.ps1', 'tools/board/hrx-capture.html', 'tools/hrxdiag.ps1')
+  @{ Name = 'hdmirx'; Trees = @('hdmirx', 'common/ratapprox.h'); Paths = @('tools/board/hrx-check.ps1', 'tools/board/hrx-capture.html', 'tools/hrxdiag.ps1')
      Marker = 'hdmirx\rk3588hdmirx.inf' }
   @{ Name = 'hdmirxaud'; Trees = @('hdmirxaud', 'hdmirx/hrx_audio_if.h'); Marker = 'hdmirxaud\rk3588hdmirxaud.inf' }
   @{ Name = 'pl330dma'; Artifact = 'Pl330Dir'; ArtifactFiles = @('pl330dma.sys', 'pl330dma.inf'); Marker = 'pl330dma\pl330dma.inf' }
@@ -1809,7 +1809,7 @@ $hdmirxLog = Join-Path $logDir 'build-hdmirx.log'
 if (-not (Test-Path -LiteralPath (Join-Path $root 'hdmirx\rk3588hdmirx.vcxproj')) -or -not (Test-Path -LiteralPath $hdmirxInf)) {
   Fail 'hdmirx capture driver project not found (hdmirx\rk3588hdmirx.vcxproj + rk3588hdmirx.inf)'
 }
-$hdmirxCacheKey = if ($auxCertThumb) { Get-AuxDriverCacheKey 'hdmirx' @('hdmirx') $auxCertThumb } else { '' }
+$hdmirxCacheKey = if ($auxCertThumb) { Get-AuxDriverCacheKey 'hdmirx' @('hdmirx', 'common/ratapprox.h') $auxCertThumb } else { '' }
 $hdmirxReused = $null
 $hdmirxVer = $Version
 if ($auxReuseAllowed -and $hdmirxCacheKey -and ('hdmirx' -notin $pkgIncludeFlat)) {
@@ -3581,15 +3581,16 @@ try { $shScripts = @(Confirm-PackageShLf $out) } catch { Fail $_.Exception.Messa
 $shScriptsText = if ($shScripts.Count) { "$($shScripts.Count) script(s), no CR byte: $($shScripts -join ', ')" } else { 'no .sh in the package' }
 Say "  sh check: $shScriptsText"
 
-# ---- 6e. 许可文件（LICENSE、THIRD-PARTY-NOTICES.md、LICENSES\） ---------------------------------------------------------
+# ---- 6e. 许可文件（LICENSE、THIRD-PARTY-NOTICES.md 与 .en.md、LICENSES\） ---------------------------------------------------------
 # MIT 要求副本里带版权与许可声明；第三方的许可（BSD 的二进制条款、Apache-2.0、MS-PL、Arm 固件许可）要求随包附许可正文。
 # 三项放进包根，在 build-info.txt 与 SHA256SUMS 之前，根清单自然登记它们。第三方清单与许可正文要一一对得上：
-# 清单里写到的 LICENSES/<文件> 都要在，LICENSES\ 里的每个文件也都要被清单写到，任一不符即停。
+# 中文清单与英文版各自核对：清单里写到的 LICENSES/<文件> 都要在，LICENSES\ 里的每个文件也都要被清单写到，任一不符即停。
 # Get-PackageLicenseFiles 返回要拷的 @{ Src; Rel } 清单（Rel 相对包根），不符时抛出，写明缺什么。
 function Get-PackageLicenseFiles([string]$RepoRoot) {
   $items = @()
   $problems = @()
-  foreach ($n in @('LICENSE', 'THIRD-PARTY-NOTICES.md')) {
+  $noticeNames = @('THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-NOTICES.en.md')
+  foreach ($n in @('LICENSE') + $noticeNames) {
     $p = Join-Path $RepoRoot $n
     if (Test-Path -LiteralPath $p -PathType Leaf) { $items += @{ Src = $p; Rel = $n } } else { $problems += "$n is missing" }
   }
@@ -3597,17 +3598,18 @@ function Get-PackageLicenseFiles([string]$RepoRoot) {
   $texts = @(if (Test-Path -LiteralPath $dir -PathType Container) { Get-ChildItem -LiteralPath $dir -File | Sort-Object Name })
   if (-not $texts.Count) { $problems += 'LICENSES\ is missing or empty' }
   foreach ($x in $texts) { $items += @{ Src = $x.FullName; Rel = "LICENSES\$($x.Name)" } }
-  $notices = Join-Path $RepoRoot 'THIRD-PARTY-NOTICES.md'
-  if (Test-Path -LiteralPath $notices -PathType Leaf) {
+  $have = @($texts | ForEach-Object { $_.Name })
+  foreach ($nn in $noticeNames) {
+    $notices = Join-Path $RepoRoot $nn
+    if (-not (Test-Path -LiteralPath $notices -PathType Leaf)) { continue }
     $cited = @([regex]::Matches([IO.File]::ReadAllText($notices), 'LICENSES/([A-Za-z0-9.+-]+\.txt)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-    $have = @($texts | ForEach-Object { $_.Name })
-    foreach ($c in $cited) { if ($c -notin $have) { $problems += "THIRD-PARTY-NOTICES.md cites LICENSES/$c, which does not exist" } }
-    foreach ($h in $have) { if ($h -notin $cited) { $problems += "LICENSES\$h is not cited by THIRD-PARTY-NOTICES.md" } }
+    foreach ($c in $cited) { if ($c -notin $have) { $problems += "$nn cites LICENSES/$c, which does not exist" } }
+    foreach ($h in $have) { if ($h -notin $cited) { $problems += "LICENSES\$h is not cited by $nn" } }
   }
   if ($problems.Count) { throw "license files: $($problems -join '; ')" }
   return $items
 }
-Say '=== license files (LICENSE, THIRD-PARTY-NOTICES.md, LICENSES\)'
+Say '=== license files (LICENSE, THIRD-PARTY-NOTICES.md and .en.md, LICENSES\)'
 try { $licenseFiles = @(Get-PackageLicenseFiles $root) } catch { Fail $_.Exception.Message }
 New-Item -ItemType Directory -Force (Join-Path $out 'LICENSES') | Out-Null
 foreach ($l in $licenseFiles) { Copy-Item -LiteralPath $l.Src (Join-Path $out $l.Rel) }

@@ -44,9 +44,9 @@
 | 清项的通知 | 先同步两个有效项、再把这两页清掉、再用无效项同步同一条记录 | 写有效项不通知；清两页时按 `0x400000`、`0x401000` 各通知一次；页已经是 0 时不通知 |
 
 - 上表逐项列出主要用例；`VID-MMU-SHAD` 组共 90 条断言（两种表格式、两份影子、清 TLB 的用例与既有用例一起跑）。
-- 清 TLB 的判定与寄存器写在 `driver/vmmu.c` 与 `driver/vdec.c`（内核侧）：本组覆盖它们用到的纯函数与同步引擎的清项通知（判定、写序、攒批的数字、通知的地址）。清 TLB 与下电链的锁序另由内核垫片的 `mmu zap after the unit went down` 用例核对（`test\kshim\test_kmd_video.c`，`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_video`）：测试台自己映射vdec0 的窗口，一个线程持引擎的 `VidJobLock` 按 `RkgVidShadZapEng` 的同一组输入判定（`YES`）并写一行 TLB，主线程照下电链的次序先清"在运行"、再调 `RkgVidEngPowerDownStop`——停单元那一段必然等那把锁（用例量到 40 ms 以上），返回后`VidJobBusy` 为 0、再造一次判定不是 `YES`、一笔寄存器都不写，整例只有第一次那一笔写进 TLB 的寄存器。剩下的缺口是"经分页钩子清一页 → 攒批 → 逐引擎判定"这条端到端路径：进程影子、钩子与作业启动要一起搭进测试台，仍由下面"开发板测试"一节的第 7 条判读。
+- 清 TLB 的判定与寄存器写在 `driver/vmmu.c` 与 `driver/vid_reset.c`（内核侧）：本组覆盖它们用到的纯函数与同步引擎的清项通知（判定、写序、攒批的数字、通知的地址）。清 TLB 与下电链的锁序另由内核垫片的 `mmu zap after the unit went down` 用例核对（`test\kshim\test_kmd_video.c`，`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_video`）：测试台自己映射vdec0 的窗口，一个线程持引擎的 `VidJobLock` 按 `RkgVidShadZapEng` 的同一组输入判定（`YES`）并写一行 TLB，主线程照下电链的次序先清"在运行"、再调 `RkgVidEngPowerDownStop`——停单元那一段必然等那把锁（用例量到 40 ms 以上），返回后`VidJobBusy` 为 0、再造一次判定不是 `YES`、一笔寄存器都不写，整例只有第一次那一笔写进 TLB 的寄存器。剩下的缺口是"经分页钩子清一页 → 攒批 → 逐引擎判定"这条端到端路径：进程影子、钩子与作业启动要一起搭进测试台，仍由下面"开发板测试"一节的第 7 条判读。
 
-首次填充的串行与扣留链在 `VID-MMU-SHAD hold` 组（22 条，同一份 `video_calc.h` 与 `driver/vidshadhold.h`）：
+首次填充的串行与扣留链在 `VID-MMU-SHAD hold` 组（22 条，同一份 `video_shad_calc.h` 与 `driver/vidshadhold.h`）：
 
 | 用例 | 输入 | 期望 |
 |---|---|---|
@@ -115,6 +115,6 @@
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `first-fill` | 切片 | `VID-MMU-SHAD:first-fill` | — |
 
-- `code` 写[README.md](README.md)"代码位置"表里影子页表的建立、同步与释放所在的 `driver/vmmu.c`。三个入口所在的 `driver/paging.c`、每进程字段所在的 `driver/render.h`、同步引擎所在的 `driver/video_calc.h` 与计数所在的 `driver/video.h` 都由多个模块共用，不写进来。
+- `code` 写[README.md](README.md)"代码位置"表里影子页表的建立、同步与释放所在的 `driver/vmmu.c`。三个入口所在的 `driver/paging.c`、每进程字段所在的 `driver/render.h`、同步引擎所在的 `driver/video_shad_calc.h`（经伞头 `driver/video_calc.h` 包含） 与计数所在的 `driver/video.h` 都由多个模块共用，不写进来。
 - `unit` 运行整份核心主机自测，"单元测试"一节的 `VID-MMU-SHAD` 与 `VID-MMU-SHAD hold` 两组是其中两节；别的节失败时这一项同样不通过。
 - `first-fill` 判"开发板测试"一节的第 5 条，读法见该节。第 1～4 条与第 6 条在判据文件里没有切片，第 7 条缺探针的用法，本表都不判。

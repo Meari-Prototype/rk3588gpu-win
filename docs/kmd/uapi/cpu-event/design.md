@@ -124,14 +124,14 @@
 | 事件源 | 位置与上下文 | 调用 |
 |---|---|---|
 | 组的 `CS_FATAL` 与 `CS_FAULT` | `driver/group.c` 的 `RkgCsProcessIrqLocked`（调度线程与 DDI 路径，`PASSIVE`、持 `Eng->SchedLock`）；被推迟处理的那一次不置位 | `RkgCpuEvPost(Eng->Dev, G->Vm->Process, RKG_CPUEV_KIND_GROUP_FAULT, G->Handle)` |
-| 页错误 | `driver/vm.c` 的 `RkgVmHandleFaults`（调度线程，`PASSIVE`、持 `Eng->AsLock`），每个出错的 AS 一次 | `RkgCpuEvPost(Dev, Vm->Process, RKG_CPUEV_KIND_PAGE_FAULT, 0)` |
+| 页错误 | `driver/vm.c` 的 `RkgVmFaultsTake`（`driver/group.c` 的 `RkgSchedHandleMmuFaults` 调；调度线程，`PASSIVE`、持 `Eng->AsLock`），每个出错的 AS 一次 | `RkgCpuEvPost(Dev, Vm->Process, RKG_CPUEV_KIND_PAGE_FAULT, 0)` |
 | 引擎复位与判死 | `driver/reset.c`：`RkgResetRequest` 的判死分支（`Faulted` 0→1，≤ `DISPATCH`）与 `RkgResetSteps` 的入口（全部复位路径唯一的硬件步骤，`PASSIVE`） | `RkgCpuEvPost(Eng->Dev, NULL, RKG_CPUEV_KIND_RESET, 0)` |
 | `CPUEV_FIRE` | `driver/escape.c` 的 `RkgEscCpuEvFire`（`PASSIVE`） | `RkgCpuEvPost(Req->Dev, Req->Device, RKG_CPUEV_KIND_DEBUG, 0)` |
 | 显示口接上或拔掉 | `driver/dispout_hpd.c` 的 `RkgDispHpdChangePort0` 与 `RkgDispHpdChange`（热插拔线程，`PASSIVE`），在处置之前 | `RkgCpuEvPost(Dev, NULL, RKG_CPUEV_KIND_DISPLAY_CHANGE, 0)`（目标全部：IDD 的连接变化通知经这一路） |
 | DP 显示器接上、拔掉，或换模式失败清连接态 | `driver/dispout_dptgt.c` 的 `RkgDispDpConnect`（写好 `Tgt[2].Connected` = 1 之后、上报子设备之前）、`RkgDispDpDisconnect`（原先接着时）与 `RkgDispDpSetModeLocked` 的失败处置（连接态由 1 清 0 时）。DP 在写好连接态之后发：IDD 收到通知立即读 0xE03，此时掩码已含 DP 的新状态 | 同上 |
 
 - 组故障的目标是组的进程：`RkgCsProcessIrqLocked` 只有引擎与组、没有 `PRKG_DEVICE` 可用，因此按进程匹配，组号用 `G->Handle` 过滤。`CS_FATAL` 与 `CS_FAULT` 归同一个种类。
-- 页错误的置位点放在 `RkgVmHandleFaults`，不放在上报的 `RkgSchedReportFaults`：后者手里只有进程的 dxgk 句柄（`RKG_FAULT_INFO.hDxgkProcess`），与对象里存的 `RKG_PROCESS` 指针不是同一个值；`RkgVmHandleFaults` 在 `AsLock` 下同时有 VM 与进程。
+- 页错误的置位点放在 `vm.c` 的 `RkgVmFaultsTake`，不放在上报的 `RkgSchedReportFaults`：后者手里只有进程的 dxgk 句柄（`RKG_FAULT_INFO.hDxgkProcess`），与对象里存的 `RKG_PROCESS` 指针不是同一个值；`RkgVmFaultsTake` 在 `AsLock` 下同时有 VM 与进程。页错误的处置次序上移到 `group.c` 的 `RkgSchedHandleMmuFaults` 之后，置位点仍留在这个 `AsLock` 循环里，不随之上移。
 - 引擎复位与判死都置位，各在 0→1 的跳变上置一次：判死在 `RkgResetRequest` 的 `Faulted` 0→1 分支（原因 1～6；WDDM 下驱动不自己复位、等 VidSch 的 TDR）；复位在 `RkgResetSteps` 的入口（MANUAL 经 `RkgResetRun`、整卡 TDR 的 `ResetFromTimeout`、硬件调度的引擎复位都调它；步骤失败也算一次复位，置位在参数校验之后）。排复位的 `ResetPending` 0→1 时机不置位，已判死或已复位中又来的请求不重复置位（两个入口都先判跳变）。判死之后又做复位时两次都置位（两次都会通知对象，同一轮里同一对象只置一次）。
 - `RkgCpuEvPost` 可在 `DISPATCH` 及以下调、可持任何锁调：不取链的互斥量、不分配内存、不在锁内写日志，只把 `(种类, 目标, 组号)` 并进环。系统没有打开特性时没有对象可置位，直接返回；非复位的种类没有目标（例如组没有所属进程）时也直接返回，不当作"全部"。
 - 环是 32 项（`RKG_CPUEV_RING_ITEM`，16 字节：种类、组号、目标指针），由自旋锁 `Dev->CpuEv.RingLock` 保护（叶子锁，持它时不写日志、不取别的锁）。新项由纯函数 `RkgCpuEvRingMerge` 并进环，次序：
@@ -190,4 +190,4 @@ IRQL：`RkgCpuEvPost` 的自旋锁可在 `DISPATCH` 取；`DxgkCbSignalEvent` �
 | 置位经 32 项待报环 + 一个预分配工作项 | 事件源可在 `DISPATCH` 与持锁时调，不分配、不取链的锁；销毁与置位用同一把互斥量互斥 | 事件源直接遍历链并调 `DxgkCbSignalEvent` | 本文件"置位路径" |
 | 工作项以本驱动的驱动对象作 `IoObject` | 系统为排队与执行中的工作项引用 `IoObject`，驱动对象的引用保住本驱动映像；小端口拿不到自己的设备对象 | 以 ACPI 的物理设备对象作 `IoObject`（引用保住的是 ACPI） | [platform.md](platform.md) 的"工作项"一节 |
 | 环满时收缩为 {种类并集, 全部目标, 任意组}，入环前先去掉已被覆盖的项 | 收缩时环里的项都未交给工作项，收缩只能多报、不能丢事件；多报只多一次用户态查询，少报会让等待的一方一直睡 | 收缩为 {新项的种类, 全部目标, 组号 0}（丢掉环里别的种类，组过滤的对象收不到） | 本文件"置位路径" |
-| 页错误的置位点放在 `RkgVmHandleFaults` | 那里同时有 VM 与进程指针；上报函数只有进程的 dxgk 句柄 | 在 `RkgSchedReportFaults` 里按句柄反查进程 | `driver/vm.c`、`driver/submit.c` |
+| 页错误的置位点放在 `RkgVmFaultsTake` | 那里同时有 VM 与进程指针；上报函数只有进程的 dxgk 句柄 | 在 `RkgSchedReportFaults` 里按句柄反查进程 | `driver/vm.c`、`driver/submit.c` |

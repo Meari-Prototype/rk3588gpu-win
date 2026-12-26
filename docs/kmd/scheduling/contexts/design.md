@@ -99,7 +99,7 @@
 
 ### 故障路径
 
-- 页错误：地址空间模块关掉出错的 AS 后调 `RkgGroupKillVm`；本模块杀掉该 VM 所有在槽 `ACTIVE` 组，并取最早未完成的 fence 作为肇事包。上报见[页错误处理](../../recovery/page-faults/README.md)。
+- 页错误：`RkgSchedHandleMmuFaults`（本模块，`driver/group.c`）在地址空间模块（`driver/vm.c` 的 `RkgVmFaultsTake`）关掉出错的 AS、放掉 `AsLock` 与 `HwGate` 之后调 `RkgGroupKillVm`；本模块杀掉该 VM 所有在槽 `ACTIVE` 组，并取最早未完成的 fence 作为肇事包。上报见[页错误处理](../../recovery/page-faults/README.md)。
 - TDR：复位前的 `RkgSchedPreReset` 收掉所有在槽组，置 `DEAD`，按正在执行的作业区分肇事与无辜；不在槽的 `CREATED` / `SUSPENDED` 组也置 `DEAD`。
 - 单引擎复位只终止受害组：`RkgSchedTerminateVictimsLocked` 按编号表挑组，在槽 `ACTIVE` 的一次全发 TERMINATE、逐槽等 ack；全部 ack 后逐组收尾（收残留事件、复位 CS 槽、解绑、带错完成、丢弃保留项）。不在槽的受害组只置 `DEAD` 并收尾，其他组不动。任一槽不 ack 时置判死并由调用者返回失败，交整卡复位收拾。
 - 复位后上下文对象还在，但组已 `DEAD`，后续提交只按取消完成。程序要销毁并重建上下文或设备。

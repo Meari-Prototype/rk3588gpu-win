@@ -47,7 +47,7 @@
 // VideoJobFailed 的字段：作业失败行（E vdec: job <N> failed (<原因>): …）的结构化副本。视频作业以提交栅栏号
 //   标识，日志行 "job <N>" 的 N 就是栅栏号，因此事件里是一份字段 Fence。
 typedef struct _RKG_ETW_VID_JOB_FAIL {
-  uint32_t Node;     // 节点号：视频作业在节点 1（video_calc.h 的 RKG_VID_NODE_DECODE），调用点传它
+  uint32_t Node;     // 节点号：视频作业在节点 1（vid_ids.h 的 RKG_VID_NODE_DECODE），调用点传它
   uint32_t Fence;    // 作业号 = 提交栅栏号，与日志行的 job <N> 相同
   uint32_t Reason;   // 失败原因：0～4 见上，越界折叠成 RKG_ETW_VID_RSN_OUT_OF_RANGE
   uint32_t Vdec0;    // 解码核状态寄存器 0x380 的读数，与日志行的 "0x380 = 0x%08x" 相同

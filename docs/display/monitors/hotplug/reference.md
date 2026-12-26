@@ -6,21 +6,21 @@
 
 | 入口 | 原型位置 | 说明 |
 |---|---|---|
-| `RkgDispHpdStart` | `driver/dispout.h` 的 `dispout_hpd.c` 一节 | 读 `Port0Hotplug`、映射 `SYS_GRF`、播种去抖、写第一个口连接态初值、建线程；PASSIVE，重复调是空操作 |
+| `RkgDispHpdStart` | `driver/dispout_mode_k.h` 的 `dispout_hpd.c` 一节 | 读 `Port0Hotplug`、映射 `SYS_GRF`、播种去抖、写第一个口连接态初值、建线程；PASSIVE，重复调是空操作 |
 | `RkgDispHpdStop` | 同上 | 置停止事件、等线程退出、解映射，`HpdPorts` 清 0；PASSIVE，重复调是空操作 |
 | `RkgDispHpdDebStepN` | `driver/dispout_hpd.h` | 两个口共用的计数去抖：翻到 1、翻到 0 各要几个连续采样由入参给，小于 2 按 2（第二个口 2/2，第一个口 2/8）；返回 -1 = 无变化，否则返回新稳定态；纯函数 |
 | `RkgDispCalcHpdPulseStep` | `driver/dispout_hpd.h` 的脉冲一节 | 第二个口一个稳定态变化或压着的一段怎么处置：压着、忽略并重读比对、拔掉、接上、先拔掉再接上；纯函数 |
-| `RkgDispCalcPort1DiscAct` | `driver/dispout_calc.h`（取值在 `driver/dispout_hpd.h` 的待报断开一节） | 第二个口换模式全部失败之后登记的断开这一拍怎么处置：没有登记、等、清掉不报、上报；纯函数 |
-| `RkgDispPort0Connected` | `driver/dispout.h` 的 `dispout_hpd.c` 一节 | 子设备 0 报告给系统的连接态（经 `RkgDispCalcPort0Reported`）；不拿锁，任意 IRQL |
-| `RkgDispPort0Hotplug` | `driver/dispout.h` 的模式设置一节 | 第一个口翻转之后的处置：清 EDID 缓存与模式表计数，接上时重读 EDID，写 `Tgt[0].Connected`；不写寄存器，不读 PHY0。实现在 `driver/dispout_mode.c`；PASSIVE，调用方不得持锁 |
+| `RkgDispCalcPort1DiscAct` | `driver/dispout_calc_decls.h`（取值在 `driver/dispout_hpd.h` 的待报断开一节） | 第二个口换模式全部失败之后登记的断开这一拍怎么处置：没有登记、等、清掉不报、上报；纯函数 |
+| `RkgDispPort0Connected` | `driver/dispout_mode_k.h` 的 `dispout_hpd.c` 一节 | 子设备 0 报告给系统的连接态（经 `RkgDispCalcPort0Reported`）；不拿锁，任意 IRQL |
+| `RkgDispPort0Hotplug` | `driver/dispout_mode_k.h` 的 `dispout_mode.c` 一节 | 第一个口翻转之后的处置：清 EDID 缓存与模式表计数，接上时重读 EDID，写 `Tgt[0].Connected`；不写寄存器，不读 PHY0。实现在 `driver/dispout_mode.c`；PASSIVE，调用方不得持锁 |
 | `RkgDispCalcHpdPorts` | `driver/dispout_hpd.h` | 线程采哪几个口（位同 `PortMask`），返回 0 不起线程；纯函数 |
 | `RkgDispCalcHpdLevel` | 同上 | `SOC_STATUS1` 整字取一个口的 HPD 电平（端口 0 = bit16、端口 1 = bit24）；纯函数 |
 | `RkgDispCalcPort0Reported` | 同上 | 子设备 0 报什么：没在采端口 0 时恒 1，在采时取 `Tgt[0].Connected`；纯函数 |
 | `RkgDispCalcPort0Sample` | 同上 | 输入端口 0 去抖的采样：模拟拔掉的剩余拍数非 0 时返回 0 并减一，否则返回真实电平；上升沿从 80 拍重新数；纯函数 |
 | `RkgDispCalcPort0HpdSteps` | 同上 | 翻转之后做哪几步（清缓存、清模式表计数、重读 EDID 的位或）；纯函数 |
 | `RkgDispCalcPort0ClockAlt` | 同上 | 一个像素时钟的 1000/1001 一档（四舍五入到 kHz），取第一个口快照时的候选之一；纯函数 |
-| `RkgDispHpdQueryConn` | `driver/dispout.h` 的 `dispout_hpd.c` 一节 | 0xE03 查询时调，给出连接掩码与序号；PASSIVE，不拿锁 |
-| `RkgDispCalcConnMask` | `driver/dispout.h` 的纯函数一节 | 端口 0 的 HPD 与 `Tgt[1].Connected` 合成掩码，只留 `PortMask` 里的口，再清掉强制位 |
+| `RkgDispHpdQueryConn` | `driver/dispout_mode_k.h` 的 `dispout_hpd.c` 一节 | 0xE03 查询时调，给出连接掩码与序号；PASSIVE，不拿锁 |
+| `RkgDispCalcConnMask` | `driver/dispout_calc_decls.h` | 端口 0 的 HPD 与 `Tgt[1].Connected` 合成掩码，只留 `PortMask` 里的口，再清掉强制位 |
 | `RkgDispCalcConnStep` | 同上 | 序号的一步：掩码变了返回 1 并给出序号加 1 的新状态，调用方据此做比较交换 |
 | `RkgDispCalcConnSeqOf` | 同上 | 取共享状态里的序号（高 32 位） |
 | `RkgDispCalcScdcWatchStep` | `driver/dispout_hpd.h` 的守护一节 | 守护一拍执行哪一步：扰码状态、是否在出图、显示器关没关、健康判定、在不在宽限期内、连续次数进，给出跳过、只读、重写与新的连续次数；纯函数 |
@@ -28,7 +28,7 @@
 | `RkgDispCalcScdcGraceStart` | 同上 | 宽限期的起算：扰码状态进入“开”或“开”下字符率变了才返回 1 |
 | `RkgDispCalcScdcGraceActive` | 同上 | 这一拍在不在宽限期内：开关为 0、没起过窗口或到点返回 0 |
 | `RkgDispCalcHpdEdidSame` | 同上 | 被忽略的脉冲之后两份 EDID 的逐字节比对：相同返回 1，不同给出第一个不同字节的位置与两边的值；长度不同而公共前缀相同时短侧返回“没有字节”；纯函数 |
-| `RkgDispHpdTestMask` | `driver/dispout.h` 的 `dispout_hpd.c` 一节 | 取测试开关 `HdmiTestMask` 当前值的入口：采样、开机播种与上电前提核对读同一份；PASSIVE |
+| `RkgDispHpdTestMask` | `driver/dispout_mode_k.h` 的 `dispout_hpd.c` 一节 | 取测试开关 `HdmiTestMask` 当前值的入口：采样、开机播种与上电前提核对读同一份；PASSIVE |
 | `RkgDispHpdApplyEdidTest` | 同上 | 第二个口读到 EDID 之后按 `EdidTestPort1` 顶掉 `Tgt[1]` 的缓存；由 `driver/dispout_ddc.c` 的读收尾调，PASSIVE，调用方不得持锁 |
 | `RkgDispCalcHpdMasked` | `driver/dispout_hpd.h` 的测试开关一节 | HPD 电平进、掩码后的电平出：端口 1 且掩码有 bit1 时返回 0，其余一律原样返回；纯函数 |
 | `RkgDispCalcTestBitRising` | 同上 | 开关里某一位的上升沿：旧值这一位 0、新值 1 才返回 1；纯函数 |
@@ -205,7 +205,7 @@ port <号>: not ready: <步骤> <原因> (receiver <接收端名>, preferred ...
 
 | 项 | 内容 |
 |---|---|
-| 入口 | `RkgDispHpdIndicate`（`driver/dispout.h` 的 `dispout_hpd.c` 一节），签名与调用方不变 |
+| 入口 | `RkgDispHpdIndicate`（`driver/dispout.h` 的纯函数内核侧一节，实现在 `dispout_hpd.c`），签名与调用方不变 |
 | 选哪一种 | 开关 `ConnChange`：非 0 且 `SetTimings` 挂着时（缺省）走连接变化模型，汇口入队并调 `DxgkCbIndicateConnectorChange`；否则调 `DxgkCbIndicateChildStatus` |
 | 生效 | 驱动加载时（`DriverEntry` 定 DDI 表），改后要重载驱动 |
 | 日志 | 连接变化那一侧是 `disp.cchg:` 前缀的行（入队、取走、探测控制、拒绝）；子设备状态那一侧与改动前相同，`disp.hpd:` 与 `disp.child:` 的 `reported` 行 |

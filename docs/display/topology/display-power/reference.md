@@ -6,7 +6,7 @@
 
 | 开关 | 取值 | 缺省 | 生效时机 | 用法 |
 |---|---|---|---|---|
-| `Parameters\DisplayRtpm` | DWORD；1 = 报告显示组件，0 = 不报告 | 0 | 启动设备时读一次（`RkgDispReadRawSwitch`），原始值保存在 `Disp->Rtpm` | 其它值按 0 处理，合表时写一行 `W`（对象、取值、组件数）。`GpuDisplay` 为 0 时按 0 传入；`VideoRtpm` 为缺省 2 或 0（驱动自管）时为保住视频按需表而不挂显示组件，当前仅在 `VideoRtpm = 1` 时报告 |
+| `Parameters\DisplayRtpm` | DWORD；1 = 报告显示组件，0 = 不报告 | 0 | 启动设备时读一次（`RkgDispReadRawSwitch`），原始值保存在 `Disp->Pwr.Rtpm` | 其它值按 0 处理，合表时写一行 `W`（对象、取值、组件数）。`GpuDisplay` 为 0 时按 0 传入；`VideoRtpm` 为缺省 2 或 0（驱动自管）时为保住视频按需表而不挂显示组件，当前仅在 `VideoRtpm = 1` 时报告 |
 | `Parameters\VideoRtpm` | 0 关（0xE08 回填 0，仍按需上下电）、1 报告、2 驱动自管 | 2 | 启动设备时读一次 | 决定显示组件接在视频建出的组件之后（1）还是保留视频驱动自管表而不挂显示组件（0 或 2） |
 
 两个开关都只在启动设备时读，改后要重载驱动。组件数在一次启动设备之内不变。
@@ -26,7 +26,7 @@
 | F0 | `TransitionLatency` 0、`ResidencyRequirement` 0、`NominalPower` 200 000 µW |
 | F1 | `TransitionLatency` 12 000 000、`ResidencyRequirement` 10 000 000、`NominalPower` 0 |
 
-F1 的两个时间以 100 ns 为单位：1.2 s 与 1 s。常量在 `driver/video_rtpm_calc.h`（`RKG_RTPM_DISPLAY_*`）。
+F1 的两个时间以 100 ns 为单位：1.2 s 与 1 s。常量在 `driver/rtpm_common.h`（`RKG_RTPM_DISPLAY_*`）。
 
 ## 两种查询
 
@@ -100,12 +100,12 @@ F1 的两个时间以 100 ns 为单位：1.2 s 与 1 s。常量在 `driver/video
 
 | 计数器 | 含义 |
 |---|---|
-| `Disp->PwrActiveCount` | 调出 `DxgkCbSetPowerComponentActive` 的次数 |
-| `Disp->PwrIdleCount` | 调出 `DxgkCbSetPowerComponentIdle` 的次数（含回调缺失时只记软件的那一次） |
-| `Disp->PwrF1Count` / `PwrF0Count` | 完成 F1 / F0 切换的次数（含域没关、只记录的那一次 F1） |
-| `Disp->PwrWaitTimeouts` | 等"在 F0"超时的次数 |
-| `Disp->PwrPollTimeouts` | 轮询 `SYS_STATUS0` 状态位超时的次数（开电的每一位，与关停时关电的那一次） |
-| `Disp->PwrWinSkips` | Cluster 域关着时跳过窗口块的次数（全部路径合计） |
-| `Disp->PwrWorkFail` | 工作项分配失败的次数（第一次写原因） |
+| `Disp->Pwr.PwrActiveCount` | 调出 `DxgkCbSetPowerComponentActive` 的次数 |
+| `Disp->Pwr.PwrIdleCount` | 调出 `DxgkCbSetPowerComponentIdle` 的次数（含回调缺失时只记软件的那一次） |
+| `Disp->Pwr.PwrF1Count` / `PwrF0Count` | 完成 F1 / F0 切换的次数（含域没关、只记录的那一次 F1） |
+| `Disp->Pwr.PwrWaitTimeouts` | 等"在 F0"超时的次数 |
+| `Disp->Pwr.PwrPollTimeouts` | 轮询 `SYS_STATUS0` 状态位超时的次数（开电的每一位，与关停时关电的那一次） |
+| `Disp->Pwr.PwrWinSkips` | Cluster 域关着时跳过窗口块的次数（全部路径合计） |
+| `Disp->Pwr.PwrWorkFail` | 工作项分配失败的次数（第一次写原因） |
 
 `PwrActiveCount` 与 `PwrIdleCount` 在正常配对下相等。系统没有给 `Active` 回调时 `active` 不增而引用仍记在软件里，之后配对时 `idle` 仍增，因此 `idle` 可能比 `active` 多一；这一支写一行 `E`。

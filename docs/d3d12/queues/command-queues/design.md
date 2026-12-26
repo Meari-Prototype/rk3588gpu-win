@@ -69,7 +69,7 @@ D3D12 的命令列表类型只有直接（`DIRECT`=0）与 Bundle（`BUNDLE`=1�
 
 ## 后端表的队列五项
 
-设备后端表（`d3d12_device.h` 的 `struct d3d12_device_backend`）在末尾有队列五项：`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info` 与 `device_lost`。实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`，前端经这张表调 PanVK 一侧的入口，不直接引用 PanVK 的头。
+设备后端表的主表（`d3d12_device_backend.h` 的 `struct d3d12_device_backend`）有队列五项：`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info` 与 `device_lost`。实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`，前端经这张表调 PanVK 一侧的入口，不直接引用 PanVK 的头。
 
 - `queue_create(dev, h_rt_command_queue, priority, out_queue)`：先用这条队列的运行时命令队列句柄调 `pan_wddm_xport_d3d12_queue_begin`，再调 `panvk_d3d12_internal_queue_create`，最后调 `pan_wddm_xport_d3d12_queue_end`。区段让核心层的建上下文回调取得这条队列的句柄：运行时只认经 `pfnCreateContextVirtualCb(hRTCommandQueue, …)` 建的上下文属于哪个队列（见[回调传输](../../backend/transport/design.md)）。优先级取 `VkQueueGlobalPriorityKHR` 的取值，原样交给 PanVK 的建队列路径。
 - `queue_destroy(dev, queue, skip_wait)`：调 `panvk_d3d12_internal_queue_destroy`。PanVK 一侧按 `skip_wait` 与 kmod 设备的移除标志决定要不要 CPU 等到最后一个提交点（最多 10 s），再销毁查询池初始化用的命令池（建过时），按架构拆 GPU 队列，最后拆完成时间线。等待那一步的 `VkResult` 交回前端，由后端折算成 `HRESULT`：`VK_SUCCESS` 折成 `S_OK`，`VK_TIMEOUT` 折成 `DXGI_ERROR_WAIT_TIMEOUT`，`VK_ERROR_DEVICE_LOST` 折成 `DXGI_ERROR_DEVICE_REMOVED`。`skip_wait` 为真时不等，返回 `S_OK`；`skip_wait` 为假而 kmod 设备已移除时也不等，返回 `DXGI_ERROR_DEVICE_REMOVED`。

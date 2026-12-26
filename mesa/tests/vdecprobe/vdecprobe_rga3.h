@@ -10,7 +10,7 @@
  * （VpRga3FillPattern）、读回的分类（VpRga3Classify）、地址条目的标志位（VpRga3AddrFlag）与
  * 提交私有数据的整表填写（VpRga3PrivInit）。写值的逐字段来源是厂商内核对 librga imcopy 请求的处理流程
  * （rga3_reg_info.c 的 rga3_set_reg 从模式分支与 rga3_req），本文件只写事实与出处结论，
- * 不复制厂商或主线代码。纯函数只用整数与共享头 RKG_VID_SUB_PRIV 的常量，由 vdecprobe_test.c
+ * 不复制厂商或主线代码。纯函数只用整数与共享头 RKG_VID_SUB_PRIV 的常量，由 vdecprobe_test_vpp.c
  * 定义 VDECPROBE_RGA3_PURE 后单独包含（与 vdecprobe_mcore.h 的 VDECPROBE_MCORE_PURE 同一写法）。
  *
  * 设备部分（`-rga3`、`-rga3reject` 与 `-rga3fault` 三组的组体）：按节点元数据的名字找 "RGA3"
@@ -18,9 +18,9 @@
  * 提交写表、在视频上下文上等监视栅栏、读回目的块逐字节比对，并读 Escape 0xE08 第 9 版的 RGA3
  * 三段（Rg0*、Rg1*、RgMc*）判两核的同时执行、校验拒绝的计数与按核的故障隔离。-rga3reject 的
  * 五张坏表与 -rga3fault 的肇事表都以同一张好表为底只改一处（VpRga3BadBuild、VpRga3FaultBuild）。
- * 本文件不是纯逻辑，它调用 vdecprobe.c 的公用函数（OpenAdapter、QueryNode、EscSend、VidSubmit、
+ * 本文件不是纯逻辑，它调用 vdecprobe_kmt.h 的公用函数（OpenAdapter、QueryNode、EscSend、VidSubmit、
  * CmdSetup、CmdTeardown、Info、NtStr）与 vdecprobe_dec.h 的分配、驻留、栅栏与护栏函数，还有
- * 定义在 vdecprobe.c 的 -fault 一段的 VpFindUnmapped（-rga3fault 取没有映射的地址），因此只能由
+ * 定义在 vdecprobe_fault.h 的 VpFindUnmapped（-rga3fault 取没有映射的地址），因此只能由
  * vdecprobe.c 在这些定义之后包含（VpFindUnmapped 以原型给出，它的定义在本头之后）。三个组都
  * 只在显式给出各自的开关时运行，单独运行、不进缺省组、彼此互斥：它们不走节点 1 的前提（适配器、
  * 设备、上下文、日志、命令缓冲都是组内自建），没有本驱动的适配器或没有 "RGA3" 节点时整组记
@@ -518,7 +518,7 @@ static int g_rga3Skip;                           /* 本组写出的 SKIP 行数�
 
 static int VpRga3CloseApp (APP *A);              /* 先给出原型：OpenApp 的失败路径要收尾 */
 
-/* vdecprobe.c 的 -fault 一段定义（本头在它之前包含），-rga3fault 用它取没有映射的地址。 */
+/* vdecprobe_fault.h 定义（vdecprobe.c 先包含本头、后包含它），-rga3fault 用它取没有映射的地址。 */
 static int
 VpFindUnmapped (APP *A, uint64_t MinAddress, uint64_t *Bad, uint32_t *Flags, uint32_t *Levels);
 
@@ -587,7 +587,7 @@ VpRga3CloseApp (APP *A)
 }
 
 /* 节点上的单元 7 上下文：私有数据 RKG_VID_CTX_PRIV 的 Unit 写 RKG_VID_SUB_UNIT_RGA3，其余照
-   vdecprobe.c 的 CreateVideoContext（EngineAffinity 先 1、回 0xC000000D 时换 0）。 */
+   vdecprobe_kmt.h 的 CreateVideoContext（EngineAffinity 先 1、回 0xC000000D 时换 0）。 */
 static NTSTATUS
 VpRga3CtxCreate (APP *A, UINT NodeOrdinal)
 {

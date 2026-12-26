@@ -3,7 +3,8 @@ id: KMD-SCH-FENCE
 title: 完成上报与栅栏
 paths:
   - driver/submit.c
-  - driver/ddi.c
+  - driver/ddi_submit.c
+  - driver/report.c
   - driver/jobseq.c
   - driver/render.h
   - driver/wddmif.h
@@ -17,14 +18,14 @@ paths:
 - 扫描未完成作业的完成情况。读组里每队列的 64 位 seqno，`seqno ≥ 作业 seqno` 的作业按顺序退役（`RkgQueueCheckCompletionLocked`）。
 - 维护节点 0 的 fence 退役表。一次提交一项，项内每个子队列一个作业；全部完成才算该项完成（`RkgTrackAlloc`、`RkgRetireAdvanceLocked`）。
 - 只上报从表头起连续完成的最大 `SubmissionFenceId`。先完成的后项压着不报。
-- 拒绝重复和倒退的 fence 值，保证上报单调。三种节点完成通知都经 `driver/ddi.c` 的每节点上报器送出（`RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted`；节点 0 的 `RkgReportDmaCompleted` 是包装）。
+- 拒绝重复和倒退的 fence 值，保证上报单调。三种节点完成通知都经 `driver/report.c` 的每节点上报器送出（`RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted`；节点 0 的 `RkgReportDmaCompleted` 是包装）。
 - TDR 时清退役表；补报与复位流程见 [TDR](../../recovery/tdr/README.md)（`RkgRetireTdrRestart`）。
 
 ## 组成
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 退役表与完成上报 | `KMD-SCH-FENCE-RET` | 表项的创建、作业完成计数、连续完成段的弹出与 `DMA_COMPLETED` 上报、单调性检查、TDR 清表与补报 | `driver/submit.c` 的 `RkgTrackAlloc`、`RkgTrackJobDone`、`RkgRetireAdvance`、`RkgRetireCompleteNow`、`RkgRetireTdrRestart`、`RkgRetireEngineReset`；`driver/ddi.c` 的 `RkgReportDmaCompleted`、`RkgNotifyInterrupt` |
+| 退役表与完成上报 | `KMD-SCH-FENCE-RET` | 表项的创建、作业完成计数、连续完成段的弹出与 `DMA_COMPLETED` 上报、单调性检查、TDR 清表与补报 | `driver/submit.c` 的 `RkgTrackAlloc`、`RkgTrackJobDone`、`RkgRetireAdvance`、`RkgRetireCompleteNow`、`RkgRetireTdrRestart`、`RkgRetireEngineReset`；`driver/report.c` 的 `RkgReportDmaCompleted`、`RkgNotifyInterrupt` |
 
 ## 边界
 
@@ -40,7 +41,7 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/submit.c` | 完成扫描、作业退役、退役表（`RkgTrack*`、`RkgRetireAdvance`、`RkgRetireCompleteNow`、`RkgRetireTdrRestart`）、空流的完成判定 |
-| `driver/ddi.c` | 中断上报原语 `RkgNotifyInterrupt`；每节点上报器 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` 与包装 `RkgReportDmaCompleted` |
+| `driver/report.c` | 中断上报原语 `RkgNotifyInterrupt`；每节点上报器 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` 与包装 `RkgReportDmaCompleted` |
 | `driver/jobseq.c` | 环尾的 `SYNC_ADD64`：GPU 写 seqno 的指令 |
 | `driver/render.h` | `RKG_FENCE_TRACK`、`RetireLock`、函数原型 |
 | `driver/wddmif.h` | 上报契约：调用者持 `RetireLock`、不超前于最后上报值；最后上报值由完成与页错误两种上报共用（`RkgFenceReportCompleted`、`RkgFenceReportFaulted`） |
@@ -51,7 +52,7 @@ paths:
 - 依赖 `HwGate` 共享：提交路径先拿共享门再入队。
 - 依赖 `RetireLock` 与 `RkgNotifyInterrupt` 的上报链。
 - 依赖引擎的唤醒事件：`RKG_WAKE_FENCE` 只置位并叫醒调度线程（`RkgEngineWake`）。
-- 被 `ddi.c` 依赖，用于普通提交、分页包与空包的完成上报。
+- 被 `ddi_submit.c` 依赖，用于普通提交、分页包与空包的完成上报。
 - 被抢占和 TDR 依赖，用于先报完成再报 `DMA_PREEMPTED`、TDR 后清表补报。
 
 ## 本目录的文件

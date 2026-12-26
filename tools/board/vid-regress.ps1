@@ -28,8 +28,13 @@
     d3d12      可选（-D3d12Video）：子进程环境 RK_D3D12=1、RK_D3D12_LEVEL=11_0，d3d12probe -vcaps -vdec -venc -vproc -vaux
                与 probe-x64\d3d12probe -vcaps -vdec，带五个 -expect-*，会话 0。
     mft        可选（-Hmft）：hmftprobe list -activate；hmftenc -enum 两种编码（ARM64 与 probe-x64\，子进程环境
-               RK_D3D12=1）；hmftenc -sinkwriter -manager d3d12 -expect-ours 两种编码，会话 0。六项 hmftenc 只在
+               RK_D3D12=1）；hmftenc -sinkwriter -manager d3d11 -expect-ours 两种编码（照常判 PASS/FAIL）与
+               hmftenc -sinkwriter -manager d3d12 两种编码（只记 INFO，见下），会话 0。八项 hmftenc 只在
                VideoEnc 与对应编码的专利开关读作开时排进计划，关时记 SKIP 并写是哪个开关。
+               d3d12 的两项永不判 FAIL：系统的 Sink Writer 向 D3D12 设备管理器取 IDXGIDevice 得到 E_NOINTERFACE，
+               就跳过按适配器的 MFTEnum2，激活 MFTEnumEx 排序后的第一项；本项目的 HMFT 没有 merit，第一项总是系统或
+               商店的软件编码器（见 docs/video/encode/hmft/platform.md）。这两项只把选中的变换
+               （hmftenc 的 SINKWRITER 行）写进说明，平台行为变了一眼能看出。
     jobs      state 与 enc-kmt 之后两次 gpudiag state 的计数增量：各段 fail、timeout、reset、fault 为 0，
                跑过的段 done 增加。跑了带 -vaux 的 d3d12 一步时（-D3d12Video），video_jobs 段（H.264，节点 1）的
                fail、timeout 只记读数：错误帧一段按设计每帧判失败或超时（vaux_decode_stats 要的 Status 2/3 正是它的
@@ -44,10 +49,11 @@
     after      vdecprobe -pcm 与 kmtsmoke-arm64.exe -Timeout 5000：故障之后解码与 3D 仍然正常。
     baseline   可选（-Baseline <目录>）：与上一次回归的日志目录里同名的输出逐份对照，另比计数增量。
   三个可选步不请求时计划里各有一行 skipped: not requested；请求了而包里没有程序时记 INFO 并写原因。
-  mft 一步的六项 hmftenc 按开关判：VideoEnc（Parameters）与对应编码的专利开关（VideoEncodeH264、VideoEncodeHevc）
+  mft 一步的八项 hmftenc 按开关判：VideoEnc（Parameters）与对应编码的专利开关（VideoEncodeH264、VideoEncodeHevc）
   读作关时这一项记 SKIP，说明写 skipped: <开关名> off；读作开时 hmftenc 的 d3d12 encoder codec … supported=0 与
-  0xC00D6D76（MF_E_UNSUPPORTED_D3D_TYPE）都判 FAIL，不记 INFO（编码能力回退不是放过的理由）。hmftprobe list -activate
-  是 MFT 注册的核对，不受编码开关影响。
+  0xC00D6D76（MF_E_UNSUPPORTED_D3D_TYPE）都判 FAIL，不记 INFO（编码能力回退不是放过的理由）。例外只有
+  -sinkwriter -manager d3d12 的两项：按平台行为一律记 INFO（超时也是），说明写原因、SINKWRITER 行与 hmftenc 的末行。
+  hmftprobe list -activate 是 MFT 注册的核对，不受编码开关影响。
   探针的判定只看探针自己的 RESULT 行：pass 大于 0、fail=0、exit=0；pass=0 fail=0 不算通过。
   两个专利开关都开、AV1 与编码都有节点时，解码各步与编码一步的 SKIP 判失败，只放过运行状态说明得了的几类：
   编码一步的 -decode、-drift 两类（会话 0 无法创建 Media Foundation H.264 解码器，vencprobe 在会话 0 运行）；
@@ -55,7 +61,8 @@
   hd_deint_adaptive：用户态驱动只在有 IEP2 节点时报自适应去隔行）；VEPU121 四核都没有节点时编码一步的 reject-u6-
   各项（它们要 VEPU121 的节点）。另有一类按开发板缺前提放过：dec-d3d9 的 mf_mpeg2、d9_mf_mpeg2 两项原因末尾是
   (hr=0xc004f011)（SL_E_LICENSE_FILE_NOT_INSTALLED，系统没有 MPEG-2 解码许可）时，每项另写一行 [SKIP] 读数（项名、
-  返回值与含义、探针的原因）；同两项换成别的返回值照旧判失败。其它情况下 SKIP 只列在说明里。
+  返回值与含义、探针的原因）；d9_mf_mpeg2 的原因是 MFT_MESSAGE_SET_D3D_MANAGER 被拒、末尾 (hr=0x80004002)（E_NOINTERFACE，
+  系统先找到的商店 MPEG-2 扩展只用 D3D11）时同样放过并写读数；同两项换成别的返回值照旧判失败。其它情况下 SKIP 只列在说明里。
   本脚本不写注册表、不重启 GPU 设备、不改开关：期望按运行状态推（AV1、编码、IEP2、VEPU121 有没有节点取 gpudiag
   state 的 video_jobs_inflight 行，专利开关读适配器类键）。会话 1 的调用是一次性的交互计划任务：principal 是控制台
   用户、LogonType Interactive、RunLevel Highest、不存密码；没有控制台用户时这些调用记 INFO，有控制台用户而调用
@@ -87,8 +94,9 @@
   运行 d3d12 一步（D3D12 视频各组）。缺省不运行：D3D12 视频上板通过之前这一步会因功能没有而失败。
 
 .PARAMETER Hmft
-  运行 mft 一步（驱动包里的硬件编码 MFT）。缺省不运行，理由同上。六项 hmftenc 只在 VideoEnc 与对应编码的专利开关
-  读作开时运行；关时这一项记 SKIP 并写开关名，开时没有 D3D12 编码支持（supported=0、0xC00D6D76）判失败。
+  运行 mft 一步（驱动包里的硬件编码 MFT）。缺省不运行，理由同上。八项 hmftenc 只在 VideoEnc 与对应编码的专利开关
+  读作开时运行；关时这一项记 SKIP 并写开关名，开时没有 D3D12 编码支持（supported=0、0xC00D6D76）判失败；
+  -sinkwriter -manager d3d12 的两项只记 INFO（见上面 mft 一步的说明）。
 
 .PARAMETER Baseline
   上一次回归的日志目录；给出时最后与它逐份对照（baseline 一步）。
@@ -159,7 +167,8 @@ function Get-ProbeResult([string[]]$Lines) {
 # 探针一次调用的判定。Strict 时 SKIP 判失败，例外有两种：
 #   AllowSkip：允许 SKIP 的 TEST 名的正则，空串表示没有；
 #   AllowMissing：开发板缺前提时允许的 SKIP，每项 { Name = TEST 名的正则; Hr = 小写的 0x 加 8 位十六进制; Means = 这个
-#   返回值的名字与含义 }。SKIP 原因的末尾是 (hr=<Hr>)（探针的写法）且名字符合时才放过，同一项换成别的返回值照旧判失败。
+#   返回值的名字与含义; 可选 Why = 原因原文须匹配的正则 }。SKIP 原因的末尾是 (hr=<Hr>)（探针的写法）且名字符合（给了 Why 时
+#   原因也符合）时才放过，同一项换成别的返回值照旧判失败。
 # 按缺前提放过的项每项一行读数（项名、返回值、含义与探针的原因原文）放在 Missing，由调用方另起一行写出。
 function Get-ProbeVerdict([string[]]$Lines, [bool]$Strict = $false, [string]$AllowSkip = '', [object[]]$AllowMissing = @()) {
   $r = Get-ProbeResult $Lines
@@ -177,7 +186,7 @@ function Get-ProbeVerdict([string[]]$Lines, [bool]$Strict = $false, [string]$All
       $name = $r.Skips[$i]; $why = $r.SkipWhy[$i]
       if ($AllowSkip -and $name -match $AllowSkip) { continue }
       $hr = if ($why -match '\(hr=(0x[0-9a-fA-F]{8})\)\s*$') { $Matches[1].ToLowerInvariant() } else { '' }
-      $env = @($AllowMissing | Where-Object { $_ -and $hr -and $name -match $_.Name -and $hr -ceq $_.Hr })
+      $env = @($AllowMissing | Where-Object { $_ -and $hr -and $name -match $_.Name -and $hr -ceq $_.Hr -and (-not $_.PSObject.Properties['Why'] -or $why -match $_.Why) })
       if (-not $env.Count) { $bad += $name; continue }
       $short += "$name hr=$hr"
       $missing += "${name}: hr=$hr $($env[0].Means); probe: $(($why -replace '\s*\(hr=0x[0-9a-fA-F]{8}\)\s*$', ''))"
@@ -326,22 +335,37 @@ function Get-HmftListVerdict([string[]]$Lines, [string[]]$Names) {
 # 编码的专利开关读作开时排进这一步；开关读作关的项在计划里已记 SKIP 并写是哪个开关，不会走到这里。
 # 结论行写 D3D12CreateDevice failed 与 hr=0x887A0004 时仍判失败：这一步的子进程环境已经设了 RK_D3D12=1，
 # 这一行说明开关没有生效或用户态驱动拒绝了这个进程，是真失败；说明里写出到哪里查拒绝的原文。
-function Get-HmftencVerdict([string[]]$Lines, [int]$ExitCode) {
+# InfoWhy 不为空的项（计划里 -sinkwriter -manager d3d12 的两项，见 Get-VidRegressPlan）只记 INFO（Ok 为 $null），
+# 无论末行是 PASS 还是 FAIL：说明依次写 info only 与原因、全部 SINKWRITER 行（选中的变换与编码器名）、上面照常
+# 判出的说明。
+function Get-HmftencVerdict([string[]]$Lines, [int]$ExitCode, [string]$InfoWhy = '') {
   $res = @($Lines | Where-Object { $_ -match '^hmftenc: (PASS|FAIL)\b' } | Select-Object -Last 1)
-  if (-not $res.Count) { return [pscustomobject]@{ Ok = $false; Note = "exit $ExitCode; no 'hmftenc: PASS|FAIL' line" } }
-  $line = $res[0].Trim()
-  if ($line -match '^hmftenc: PASS') {
-    $ok = ($ExitCode -eq 0)
-    return [pscustomobject]@{ Ok = $ok; Note = "exit $ExitCode; $line$(if (-not $ok) { '; want exit 0' })" }
+  $ok = $false
+  if (-not $res.Count) {
+    $note = "exit $ExitCode; no 'hmftenc: PASS|FAIL' line"
+  } else {
+    $line = $res[0].Trim()
+    $cap = @($Lines | Where-Object { $_ -match '^\s*d3d12 encoder codec \S+ supported=0\b' } | Select-Object -First 1)
+    if ($line -match '^hmftenc: PASS') {
+      $ok = ($ExitCode -eq 0)
+      $note = "exit $ExitCode; $line$(if (-not $ok) { '; want exit 0' })"
+    } elseif ($cap.Count) {
+      $note = "the driver does not report this encoding to D3D12, a capability regression ($($cap[0].Trim())); $line"
+    } elseif ($line -match '(?i)0xC00D6D76') {
+      $note = "the MFT found no D3D12 encoding support (0xC00D6D76 MF_E_UNSUPPORTED_D3D_TYPE), a capability regression; $line"
+    } else {
+      $hint = ''
+      if ($line -match 'D3D12CreateDevice failed' -and $line -match '(?i)0x887A0004') {
+        $hint = '; the D3D12 user-mode driver did not admit the process (RK_D3D12=1 is set for this step; check the d3d12umd log for "OpenAdapter12: REFUSE")'
+      }
+      $note = "exit $ExitCode; $line$hint"
+    }
   }
-  $cap = @($Lines | Where-Object { $_ -match '^\s*d3d12 encoder codec \S+ supported=0\b' } | Select-Object -First 1)
-  if ($cap.Count) { return [pscustomobject]@{ Ok = $false; Note = "the driver does not report this encoding to D3D12, a capability regression ($($cap[0].Trim())); $line" } }
-  if ($line -match '(?i)0xC00D6D76') { return [pscustomobject]@{ Ok = $false; Note = "the MFT found no D3D12 encoding support (0xC00D6D76 MF_E_UNSUPPORTED_D3D_TYPE), a capability regression; $line" } }
-  $hint = ''
-  if ($line -match 'D3D12CreateDevice failed' -and $line -match '(?i)0x887A0004') {
-    $hint = '; the D3D12 user-mode driver did not admit the process (RK_D3D12=1 is set for this step; check the d3d12umd log for "OpenAdapter12: REFUSE")'
+  if ($InfoWhy) {
+    $sw = @($Lines | Where-Object { $_ -match '^SINKWRITER ' } | ForEach-Object { $_.Trim() })
+    return [pscustomobject]@{ Ok = $null; Note = "info only, $InfoWhy; $(if ($sw.Count) { $sw -join '; ' } else { 'no SINKWRITER line' }); $note" }
   }
-  [pscustomobject]@{ Ok = $false; Note = "exit $ExitCode; $line$hint" }
+  [pscustomobject]@{ Ok = $ok; Note = $note }
 }
 
 # 两份探针输出的对照（与上一次回归比）：TEST 行取"名 状态"的有序表逐项比；含 crc 或 md5 的行（不分大小写）
@@ -489,9 +513,15 @@ function Get-VidRegressPlan($State, [string]$H264, [string]$Hevc, [bool]$HasCons
   # （-d3d9mf）激活解码器失败、记 SKIP，原因末尾是 (hr=0xc004f011)，即 SL_E_LICENSE_FILE_NOT_INSTALLED
   # （SDK 的 um\slerror.h，说明文字是 the license file is not installed）。开发板实测两项都是
   # ActivateObject of the MPEG-2 decoder MFT failed (…) (hr=0xc004f011)。这是开发板缺前提，不是驱动的错：只按这个返回值
-  # 放过这两项并写读数；它们的其它 SKIP（枚举不到解码器、解码器拒设备管理器等）照旧判失败。两项只在 dec-d3d9 一次调用里。
+  # 放过这两项并写读数；它们的其它 SKIP（枚举不到解码器等）照旧判失败。两项只在 dec-d3d9 一次调用里。
+  # 另一类（SD 卡系统实测）：系统先枚举到的是商店的 MPEG-2 扩展（msmpeg2vdec_store.dll），它不接
+  # Direct3D 9 设备管理器，d9_mf_mpeg2 记 SKIP，原因是 MFT_MESSAGE_SET_D3D_MANAGER 被拒、(hr=0x80004002) 即 E_NOINTERFACE；
+  # 同一次的 X-T523 读数里本驱动的 DXVA2 一侧（MPEG2_VLD 解码器 712x232 与 1920x1088）都建成。只放过 d9_mf_mpeg2、只认这个
+  # 返回值且原因点名 SET_D3D_MANAGER；mf_mpeg2（D3D11 设备管理器）带同样的行照旧判失败。
   $mpeg2Missing = @([pscustomobject]@{ Name = '^(mf_mpeg2|d9_mf_mpeg2)$'; Hr = '0xc004f011'
-    Means = 'SL_E_LICENSE_FILE_NOT_INSTALLED (the license file is not installed: the system has no MPEG-2 decode license)' })
+    Means = 'SL_E_LICENSE_FILE_NOT_INSTALLED (the license file is not installed: the system has no MPEG-2 decode license)' }
+    [pscustomobject]@{ Name = '^d9_mf_mpeg2$'; Hr = '0x80004002'; Why = 'MFT_MESSAGE_SET_D3D_MANAGER'
+      Means = 'E_NOINTERFACE (the system MPEG-2 decoder MFT does not take a Direct3D 9 device manager: the Store MPEG-2 Video Extension it found first decodes with D3D11 only)' })
   $items = [Collections.Generic.List[object]]::new()
   $add = {
     param($Step, $Kind, $Session, $Arch, $Tool, [string[]]$ArgList, $Save, $Strict, $Allow, $Skip, $EnvVars, $Missing)
@@ -544,10 +574,14 @@ function Get-VidRegressPlan($State, [string]$H264, [string]$Hevc, [bool]$HasCons
     if ($Opt.Hmft) {
       # hmftenc 是 D3D12 进程，同样要 RK_D3D12=1 才被用户态驱动放行；hmftprobe list 不用 D3D12 设备，不设。
       $mftEnv = @{ RK_D3D12 = '1' }
+      # Sink Writer 两组：d3d11 带 -expect-ours 照常判；d3d12 不带 -expect-ours，第五栏是只记 INFO 的原因（文件头
+      # mft 一步的说明）。日志名第三栏写 sinkwriter-<manager>，两组的日志名与登记名（Get-PlanItemName）各不相同。
+      $sw12Info = 'platform behaviour: the system sink writer gets no IDXGIDevice from a D3D12 device manager (E_NOINTERFACE), skips the per-adapter MFTEnum2 and activates the first MFTEnumEx item, a software encoder (ISS-VID-TEST-APPS-T536, docs/video/encode/hmft/platform.md)'
       $encs = @(
-        @('arm64', 'hmftenc', 'enum', @('-enum', '-frames', '60', '-qp', '26')),
-        @('x64', 'hmftenc-x64', 'enum', @('-enum', '-frames', '60', '-qp', '26')),
-        @('arm64', 'hmftenc', 'sinkwriter', @('-sinkwriter', '-manager', 'd3d12', '-expect-ours', '-frames', '60')))
+        @('arm64', 'hmftenc', 'enum', @('-enum', '-frames', '60', '-qp', '26'), ''),
+        @('x64', 'hmftenc-x64', 'enum', @('-enum', '-frames', '60', '-qp', '26'), ''),
+        @('arm64', 'hmftenc', 'sinkwriter-d3d11', @('-sinkwriter', '-manager', 'd3d11', '-expect-ours', '-frames', '60'), ''),
+        @('arm64', 'hmftenc', 'sinkwriter-d3d12', @('-sinkwriter', '-manager', 'd3d12', '-frames', '60'), $sw12Info))
       foreach ($e in $encs) {
         foreach ($c in @('h264', 'hevc')) {
           $w = if ($why) { $why } else { & $optWhy $true $e[1] }
@@ -559,6 +593,8 @@ function Get-VidRegressPlan($State, [string]$H264, [string]$Hevc, [bool]$HasCons
           & $add 'mft' 'hmftenc' 0 $e[0] $e[1] (@('-codec', $c) + $e[3]) "mft-$($e[0])-$($e[2])-$c.txt" $false '' $w $mftEnv
           # 这一项的开关前提写进计划项：调用处把 supported=0 / 0xC00D6D76 记 FAIL 时说明里写是哪些开关读作开。
           $items[$items.Count - 1] | Add-Member -NotePropertyName EncodeSwitches -NotePropertyValue "VideoEnc and $(if ($c -eq 'h264') { 'VideoEncodeH264' } else { 'VideoEncodeHevc' })"
+          # 只记 INFO 的原因（空串照常判）：调用处交给 Get-HmftencVerdict，超时也按它记 INFO。
+          $items[$items.Count - 1] | Add-Member -NotePropertyName InfoOnly -NotePropertyValue ([string]$e[4])
         }
       }
     }
@@ -579,7 +615,7 @@ function Get-VidRegressPlan($State, [string]$H264, [string]$Hevc, [bool]$HasCons
 }
 
 # 计划项的一行说明：步名、会话、架构、程序与参数、判据档或跳过原因。严格档的例外依次写名字的正则与按缺前提
-# 放过的"名字正则 with hr=<返回值>"。
+# 放过的"名字正则 with hr=<返回值>"。只记 INFO 的项（InfoOnly 不为空）写 INFO only。
 function Format-PlanItem($Item) {
   $prog = switch ($Item.Kind) {
     'klog' { 'kernel log: wait 3 s for the flush, then E line kinds' }
@@ -589,9 +625,19 @@ function Format-PlanItem($Item) {
   }
   $exc = @()
   if ($Item.AllowSkip) { $exc += "/$($Item.AllowSkip)/" }
-  foreach ($m in @($Item.AllowMissing)) { if ($m) { $exc += "/$($m.Name)/ with hr=$($m.Hr)" } }
-  $tail = if ($Item.Skip) { "skipped: $($Item.Skip)" } elseif ($Item.Kind -eq 'probe') { $(if (-not $Item.Strict) { 'SKIP listed only' } elseif ($exc.Count) { "SKIP not allowed except $($exc -join ' and ')" } else { 'SKIP not allowed' }) } else { '' }
+  foreach ($m in @($Item.AllowMissing)) { if ($m) { $exc += "/$($m.Name)/ with hr=$($m.Hr)$(if ($m.PSObject.Properties['Why']) { " and /$($m.Why)/" })" } }
+  $tail = if ($Item.Skip) { "skipped: $($Item.Skip)" } elseif ($Item.PSObject.Properties['InfoOnly'] -and $Item.InfoOnly) { 'INFO only' } elseif ($Item.Kind -eq 'probe') { $(if (-not $Item.Strict) { 'SKIP listed only' } elseif ($exc.Count) { "SKIP not allowed except $($exc -join ' and ')" } else { 'SKIP not allowed' }) } else { '' }
   ('  {0,-9} s{1} {2,-5} {3}{4}' -f $Item.Step, $Item.Session, $Item.Arch, $prog, $(if ($tail) { "  [$tail]" } else { '' }))
+}
+
+# 计划项的登记名（结果行里 [PASS] 之后、" - " 之前的一段，判据按它匹配）：<步名> <架构> s<会话> <程序> 与参数的头几个。
+# 一般取头 2 个参数；hmftenc 的前两个参数是 -codec <codec>，-enum 一项取 3 个，-sinkwriter 一项取 5 个（带上
+# -manager <m>，d3d11 与 d3d12 两组才不同名）。名字带程序名：fault 一步里 vdecprobe 与 vencprobe 的参数相同，
+# 只靠程序名区分。baseline 一步就叫 baseline。
+function Get-PlanItemName($Item) {
+  if ($Item.Kind -eq 'baseline') { return 'baseline' }
+  $nArgs = if ($Item.Kind -ne 'hmftenc') { 2 } elseif (@($Item.Args) -contains '-sinkwriter') { 5 } else { 3 }
+  "$($Item.Step) $($Item.Arch) s$($Item.Session) $(if ($Item.Tool) { "$($Item.Tool) $((@($Item.Args) | Select-Object -First $nArgs) -join ' ')" })".TrimEnd()
 }
 
 # 计划里有没有要跑的带 -vaux 的 d3d12 一步：-D3d12Video、包里有 d3d12probe，且这一项没有被跳过（Skip 为空）。
@@ -704,12 +750,14 @@ function Say([string]$s = '') {
   if ($script:SummaryPath) { try { [IO.File]::AppendAllText($script:SummaryPath, $s + "`n", $Utf8) } catch { } }
 }
 # 一步的登记：$Ok 为 $null → INFO；true/false → PASS/FAIL。Sec 是这一调用的耗时。
+# 名字与说明之间的分隔符是 ASCII 的 " - "：运行器的步骤脚本按控制台代码页转写子进程的输出，936 一类双字节代码页上
+# 破折号（UTF-8 三字节）往返有损（变成 "??" 并吞掉其后的空格），判据按 "<名字> \S " 就匹配不上。
 function Record([string]$Name, $Ok, [string]$Note = '', [double]$Sec = 0) {
   $script:StepNo++
   $v = if ($null -eq $Ok) { 'INFO' } elseif ($Ok) { 'PASS' } else { 'FAIL' }
   if ($Ok -eq $false) { $script:Fails++ }
   $script:Results.Add([pscustomobject]@{ No = $script:StepNo; Name = $Name; Result = $v; Sec = $Sec; Note = $Note })
-  Say ("  [{0}] {1} — {2}" -f $v, $Name, $Note)
+  Say ("  [{0}] {1} - {2}" -f $v, $Name, $Note)
 }
 # 工具查找：显式路径 → 包目录 → <GpuRoot>\tools\。显式给出而文件不在时返回空串，由 program not found 一支记录。
 function Resolve-Tool([string]$Given, [string]$Relative) {
@@ -971,10 +1019,7 @@ $vauxRan = Get-VauxPlanned $plan
 
 foreach ($it in $plan) {
   if ($it.Kind -eq 'state') { continue }
-  # hmftenc 的前两个参数是 -codec <codec>，再取一个才分得出 -enum 与 -sinkwriter。
-  $nArgs = if ($it.Kind -eq 'hmftenc') { 3 } else { 2 }
-  # 登记名带程序名：fault 一步里 vdecprobe 与 vencprobe 的参数相同，只靠程序名区分。
-  $name = if ($it.Kind -eq 'baseline') { 'baseline' } else { "$($it.Step) $($it.Arch) s$($it.Session) $(if ($it.Tool) { "$($it.Tool) $(($it.Args | Select-Object -First $nArgs) -join ' ')" })".TrimEnd() }
+  $name = Get-PlanItemName $it
   Say ''
   Say "=== $name"
   $t0 = $clock.Elapsed.TotalSeconds
@@ -1034,17 +1079,23 @@ foreach ($it in $plan) {
   $r = if ($it.Session -eq 1) { Invoke-Session1 $it.Exe $it.Args $save $it.TimeoutSec $consoleUser } else { Invoke-Exe $it.Exe $it.Args $save $it.TimeoutSec $it.EnvVars }
   $sec = $clock.Elapsed.TotalSeconds - $t0
   if ($it.Step -eq 'enc-kmt') { $encRan = $true }
-  if ($r.TimedOut) { Record $name $false "hung: killed after $($it.TimeoutSec) s ($($it.Exe) $($it.Args -join ' '))" $sec; continue }
+  # 只记 INFO 的项（-sinkwriter -manager d3d12 的两项）超时也只记 INFO，原因写在说明前面。
+  $infoWhy = if ($it.PSObject.Properties['InfoOnly']) { [string]$it.InfoOnly } else { '' }
+  if ($r.TimedOut) {
+    $hung = "hung: killed after $($it.TimeoutSec) s ($($it.Exe) $($it.Args -join ' '))"
+    if ($infoWhy) { Record $name $null "info only, $infoWhy; $hung" $sec } else { Record $name $false $hung $sec }
+    continue
+  }
   # 没有控制台用户的情况在计划里已经跳过；走到这里时有控制台用户，没有输出说明这一项没有运行，判失败。
   if ($r.Err -and -not $r.Lines.Count) { Record $name $false "session 1 run produced no output: $($r.Err)" $sec; continue }
   $v = switch ($it.Kind) {
     'kmtsmoke' { Get-KmtsmokeVerdict $r.Lines $r.Code }
     'hmftlist' { Get-HmftListVerdict $r.Lines $HmftNames }
-    'hmftenc' { Get-HmftencVerdict $r.Lines $r.Code }
+    'hmftenc' { Get-HmftencVerdict $r.Lines $r.Code $infoWhy }
     default { Get-ProbeVerdict $r.Lines $it.Strict $it.AllowSkip $it.AllowMissing }
   }
-  # 六项 hmftenc 只在 VideoEnc 与对应编码的专利开关读作开时排进计划；走到这里时那两个开关已经读作开，
-  # supported=0 与 0xC00D6D76 是编码能力的回退，Get-HmftencVerdict 已直接判失败。
+  # 八项 hmftenc 只在 VideoEnc 与对应编码的专利开关读作开时排进计划；走到这里时那两个开关已经读作开，
+  # supported=0 与 0xC00D6D76 是编码能力的回退，Get-HmftencVerdict 已直接判失败（只记 INFO 的两项除外）。
   $note = $v.Note
   if ($it.Session -eq 1 -and $note -eq 'no RESULT line') {
     $first = @($r.Lines | Where-Object { $_.Trim() -and $_ -notmatch '^VIDREG_EXIT_' } | Select-Object -First 1)
@@ -1052,7 +1103,7 @@ foreach ($it in $plan) {
   }
   Record $name $v.Ok $note $sec
   # 按开发板缺前提放过的 SKIP 每项另写一行读数（不算一步，不进汇总表的序号）。
-  if ($v.PSObject.Properties['Missing']) { foreach ($m in @($v.Missing)) { Say "  [SKIP] $name — $m" } }
+  if ($v.PSObject.Properties['Missing']) { foreach ($m in @($v.Missing)) { Say "  [SKIP] $name - $m" } }
 }
 
 # 故障与收尾之后的计数只存档，供判读时对照（故障各组按设计增加故障类计数）。

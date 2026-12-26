@@ -101,7 +101,10 @@ $programs = @(
   @{ Name = 'test_kmd_dispback'; Srcs = @('test\kshim\test_kmd_dispback.c', $kmdStub); Driver = $true; Omit = @('driver\dispout_vidpn.c'); Death = $false }
   @{ Name = 'test_kmd_video'; Srcs = @('test\kshim\test_kmd_video.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
   @{ Name = 'test_kmd_vidpwr'; Srcs = @('test\kshim\test_kmd_vidpwr.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
-  @{ Name = 'test_kmd_sched'; Srcs = @('test\kshim\test_kmd_sched.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
+  # test_kmd_sched 按主题拆成骨架 test_kmd_sched.c 加 7 份（共用头 test_kmd_sched.h，拆分方案 v2 #18），一起链成一个程序
+  @{ Name = 'test_kmd_sched'; Srcs = @('test\kshim\test_kmd_sched.c', 'test\kshim\test_kmd_sched_tdr.c', 'test\kshim\test_kmd_sched_slot.c',
+      'test\kshim\test_kmd_sched_oom.c', 'test\kshim\test_kmd_sched_reset.c', 'test\kshim\test_kmd_sched_term.c',
+      'test\kshim\test_kmd_sched_state.c', 'test\kshim\test_kmd_sched_csg.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
   @{ Name = 'test_kmd_reg'; Srcs = @('test\kshim\test_kmd_reg.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
   @{ Name = 'test_kmd_diag'; Srcs = @('test\kshim\test_kmd_diag.c', $kmdStub); Driver = $true; Omit = @(); Death = $false }
   # 不链接 driver\：读的是两个 INF 的原文，核对 HardwareInformation.* 的落点（软件键）与五个值（名字、类型、内容）。

@@ -4,7 +4,13 @@ title: 节点与上下文
 paths:
   - driver/qai.c
   - driver/video_calc.h
+  - driver/video_node_calc.h
+  - driver/vid_ids.h
   - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_misc.c
+  - driver/ddi_submit.c
+  - driver/ddi_tdr.c
   - driver/video_hw.c
   - driver/render.h
   - driver/video.h
@@ -34,11 +40,12 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 节点数 | `driver/qai.c` 的 `RkgVidNodes`（算一次并写进 `GPU_VIDEO` 的 `NodeCount`），`RkgQaiDriverCaps` 用它填 `NbAsymetricProcessingNodes` |
-| 节点表（节点序 → 引擎号、单元号、类型、名字） | `driver/video_calc.h` 的 `RkgVidNodeLayout`；只在取节点数时算一次，写进 `GPU_VIDEO` 后只读（`RkgVidNodeTableGet`） |
-| 节点元数据、建上下文分流、依赖引擎组、引擎状态、时钟标定 | `driver/ddi.c` 的 `RkgDxgkGetNodeMetadata`、`RkgDxgkCreateContext` 与 `RkgCreateVideoContext`、`RkgDxgkQueryDependentEngineGroup`、`RkgDxgkQueryEngineStatus`、`RkgDxgkCalibrateGpuClock` |
+| 节点数 | `driver/video_hw.c` 的 `RkgVidNodes`（只读 `GPU_VIDEO` 的 `NodeCount`；建表在 `RkgVidNodeTableBuild`、发布在 `RkgVidNodeTablePublish`，都由 `driver/qai.c` 的 `RkgVidNodesSet` 在启动设备时调一次），`RkgQaiDriverCaps` 用它填 `NbAsymetricProcessingNodes` |
+| 引擎号与节点序 | `driver/vid_ids.h` 的 `RKG_VID_ENGINE_*`（引擎号、引擎数、主引擎数与引擎号上界）与 `RKG_VID_NODE_3D` / `_DECODE` / `_AV1` / `_MAX` / `_COUNT_MAX`；核对次序与上界的静态断言在 `driver/video_node_calc.h`（经 `video_calc.h` 包含） |
+| 节点表（节点序 → 引擎号、单元号、类型、名字） | `driver/video_node_calc.h` 的 `RkgVidNodeLayout`；只在取节点数时算一次，写进 `GPU_VIDEO` 后只读（`driver/video_hw.c` 的 `RkgVidNodeTableGet`） |
+| 节点元数据、建上下文分流、依赖引擎组、引擎状态、时钟标定 | `driver/ddi_misc.c` 的 `RkgDxgkGetNodeMetadata`、`RkgDxgkCalibrateGpuClock`，`driver/ddi_ctx.c` 的 `RkgDxgkCreateContext` 与 `RkgCreateVideoContext`，`driver/ddi_tdr.c` 的 `RkgDxgkQueryDependentEngineGroup`、`RkgDxgkQueryEngineStatus` |
 | 视频开关读取与节点数的关系 | `driver/video_hw.c` 的 `RkgVidSwitchesRead` 与各单元上电链：启动设备按开关建节点表，单元按需上电（软件调度与硬件调度一致） |
-| 视频上下文的受理判定与状态 | 纯判定放 `driver/video_calc.h`（`RkgVidNodeCount`、`RkgVidNodeExists`、`RkgVidNodeUnit`、`RkgVidCtxAccept`、`RkgVidDepGroupMask`、`RkgVidEngineStatus`、`RkgVidCalibrateSupported`） |
+| 视频上下文的受理判定与状态 | 纯判定放 `driver/video_node_calc.h`（`RkgVidNodeCount`、`RkgVidNodeExists`、`RkgVidNodeUnit`、`RkgVidCtxAccept`、`RkgVidDepGroupMask`、`RkgVidEngineStatus`、`RkgVidCalibrateSupported`） |
 | 上下文对象新增字段 | `driver/render.h` 的 `RKG_CONTEXT`（`Video`、`VidShadow`、`VidFence`） |
 | 节点数、拒绝计数与视频上下文数 | `driver/video.h` 的 `GPU_VIDEO` |
 

@@ -1,6 +1,6 @@
 // device.c：WDDM 适配器的生命周期 DDI——AddDevice、StartDevice（资源解析与自动 bringup）、StopDevice、RemoveDevice、Unload、
-//   ResetDevice、SetPowerState（D0/D3/关机），以及设备启停层的编排：冷 bringup、冷拆除（GpuQuiesce）、D3 温断电与 D0 温重启、
-//   BROKEN 态（GpuEnterBroken）。
+//   ResetDevice、SetPowerState（D0/D3/关机），以及设备启停层的编排：冷 bringup、冷拆除（GpuQuiesce）、D3 温断电与 D0 温重启；
+//   拆除失败转入 BROKEN 态（GpuEnterBroken 在 hw.c）。
 // SPDX-License-Identifier: MIT
 // Copyright 2018 Marty E. Plummer <hanetzer@startmail.com>
 // Copyright 2019 Linaro, Ltd, Rob Herring <robh@kernel.org>
@@ -25,9 +25,14 @@
 #include "ddilevel.h"                                // RkgDdiLevelName(RKG_DDI_LEVEL)：start device 行打出接口级别。
                                                      // 也在缺全局宏时按 RKG_DDI_LEVEL 定义 DXGKDDI_INTERFACE_VERSION（单文件编译用）
 #include "wddmif.h"
+#include "irq_sink.h"                                // RKG_IRQ_SINKS：AddDevice 登记 hw.c 回调上层的表（kRkgIrqSinks）
+#include "pg_hooks.h"                                // RKG_PG_HOOKS：AddDevice 登记 vm.c / paging.c 调上层的表（kRkgPgHooks）
+#include "core_hooks.h"                              // RKG_CORE_HOOKS：AddDevice 登记核心文件调显示、视频与 L4 的表（kRkgCoreHooks）
+#include "vmmu.h"                                    // RkgVidShadHook：分页钩子表的 VidShadSync 一项（原型只在这个头里）
+#include "video.h"            // GPU_VIDEO 的分配与视频窗口、中断资源、运行时电源、节点表与快照的入口（RkgVidWinMapFromRes 等）
 #include "reset.h"                                   // GpuFwReloadAndStart（D0 温重启与整卡复位共用）
 #include "fwpath.h"                                  // 启动行按与 fw.c 相同的判据给出第一次要读的固件路径
-#include "dispout.h"                                 // RkgDispCreate/RkgDispDestroy（设备生命周期挂钩）
+#include "dispout.h"                                 // RkgDispCreate/RkgDispDestroy 与 StartDevice 交给显示侧的资源和开关
 #include "video_calc.h"                              // 视频窗口的识别（RkgVidCalcWinFromRes，header-only）
 #include "video_av1_calc.h"                          // AV1 两块窗口的识别（RkgVidAv1CalcWinFromRes，header-only）
 #include "video_venc_calc.h"                         // 编码核 0/1 四块窗口的识别（RkgVidVencCalcWinFromRes，header-only）
@@ -89,26 +94,6 @@ NTSYSAPI NTSTATUS NTAPI ZwWaitForSingleObject(_In_ HANDLE Handle, _In_ BOOLEAN A
 #define GPU_SFA_POINTS              10u
 #define GPU_SFA_POINT_MASK          0xFFu
 #define GPU_SFA_TEARDOWN_TIMEOUT    0x100u  // 撤销时 GpuQuiesce 的 L2 下电报超时（模拟）→ 现有失败分支 → BROKEN
-
-// DriverEntry 交来的本驱动的驱动对象（DriverEntry 经 RkgSetDriverObject 登记）。设备接口通知（IoRegisterPlugPlayNotification）
-// 与延迟工作项（IoInitializeWorkItem）以它作 IoObject 绑定本驱动映像引用：前者要本驱动的驱动对象作归属，后者由系统在排队与
-// 执行期间为它保持一份引用；ACPI 的物理设备对象的驱动对象不对。DriverEntry 之后只读。
-static PDRIVER_OBJECT g_RkgDriverObject;
-
-// DriverEntry 交来本驱动的驱动对象。PASSIVE，只调一次。
-_Use_decl_annotations_
-VOID
-RkgSetDriverObject (_In_opt_ PDRIVER_OBJECT DriverObject)
-{
-  g_RkgDriverObject = DriverObject;
-}
-
-// 返回 DriverEntry 登记的本驱动对象，供设备接口通知与延迟工作项等绑定本驱动映像引用。任意 IRQL，只读。
-PDRIVER_OBJECT
-RkgDriverObject (VOID)
-{
-  return g_RkgDriverObject;
-}
 
 // StartDevice 最近一次失败出口的返回码。CollectDiagnosticInfo 的入参里没有这个值，
 // 由 GpuStartFailExit 记一份供它写进 DescriptionString。本项目只有一张 GPU，按文件静态变量存。
@@ -346,25 +331,6 @@ GpuFailStart (PGPU_DEVICE Dev, NTSTATUS Status, PCSTR What)
   return Status;
 }
 
-// 第 4 个中断资源（VOP2，GSIV 188）在 GpuParseResources 里交到显示侧记录，实现在 dispout_core.c；显示侧的这一路中断不进
-// Irq[]，RK3588GPU_IRQ_COUNT 保持 3。声明放在本文件。
-VOID
-RkgDispIrqResource (PGPU_DEVICE Dev, PCM_PARTIAL_RESOURCE_DESCRIPTOR Trans);
-
-// 显示开关由 GpuReadStartParams 读一次后交给 dispout_core.c（RkgDispCreate 不自己读注册表）。
-VOID
-RkgDispSetParams (ULONG GpuDisplay, ULONG Vop2Irq);
-
-// 六块显示窗口（VOP2、HDMI0、HDMI1、PHY0、PHY1、Gamma）取自 GPU0 _CRS 时交给显示侧；
-// 第 7 块内存是 Gamma 窗口。旧表传 0，显示侧自映射。
-VOID
-RkgDispSetWinResources (ULONG UseResource, ULONG GammaFromRes, const uint64_t *Pa, const uint32_t *Len);
-
-// 目标 2：DP0 控制器的寄存器窗口（0xFDE50000/0x4000）的识别结果交给显示侧，RkgDispCreate 据此映射并交给
-// DP 控制器。_CRS 里没有这一块时显示侧仍然建立上下文，目标 2 保持断开。
-VOID
-RkgDispSetDpWindow (const RKG_DISP_DP_WIN *Win);
-
 // 资源表的描述符上限。视频单元并入后（INS-ACPI-MVID），测试表在 7 块内存 + 4 个中断之外还有 vdec0 一块，AV1 的
 // 两块窗口与编码核 0/1 的四块窗口并入后是 14 块内存 + 14 个中断，vdec1 的窗口与两路中断并入后是 15 块内存 +
 // 16 个中断，VDPU121 与 rkjpegd 的两块窗口与四路中断并入后是 17 块内存 + 20 个中断，VEPU121 的窗口与八路中断并入后是
@@ -372,221 +338,6 @@ RkgDispSetDpWindow (const RKG_DISP_DP_WIN *Win);
 // 中断，IEP2 的窗口与一路中断并入后是 23 块内存 + 31 个中断（视频 27 路），
 // 上限给 64 留出余量；超出时只记一行，显示窗口按固定地址处理，不读数组外。
 #define GPU_RES_MAX  64u
-
-// 一块视频窗口的映射：只建映射、不访问（视频单元的电源域可能断电，电源域断电时读写寄存器会阻塞总线）。成功时写
-// 一行 I 并返回 TRUE；失败时写一行 W、返回 FALSE，GPU 设备仍然正常启动（用到这块窗口的功能按各自的原因拒绝）。
-// 编码核 0/1 的四块窗口、vdec1、VDPU121、rkjpegd、VEPU121、RGA3 两核与 IEP2 的窗口用它（VEPU121 的四个核共用一块窗口）；vdec0 与 AV1 的两块沿用下面各自写开的两段（同一日志文案）。
-static BOOLEAN
-GpuVidMapWindow (volatile UCHAR **Map, PHYSICAL_ADDRESS *Phys, ULONG *Len, const char *Name,
-                 uint64_t Pa, uint32_t WinLen)
-{
-  PHYSICAL_ADDRESS VidPa;
-
-  VidPa.QuadPart = (LONGLONG)Pa;
-  *Phys = VidPa;
-  *Len = WinLen;
-  *Map = (volatile UCHAR *)MmMapIoSpaceEx(VidPa, WinLen, PAGE_READWRITE | PAGE_NOCACHE);
-  if (*Map != NULL) {
-    GpuLog('I', "video: window %s %016llx/%x from the ACPI resource list", Name, Pa, WinLen);
-    return TRUE;
-  }
-  GpuLog('W', "video: window %s %016llx/%x: MmMapIoSpaceEx failed, starting without it", Name, Pa, WinLen);
-  return FALSE;
-}
-
-// vdec0、AV1 的两块、编码核 0/1 的四块、vdec1、VDPU121、rkjpegd、VEPU121、RGA3 两核与 IEP2 的窗口的映射与 GPU 寄存器窗口一起解除（GpuReleaseHwLocked 与 StartDevice 失败
-// 两处调用）。设备级的空页目录（打开分页时写进两组 DTE_ADDR 的那张表页）也在这里还给表页缓存：此后打开分页会
-// 重新分配一张（video_hw.c 的 vidMmuDir）。
-static VOID
-GpuVidUnmap (PGPU_DEVICE Dev)
-{
-  if (Dev->Vid.Vdec0 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Vdec0, Dev->Vid.Vdec0Len);
-    Dev->Vid.Vdec0 = NULL;
-    Dev->Vid.Vdec0Len = 0;
-    Dev->Vid.HaveWindow = FALSE;
-  }
-  if (Dev->Vid.Av1 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Av1, Dev->Vid.Av1Len);
-    Dev->Vid.Av1 = NULL;
-    Dev->Vid.Av1Len = 0;
-    Dev->Vid.HaveAv1 = FALSE;
-  }
-  if (Dev->Vid.Av1Mmu != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Av1Mmu, Dev->Vid.Av1MmuLen);
-    Dev->Vid.Av1Mmu = NULL;
-    Dev->Vid.Av1MmuLen = 0;
-    Dev->Vid.HaveAv1Mmu = FALSE;
-  }
-  if (Dev->Vid.Venc0 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Venc0, Dev->Vid.Venc0Len);
-    Dev->Vid.Venc0 = NULL;
-    Dev->Vid.Venc0Len = 0;
-    Dev->Vid.HaveVenc0 = FALSE;
-  }
-  if (Dev->Vid.Venc0Mmu != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Venc0Mmu, Dev->Vid.Venc0MmuLen);
-    Dev->Vid.Venc0Mmu = NULL;
-    Dev->Vid.Venc0MmuLen = 0;
-    Dev->Vid.HaveVenc0Mmu = FALSE;
-  }
-  if (Dev->Vid.Venc1 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Venc1, Dev->Vid.Venc1Len);
-    Dev->Vid.Venc1 = NULL;
-    Dev->Vid.Venc1Len = 0;
-    Dev->Vid.HaveVenc1 = FALSE;
-  }
-  if (Dev->Vid.Venc1Mmu != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Venc1Mmu, Dev->Vid.Venc1MmuLen);
-    Dev->Vid.Venc1Mmu = NULL;
-    Dev->Vid.Venc1MmuLen = 0;
-    Dev->Vid.HaveVenc1Mmu = FALSE;
-  }
-  if (Dev->Vid.Vdec1 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Vdec1, Dev->Vid.Vdec1Len);
-    Dev->Vid.Vdec1 = NULL;
-    Dev->Vid.Vdec1Len = 0;
-    Dev->Vid.HaveVdec1 = FALSE;
-  }
-  if (Dev->Vid.Vdpu121 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Vdpu121, Dev->Vid.Vdpu121Len);
-    Dev->Vid.Vdpu121 = NULL;
-    Dev->Vid.Vdpu121Len = 0;
-    Dev->Vid.HaveVdpu121 = FALSE;
-  }
-  if (Dev->Vid.Jpegd != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Jpegd, Dev->Vid.JpegdLen);
-    Dev->Vid.Jpegd = NULL;
-    Dev->Vid.JpegdLen = 0;
-    Dev->Vid.HaveJpegd = FALSE;
-  }
-  if (Dev->Vid.Jpege != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Jpege, Dev->Vid.JpegeLen);
-    Dev->Vid.Jpege = NULL;
-    Dev->Vid.JpegeLen = 0;
-    Dev->Vid.HaveJpege = FALSE;
-  }
-  if (Dev->Vid.Rga30 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Rga30, Dev->Vid.Rga30Len);
-    Dev->Vid.Rga30 = NULL;
-    Dev->Vid.Rga30Len = 0;
-    Dev->Vid.HaveRga30 = FALSE;
-  }
-  if (Dev->Vid.Rga31 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Rga31, Dev->Vid.Rga31Len);
-    Dev->Vid.Rga31 = NULL;
-    Dev->Vid.Rga31Len = 0;
-    Dev->Vid.HaveRga31 = FALSE;
-  }
-  if (Dev->Vid.Iep2 != NULL) {
-    MmUnmapIoSpace((PVOID)Dev->Vid.Iep2, Dev->Vid.Iep2Len);
-    Dev->Vid.Iep2 = NULL;
-    Dev->Vid.Iep2Len = 0;
-    Dev->Vid.HaveIep2 = FALSE;
-  }
-  RkgVidMmuDirFree(Dev);
-}
-
-// 视频的二十七路中断：_CRS 里 vop 之后的第 5～31 个中断资源，依次是 vdec0 的解码核、vdec0 的 IOMMU、AV1 解码器
-// （VDPU981）与 AV1 的 VSI IOMMU、编码核 0 与其 IOMMU 组 0/1、编码核 1 与其 IOMMU 组 0/1、vdec1 的解码核与它的
-// IOMMU（vdec1 的一对接在编码核之后）、VDPU121 的解码器与它的 IOMMU、rkjpegd 与它的 IOMMU（接在 vdec1 之后）、
-// VEPU121 四个核与各自的 IOMMU（接在 rkjpegd 之后）、RGA3 两个核（接在 VEPU121 之后，每路同时是该核与它的
-// IOMMU 的中断）、IEP2（接在 RGA3 之后，同时是单元与它的 IOMMU 的中断）。
-// 与 vop 一路一样只登记资源信息，不进 Irq[]：Irq[] 的三项带 GPU 的屏蔽镜像与计数，视频的屏蔽在 vdec0 的 function
-// 段与两组 IOMMU 的 INT_MASK 里（编码核的屏蔽在接入 ISR 时核对）；中断由 dxgkrnl 按 _CRS 连接，ISR 认领哪一路由
-// 标志与状态寄存器决定
-// （docs/video/platform/interrupts/design.md）。GSIV 不从描述符取：描述符给的是翻译后向量，GSIV 取测试表的常量。
-// 表里没有这些路时不调用本函数。
-static VOID
-GpuVidIrqResource (PGPU_DEVICE Dev, ULONG Index, PCM_PARTIAL_RESOURCE_DESCRIPTOR Trans)
-{
-  static const ULONG GsivOf[RKG_VID_IRQ_COUNT] = { RKG_VID_GSIV_VDEC0, RKG_VID_GSIV_IOMMU,
-                                                   RKG_VID_GSIV_AV1, RKG_VID_GSIV_AV1_MMU,
-                                                   RKG_VID_GSIV_VENC0, RKG_VID_GSIV_VENC0_MMU0,
-                                                   RKG_VID_GSIV_VENC0_MMU1, RKG_VID_GSIV_VENC1,
-                                                   RKG_VID_GSIV_VENC1_MMU0, RKG_VID_GSIV_VENC1_MMU1,
-                                                   RKG_VID_GSIV_VDEC1, RKG_VID_GSIV_VDEC1_MMU,
-                                                   RKG_VID_GSIV_VDPU121, RKG_VID_GSIV_VDPU121_MMU,
-                                                   RKG_VID_GSIV_JPEGD, RKG_VID_GSIV_JPEGD_MMU,
-                                                   RKG_VID_GSIV_JPEGE0, RKG_VID_GSIV_JPEGE0_MMU,
-                                                   RKG_VID_GSIV_JPEGE1, RKG_VID_GSIV_JPEGE1_MMU,
-                                                   RKG_VID_GSIV_JPEGE2, RKG_VID_GSIV_JPEGE2_MMU,
-                                                   RKG_VID_GSIV_JPEGE3, RKG_VID_GSIV_JPEGE3_MMU,
-                                                   RKG_VID_GSIV_RGA3_0, RKG_VID_GSIV_RGA3_1,
-                                                   RKG_VID_GSIV_IEP2 };
-  if (Dev == NULL || Trans == NULL || Index >= RKG_VID_IRQ_COUNT) {
-    return;
-  }
-  Dev->Vid.IrqGsiv[Index]   = GsivOf[Index];
-  Dev->Vid.IrqLevel[Index]  = (Trans->Flags & CM_RESOURCE_INTERRUPT_LATCHED) ? 0u : 1u;
-  Dev->Vid.IrqVector[Index] = Trans->u.Interrupt.Vector;
-  Dev->Vid.IrqResCount = (ULONG)RkgVidIrqResCount(Dev->Vid.IrqResCount, Index);   // 描述符按 _CRS 顺序来，后一路只补在后面
-}
-
-// 视频中断的登记行：先写一行路数，再按单元各写一行（单元名、该单元各路的索引、GSIV、翻译后向量与触发方式）。
-// 十二路写在同一行约 650 字符，超过 GpuLog 的单行上限（log.c 的 GPU_LOG_LINE_MAX，512 字节含行首时刻与换行）会被截断，
-// 因此按单元分行，最长的一行（编码核的三路，向量取 10 位数时）约 240 字符。每路写成
-// "<名> gsiv <n> (translated vector <n>, level|edge)"。只写资源表登记到的单元：表里只有 vdec0 的一对时只写 vdec0，
-// 有 AV1 的四路时再写 AV1，十路时再写两个编码核，十二路时再写 vdec1，十六路时再写 VDPU121 与 rkjpegd，
-// 二十四路时再写 VEPU121 的四个核，二十六路时再写 RGA3 一个单元（两核各一路，每路同时是单元与它的 IOMMU 的中断），
-// 二十七路时再写 IEP2 一个单元（一路同时是单元与它的 IOMMU 的中断）。
-// 路数不是 2、4、10、12、16、24、26、27 时不调用本函数。
-typedef struct _GPU_VID_IRQ_UNIT_LINE {
-  PCSTR Unit;                            // 单元名
-  ULONG First;                           // 该单元第一路的索引（RKG_VID_IRQ_*）
-  ULONG Count;                           // 该单元的路数：1、2 或 3
-  PCSTR Name[3];                         // 各路的名字，写在该路的 gsiv 之前
-} GPU_VID_IRQ_UNIT_LINE;
-
-static VOID
-GpuVidIrqResLog (PGPU_DEVICE Dev, ULONG Total)
-{
-  static const GPU_VID_IRQ_UNIT_LINE Units[] = {
-    { "vdec0", RKG_VID_IRQ_VDEC0, 2u, { "vdec0", "iommu", NULL } },
-    { "av1",   RKG_VID_IRQ_AV1,   2u, { "av1", "av1 iommu", NULL } },
-    { "venc0", RKG_VID_IRQ_VENC0, 3u, { "venc0", "venc0 iommu0", "venc0 iommu1" } },
-    { "venc1", RKG_VID_IRQ_VENC1, 3u, { "venc1", "venc1 iommu0", "venc1 iommu1" } },
-    { "vdec1", RKG_VID_IRQ_VDEC1, 2u, { "vdec1", "vdec1 iommu", NULL } },
-    { "vdpu121", RKG_VID_IRQ_VDPU121, 2u, { "vdpu121", "vdpu121 iommu", NULL } },
-    { "jpegd", RKG_VID_IRQ_JPEGD, 2u, { "jpegd", "jpegd iommu", NULL } },
-    { "jpe0",  RKG_VID_IRQ_JPEGE0, 2u, { "jpe0", "jpe0 iommu", NULL } },
-    { "jpe1",  RKG_VID_IRQ_JPEGE1, 2u, { "jpe1", "jpe1 iommu", NULL } },
-    { "jpe2",  RKG_VID_IRQ_JPEGE2, 2u, { "jpe2", "jpe2 iommu", NULL } },
-    { "jpe3",  RKG_VID_IRQ_JPEGE3, 2u, { "jpe3", "jpe3 iommu", NULL } },
-    { "rga3",  RKG_VID_IRQ_RGA3_0, 2u, { "rga3 core0 (unit and iommu)", "rga3 core1 (unit and iommu)", NULL } },
-    { "iep2",  RKG_VID_IRQ_IEP2,   1u, { "iep2 (unit and iommu)", NULL, NULL } },
-  };
-  const ULONG *G = Dev->Vid.IrqGsiv;
-  const ULONG *V = Dev->Vid.IrqVector;
-  const ULONG *L = Dev->Vid.IrqLevel;
-  ULONG        u;
-
-  GpuLog('I', "video: interrupt resources: %u video interrupt(s) of %u interrupt resource(s); one line per unit follows",
-         Dev->Vid.IrqResCount, Total);
-  for (u = 0; u < RTL_NUMBER_OF(Units); u++) {
-    const GPU_VID_IRQ_UNIT_LINE *U = &Units[u];
-    ULONG                        F = U->First;
-
-    if (F + U->Count > Dev->Vid.IrqResCount) {
-      break;                             // 单元按索引顺序排列，表里没有这一单元，其后的单元也没有
-    }
-    if (U->Count == 1u) {
-      GpuLog('I', "video: interrupt resources: %s (index %u): %s gsiv %u (translated vector %u, %s)", U->Unit, F,
-             U->Name[0], G[F], V[F], L[F] ? "level" : "edge");
-    } else if (U->Count == 2u) {
-      GpuLog('I', "video: interrupt resources: %s (index %u-%u): %s gsiv %u (translated vector %u, %s), %s gsiv %u "
-             "(translated vector %u, %s)", U->Unit, F, F + 1u,
-             U->Name[0], G[F], V[F], L[F] ? "level" : "edge",
-             U->Name[1], G[F + 1u], V[F + 1u], L[F + 1u] ? "level" : "edge");
-    } else {
-      GpuLog('I', "video: interrupt resources: %s (index %u-%u): %s gsiv %u (translated vector %u, %s), %s gsiv %u "
-             "(translated vector %u, %s), %s gsiv %u (translated vector %u, %s)", U->Unit, F, F + 2u,
-             U->Name[0], G[F], V[F], L[F] ? "level" : "edge",
-             U->Name[1], G[F + 1u], V[F + 1u], L[F + 1u] ? "level" : "edge",
-             U->Name[2], G[F + 2u], V[F + 2u], L[F + 2u] ? "level" : "edge");
-    }
-  }
-}
 
 // 解析资源表：7 块以上 Memory + 3 个以上的 Interrupt（_CRS 顺序 job、
 // mmu、gpu、vop、vdec0、vdec0 的 IOMMU、AV1 解码器、AV1 的 VSI IOMMU、编码核 0 与它的两组 IOMMU、编码核 1 与它的
@@ -597,8 +348,9 @@ GpuVidIrqResLog (PGPU_DEVICE Dev, ULONG Total)
 // 第 2～6 块是显示窗口（顺序 VOP2、HDMI0、HDMI1、PHY0、PHY1），循环结束后统一判定与转交。
 // 前 3 个中断进 Irq[]；第 4 个（VOP2）交 RkgDispIrqResource 记成资源信息，第 5～31 个（vdec0 与其 IOMMU、
 // AV1 解码器与其 VSI IOMMU、编码核 0/1 与各自的两组 IOMMU、vdec1 与它的 IOMMU、VDPU121 与它的 IOMMU、rkjpegd 与
-// 它的 IOMMU、VEPU121 四个核与各自的 IOMMU、RGA3 两个核、IEP2）交 GpuVidIrqResource 记成视频的资源信息；后二十八路都不进
-// Irq[]。
+// 它的 IOMMU、VEPU121 四个核与各自的 IOMMU、RGA3 两个核、IEP2）交 video_hw.c 的 RkgVidIrqResource 记成视频的资源信息；
+// 后二十八路都不进 Irq[]。视频一半都交给 video_hw.c：开头 RkgVidIrqResBegin 清路数，循环之后 RkgVidIrqResReport 按路数
+// 写登记行，显示窗口判定之后 RkgVidWinMapFromRes 识别并映射第 8 块内存起的视频窗口（拆除时 RkgVidUnmapAll 解除）。
 // 逐个 CM_FULL_RESOURCE_DESCRIPTOR 走
 static NTSTATUS
 GpuParseResources (PGPU_DEVICE Dev, PCM_RESOURCE_LIST List)
@@ -611,14 +363,10 @@ GpuParseResources (PGPU_DEVICE Dev, PCM_RESOURCE_LIST List)
   RKG_DISP_WIN_RES             Win;
   RKG_DISP_DP_WIN              DpWin;
   RKG_VOPMMU_WIN               VopMmuWin;
-  RKG_VID_WIN_RES              VWin;
-  RKG_VID_AV1_WIN_RES          AWin;
-  RKG_VID_VENC_WIN_RES         EWin;
   ULONG                        ResCount = 0;
   ULONG                        Dropped = 0;
-  ULONG                        IrqLine;               // 视频中断登记行的选法（RKG_VID_IRQ_LINE_*）：只选写哪一行
 
-  Dev->Vid.IrqResCount = 0;                          // 视频中断的登记每次从资源表重新得出（表可换）
+  RkgVidIrqResBegin(Dev);                            // 视频中断的登记每次从资源表重新得出（表可换，video_hw.c）
   if (List == NULL || List->Count == 0) {
     return GpuFailStart(Dev, STATUS_DEVICE_CONFIGURATION_ERROR, "no translated resource list");
   }
@@ -673,138 +421,8 @@ GpuParseResources (PGPU_DEVICE Dev, PCM_RESOURCE_LIST List)
           nIrq++;
           break;
         }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 1u) {      // 第 5 路 = vdec0 的解码核（GSIV 127）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VDEC0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 2u) {      // 第 6 路 = vdec0 的 IOMMU（GSIV 128）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_IOMMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 3u) {      // 第 7 路 = AV1 解码器（GSIV 140）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_AV1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 4u) {      // 第 8 路 = AV1 的 VSI IOMMU（GSIV 141）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_AV1_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 5u) {      // 第 9 路 = 编码核 0（GSIV 133，SPI 101）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 6u) {      // 第 10 路 = 编码核 0 的 IOMMU 组 0（GSIV 131，SPI 99）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC0_MMU0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 7u) {      // 第 11 路 = 编码核 0 的 IOMMU 组 1（GSIV 132，SPI 100）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC0_MMU1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 8u) {      // 第 12 路 = 编码核 1（GSIV 136，SPI 104）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 9u) {      // 第 13 路 = 编码核 1 的 IOMMU 组 0（GSIV 134，SPI 102）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC1_MMU0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 10u) {     // 第 14 路 = 编码核 1 的 IOMMU 组 1（GSIV 135，SPI 103）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VENC1_MMU1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 11u) {     // 第 15 路 = vdec1 的解码核（GSIV 129，SPI 97）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VDEC1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 12u) {     // 第 16 路 = vdec1 的 IOMMU（GSIV 130，SPI 98）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VDEC1_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 13u) {     // 第 17 路 = VDPU121 的解码器（GSIV 151，SPI 119）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VDPU121, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 14u) {     // 第 18 路 = VDPU121 的 IOMMU（GSIV 150，SPI 118）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_VDPU121_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 15u) {     // 第 19 路 = rkjpegd（GSIV 161，SPI 129）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGD, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 16u) {     // 第 20 路 = rkjpegd 的 IOMMU（GSIV 162，SPI 130）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGD_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 17u) {     // 第 21 路 = VEPU121 核 0（GSIV 154，SPI 122）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 18u) {     // 第 22 路 = VEPU121 核 0 的 IOMMU（GSIV 153，SPI 121）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE0_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 19u) {     // 第 23 路 = VEPU121 核 1（GSIV 156，SPI 124）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 20u) {     // 第 24 路 = VEPU121 核 1 的 IOMMU（GSIV 155，SPI 123）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE1_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 21u) {     // 第 25 路 = VEPU121 核 2（GSIV 158，SPI 126）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE2, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 22u) {     // 第 26 路 = VEPU121 核 2 的 IOMMU（GSIV 157，SPI 125）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE2_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 23u) {     // 第 27 路 = VEPU121 核 3（GSIV 160，SPI 128）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE3, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 24u) {     // 第 28 路 = VEPU121 核 3 的 IOMMU（GSIV 159，SPI 127）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_JPEGE3_MMU, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 25u) {     // 第 29 路 = RGA3 核 0 与它的 IOMMU（GSIV 146，SPI 114）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_RGA3_0, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 26u) {     // 第 30 路 = RGA3 核 1 与它的 IOMMU（GSIV 147，SPI 115）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_RGA3_1, T);
-          nIrq++;
-          break;
-        }
-        if (nIrq == RK3588GPU_IRQ_COUNT + 27u) {     // 第 31 路 = IEP2 与它的 IOMMU（GSIV 149，SPI 117）
-          GpuVidIrqResource(Dev, RKG_VID_IRQ_IEP2, T);
+        if (nIrq - (RK3588GPU_IRQ_COUNT + 1u) < RKG_VID_IRQ_COUNT) {   // 第 5～31 路：视频中断，序号 = nIrq - 4
+          RkgVidIrqResource(Dev, nIrq - (RK3588GPU_IRQ_COUNT + 1u), T);   // 序号与 GSIV 的对照表在 video_hw.c
           nIrq++;
           break;
         }
@@ -818,22 +436,7 @@ GpuParseResources (PGPU_DEVICE Dev, PCM_RESOURCE_LIST List)
     Full = (PCM_FULL_RESOURCE_DESCRIPTOR)&P->PartialDescriptors[P->Count];   // 下一个完整描述符紧跟在后面
   }
   Dev->IrqCreated = nIrq;                            // 最多 31：3 路 GPU + 1 路 VOP2 + 27 路视频（后二十八路只登记信息）
-  // 视频中断的登记行由 GpuVidIrqResLog 写：一行路数，再按单元各写一行，每行都在 GpuLog 的单行上限之内。路数是 2、4、
-  // 10、12、16、24、26、27 时写已登记的单元；ACPI 表没有视频中断时不写登记行；路数不是 2、4、10、12、16、24、26、27 时 ACPI
-  // 表遗漏了视频中断，写一行 W。这几种情况设备都正常启动（启动是否失败只看下面对第 1 块内存与至少 3 路中断的检查）；
-  // 登记行只写日志，不影响中断的处理。
-  IrqLine = RkgVidIrqResLine(Dev->Vid.IrqResCount);
-  if (IrqLine == RKG_VID_IRQ_LINE_VDEC0 || IrqLine == RKG_VID_IRQ_LINE_AV1 || IrqLine == RKG_VID_IRQ_LINE_ALL ||
-      IrqLine == RKG_VID_IRQ_LINE_VDEC1 || IrqLine == RKG_VID_IRQ_LINE_JPEGD || IrqLine == RKG_VID_IRQ_LINE_JPEGE ||
-      IrqLine == RKG_VID_IRQ_LINE_RGA3 || IrqLine == RKG_VID_IRQ_LINE_IEP2) {
-    GpuVidIrqResLog(Dev, nIrq);
-  } else if (IrqLine == RKG_VID_IRQ_LINE_BAD) {
-    GpuLog('W', "video: the ACPI table has %u of %u video interrupt resources (gsiv %u at the last one): expected 2 "
-           "(vdec0), 4 (vdec0 and AV1), 10 (with the encoders), 12 (with vdec1), 16 (with vdpu121 and jpegd), 24 "
-           "(with the four VEPU121 cores), 26 (with the two RGA3 cores) or 27 (with IEP2)",
-           Dev->Vid.IrqResCount,
-           RKG_VID_IRQ_COUNT, Dev->Vid.IrqGsiv[Dev->Vid.IrqResCount - 1u]);
-  }
+  RkgVidIrqResReport(Dev, nIrq);                     // 视频中断的登记行（video_hw.c）：只写日志，不影响启动
   if (Dropped != 0) {
     GpuLog('W', "resource list has %lu descriptors; only the first %u are checked for the display windows", Dropped + GPU_RES_MAX,
            GPU_RES_MAX);
@@ -879,137 +482,29 @@ GpuParseResources (PGPU_DEVICE Dev, PCM_RESOURCE_LIST List)
   // 显示侧按固定地址自映射，设备仍正常启动。
   (VOID)RkgVopMmuCalcWinFromRes(ResCount, Res, &VopMmuWin);
   RkgVopMmuSetWindow(&VopMmuWin);
-  // 视频窗口的识别：前 7 块内存归显示判定（上面），第 8 块内存起按基址查已知视频窗口表（video_calc.h）。
-  // 只建映射、不访问：视频单元的电源域可能断电，电源域断电时读写会阻塞总线。未知块与长度不足的块只写一行
-  // W 日志（同一原因仅第一次），映射失败只告警，都不影响启动。DP0 与 vop_mmu 的窗口（上面识别）不是视频窗口，
-  // video_calc.h 的识别把这两个基址视为已知块，不按未知块报，排在它们之后的 RGA3 等块仍然识别。
-  RkgVidCalcWinFromRes(ResCount, Res, &VWin);
-  if (VWin.BadIndex != 0) {
-    GpuLog('W', "video: memory resource %u at %016llx/%x is not a known video window; ignored",
-           VWin.BadIndex, Res[VWin.BadIndex - 1].Pa, Res[VWin.BadIndex - 1].Len);
-  }
-  if (VWin.ShortIndex != 0) {
-    GpuLog('W', "video: memory resource %u at %016llx/%x is not a known video window; ignored",
-           VWin.ShortIndex, Res[VWin.ShortIndex - 1].Pa, Res[VWin.ShortIndex - 1].Len);
-  }
-  if (VWin.HaveWindow != 0) {
-    PHYSICAL_ADDRESS VidPa;
-
-    VidPa.QuadPart = (LONGLONG)VWin.Pa;
-    Dev->Vid.Vdec0Phys = VidPa;
-    Dev->Vid.Vdec0Len = VWin.Len;
-    Dev->Vid.Vdec0 = (volatile UCHAR *)MmMapIoSpaceEx(VidPa, VWin.Len, PAGE_READWRITE | PAGE_NOCACHE);
-    if (Dev->Vid.Vdec0 != NULL) {
-      Dev->Vid.HaveWindow = TRUE;
-      GpuLog('I', "video: window vdec0 %016llx/%x from the ACPI resource list", VWin.Pa, VWin.Len);
-    } else {
-      GpuLog('W', "video: window vdec0 %016llx/%x: MmMapIoSpaceEx failed, starting without it", VWin.Pa, VWin.Len);
-    }
-  }
-  // AV1 的两块窗口（video_av1_calc.h）：基址在已知视频窗口表里，vdec0 的识别不把它们当未知块。识别与映射的规则
-  // 与 vdec0 相同：只建映射、不访问（AV1 的电源域可能断电）；长度不足的块写一行 W（文案与 vdec0 的一致，长度在
-  // 行里可见）；基址不在两块之列的块不在这里报（vdec0 的识别按未知块报过）；映射失败只告警，都不影响启动。
-  RkgVidAv1CalcWinFromRes(ResCount, Res, &AWin);
-  if (AWin.ShortIndex != 0) {
-    GpuLog('W', "video: memory resource %u at %016llx/%x is not a known video window; ignored",
-           AWin.ShortIndex, Res[AWin.ShortIndex - 1].Pa, Res[AWin.ShortIndex - 1].Len);
-  }
-  if (AWin.HaveDecoder != 0) {
-    PHYSICAL_ADDRESS VidPa;
-
-    VidPa.QuadPart = (LONGLONG)AWin.Pa;
-    Dev->Vid.Av1Phys = VidPa;
-    Dev->Vid.Av1Len = AWin.Len;
-    Dev->Vid.Av1 = (volatile UCHAR *)MmMapIoSpaceEx(VidPa, AWin.Len, PAGE_READWRITE | PAGE_NOCACHE);
-    if (Dev->Vid.Av1 != NULL) {
-      Dev->Vid.HaveAv1 = TRUE;
-      GpuLog('I', "video: window av1 %016llx/%x from the ACPI resource list", AWin.Pa, AWin.Len);
-    } else {
-      GpuLog('W', "video: window av1 %016llx/%x: MmMapIoSpaceEx failed, starting without it", AWin.Pa, AWin.Len);
-    }
-  }
-  if (AWin.HaveMmu != 0) {
-    PHYSICAL_ADDRESS VidPa;
-
-    VidPa.QuadPart = (LONGLONG)AWin.MmuPa;
-    Dev->Vid.Av1MmuPhys = VidPa;
-    Dev->Vid.Av1MmuLen = AWin.MmuLen;
-    Dev->Vid.Av1Mmu = (volatile UCHAR *)MmMapIoSpaceEx(VidPa, AWin.MmuLen, PAGE_READWRITE | PAGE_NOCACHE);
-    if (Dev->Vid.Av1Mmu != NULL) {
-      Dev->Vid.HaveAv1Mmu = TRUE;
-      GpuLog('I', "video: window av1 iommu %016llx/%x from the ACPI resource list", AWin.MmuPa, AWin.MmuLen);
-    } else {
-      GpuLog('W', "video: window av1 iommu %016llx/%x: MmMapIoSpaceEx failed, starting without it",
-             AWin.MmuPa, AWin.MmuLen);
-    }
-  }
-  // 编码核 0/1 与各自 IOMMU 组窗口的四块（video_venc_calc.h）：基址在已知视频窗口表里，vdec0 的识别不把它们当未知
-  // 块。识别与映射的规则与 vdec0、AV1 相同：只建映射、不访问（编码核的电源域可能断电）；长度不足的块写一行 W（文案
-  // 与 vdec0 的一致，长度在行里可见）；基址不在四块之列的块不在这里报（vdec0 的识别按未知块报过）；映射失败只告警，
-  // 都不影响启动。
-  RkgVidVencCalcWinFromRes(ResCount, Res, &EWin);
-  if (EWin.ShortIndex != 0) {
-    GpuLog('W', "video: memory resource %u at %016llx/%x is not a known video window; ignored",
-           EWin.ShortIndex, Res[EWin.ShortIndex - 1].Pa, Res[EWin.ShortIndex - 1].Len);
-  }
-  if (EWin.HaveCore0 != 0) {
-    Dev->Vid.HaveVenc0 = GpuVidMapWindow(&Dev->Vid.Venc0, &Dev->Vid.Venc0Phys, &Dev->Vid.Venc0Len,
-                                         "venc0", EWin.Core0Pa, EWin.Core0Len);
-  }
-  if (EWin.HaveMmu0 != 0) {
-    Dev->Vid.HaveVenc0Mmu = GpuVidMapWindow(&Dev->Vid.Venc0Mmu, &Dev->Vid.Venc0MmuPhys, &Dev->Vid.Venc0MmuLen,
-                                            "venc0 iommu", EWin.Mmu0Pa, EWin.Mmu0Len);
-  }
-  if (EWin.HaveCore1 != 0) {
-    Dev->Vid.HaveVenc1 = GpuVidMapWindow(&Dev->Vid.Venc1, &Dev->Vid.Venc1Phys, &Dev->Vid.Venc1Len,
-                                         "venc1", EWin.Core1Pa, EWin.Core1Len);
-  }
-  if (EWin.HaveMmu1 != 0) {
-    Dev->Vid.HaveVenc1Mmu = GpuVidMapWindow(&Dev->Vid.Venc1Mmu, &Dev->Vid.Venc1MmuPhys, &Dev->Vid.Venc1MmuLen,
-                                            "venc1 iommu", EWin.Mmu1Pa, EWin.Mmu1Len);
-  }
-  // vdec1 的窗口（video_calc.h 的 RKG_VID_WIN_VDEC1_*，识别在同一函数里完成）：基址在已知视频窗口表里，识别与映射
-  // 的规则与 vdec0、AV1、编码核相同：只建映射、不访问（vdec1 的电源域可能断电）；长度不足的块写一行 W（文案与 vdec0
-  // 的一致，长度在行里可见）；映射失败只告警，都不影响启动。
-  if (VWin.HaveVdec1 != 0) {
-    Dev->Vid.HaveVdec1 = GpuVidMapWindow(&Dev->Vid.Vdec1, &Dev->Vid.Vdec1Phys, &Dev->Vid.Vdec1Len,
-                                         "vdec1", VWin.Vdec1Pa, VWin.Vdec1Len);
-  }
-  // VDPU121、rkjpegd 与 VEPU121 的窗口（video_calc.h 的 RKG_VID_WIN_VDPU121_*、RKG_VID_WIN_JPEGD_*、
-  // RKG_VID_WIN_JPEGE_*，识别在同一函数里完成）：只建映射、不访问。三个单元都在 PD_VDPU 里，本驱动现有的路径不为
-  // 它们上电，映射之后没有任何读写（VEPU121 的四个核共用一块 64 KB 窗口）；长度不足的块已由上面的 ShortIndex 行写出；
-  // 映射失败只告警，都不影响启动。
-  if (VWin.HaveVdpu121 != 0) {
-    Dev->Vid.HaveVdpu121 = GpuVidMapWindow(&Dev->Vid.Vdpu121, &Dev->Vid.Vdpu121Phys, &Dev->Vid.Vdpu121Len,
-                                           "vdpu121", VWin.Vdpu121Pa, VWin.Vdpu121Len);
-  }
-  if (VWin.HaveJpegd != 0) {
-    Dev->Vid.HaveJpegd = GpuVidMapWindow(&Dev->Vid.Jpegd, &Dev->Vid.JpegdPhys, &Dev->Vid.JpegdLen,
-                                         "jpegd", VWin.JpegdPa, VWin.JpegdLen);
-  }
-  if (VWin.HaveJpege != 0) {
-    Dev->Vid.HaveJpege = GpuVidMapWindow(&Dev->Vid.Jpege, &Dev->Vid.JpegePhys, &Dev->Vid.JpegeLen,
-                                         "jpege", VWin.JpegePa, VWin.JpegeLen);
-  }
-  // RGA3 两个核的窗口（video_calc.h 的 RKG_VID_WIN_RGA30_*、RGA31_*，识别在同一函数里完成）：每核一块 0x1000，
-  // 块内 +0xF00 起 0x100 是它的 IOMMU。只建映射、不访问：两个核的电源域在开机时可能断电（核 1 由固件留在上电），
-  // 映射之后没有任何读写；长度不足的块已由上面的 ShortIndex 行写出；映射失败只告警，都不影响启动。
-  if (VWin.HaveRga30 != 0) {
-    Dev->Vid.HaveRga30 = GpuVidMapWindow(&Dev->Vid.Rga30, &Dev->Vid.Rga30Phys, &Dev->Vid.Rga30Len,
-                                         "rga3 core0", VWin.Rga30Pa, VWin.Rga30Len);
-  }
-  if (VWin.HaveRga31 != 0) {
-    Dev->Vid.HaveRga31 = GpuVidMapWindow(&Dev->Vid.Rga31, &Dev->Vid.Rga31Phys, &Dev->Vid.Rga31Len,
-                                         "rga3 core1", VWin.Rga31Pa, VWin.Rga31Len);
-  }
-  // IEP2 的窗口（video_calc.h 的 RKG_VID_WIN_IEP2_*，识别在同一函数里完成）：一块 0x1000，盖住单元（设备树 reg 长
-  // 0x500）、性能计数 0x600～0x61C 与 +0x800 的 IOMMU（长 0x100）。只建映射、不访问：单元的电源域 PD_VDPU 可能断电，
-  // 映射之后没有任何读写；长度不足的块已由上面的 ShortIndex 行写出；映射失败只告警，都不影响启动。
-  if (VWin.HaveIep2 != 0) {
-    Dev->Vid.HaveIep2 = GpuVidMapWindow(&Dev->Vid.Iep2, &Dev->Vid.Iep2Phys, &Dev->Vid.Iep2Len,
-                                        "iep2", VWin.Iep2Pa, VWin.Iep2Len);
-  }
+  // 视频窗口的识别与映射在 video_hw.c（RkgVidWinMapFromRes）：第 8 块内存起按基址查已知视频窗口表，只建映射、不访问
+  RkgVidWinMapFromRes(Dev, ResCount, Res);
   return STATUS_SUCCESS;
+}
+
+// 增量渲染页错误的探针开关（Parameters\PfHeapAll、Parameters\PushTrace，缺省 0）：读不到或 0 是 0，其余归一
+// 为 1（pfscene.h 的 RkgPfsSwitchOn）。任一为 1 时写一行 W，都为 0 时不写（缺省启动日志不变）。拆出 GpuReadStartParams：
+// 那个函数的圈复杂度已到 tools/ci/ccn-baseline.txt 的上限，由它无条件调一次。
+static VOID
+RkgPfDiagStartParams (PRKG_ENGINE Eng, BOOLEAN FoundHeapAll, ULONG RawHeapAll, BOOLEAN FoundPushTrace, ULONG RawPushTrace)
+{
+  Eng->PfHeapAll = RkgPfsSwitchOn(FoundHeapAll, RawHeapAll);
+  Eng->PushTrace = RkgPfsSwitchOn(FoundPushTrace, RawPushTrace);
+  Eng->PushTraceLogged = 0;                            // 同 PfSceneSeqDone：每次设备启动重新计数，环里不留上一次启动的推入
+  RtlZeroMemory(&Eng->PushRing, sizeof(Eng->PushRing));
+  if (Eng->PfHeapAll != 0 || Eng->PushTrace != 0) {
+    GpuLog('W', "start device: PfHeapAll %lu PushTrace %lu (page fault diagnostics: PfHeapAll writes up to %u chunk headers per "
+           "tiler heap, the head and tail %u bytes of the polygon list chunk in pfdump and reads the tiler roles of CS 3/4 in a "
+           "group with hardware queues; PushTrace records every job written to a ring and writes pushtrace lines and the GPU "
+           "timestamp on the vm fault line for the first %lu fault(s); delete both values under Services\\rk3588gpu\\Parameters "
+           "and restart the GPU device for normal use)", Eng->PfHeapAll, Eng->PushTrace, RKG_HEAP_PF_CHUNKS_ALL,
+           RKG_HEAP_PF_EDGE_BYTES, RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX));
+  }
 }
 
 // StartDevice 第 5 步读服务键 Parameters——JobTimeoutMs / BoQuotaMB（engine.c）、FirmwarePath（REG_SZ，NT 路径；
@@ -1054,6 +549,10 @@ GpuReadStartParams (PGPU_DEVICE Dev)
   NTSTATUS                        OomTestSt = STATUS_OBJECT_NAME_NOT_FOUND;   // 没有 OomSuspendTestUs = 关
   ULONG                           OomTestVal = 0;                      // OomSuspendTestUs 的原值
   uint32_t                        OomBad = 0;                          // OomSuspendTestUs 的原值超出上限
+  NTSTATUS                        HeapAllSt = STATUS_OBJECT_NAME_NOT_FOUND;   // 没有 PfHeapAll = 关
+  ULONG                           HeapAllRaw = 0;                      // PfHeapAll 的原值
+  NTSTATUS                        PushSt = STATUS_OBJECT_NAME_NOT_FOUND;      // 没有 PushTrace = 关
+  ULONG                           PushRaw = 0;                         // PushTrace 的原值
 
   RtlInitUnicodeString(&Dev->FwPath, GPU_FW_DEFAULT_PATH);
   Dev->WarmPower = 1;                                  // 缺省 1（温断电）；写 0 走冷路径
@@ -1084,6 +583,8 @@ GpuReadStartParams (PGPU_DEVICE Dev)
   Eng->PfSceneSeq = 0;                                 // 缺省 0：不写没有页错误时的对照现场行
   Eng->PfSceneSeqDone = 0;
   Eng->PfFirst = 0;                                    // 缺省 0：归属行前 16 次、命令流转储与现场扫描各前 4 次
+  Eng->PfHeapAll = 0;                                  // 缺省 0：堆行每堆 16 块，pfdump 不写块的头尾、只认 CS 0/1
+  Eng->PushTrace = 0;                                  // 缺省 0：不记推入、页错误时不写 pushtrace 行
   Eng->KboInit = RKG_KBO_INIT_FLUSH;                   // 缺省 1：内核缓冲清零之后做 CPU 缓存维护，分块堆的块头写零（gem.c、heap.c）
   Eng->HeapCtxShare = RKG_HEAP_CTX_SHARE_NONE;         // 缺省 0：heap context 的页表项不共享（照 kbase，heap.c）
   St = GpuRegOpenParameters(KEY_READ, &Key);
@@ -1115,6 +616,8 @@ GpuReadStartParams (PGPU_DEVICE Dev)
     (VOID)GpuRegQueryULong(Key, L"CohFlushOnMap", &Eng->CohFlushOnMap);  // 没有/类型不对 = 缺省 0（关）；非 0 = 开，只供上板取证
     (VOID)GpuRegQueryULong(Key, L"PfScan", &Eng->PfScan);                // 没有/类型不对 = 缺省 0（关）；非 0 = 开，只供上板取证
     (VOID)GpuRegQueryULong(Key, L"PfFirst", &Eng->PfFirst);              // 没有/类型不对 = 缺省 0（内建上限）；大于 1024 按 1024
+    HeapAllSt = GpuRegQueryULong(Key, L"PfHeapAll", &HeapAllRaw);       // 没有/类型不对 = 缺省 0（关）；非 0 = 开，只供上板取证
+    PushSt = GpuRegQueryULong(Key, L"PushTrace", &PushRaw);             // 没有/类型不对 = 缺省 0（关）；非 0 = 开，只供上板取证
     (VOID)GpuRegQueryULong(Key, L"FlushIdMode", &Eng->FlushIdMode);      // 没有/类型不对 = 缺省 0；1 = 每个作业无条件刷新，2 = 写环时取号
     (VOID)GpuRegQueryULong(Key, L"JobFlushOp", &Eng->JobFlushOp);        // 没有/类型不对 = 缺省 0；1、2 只供上板实验
     (VOID)GpuRegQueryULong(Key, L"JobFlushStress", &Eng->JobFlushStress); // 没有/类型不对 = 缺省 0（关）；非 0 只供上板实验
@@ -1308,6 +811,7 @@ GpuReadStartParams (PGPU_DEVICE Dev)
            RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX), (Eng->PfScan != 0) ? "pfscan" : "pfheap (tiler heap lines)",
            RkgPfFirstLimit(Eng, (Eng->PfScan != 0) ? RKG_PF_DUMP_MAX : RKG_PF_HEAP_FIRST));
   }
+  RkgPfDiagStartParams(Eng, NT_SUCCESS(HeapAllSt), HeapAllRaw, NT_SUCCESS(PushSt), PushRaw);
   {
     // 降频温度。没有这个值或类型不是 REG_DWORD 时取缺省 85；不在 50～85 时夹到最近的边界并写取值。
     int Bad = 0;
@@ -1335,64 +839,6 @@ GpuReadStartParams (PGPU_DEVICE Dev)
            "buffer at firmware load and enable the firmware performance counters, any other value = off)",
            Dev->HwCounters == 1u ? "on" : "off", Dev->HwCounters);
     Dev->HwCounters = (Dev->HwCounters == 1u) ? 1u : 0u;
-  }
-}
-
-// 判定结果的简短说法，只用于运行时重读的那一行日志（启动行自己按三种状态拼出取值说明）。
-static PCSTR
-GpuDiagPhysStateText (ULONG State)
-{
-  switch (State) {
-  case RKG_ESC_PHYS_ON:         return "on";
-  case RKG_ESC_PHYS_NOT_ONE:    return "off (the value is not 1)";
-  case RKG_ESC_PHYS_WRONG_TYPE: return "off (not a REG_DWORD)";
-  default:                      return "off (the value is absent)";
-  }
-}
-
-// 诊断开关 Parameters\DiagPhysAccess 在运行时重读（0x811 READ_PHYS 与 0x812 WRITE_PHYS 每次判定之前调一次，
-// 见 escape.c 的 RkgDxgkEscape）：读法与判定同 StartDevice，只有 REG_DWORD 1 才算开，没有这个值、类型不对、取值是
-// 别的三种状态分开。状态或取值变了写一行 'I'，没变不写（诊断 Escape 每笔都读一次，不能每笔落一行）。
-// 键打不开时按"没有这个值"处理，与 StartDevice 的口径相同。PASSIVE。
-// *State/*Value 交回这一次读到的结果，调用者用它们写这一笔的拒绝行，不依赖可能被下一笔改掉的适配器字段。
-VOID
-GpuDiagPhysAccessRefresh (_In_ PGPU_DEVICE Dev, _Out_ PULONG State, _Out_ PULONG Value)
-{
-  HANDLE   Key = NULL;
-  NTSTATUS St;
-  NTSTATUS ReadSt = STATUS_OBJECT_NAME_NOT_FOUND;   // 键打不开 = 没有这个值（同 GpuReadStartParams）
-  ULONG    Val = 0;
-  ULONG    NewState;
-  ULONG    OldState;
-  ULONG    OldValue;
-
-  if (State == NULL || Value == NULL) {
-    return;
-  }
-  if (Dev == NULL) {
-    *State = RKG_ESC_PHYS_MISSING;
-    *Value = 0;
-    return;
-  }
-  St = GpuRegOpenParameters(KEY_READ, &Key);
-  if (NT_SUCCESS(St)) {
-    ReadSt = GpuRegQueryULong(Key, L"DiagPhysAccess", &Val);
-    ZwClose(Key);
-  }
-  NewState = RkgEscPhysSwitch(NT_SUCCESS(ReadSt) ? RKG_ESC_PHYS_READ_FOUND :
-                              ((ReadSt == STATUS_OBJECT_NAME_NOT_FOUND) ? RKG_ESC_PHYS_READ_MISSING :
-                                                                          RKG_ESC_PHYS_READ_WRONG_TYPE),
-                              Val);
-  OldState = Dev->DiagPhysAccess;
-  OldValue = Dev->DiagPhysValue;
-  Dev->DiagPhysAccess = NewState;
-  Dev->DiagPhysValue = Val;
-  *State = NewState;
-  *Value = Val;
-  if (NewState != OldState || Val != OldValue) {
-    GpuLog('I', "escape diag phys access: Parameters\\DiagPhysAccess %s -> %s (0x%lx -> 0x%lx); 0x811 and 0x812 read the "
-           "switch again for each escape, no GPU device restart needed", GpuDiagPhysStateText(OldState),
-           GpuDiagPhysStateText(NewState), OldValue, Val);
   }
 }
 
@@ -1613,6 +1059,7 @@ GpuLeftoverCheckLocked (PGPU_DEVICE Dev, NTSTATUS ResetSt)
   NTSTATUS St = ResetSt;
   ULONG    Last = 0;
   ULONG    ByIrq = 0;
+  RkgLockAssertHeld(&Dev->CtlLock);
 
   if (Dev->StartLeftoverHardReset == 0) {
     if (NT_SUCCESS(St) && V == RKG_START_LEFT_CLEAN) {
@@ -1729,7 +1176,7 @@ GpuHwUpLocked (PGPU_DEVICE Dev, ULONG FailAt, BOOLEAN CheckLeftover, PCSTR *Step
   }
   if (NT_SUCCESS(St) && GpuStartFailHit(Dev, FailAt, GPU_SFA_AFTER_POWER_ON)) {   // 注入点 2
     *Step = "reset soft";
-    St = STATUS_IO_TIMEOUT;                          // GpuOpReset 超时（hw.c）
+    St = STATUS_IO_TIMEOUT;                          // GpuOpReset 超时（fw.c）
     *StepNo = RK3588GPU_STEP_RESET;
   }
   if (NT_SUCCESS(St) && Dev->HwState == RK3588GPU_HW_ON) {
@@ -2153,6 +1600,7 @@ GpuRtpmUpLocked (PGPU_DEVICE Dev, PCSTR Why, BOOLEAN Cold, PULONG WStep, NTSTATU
       *Warm = TRUE;
       return St;
     }
+    GpuLogDeferSyncLeave();                          // 失败现场照常同步写穿：运行时切换的推迟期到此为止（log.c）
     GpuLog('E', "%s: warm resume FAILED at %s status 0x%08x: reclaiming the kept memory before the cold bringup; the kept "
            "groups are lost", Why, RkgPsWarmStepName(*WStep), St);
   }
@@ -2181,6 +1629,7 @@ GpuRtpmPowerOffLocked (PGPU_DEVICE Dev, PCSTR Source)
   NTSTATUS    St2;
   NTSTATUS    WarmSt;
   CHAR        Res[64];
+  RkgLockAssertHeld(&Dev->CtlLock);
 
   if (Dev->HwState == RK3588GPU_HW_OFF_KEPT && InterlockedCompareExchange(&Eng->RtpmOff, 0, 0) != 0) {
     R->Cur = RKG_GPU_RTPM_F1;                        // 已在 F1：不动硬件
@@ -2216,6 +1665,7 @@ GpuRtpmPowerOffLocked (PGPU_DEVICE Dev, PCSTR Source)
   }
   // 第 2～4 步失败：MCU 已停或状态不确定。先关 HwOn（ISR、DPC 与持 HwRundown 的入口此后不碰寄存器），再补做整卡断电：
   //   GpuPowerDown 按 PowerPath 走，已断电时 PowerPath 为 NONE、不写序列；驱动路径的 GpuPowerSeqOff 自己读 PMU 判"已断电"
+  GpuLogDeferSyncLeave();                            // 失败现场照常同步写穿：运行时切换的推迟期到此为止（log.c）
   GpuLog('E', "gpu rtpm: component 0 F0 -> F1 failed at step '%s' status 0x%08x (HwState %s, HwOn %u): powering the GPU "
          "off and bringing it back with the warm resume; the component stays in F0", GpuPowerSuspendStepName(Step), St,
          GpuStateName(Dev->HwState), Dev->HwOn);
@@ -2254,6 +1704,7 @@ GpuRtpmPowerOnLocked (PGPU_DEVICE Dev, PCSTR Source)
   NTSTATUS      St;
   NTSTATUS      WarmSt;
   CHAR          Res[64];
+  RkgLockAssertHeld(&Dev->CtlLock);
 
   if (Dev->HwState != RK3588GPU_HW_OFF_KEPT) {
     InterlockedExchange(&Eng->RtpmOff, 0);           // 已在 F0：不动硬件
@@ -2422,15 +1873,15 @@ GpuReleaseHwLocked (PGPU_DEVICE Dev, PCSTR Why)
   RkgDispDestroy(Dev);                               // 显示上下文与 VOP2 映射
   GpuPoolFree(Dev);                                  // Leaked 时故意不释放
   GpuUnmapAll(Dev);
-  GpuVidUnmap(Dev);                                  // vdec0 窗口与 GPU 寄存器窗口一起解除映射
+  RkgVidUnmapAll(Dev);                               // 视频窗口与 GPU 寄存器窗口一起解除映射（video_hw.c）
   Dev->IrqCreated = 0;
   Dev->IrqConnected = FALSE;
   Dev->Started = FALSE;
   // 运行时电源的报告数与节点数一起清零：停止设备之后 NUMPOWERCOMPONENTS 与 POWERCOMPONENTINFO 同源回答 0 与"没有
   //   这个组件"，不会出现组件数回 0 而组件信息仍按旧表应答。先清报告数、再发布节点数：读到节点数为 0 的调用者一定
   //   读到报告数为 0（组件表在启动设备时随节点表重建）
-  Dev->Vid.Rtpm.Reported = 0u;
-  InterlockedExchange(&Dev->Vid.NodeCount, 0);       // 下一次 StartDevice 按当时的开关与上电结果重算
+  Dev->RtpmHub.Tab.Reported = 0u;
+  InterlockedExchange(&Dev->Vid->NodeCount, 0);       // 下一次 StartDevice 按当时的开关与上电结果重算
   RkgVidRtpmFree(Dev);                               // 运行时电源的工作项随硬件拆除释放（调用前已在停止一侧 Suspend）
   RkgGpuRtpmFree(Dev);                               // 整个 GPU 的切换工作项同上
   Dev->FeatureIfaceOk = FALSE;                       // 系统特性接口随适配器停止作废，下一次 StartDevice 重取
@@ -2495,28 +1946,6 @@ GpuShutdownTeardown (PGPU_DEVICE Dev, PCSTR Why, BOOLEAN Release)
   GpuLog('I', "%s: done, HwState %s", Why, GpuStateName(Dev->HwState));
   GpuLogPersist();
   GpuLogSaveToRegistry();                            // 容忍式：文件不可写时注册表 SavedLog 还有一份
-}
-
-// 拆除失败：内存故意不释放，不再访问 GPU 寄存器，电源域不动；只能重启
-_Use_decl_annotations_
-VOID
-GpuEnterBroken (PGPU_DEVICE Dev, PCSTR Why)
-{
-  GpuLog('E', "BROKEN: %s. Pool kept (cpu=%p pa=%016llx used 0x%x), GPU registers no longer touched, power left as is: "
-         "reboot required", Why, Dev->Pool.Va, Dev->Pool.Pa, Dev->Pool.Used);
-  if (Dev->HwOn) {
-    GpuSetMasks(Dev, 0, 0, 0);                       // 先把三组屏蔽清零，免得 HwOn = FALSE 后电平线没人清
-    GpuWr(Dev, GPU_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
-    GpuWr(Dev, MMU_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
-    GpuWr(Dev, JOB_INT_BASE + INT_CLEAR, 0xFFFFFFFF);
-    GpuSetHwOn(Dev, FALSE);
-  }
-  GpuIfaceStop(Dev);
-  if (Dev->Pool.Va != NULL) {
-    Dev->Leaked = TRUE;
-  }
-  Dev->HwState = RK3588GPU_HW_BROKEN;
-  GpuLogPersist();
 }
 
 // 冷拆除的硬件部分，按 panthor 的子模块组合 [参考: ref/linux/panthor/panthor_device.c:598-602]：
@@ -2604,8 +2033,68 @@ GpuQuiesce (PGPU_DEVICE Dev, PCSTR Reason, ULONG PowerPath, ULONG64 *AcpiResult,
 // WDDM 生命周期 DDI
 // =====================================================================================================================
 
-/* dispmprt.h 的 DXGKDDI_ADD_DEVICE（PASSIVE）：分配 GPU_DEVICE（NonPagedNx，清零），初始化锁、事件、rundown、中断三路基址、
-   诊断表、设备簿记链与引擎上下文；不访问硬件，不读注册表参数（由 StartDevice 读）。 */
+// 运行时电源三个域的执行端登记表（rk3588gpu.h 的 RKG_RTPM_SINKS）：rtpm_hub.c 的两个 DDI 与整卡复位的静默期只经它
+//   分派，不点名调用三个域的函数。AddDevice 登记，设备生命期内不变
+static const RKG_RTPM_SINKS kRkgRtpmSinks = {
+  RkgGpuRtpmSysRequest,     // GpuFState：组件 0（gpu_rtpm.c）
+  RkgGpuRtpmTdrWait,        // GpuTdrWait
+  RkgVidRtpmSysRequest,     // VidFState：视频组件（video_rtpm.c）
+  RkgVidRtpmTdrWait,        // VidTdrWait
+  RkgDispPwrFState,         // DispFState：显示组件（dispout_pwr.c）
+  RkgDispPwrControl,        // DispControl
+};
+
+// hw.c 回调上层的表（irq_sink.h 的 RKG_IRQ_SINKS）：单入口 ISR/DPC、BROKEN 与上下电序列只经它回调显示、视频、引擎、
+//   固件接口与 vop_mmu，不点名调用上层的函数（hw.c 因此不进驱动的调用大环）。Domain[] 的次序即 ISR 认领与 DPC 处理的
+//   次序。AddDevice 经 GpuIrqInitLines 登记，早于设备上下文交给 dxgkrnl，设备生命期内不变
+static const RKG_IRQ_SINKS kRkgIrqSinks = {
+  { { "disp", RkgDispIsr,   RkgDispDpc },      // 显示（dispout_irq.c）：VOP2 与 GPU 不同电源域，排第一
+    { "vid",  RkgVidIsrAll, RkgVidDpcAll } },  // 视频（video_hw.c 按次序表分派各单元）
+  RkgEngineOnIrq,                              // EngineLine（engine.c）
+  GpuIfaceGlbEvents,                           // GlbEvents（iface.c）
+  GpuIfaceStop,                                // GlbStop（iface.c）
+  RkgVopMmuNoteGpuPower,                       // GpuPowerNote（vopmmu.c）
+};
+
+// vm.c 与 paging.c 调上层的表（pg_hooks.h 的 RKG_PG_HOOKS）：排复位、预留区脱链、虚拟机进程的组终止、写栅栏记录、影子页表
+//   同步、光圈换算与应答、分配查询与驻留簿记只经它分派，不点名调用调度、视频、显示与分配簿记的函数（内存簇因此不进驱动的
+//   调用大环）。AddDevice 登记，早于 RkgEngineInit 与交出设备上下文，设备生命期内不变
+static const RKG_PG_HOOKS kRkgPgHooks = {
+  RkgResetRequest,                             // ResetRequest（reset.c）
+  RkgGroupVmUnlinked,                          // VmUnlinked（group.c）
+  RkgGroupsOfVmTerminate,                      // GroupsTerm（group.c）
+  RkgHwqFenceRecExecute,                       // FenceRecExec（hwq.c）
+  RkgVidShadHook,                              // VidShadSync（vmmu.c）
+  RkgVopMmuAperturePa,                         // AperturePa（vopmmu.c）
+  RkgDispPagingAperture,                       // Aperture（dispout_core.c）
+  RkgAllocQuery,                               // AllocQuery（alloc.c）
+  RkgAllocNoteResidency,                       // AllocResidency（alloc.c）
+};
+
+// 非 L4 核心文件调显示、视频与 L4 的表（core_hooks.h 的 RKG_CORE_HOOKS）：gpu_rtpm.c 的运行时下电与上电、fw.c 启动失败时
+//   vop_mmu 的交还记录与读数、alloc.c 的光圈段就绪位、页表目录与描述分配的刷新率、旋转，reset.c 的视频慢复位、hwq_exec.c
+//   的 GDI 位块执行端、report.c 的视频节点表、group.c 挂起卡住时 vop_mmu 的现场读数只经它分派，不点名调用显示、视频与 L4
+//   的函数（这些核心文件因此不进驱动的调用大环）。AddDevice 登记，早于 RkgEngineInit 与交出设备上下文，设备生命期内不变
+static const RKG_CORE_HOOKS kRkgCoreHooks = {
+  GpuRtpmPowerOffLocked,                       // GpuPowerOff（device.c）
+  GpuRtpmPowerOnLocked,                        // GpuPowerOn（device.c）
+  RkgVopMmuHandbackGet,                        // VopHandbackGet（vopmmu.c）
+  RkgVopMmuHandbackLoad,                       // VopHandbackLoad（dispout_core.c）
+  RkgVopMmuStatusNow,                          // VopStatusNow（vopmmu.c）
+  RkgVopMmuLogPowerOrder,                      // VopLogPowerOrder（vopmmu.c）
+  RkgVopMmuReady,                              // VopReady（vopmmu.c）
+  RkgVopMmuTableDirPa,                         // VopTableDirPa（vopmmu.c）
+  RkgDispCommitRefreshRate,                    // DispRefreshRate（dispout_vidpn.c）
+  RkgDispDescribeRotation,                     // DispRotation（dispout_vidpn.c）
+  RkgVidSlowReset,                             // VidSlowReset（vid_reset.c）
+  RkgDispBltExecute,                           // DispBltExec（dispout_blt.c）
+  RkgVidNodeTableGet,                          // VidNodeTable（video_hw.c）
+  RkgVopMmuFaultCount,                         // VopFaultCount（vopmmu.c）
+};
+
+/* dispmprt.h 的 DXGKDDI_ADD_DEVICE（PASSIVE）：分配 GPU_DEVICE 与它指向的视频状态 GPU_VIDEO（都是 NonPagedNx，清零；
+   失败时两者都释放），初始化锁、事件、rundown、中断三路基址与回调上层的表、分页钩子表、核心文件调上层的表、诊断表、设备簿记链
+   与引擎上下文；不访问硬件，不读注册表参数（由 StartDevice 读）。 */
 NTSTATUS
 RkgDxgkAddDevice (IN_CONST_PDEVICE_OBJECT PhysicalDeviceObject, OUT_PPVOID MiniportDeviceContext)
 {
@@ -2622,6 +2111,14 @@ RkgDxgkAddDevice (IN_CONST_PDEVICE_OBJECT PhysicalDeviceObject, OUT_PPVOID Minip
     GpuLog('E', "add device: cannot allocate the adapter context (%u bytes)", (ULONG)sizeof(*Dev));
     return STATUS_NO_MEMORY;
   }
+  // 视频状态与 GPU_DEVICE 同生命周期：紧接着分配，RemoveDevice 释放 GPU_DEVICE 之前释放；其间不为 NULL、不改指向。
+  //   必须早于下面任何碰视频状态的初始化（VidShadHeldLock、RkgRtpmHubInit、GpuIrqInitLines、RkgEngineInit）
+  Dev->Vid = (struct _GPU_VIDEO *)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(GPU_VIDEO), GPU_POOL_TAG);   // 清零
+  if (Dev->Vid == NULL) {
+    GpuLog('E', "add device: cannot allocate the video state (%u bytes)", (ULONG)sizeof(GPU_VIDEO));
+    ExFreePoolWithTag(Dev, GPU_POOL_TAG);
+    return STATUS_NO_MEMORY;
+  }
   Dev->Pdo = (PDEVICE_OBJECT)PhysicalDeviceObject;
   Dev->HwState = RK3588GPU_HW_OFF;
   Dev->PowerPath = GPU_PWR_NONE;
@@ -2635,7 +2132,8 @@ RkgDxgkAddDevice (IN_CONST_PDEVICE_OBJECT PhysicalDeviceObject, OUT_PPVOID Minip
     Dev->Diag.UnknownQai[i].Type = -1;               // 空槽（RkgDiagCountQai 按 -1 占位）
   }
   RkgLockInit(&Dev->CtlLock);
-  RkgLockInit(&Dev->FlushLock);                      // 清缓存与软复位（vm.c GpuDevFlushCaches、hw.c GpuGpuReset）
+  RkgRtpmHubInit(Dev, &kRkgRtpmSinks);               // 运行时电源的汇总：登记三个域的执行端，两个静默事件置有信号
+  RkgLockInit(&Dev->FlushLock);                      // 清缓存与软复位（hw.c GpuDevFlushCaches、hw.c GpuGpuReset）
   KeInitializeSpinLock(&Dev->ReqLock);
   KeInitializeSpinLock(&Dev->GpuLoadLock);           /* 负载统计（池已清零 = 起始为闲、未计时） */
   KeInitializeEvent(&Dev->DvfsStopEvent, NotificationEvent, FALSE);   /* 选档线程的退出通知 */
@@ -2644,12 +2142,14 @@ RkgDxgkAddDevice (IN_CONST_PDEVICE_OBJECT PhysicalDeviceObject, OUT_PPVOID Minip
   // 初始即"已收尾"：ExAcquireRundownProtection 一律失败，直到 POWER_ON 调 ExReInitializeRundownProtection
   ExInitializeRundownProtection(&Dev->HwRundown);
   ExWaitForRundownProtectionRelease(&Dev->HwRundown);
-  GpuIrqInitLines(Dev);
+  GpuIrqInitLines(Dev, &kRkgIrqSinks);               // 三路基址与回调上层的表（早于 RkgEngineInit 与交出设备上下文）
+  Dev->PgHooks = &kRkgPgHooks;                       // vm.c / paging.c 调上层的表（早于 RkgEngineInit 与交出设备上下文）
+  Dev->CoreHooks = &kRkgCoreHooks;                   // 核心文件调显示、视频与 L4 的表（早于 RkgEngineInit 与交出设备上下文）
   KeInitializeSpinLock(&Dev->DevListLock);
   for (i = 0; i < RKG_REPORT_NODES; i++) {
-    KeInitializeSpinLock(&Dev->ReportLock[i]);       // 每节点的中断上报锁（ddi.c 的三个上报入口）
+    KeInitializeSpinLock(&Dev->ReportLock[i]);       // 每节点的中断上报锁（report.c 的三个上报入口）
   }
-  KeInitializeSpinLock(&Dev->Vid.VidShadHeldLock);   // 视频单元影子页表的扣留链（vmmu.c）
+  KeInitializeSpinLock(&Dev->Vid->VidShadHeldLock);   // 视频单元影子页表的扣留链（vmmu.c）
   InitializeListHead(&Dev->DevList);
   InitializeListHead(&Dev->ProcList);                // 活进程表（paging.c 的 RkgPgProcLive，DevListLock）
   RkgLockInit(&Dev->PagingLock);
@@ -2660,6 +2160,7 @@ RkgDxgkAddDevice (IN_CONST_PDEVICE_OBJECT PhysicalDeviceObject, OUT_PPVOID Minip
   RtlInitUnicodeString(&Dev->FwPath, GPU_FW_DEFAULT_PATH);
   Status = RkgEngineInit(Dev);                       // 引擎上下文（锁、事件、参数缺省值），引擎 OFF
   if (!NT_SUCCESS(Status)) {
+    ExFreePoolWithTag(Dev->Vid, GPU_POOL_TAG);
     ExFreePoolWithTag(Dev, GPU_POOL_TAG);
     return Status;
   }
@@ -2909,7 +2410,7 @@ RkgDxgkStartDevice (IN_CONST_PVOID MiniportDeviceContext, IN_PDXGK_START_INFO Dx
   }
   if (!NT_SUCCESS(Status)) {
     GpuUnmapAll(Dev);
-    GpuVidUnmap(Dev);                                // 启动失败：vdec0 窗口一并解除映射
+    RkgVidUnmapAll(Dev);                             // 启动失败：视频窗口一并解除映射（video_hw.c）
     return GpuStartFailExit(Dev, Status);            // 放暂存区、记撤销结果
   }
 
@@ -2989,7 +2490,7 @@ RkgDxgkStartDevice (IN_CONST_PVOID MiniportDeviceContext, IN_PDXGK_START_INFO Dx
   GpuLog('I', "start device: OK (rk3588gpu %s: mmio %016llx/%x, %u interrupt resources, HwState %s, engine READY)",
          GPU_DRIVER_VERSION, Dev->RegsPhys.QuadPart, Dev->RegsLen, Dev->IrqCreated, GpuStateName(Dev->HwState));
   GpuLogPersist();
-  RkgVidSnapshot(Dev, &Dev->Vid.Snap);               // 视频单元的只读快照（video.h）：只读 PMU 与 CRU，不访问 vdec0 窗口
+  RkgVidSnapshot(Dev, &Dev->Vid->Snap);               // 视频单元的只读快照（video.h）：只读 PMU 与 CRU，不访问 vdec0 窗口
   return STATUS_SUCCESS;
 }
 
@@ -3548,8 +3049,38 @@ RkgDxgkStopDevice (IN_CONST_PVOID MiniportDeviceContext)
   return STATUS_SUCCESS;
 }
 
+// DxgkDdiStopDeviceAndReleasePostDisplayOwnership 的 L4 外壳（PASSIVE）：计 DDI 次数，交显示域的本体
+//   RkgDispPostStopAndRelease（dispout_post.c）选保留口、写回、清帧缓冲、填 DisplayInfo；本体返回成功（交回已就绪）
+//   才由这里停设备——文档规定成功返回之后系统不再调 DxgkDdiStopDevice。本体返回失败时不停，系统随后按失败调
+//   StopDevice。显示域不回调 L4，停不停由 L4 决定。名字与原型沿用 dispout.h 的 DDI 声明（挂表在 ddi.c）。
+NTSTATUS APIENTRY
+RkgDispStopDeviceAndReleasePostDisplayOwnership (PVOID MiniportDeviceContext, D3DDDI_VIDEO_PRESENT_TARGET_ID TargetId,
+                                                 PDXGK_DISPLAY_INFORMATION DisplayInfo)
+{
+  PGPU_DEVICE Dev = (PGPU_DEVICE)MiniportDeviceContext;
+  NTSTATUS    St;
+
+  if (Dev != NULL) {
+    RkgDiagCountDdi(Dev, RKG_DDI_STOPDEVICEANDRELEASEPOSTDISPLAYOWNERSHIP);
+  }
+  St = RkgDispPostStopAndRelease(Dev, TargetId, DisplayInfo);
+  if (!NT_SUCCESS(St)) {
+    return St;
+  }
+  // 成功返回后系统不再调 StopDevice（文档），设备在这里停。Destroy 里的 RkgDispStop 幂等，
+  // 只会再记一行"已经是固件地址、不写"；保留第一个口时第二个口也在这一步按显示器电源的关输出步骤关掉
+  // （RkgDispDestroy → RkgDispPort1Off）。保留第二个口时上面已关掉第一个口并把 FirstPortModeset 清 0，
+  // 销毁那一步既不撤回第二个口，也不按快照把第一个口重新点亮。
+  St = RkgDxgkStopDevice(Dev);
+  if (!NT_SUCCESS(St)) {
+    GpuLog('E', RKG_DISP_LOG_POST " stop+release: the device stop failed (status 0x%08x)", (ULONG)St);
+    return St;
+  }
+  return STATUS_SUCCESS;
+}
+
 /* dispmprt.h 的 DXGKDDI_REMOVE_DEVICE（PASSIVE）：引擎上下文兜底拆除并释放（RkgEngineCleanup）、残留的设备与上下文簿记
-   （dxgkrnl 应已全部销毁）、映射兜底、日志存注册表并关文件、释放 GPU_DEVICE。
+   （dxgkrnl 应已全部销毁）、映射兜底、日志存注册表并关文件、释放视频状态（GPU_VIDEO）与 GPU_DEVICE。
    入口先调 RkgTdrAbandon（TDR 未重启、也没有经过 StopDevice 时：引擎由 RESETTING 收回成 LOST、清 Tdr.Active）；
    正常路径上 StopDevice 已清过，这里是空操作。 */
 NTSTATUS
@@ -3590,6 +3121,7 @@ RkgDxgkRemoveDevice (IN_CONST_PVOID MiniportDeviceContext)
     ExFreePoolWithTag(Dev->DbgInfoStage, GPU_POOL_TAG);
     Dev->DbgInfoStage = NULL;
   }
+  ExFreePoolWithTag(Dev->Vid, GPU_POOL_TAG);         // 上面的兜底拆除都可能碰视频状态，只能在释放 GPU_DEVICE 的前一行释放
   ExFreePoolWithTag(Dev, GPU_POOL_TAG);
   return STATUS_SUCCESS;
 }

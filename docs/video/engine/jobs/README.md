@@ -3,12 +3,19 @@ id: VID-ENG-JOB
 title: 作业执行与完成
 paths:
   - driver/vdec.c
+  - driver/vid_resring.c
+  - driver/video_eng.h
+  - driver/vid_priv.h
   - driver/ddi.c
+  - driver/ddi_submit.c
+  - driver/report.c
   - driver/hw.c
   - driver/video_hw.c
   - driver/paging.c
   - driver/video.h
   - driver/video_calc.h
+  - driver/video_job_calc.h
+  - driver/video_rst_calc.h
 ---
 # 作业执行与完成
 
@@ -38,13 +45,18 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 提交分流、校验后的入队、启动作业、完成判定、抢占应答 | `driver/vdec.c` |
-| 提交入口与抢占入口的分流点、视频节点的上报（每节点上报器，`vdec.c` 直接调用） | `driver/ddi.c` 的 `RkgDxgkSubmitCommandVirtual`、`RkgDxgkPreemptCommand`、`RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` |
-| DPC 里的一行调用 | `driver/hw.c` 的 `RkgDxgkDpcRoutine`（`RkgVidJobDpc`，排在 `RkgVidDpc` 之前） |
+| 提交分流、校验后的入队、启动作业、完成判定与作业 DPC；vdec0 的引擎适配与描述、按引擎号排的引擎描述指针表 `vidEngDesc` | `driver/vdec.c` |
+| 其余十三个引擎的引擎适配（窗口、切换页目录、单元复位、页错误状态、结果锁存、日志行）与描述对象 `RkgVidEngDesc<名>` | 各单元文件：`driver/video_av1_hw.c`、`video_venc_hw.c`、`video_vdec1_hw.c`、`video_v121_hw.c`、`video_jpgd_hw.c`、`video_jpege_hw.c`、`video_rga3_hw.c`、`video_iep2_hw.c` |
+| 作业、引擎描述与日志表的类型，vdec 一族给单元文件的入口 | `driver/video_eng.h` |
+| vdec 一族（`vdec.c`、`vid_resring.c`、`vid_mcore.c`、`vid_reset.c`）之间的私有原型与宏 | `driver/vid_priv.h` |
+| 作业结果环（判定之后写一项，Escape 0xE0A / 0xE0B / 0xE0C 按用户序号读） | `driver/vid_resring.c` |
+| 两引擎节点的分派与抢占应答、清队列与复位 | `driver/vid_mcore.c`（[多核调度](../multicore/README.md)）、`driver/vid_reset.c`（[超时与单引擎复位](../engine-reset/README.md)） |
+| 提交入口与抢占入口的分流点、视频节点的上报（每节点上报器，`vdec.c` 直接调用） | `driver/ddi_submit.c` 的 `RkgDxgkSubmitCommandVirtual`、`RkgDxgkPreemptCommand`；`driver/report.c` 的 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted` |
+| DPC 里的调用点 | `driver/video_hw.c` 的 `RkgVidDpcAll`（`RkgVidJobDpc` 排第一，随后才是各单元的 DPC；`driver/hw.c` 的 `RkgDxgkDpcRoutine` 调它） |
 | ISR | `driver/video_hw.c` 的 `RkgVidIsr`（本模块不改） |
-| 清队列的三处调用 | `driver/video_hw.c` 的 `RkgVidLifeDown`（下电链清标志之后）、`driver/paging.c` 的 `RkgDxgkDestroyProcess`（还影子页表之前）、`driver/vdec.c` 的 `RkgVidRstInit`（上电时清掉上一次下电之后才进来的作业） |
+| 清队列的三处调用 | `driver/video_hw.c` 的 `RkgVidLifeDown`（下电链清标志之后）、`driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`；还影子页表之前）、`driver/vid_reset.c` 的 `RkgVidRstInit`（上电时清掉上一次下电之后才进来的作业） |
 | 队列、标志与计数 | `driver/video.h` 的 `GPU_VIDEO` |
-| 启动序列的逐笔生成、状态判定、启动前的五道判定 | `driver/video_calc.h` 的 `RkgVidJobStep`、`RkgVidJobJudge`、`RkgVidJobStartCheck` |
+| 启动序列的逐笔生成、状态判定、启动前的五道判定 | `driver/video_job_calc.h`（经伞头 `driver/video_calc.h` 包含）的 `RkgVidJobStep`、`RkgVidJobJudge`、`RkgVidJobStartCheck` |
 
 ## 本目录的文件
 

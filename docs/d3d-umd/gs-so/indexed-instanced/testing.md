@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-输入装配的上界（拓扑、派发数、展开缓冲的字节数）由 `pan_sidefx_test`（`src/gallium/drivers/panfrost/pan_sidefx_test.c` 的 `test_input_assembly`）逐拓扑核：不带索引、带索引不认重启、带 16 位与 32 位索引认重启（D3D 的写法）三种输入，另加凑不出图元与超过 32 位两个边界。顶点着色器软件变体的编译由离线编译测试覆盖：`d3d10umd_shader_test --vs-sw`（`src/gallium/frontends/d3d10umd/ShaderTGSI_test.c`）把 35 个用例的软件变体全部编过。
+输入装配的上界（拓扑、派发数、展开缓冲的字节数）由 `pan_sidefx_test`（`src/gallium/drivers/panfrost/pan_sidefx_test.c` 的 `test_input_assembly`）逐拓扑核：不带索引、带索引不认重启、带 16 位与 32 位索引认重启（D3D 的写法）三种输入，另加凑不出图元与超过 32 位两个边界。顶点着色器软件变体的编译由离线编译测试覆盖：`d3d10umd_shader_test --vs-sw`（`src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_test.c`）把 35 个用例的软件变体全部编过。
 
 ## 开发板测试
 

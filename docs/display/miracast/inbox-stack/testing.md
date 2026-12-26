@@ -101,7 +101,7 @@
 
 本表列出本模块的源码范围、本机单测（`L2`）与开发板判据切片（`切片`）：`L2` 可直接在本机运行表中命令，`切片` 可用 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module DSP-MIRA-STACK[:<切片名>]` 在开发板上单独运行，详见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)。
 
-`源码` 行列本模块自己的板上读数脚本与旁路探针目录，排除目录里的单测文件。`miracast` 子命令所在的 `tools/kmtprobe.c` 是各模块共用的探针，GPU 驱动里与本模块有关的只有 `driver/ddi.c` 的 `RkgDxgkQueryInterface` 一处应答，都不写进来。
+`源码` 行列本模块自己的板上读数脚本与旁路探针目录，排除目录里的单测文件。`miracast` 子命令所在的 `tools/kmtprobe.c` 是各模块共用的探针，GPU 驱动里与本模块有关的只有 `driver/ddi_misc.c` 的 `RkgDxgkQueryInterface` 一处应答，都不写进来。
 
 `unit` 编出并运行 `castsim_test`（"本机测试"一节的第一行）：`build-tests.ps1` 要 `-Src` 指到带 Vulkan 头的 mesa 源码树，单测失败时构建失败，末行不是 `BUILD-TESTS PASS`。
 

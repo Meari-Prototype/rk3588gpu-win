@@ -92,7 +92,7 @@
 
 描述块一路在长度不小于 208 字节且描述块魔数为 `'D12S'` 时走（头部有效且标着呈现用途的表面除外），描述块须通过核对。它要求 `CROSS_API` 置位，资源是二维、单采样、单平面，格式能由 `FormatTranslate` 翻译，布局交三个打开方共用的 `pan_wddm_shared_layout_check` 核对（总长按 4 KiB 取整后与描述块的图像大小相等）。规则与日志见 [D3D 用户态驱动的共享资源](../../../d3d-umd/resources/shared-resources/design.md)。
 
-D3D9 的 `pfnOpenResource`（`src/gallium/frontends/d3d10umd/D3D9Resource.cpp`）按同一组函数读描述块：来源判定、描述块逐字段核对与布局核对都复用上两段的 `SharedDesc.h` 与 `pan_wddm_shared_layout_check`，D3D9 自己的判定放在 `D3D9SharedDesc.h`。另有四条与 D3D11 一侧不同：层数必须为 1（D3D9 没有纹理数组）、描述块的格式是 D3D9 的四种视频格式时退回头部的视频路线、格式要在 D3D9 打开一侧的格式对照内（含 `R16G16B16A16_FLOAT` 与三个 `_SRGB`）、换出的 D3D9 格式不能是深度格式。规则、拒绝原因原文与日志行见 [D3D9 的共享资源与显存让出](../../../d3d9/resources/shared-offer/README.md)的"打开 D3D12 建的共享资源"一节。
+D3D9 的 `pfnOpenResource`（`src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp`）按同一组函数读描述块：来源判定、描述块逐字段核对与布局核对都复用上两段的 `SharedDesc.h` 与 `pan_wddm_shared_layout_check`，D3D9 自己的判定放在 `D3D9SharedDesc.h`。另有四条与 D3D11 一侧不同：层数必须为 1（D3D9 没有纹理数组）、描述块的格式是 D3D9 的四种视频格式时退回头部的视频路线、格式要在 D3D9 打开一侧的格式对照内（含 `R16G16B16A16_FLOAT` 与三个 `_SRGB`）、换出的 D3D9 格式不能是深度格式。规则、拒绝原因原文与日志行见 [D3D9 的共享资源与显存让出](../../../d3d9/resources/shared-offer/README.md)的"打开 D3D12 建的共享资源"一节。
 
 ## 开发板实测值
 

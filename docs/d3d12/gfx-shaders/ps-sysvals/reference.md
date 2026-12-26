@@ -45,7 +45,7 @@ pfnCreatePipelineState: graphics pipeline state <地址> rejected: graphics shad
 
 ## 片元段五项摘要
 
-PanVK 的图形编译入口经 `struct panvk_d3d12_gfx_shader_info`（`src/panfrost/vulkan/panvk_d3d12.h`）交出片元段的五项。它们经后端表复制到 `struct d3d12_device_gfx_shader_info`（`d3d12_device.h` 的 `d3d12_shader_panvk.c` 里 `d3d12_panvk_gfx_shader_compile`），再由图形管线状态的组装写进 `struct d3d12_pipeline_gfx_info`（`d3d12_pipeline_gfx.h`）。四处字段名相同：
+PanVK 的图形编译入口经 `struct panvk_d3d12_gfx_shader_info`（`src/panfrost/vulkan/panvk_d3d12.h` 的子头 `panvk_d3d12_api_shader.h`）交出片元段的五项。它们经后端表复制到 `struct d3d12_device_gfx_shader_info`（`d3d12_device.h` 的 `d3d12_shader_panvk.c` 里 `d3d12_panvk_gfx_shader_compile`），再由图形管线状态的组装写进 `struct d3d12_pipeline_gfx_info`（`d3d12_pipeline_gfx.h`）。四处字段名相同：
 
 | 字段 | 取值 | 含义 |
 |---|---|---|

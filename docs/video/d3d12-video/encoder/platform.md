@@ -148,7 +148,7 @@ mesa 的 D3D12 视频前端用两条编码队列：编码队列 A 执行 `Encode
 
 ## 输入布局
 
-D3D12 的 NV12 按公共层 `VideoFormat.h` 的 `vfmtComputeD3d12Layout` 排：对齐高度是 `align(高, 64)`，色度起点是"行距 × 对齐高度"，每片按 4096 取整（见[视频资源](../resources/platform.md)的"Tier 1 的参考资源"与[视频资源的设计](../resources/design.md)）。
+D3D12 的 NV12 按公共层 `VideoFormatLayout.h` 的 `vfmtComputeD3d12Layout` 排：对齐高度是 `align(高, 64)`，色度起点是"行距 × 对齐高度"，每片按 4096 取整（见[视频资源](../resources/platform.md)的"Tier 1 的参考资源"与[视频资源的设计](../resources/design.md)）。
 
 编码库的布局（`venc_h264_layout`、`venc_h265_layout`）按 16 行对齐读输入。16 对齐的高度不大于 64 对齐的高度；正常资源上编码核读到的两个平面末尾都落在资源所在 32 位映射之内，直读恒为真。1920×1080 这类高度不是 16 的倍数的尺寸，编码核会多读几行，但多读的行仍在 D3D12 的对齐高度之内，不出错。
 

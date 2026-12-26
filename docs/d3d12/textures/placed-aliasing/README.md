@@ -5,7 +5,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_resource_rules.h
   - mesa:src/panfrost/d3d12/d3d12_layout_rules.h
   - mesa:src/panfrost/d3d12/d3d12_texture.c
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
 ---
 # 放置与别名
 
@@ -31,7 +31,7 @@ mesa 的路径相对 `src/panfrost/d3d12/`。类别判定与放置校验是一�
 | `d3d12_resource_rules.h` | `d3d12_resource_placement_category`（资源归哪一类堆）、`d3d12_resource_heap_allows_category`（某一位的堆放不放这一类）与 `d3d12_resource_placement_valid`（偏移、分配大小与类别的放置校验） |
 | `d3d12_layout_rules.h` | `d3d12_layout_rules_layout_mask` 与 `d3d12_layout_rules_alloc_masks`（放置纹理的 AFBC 选择与要查询的掩码组） |
 | `d3d12_texture.c` | 放置纹理入口的类别判定经同一组纯函数（`d3d12_texture_heap_allows`）；`d3d12_texture_afbc_header_range` 回答一个子资源的头部区间 |
-| `d3d12_caps.c` | 1006 的 `ResourceHeapTier=2` 与摘要串 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 1006 的 `ResourceHeapTier=2` 与摘要串 |
 | `tests/d3d12_resource_rules_test.c` | 三个类别位的八种组合对四类资源的判定（`D12-MEM-BUF (rules)`） |
 | `tests/d3d12_texture_test.c` | 四种组合的布局类别与大小、两个偏移相同的纹理、纹理与缓冲重叠、AFBC 头部区间（`D12-TEX-TRES (object)`） |
 

@@ -4,8 +4,8 @@ title: 回归脚本与判据
 paths:
   - tools/run-stage2-t4b.ps1
   - tools/board/d11-opt-regress.ps1
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/FlLimitCheck.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/FlLimitCheck.h
 ---
 # 回归脚本与判据
 

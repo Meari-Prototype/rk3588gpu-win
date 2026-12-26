@@ -2,10 +2,10 @@
 id: D11-SM5-FRAME
 title: 翻译框架
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
 ---
 # 翻译框架
 
@@ -53,7 +53,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h` | 共用翻译状态 `Shader_xlate`；`Shader_call`、`Shader_label`、`Shader_resource`；`Shader_tgsi_opcode_is_sm5`；分派入口与操作数翻译入口的声明；`SHADER_FATAL` 宏 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h` | 共用翻译状态 `Shader_xlate`；`Shader_call`、`Shader_label`、`Shader_resource`；`Shader_tgsi_opcode_is_sm5`；分派入口与操作数翻译入口的声明；`SHADER_FATAL` 宏 |
 | 同目录 `ShaderTGSI_sm5.c` | 分派入口 `Shader_tgsi_sm5_opcode` 的 `switch` 骨架；操作码名字表；`sm5_reject_not_dispatched`、`sm5_reject`、`sm5_dst_operand` |
 | 同目录 `ShaderTGSI.c` | 主翻译函数 `Shader_tgsi_translate`：头部按程序类型放行、SM5 分派、失败原因取解析器的第一条 |
 | 同目录 `ShaderSM5_test.c` | 程序类型回错与语料的用例。代码与判据归[测试基座与语料](../test-corpus/README.md)（`D11-SM5-CORP`） |

@@ -3,9 +3,11 @@ id: VID-PLAT-RTPM
 title: 运行时电源
 paths:
   - driver/video_rtpm_calc.h
+  - driver/rtpm_common.h
   - driver/video.h
   - driver/video_hw.c
   - driver/qai.c
+  - driver/rtpm_hub.c
 ---
 # 运行时电源
 
@@ -27,7 +29,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 函数 | 代码 |
 |---|---|---|---|---|
-| 组件表与两种查询 | `VID-PLAT-RTPM-COMP` | 开关的换算与拒绝；按节点表建组件表；能力位与两种查询的应答；`POWERCOMPONENTINFO` 的输入检查与结构填写；一次切换的动作判定与驱动自管的空闲判定（纯函数） | `RkgVidRtpmModePlan`、`RkgVidRtpmCompBuild`、`RkgVidRtpmCapsOn`、`RkgVidRtpmPlan`、`RkgVidRtpmIdleArm`、`RkgVidRtpmFState`、`RkgVidRtpmPcCheck`、`RkgVidRtpmCompText`、`RkgVidRtpmCompGuid`（纯函数）；`RkgVidRtpmSwitchRead`、`RkgQaiNumPowerComponents`、`RkgQaiPowerComponentInfo`（驱动侧）；`RkgVidNodesSet` 里的建表与启动日志 | `driver/video_rtpm_calc.h`、`driver/video_hw.c`、`driver/qai.c` |
+| 组件表与两种查询 | `VID-PLAT-RTPM-COMP` | 开关的换算与拒绝；按节点表建组件表；能力位与两种查询的应答；`POWERCOMPONENTINFO` 的输入检查与结构填写；一次切换的动作判定与驱动自管的空闲判定（纯函数） | `RkgVidRtpmModePlan`、`RkgVidRtpmCompBuild`、`RkgVidRtpmCapsOn`、`RkgVidRtpmPlan`、`RkgVidRtpmIdleArm`、`RkgVidRtpmFState`、`RkgVidRtpmPcCheck`、`RkgVidRtpmCompText`、`RkgVidRtpmCompGuid`（纯函数）；`RkgVidRtpmSwitchRead`、`RkgQaiNumPowerComponents`、`RkgQaiPowerComponentInfo`（驱动侧）；`RkgRtpmHubBuild` 的建表与启动日志（`RkgVidNodesSet` 在发布节点数之前调用） | `driver/video_rtpm_calc.h`、`driver/video_hw.c`、`driver/qai.c`、`driver/rtpm_hub.c` |
 
 ## 代码位置
 
@@ -35,10 +37,12 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/video_rtpm_calc.h` | 纯逻辑：容量与开关取值、F 状态的取值、组件的标志、动作判定的八种动作、`POWERCOMPONENTINFO` 的入参判定、组件的名字与 GUID、组件项与组件表的结构（`RKG_VID_RTPM_COMP`、`RKG_VID_RTPM`）与建表函数。只计算、不访问硬件、不取锁，主机单测直接包含本文件 |
-| `driver/video.h` | `GPU_VIDEO` 的 `Rtpm` 一段：开关取值、组件数、报告的组件数与组件表，以及两种查询拒绝行的去重字段与计数；开关读取函数的声明 |
+| `driver/video_rtpm_calc.h` | 纯逻辑：容量与开关取值、F 状态的取值、组件的标志、动作判定的八种动作、`POWERCOMPONENTINFO` 的入参判定、组件的名字与 GUID、建表函数（组件表 `RKG_RTPM_TAB` 在 `driver/rtpm_common.h`；组件项 `RKG_VID_RTPM_COMP` 是 `driver/rtpm_common.h` 的 `RKG_RTPM_COMP` 的别名）。只计算、不访问硬件、不取锁，主机单测直接包含本文件 |
+| `driver/rtpm_common.h` | 与视频无关的公共部分：开关的三档模式、F0/F1 的状态序、组件标志、组件的名字编号与种类、组件项 `RKG_RTPM_COMP`、组件表 `RKG_RTPM_TAB` 与 F 状态的结构 `RKG_RTPM_FSTATE`、显示组件的常量与 `RkgDispPwrComp`；`driver/video_rtpm_calc.h` 给改了名的几项留了 `RKG_VID_RTPM_*` 的别名 |
+| `driver/video.h` | `GPU_VIDEO` 的 `Rtpm*` 一段：开关的读出值 `RtpmMode` 与开关拒绝的去重位（组件表、报告的组件数与两种查询拒绝的计数在 `GPU_DEVICE` 的 `RtpmHub`）；开关读取函数的声明 |
 | `driver/video_hw.c` | 开关 `Parameters\VideoRtpm` 的读取与拒绝行（`RkgVidRtpmSwitchRead`） |
-| `driver/qai.c` | `RkgVidNodesSet` 里读开关、建组件表、写启动日志；`RkgQaiDriverCaps` 的能力位；`RkgQaiNumPowerComponents` 与 `RkgQaiPowerComponentInfo`；组件结构的编译期断言与查询分派 |
+| `driver/qai.c` | `RkgVidNodesSet` 里读开关、在发布节点数之前调 `RkgRtpmHubBuild`；`RkgQaiDriverCaps` 的能力位；`RkgQaiNumPowerComponents` 与 `RkgQaiPowerComponentInfo`；组件结构的编译期断言与查询分派 |
+| `driver/rtpm_hub.c` | 组件表的建立与启动日志（`RkgRtpmHubBuild`，表在 `GPU_DEVICE.RtpmHub.Tab`）；两个运行时电源 DDI 的入参判定、计数与分派（视频组件经登记表调 `driver/video_rtpm.c` 的 `RkgVidRtpmSysRequest`）；两种查询拒绝的计数在 `RtpmHub` |
 
 ## 依赖
 

@@ -921,7 +921,7 @@ TestVidVenc1Chain (void)
 // VID-PLAT-DIAG av1 probe（探测单元 2 的两张表串接）：探测（video_hw.c 的 RkgVidProbe 公共段加 video_av1_hw.c 的 vidAv1ProbeBody）在模拟寄存器上
 //   的执行次序——vdec0 的上电表 →"能否为 AV1 上电"判定 → AV1 的上电表 →（模式 1 的"能否访问 AV1"判定与 5 个
 //   读数走 MMIO，模拟寄存器里没有这一步）→ AV1 的下电表 → vdec0 的下电表。串接跑的是探测体调用的同一组纯
-//   函数（video_calc.h 与 video_av1_calc.h 的表与执行器），探测体改变次序时下面的写数断言会点名。
+//   函数（video_calc.h 与 video_av1_calc.h 的表、video_seq_calc.h 的执行器），探测体改变次序时下面的写数断言会点名。
 //   模拟寄存器用 VID-PLAT-PWR seq 的 VID_SIM，起点是板冷启动（VidSnapColdPmuLxCru，与 VID-PLAT-PWR av1 同一
 //   组）：PD_AV1 断电、内存已断电（AV1 上电表跳过第 6 步，5 笔写）、AV1 的六个门控全关。
 //   覆盖：全部成功（vdec0 上电 18 笔 + AV1 上电 5 笔 + AV1 下电 3 笔 + vdec0 下电 10 笔，四段逐笔核对，收尾

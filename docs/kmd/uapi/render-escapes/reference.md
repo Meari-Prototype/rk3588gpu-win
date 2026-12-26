@@ -103,7 +103,7 @@
 | `state` | 4 | 驱动 | 用户态 | 恒写 `USABLE`（0） |
 
 - VM 由 `hDevice` → `RKG_DEVICE.hKmdProcess` → `RKG_PROCESS.Vm` 取；取不到回 `EINVAL`。
-- VM 不会变成不可用：页表归 VidMm，用户地址空间的页错误只杀该 VM 的组（`RkgVmHandleFaults`）。
+- VM 不会变成不可用：页表归 VidMm，用户地址空间的页错误只杀该 VM 的组（`RkgSchedHandleMmuFaults`）。
 - mesa 只用它区分 `USABLE` 与 `FAULTY`；结构要从偏移 32 读（`pan_wddm_kmod.c`）。用户态从偏移 0 读会把信封当成结构，判成设备丢失。
 
 ## 0xC0A GROUP_GET_STATE

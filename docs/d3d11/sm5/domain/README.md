@@ -2,11 +2,11 @@
 id: D11-SM5-DOM
 title: 域着色器与细分参数
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_hs.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_hs.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTestHarness.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.c
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
 ---
 # 域着色器与细分参数
@@ -78,7 +78,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_hs.c` | 域的声明段、四个 `TES_*` 属性、域坐标、控制点与补丁常量输入、细分因子输入；与外壳共用翻译状态（`Shader_xlate.hs`） |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_hs.c` | 域的声明段、四个 `TES_*` 属性、域坐标、控制点与补丁常量输入、细分因子输入；与外壳共用翻译状态（`Shader_xlate.hs`） |
 | 同目录 `ShaderTGSI.c` | 程序类型放行 ds_5.0；`DCL_INPUT`、`DCL_INPUT_SIV` 的域分支；`INPUT_DOMAIN_POINT` 源的分派；域不发 `RET` |
 | 同目录 `ShaderTGSI_priv.h` | 本模块的入口声明（`Shader_tgsi_hs_dcl_input_siv` 等） |
 | 同目录 `ShaderSM5_test.c` | 本模块的用例：三个枚举的逐值与保留值、`TES_*` 属性与 NIR 的 tess 信息、域坐标、控制点读（立即数与相对下标）、补丁常量、因子输入的排列表（TGSI 与 poly 改写后两层）、回错 |

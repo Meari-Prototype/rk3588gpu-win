@@ -2,12 +2,14 @@
 id: D11-OPT-UMA
 title: 统一内存与默认资源映射
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/frontends/d3d10umd/Resource.h
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyResource_test.cpp
 ---
 # 统一内存与默认资源映射
 
@@ -36,12 +38,12 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 类型 145 的常量与应答、`MappableDefaultVerdictFor`、`TextureLayoutVerdictFor`、布局出参的纯函数与拒绝文本 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 类型 145 的常量与应答、`MappableDefaultVerdictFor`、`TextureLayoutVerdictFor`、布局出参的纯函数与拒绝文本 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | `GetCaps` 的注释与 WDK 值的 `static_assert` |
 | `src/gallium/frontends/d3d10umd/Resource.cpp` | `CreateResource11` 的收下与拒绝、`CreateResource11WithTextureLayout` 的布局分流与线性布局的建法 |
 | `src/gallium/frontends/d3d10umd/Resource.h` | `CreateResource11Wddm2_0` 的声明 |
-| `src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp` | 2.0 表的建资源槽与 `pfnGetResourceLayout` |
-| `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp` | 单测第 18d、34、35 节 |
+| `src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp` | 2.0 表的建资源槽与 `pfnGetResourceLayout` |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp`、`UmdPolicyResource_test.cpp` | 单测第 18d 节（Caps）、第 34、35 节（Resource） |
 
 ## 测试
 

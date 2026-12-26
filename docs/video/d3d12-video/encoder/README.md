@@ -8,6 +8,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_video_enc_rules.h
   - mesa:src/panfrost/d3d12/d3d12_video_area.c
   - mesa:src/panfrost/d3d12/d3d12_video_caps.c
+  - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video.h
+  - mesa:src/panfrost/d3d12/d3d12_video_enc.h
 ---
 # 视频编码
 

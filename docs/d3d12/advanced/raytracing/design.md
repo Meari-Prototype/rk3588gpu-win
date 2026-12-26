@@ -16,7 +16,7 @@ D3D12 一侧只做三件事：把 DDI 的结构核对并换成不含 Vulkan 头�
 |---|---|---|
 | D3D12 前端 | 核对 DDI 入参、换算成中立编号、把地址换成堆缓冲与偏移、录命令、写原因 | `d3d12_rt_rules.h`、`d3d12_cmd_rtas.c`、`d3d12_query_area.c`、`d3d12_buffer_view.c` |
 | D3D12 前端（光追管线） | 整理状态对象的子对象、按函数摘要取关联、逐导出译成 SPIR-V、取标识与栈大小、录 `SetPipelineState1` 与 `DispatchRays` | `d3d12_rtso_rules.h`、`d3d12_rt_state_object.c`、`d3d12_cmd_rays.c`、`d3d12_shader_dxil.c` |
-| 后端表 | 十六个入口的声明与 PanVK 一侧的实现，前端与 PanVK 之间的唯一接口：加速结构五个、不透明度微图三个 | `d3d12_device.h`、`panvk_d3d12.h`、`panvk_d3d12_rt.c`、`panvk_d3d12_rt_pipeline.c` |
+| 后端表 | 十六个入口的声明与 PanVK 一侧的实现，前端与 PanVK 之间的唯一接口：加速结构五个、不透明度微图三个 | `d3d12_rt_backend.h`、`panvk_d3d12.h`（子头 `panvk_d3d12_api_rt.h`）、`panvk_d3d12_rt.c`、`panvk_d3d12_rt_pipeline.c` |
 | PanVK | 布局函数、构建操作表、四个命令钩子、四个拷贝入口、两个查询、软件遍历、微贴图对象与构建、命中对象的降低、扩展与特性、光线追踪管线 | `panvk_vX_acceleration_structure.c`、`bvh/`、`panvk_nir_rt.c`、`panvk_nir_lower_ray_queries.c`、`panvk_nir_lower_hit_objects.c`、`panvk_vX_micromap.c`、`panvk_micromap.c`、`panvk_rt_pipeline.h`、`panvk_vX_rt_pipeline.c`、`panvk_nir_rt_pipeline.c`、`panvk_nir_rt_calls.c`、`csf/panvk_vX_cmd_trace_rays.c`、`panvk_vX_physical_device.c` |
 | 公共运行时 | 叶结点、莫顿码、基数排序、内部结点（LBVH、PLOC、HPLOC）、管线缓存 | mesa 的 `src/vulkan/runtime/vk_acceleration_structure.c`、`src/vulkan/runtime/bvh/`、`src/vulkan/runtime/radix_sort/` |
 

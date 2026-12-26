@@ -2,7 +2,7 @@
 
 ## 计数
 
-计数在 `pan_bo.c` 的 `struct panfrost_bo_cache_stats`，由 `panfrost_bo_cache_log_stats` 写累计计数行：设备销毁时（`pan_device.c` 调 `panfrost_bo_cache_log_stats("device destroy")`）、本库卸载或进程正常退出时、每新建 1,000 块 BO 时（只写前 10 行，第 1000～10000 块），三种来源见日志行一节。逐次行只写前 8 条。正常往返用 info（缺省可见），等待超时用 error。
+计数在 `pan_bo_wddm.h` 的 `struct panfrost_bo_cache_stats`（实例 `bo_cache_stats` 仍在 `pan_bo.c`），由 `panfrost_bo_cache_log_stats` 写累计计数行：设备销毁时（`pan_device.c` 调 `panfrost_bo_cache_log_stats("device destroy")`）、本库卸载或进程正常退出时、每新建 1,000 块 BO 时（只写前 10 行，第 1000～10000 块），三种来源见日志行一节。逐次行只写前 8 条。正常往返用 info（缺省可见），等待超时用 error。
 
 | 计数 | 含义 |
 |---|---|

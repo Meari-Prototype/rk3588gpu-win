@@ -5,6 +5,9 @@ paths:
   - driver/dispout_calc.c
   - driver/dispout_regs.h
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
+  - driver/dispout_diagout.h
   - driver/dispout_mode.c
   - driver/dispout_vidpn.c
   - driver/dispout_core.c
@@ -23,7 +26,7 @@ paths:
 
 ## 职责
 
-- 取快照：`RkgDispStart` 读回 VP2 时序之后，按项表把 87 个寄存器读一遍（其中一项是 3D 表控制寄存器；开关 `ColorTransform` 缺省为 1，注册表写 0 时没有这一项，共 86 项），存进 `RKG_DISP.Port0Snap`；再判一次第一个口的时钟：按 VP2 时序算的时钟、它的 1000/1001 一档与按 PHY0 寄存器反算的时钟依次与 PHY0 的 12 项核对，定下两个量——固件实际在出的像素时钟与写回时重走 PHY0 用的时钟。见 [design.md › DSP-HDMI-P0SW-CLK](design.md#DSP-HDMI-P0SW-CLK%20第一个口的时钟)。
+- 取快照：`RkgDispStart` 读回 VP2 时序之后，按项表把 87 个寄存器读一遍（其中一项是 3D 表控制寄存器；开关 `ColorTransform` 缺省为 1，注册表写 0 时没有这一项，共 86 项），存进 `RKG_DISP.Post.Port0Snap`；再判一次第一个口的时钟：按 VP2 时序算的时钟、它的 1000/1001 一档与按 PHY0 寄存器反算的时钟依次与 PHY0 的 12 项核对，定下两个量——固件实际在出的像素时钟与写回时重走 PHY0 用的时钟。见 [design.md › DSP-HDMI-P0SW-CLK](design.md#DSP-HDMI-P0SW-CLK%20第一个口的时钟)。
 - 按快照写回：按项表的倒序把快照写回去，每项读现值再按掩码合入，发一笔端口 0 的 `CFG_DONE` 并等提交位自清；自快照以来换模式写过 PHY0 时，写回最先按写回用的时钟重走 PHY0 的初始化。见 [design.md › DSP-HDMI-P0SW-REV](design.md#DSP-HDMI-P0SW-REV%20整组写回与停止顺序)。
 - 写回前判第一个口的显示器换过没有、当前这台收不收得下快照的时序；收不下时不写快照的时序，只把扫描地址交回固件帧缓冲。见 [design.md › DSP-HDMI-P0SW-WBCHK](design.md#DSP-HDMI-P0SW-WBCHK%20写回前的显示器判定)。
 - 整组写回之后：写回那一笔 `CFG_DONE` 确认自清后，光标图层绑着时由硬件光标在同一把锁里另发一笔 `CFG_DONE` 重绑；没自清时不重绑，光标记为没绑。停止设备的写回之后不重绑。见 [硬件光标 › 整组写回之后](../../scanout/cursor/design.md#DSP-SCAN-CURS-AFTER%20整组写回之后)。
@@ -69,7 +72,10 @@ paths:
 |---|---|
 | `driver/dispout_calc.c` | 项表与按表取项、提交点、合入算式的纯函数；目标 0 的模式表与报告给系统的时序；换模式第 0 步与第 6 步的判定；缓冲与"在等"的判定；hdmi0 访问白名单与原因名；I2CM 两层的动作；写回前的显示器判定；停止设备的步骤表与失败处置 |
 | `driver/dispout_regs.h` | 项的结构、块号、每块项数、端口 0 的寄存器常量、窗口记录与判定结果常量 |
-| `driver/dispout.h` | `RKG_DISP_PORT0_SNAP`、窗口记录 `Port0Win` 与待写描述（`Port0Want` 一节）、开关名与缺省值、入口原型与生效模式字段 |
+| `driver/dispout.h` | 开关名与缺省值 |
+| `driver/dispout_state.h` | `RKG_DISP_PORT0_SNAP`；`RKG_DISP` 的 `Port0` 子结构：窗口记录 `Port0Win` 与待写描述（`Port0Want` 一节）、生效模式字段；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_mode_k.h` | 入口原型（`RkgDispPort0SetMode`、`RkgDispSnapshotPort0`、`RkgDispRestorePort0`、`RkgDispPort0LayerOnly` 等）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_diagout.h` | 换桌面窗口的原型（`RkgDispPort0DeskSwitchTo`、`RkgDispPort0DeskToClusterClosed` 等）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_mode.c` | 取快照、按项读与读改写、发 `CFG_DONE` 并等自清、整组写回本体、换模式六步、10 秒重写回、插拔与 EDID 指纹 |
 | `driver/dispout_vidpn.c` | 目标 0 的模式表重建、Commit 里的换模式触发与"与固件时序相同就只记录" |
 | `driver/dispout_core.c` | 启动时取快照、停止设备按步骤表写回与交还 |
@@ -103,7 +109,7 @@ paths:
 
 | 术语 | 定义 |
 |---|---|
-| 快照 | 启动时只读一次的一整组寄存器值。存进 `RKG_DISP.Port0Snap`，不写硬件 |
+| 快照 | 启动时只读一次的一整组寄存器值。存进 `RKG_DISP.Post.Port0Snap`，不写硬件 |
 | 写回 | 按快照把寄存器改回去。每项读现值、按掩码合入，不整字覆盖 |
 | 项表 | 描述快照覆盖哪些寄存器、按什么顺序、读改写的掩码的常量表。本体是纯函数 |
 | 块 | 项表的分组，也是点亮顺序：PHY0 锁相环、VOP2 接口位、VP2、HDMI0、窗口块（ESMART2、光标图层、两个 Cluster 与混合器 4/5） |

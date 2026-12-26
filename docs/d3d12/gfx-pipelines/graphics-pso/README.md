@@ -4,6 +4,8 @@ title: 图形 PSO 组装
 paths:
   - mesa:src/panfrost/d3d12/d3d12_pipeline.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_priv.h
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.h
   - mesa:src/panfrost/d3d12/d3d12_so_rules.h
   - mesa:src/panfrost/d3d12/d3d12_shader_link.c
@@ -15,10 +17,14 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_shader_dxil.c
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_shader_backend.h
   - mesa:src/panfrost/d3d12/d3d12_pipeline_area.c
   - mesa:src/panfrost/d3d12/tests/d3d12_pipeline_gfx_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend.c
+  - mesa:src/panfrost/d3d12/tests/d3d12_fake_backend_shader.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
 ---
 # 图形 PSO 组装
 
@@ -50,7 +56,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline.c` | 三个设备核心表项、分路 `pipeline_route`、计算路径的实现、销毁按标记选路径 |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c` | 图形路径的校验、两级细分判定、阶段链接与变体键接线、三种状态与顶点输入的翻译、一至五段翻译与一次编译、对象组装、建成行与销毁 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_priv.h` | 图形路径的校验与格式/采样判定（`d3d12_pipeline_gfx_check.c`）、共用私有内联 `gfx_caps_read`（`d3d12_pipeline_gfx_priv.h`）、两级细分判定、阶段链接与变体键接线、三种状态与顶点输入的翻译、一至五段翻译与一次编译、对象组装、建成行与销毁（`d3d12_pipeline_gfx.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.h` | 图形对象与摘要结构的声明、校验与创建入口、两个编译结果的查询函数、几何段查询函数与流输出摘要 |
 | mesa 的 `src/panfrost/d3d12/d3d12_so_rules.h` | 流输出的声明校验、流输出表与三个句柄的路由（只读使用） |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_link.c`、`.h` | 两至五份变体键与位置号表 `d3d12_shader_link_gfx_stages`（只读使用） |
@@ -59,11 +65,12 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_vertex_input_vk.c` | 顶点输入的翻译入口（只读使用） |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_dxil.c` | 图形阶段的翻译 `d3d12_shader_dxil_translate_gfx`（只读使用） |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_panvk.c` | 后端表的两个图形入口 `d3d12_panvk_gfx_shader_compile`、`d3d12_panvk_gfx_shader_destroy` |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 后端表的两个图形入口与编译结果结构 `d3d12_device_gfx_shader_info` |
+| mesa 的 `src/panfrost/d3d12/d3d12_shader_backend.h`、`d3d12_device.h` | 后端表 shader 子表的两个图形入口（前者）与编译结果结构 `d3d12_device_gfx_shader_info`（后者） |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_area.c` | 三个入口已换实现（与计算路径同一组） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_pipeline_gfx_test.c` | 本模块的单测 |
-| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend.c`、`.h` | 假后端的图形编译与销毁入口、失败注入与调用记录 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记 |
+| mesa 的 `src/panfrost/d3d12/tests/d3d12_fake_backend.c`、`d3d12_fake_backend_shader.c`、`d3d12_fake_backend.h` | 假后端的图形编译与销毁入口、失败注入与调用记录（实现已拆到 `d3d12_fake_backend_shader.c`，原型留在总头 `d3d12_fake_backend.h`） |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记（父级 `meson.build`）与单测登记（`tests/meson.build`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `gfx_caps` |
 
 ## 本目录的文件
 

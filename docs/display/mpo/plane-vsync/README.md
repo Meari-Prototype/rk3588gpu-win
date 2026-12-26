@@ -3,6 +3,9 @@ id: DSP-MPO-VSYNC
 title: 多平面完成上报
 paths:
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_scan_k.h
+  - driver/dispout_diagout.h
   - driver/dispout_calc.c
   - driver/dispout_mpo_calc.c
   - driver/dispout_mpo.c
@@ -13,6 +16,8 @@ paths:
   - driver/qai.c
   - test/hosttest_disp.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_flip.c
 ---
 # 多平面完成上报
 
@@ -54,17 +59,19 @@ paths:
 
 | 文件 | 本模块的部分 |
 |---|---|
-| `driver/dispout.h` | 源记录的 `PendingPresentId`、`ScanPresentId`；`RKG_DISP` 的 `MpoCapsOn`、`MpoVsyncReports`、按（源，层号）的 `MpoPendId`/`MpoPendPa`/`MpoScanId`/`MpoScanPa`，末尾"一笔提交的完成记账"一组（`MpoCommitSeq`、`MpoFlipTag`、`MpoPendLayers`、`MpoPendClosed`、`MpoScanClosed`、`MpoLatchSeq`、`MpoScanGen`），诊断用的收下、报出与上报记录（`MpoAccId` 起的一节）；日志环记录的集合变化种类 `RKG_DISP_MPO_LOG_SET`（带 `CloseId`）；0xE03 末尾 `RKG_DISP_MPO_DDI_STATE` 第 2 版的 `RKG_DISP_MPO_VSYNC_REC`；`RKG_DISP_VSYNC_*` 与记账函数的原型 |
+| `driver/dispout_state.h` | 源记录（`RKG_DISP_SOURCE`）的 `PendingPresentId`、`ScanPresentId`；`RKG_DISP` 的 `Plane` 子结构：`MpoCapsOn`、`MpoVsyncReports`、按（源，层号）的 `MpoPendId`/`MpoPendPa`/`MpoScanId`/`MpoScanPa`，"一笔提交的完成记账"一组（`MpoCommitSeq`、`MpoFlipTag`、`MpoPendLayers`、`MpoPendClosed`、`MpoScanClosed`、`MpoLatchSeq`、`MpoScanGen`）；`PlaneDiag` 子结构里诊断用的收下、报出与上报记录（`MpoAccId` 起的一节）；日志环记录的集合变化种类 `RKG_DISP_MPO_LOG_SET`（带 `CloseId`）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_scan_k.h` | 记账函数的原型（"多平面翻页的完成上报"一节）；只经 `driver/dispout.h` 包含；`RKG_DISP_VSYNC_*` 在 `driver/dispout_calc.h` |
+| `driver/dispout_diagout.h` | 0xE03 末尾 `RKG_DISP_MPO_DDI_STATE` 第 2 版的 `RKG_DISP_MPO_VSYNC_REC`；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_calc.c` | 纯函数 `RkgDispCalcFlipConfirmed`（整笔生效的判据）、`RkgDispCalcVsyncKind`、`RkgDispCalcOffTargetPa` |
 | `driver/dispout_mpo_calc.c` | 纯函数 `RkgDispCalcMpoSetPut`、`RkgDispCalcMpoSetLatch`、`RkgDispCalcMpoSetOpen`（一笔提交的记账与开着的叠加层）、`RkgDispCalcMpoVsyncPlanes`（通知的平面项）与 `RkgDispCalcMpoWaitLate`（500 ms 等待行） |
-| `driver/dispout_mpo.c` | 记账的执行层 `RkgDispMpoPend`、`RkgDispMpoPendDrop`、`RkgDispMpoScanPut`、`RkgDispMpoLatch`、`RkgDispMpoRecordsClear`、`RkgDispMpoPublish`、`RkgDispMpoScanRead`、`RkgDispMpoRecSync`；被拒的一笔 `RkgDispMpoFlipRefusePages`；集合变化行 `RkgDispMpoSetNote`；0xE03 末尾第 2 版的每源上报记录 `RkgDispMpoDdiStateFill` |
+| `driver/dispout_mpo.c` | 记账的执行层 `RkgDispMpoPend`、`RkgDispMpoPendDrop`、`RkgDispMpoScanPut`、`RkgDispMpoLatch`、`RkgDispMpoRecordsClear`、`RkgDispMpoPublish`、`RkgDispMpoScanRead`、`RkgDispMpoRecSync`；被拒的一笔 `RkgDispMpoFlipRefusePages`；被拒、不等确认的一笔（`RkgDispFlipRefuseMarkPlan`、`RkgDispFlipRefuseMark`）；集合变化行 `RkgDispMpoSetNote`；0xE03 末尾第 2 版的每源上报记录 `RkgDispMpoDdiStateFill` |
 | `tools/gpudiag.ps1` | `disp` 的 `mpo vsync source <N>` 行（`Get-DispMpoVsyncText`） |
 | `driver/dispout_mpo.h` | `RKG_DISP_MPO_SET` 与记账规则、几个纯函数的入参与结论码 |
-| `driver/dispout_flip.c` | 翻页本体记层 0 的一笔（`RkgDispFlipPend`）与被拒、不等确认的一笔（`RkgDispFlipRefuseMarkPlan`）；关窗口时把这一层记成关掉（`RkgDispMpoClosePort`）；第 3 版 DDI 入口记关掉的层的编号与收下的编号（`RkgDispMpoCallRecord`）、集合变化；`RkgDispVsyncFill` 按平面填通知并计数、写日志，`RkgDispMpoVsyncWatch` 记每源上报并写等待行 |
+| `driver/dispout_flip.c` | 翻页本体记层 0 的一笔（`RkgDispFlipPend`），被拒、不等确认的一笔交给 `driver/dispout_mpo.c` 的 `RkgDispFlipRefuseMarkPlan`；关窗口时把这一层记成关掉（`RkgDispMpoClosePort`）；第 3 版 DDI 入口记关掉的层的编号与收下的编号（`RkgDispMpoCallRecord`）、集合变化；`RkgDispVsyncFill` 按平面填通知并计数、写日志，`RkgDispMpoVsyncWatch` 记每源上报并写等待行 |
 | `driver/dispout_irq.c` | ISR 记本口锁存序号、判整笔生效；DPC 按纯函数选类型、按序号锁读已生效的一笔、调 `RkgDispVsyncFill`（`RkgDispIsrSource` 与两个上报函数） |
 | `driver/qai.c` | 报 `SupportMultiPlaneOverlay` 时置 `MpoCapsOn` |
 | `test/hosttest_disp.c` | 主机单测 `DSP-MPO-VSYNC mpo flip done`（类型判据）、`DSP-SCAN-FLIP flip per port`（整笔生效的判据） |
-| `test/hosttest_mpo.c` | 主机单测 `DSP-MPO-VSYNC vsync`（记账与通知的平面项）、`DSP-MPO-VSYNC commit`（整笔生效的模型：写入、发布、帧起点与 DPC）、`DSP-MPO-VSYNC wait`（开着的叠加层与等待行的判据）、`DSP-MPO-VSYNC close id`（关掉的层的编号随同一笔报出）、`DSP-MPO-FLIP desk off`（层 0 关着的那一笔） |
+| `test/disp/mpo_flip.c`（`hosttest_mpo`，骨架 `test/hosttest_mpo.c`、共用头 `test/disp/hosttest_mpo.h`） | 主机单测 `DSP-MPO-VSYNC vsync`（记账与通知的平面项）、`DSP-MPO-VSYNC commit`（整笔生效的模型：写入、发布、帧起点与 DPC）、`DSP-MPO-VSYNC wait`（开着的叠加层与等待行的判据）、`DSP-MPO-VSYNC close id`（关掉的层的编号随同一笔报出）、`DSP-MPO-FLIP desk off`（层 0 关着的那一笔） |
 
 ## 依赖
 

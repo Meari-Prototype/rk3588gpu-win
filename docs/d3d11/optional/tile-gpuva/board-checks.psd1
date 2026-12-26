@@ -26,7 +26,7 @@
     'src/panfrost/lib/kmod/pan_wddm_kmod.c'
     'src/panfrost/lib/kmod/pan_wddm_xport_d3dddi.c'
     'src/panfrost/lib/kmod/pan_wddm_xport_kmt.c'
-    'src/gallium/frontends/d3d10umd/Tiled.cpp'
+    'src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp'
   )
   Needs   = @(
     @{ Fact = 'probe.arches'; Min = 1; Text = 'at least one probe architecture staged on the board' }

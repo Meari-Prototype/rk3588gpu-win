@@ -6,6 +6,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_depth_stencil_vk.c
   - mesa:src/panfrost/d3d12/tests/d3d12_depth_stencil_vk_test.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/d3d12_state_objects.h
 ---
 # 深度模板
@@ -39,7 +40,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_depth_stencil_vk.h` | 输出的两个结构、Vulkan 枚举的镜像常量、翻译入口的声明 |
 | mesa 的 `src/panfrost/d3d12/d3d12_depth_stencil_vk.c` | 校验、比较函数与模板运算的逐项映射、按面关闭、深度范围测试与参考值的拒绝与标志 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_depth_stencil_vk_test.c` | 单测 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记（父级）与单测登记（`tests/meson.build`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_state_objects.h` | 深度模板状态对象与描述查询函数的声明（只读） |
 
 ## 本目录的文件

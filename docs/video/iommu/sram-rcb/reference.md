@@ -67,7 +67,7 @@ typedef struct _RKG_VID_RCB_FMT {
 | `GPU_VIDEO` | `RcbNoFmt`、`RcbNoFmtShown` | 格式能受理的最大帧超出固定表（H.264）、因此没有置替换标志的提交数，与那一行日志是否已写过 |
 | `RKG_VID_JOB_ENG`（`driver/video.h`） | `RcbReplaced` | 换成窗口地址的笔数（本引擎累计，启动设备时清零） |
 | `RKG_VID_JOB_ENG` | `RcbReadback` | 1 = 本引擎已经写过一次读回行（启动设备与队列初始化时清零） |
-| `RKG_VID_ENG_DESC`（`driver/vdec.c`） | `Rcb` | 本引擎的窗口：vdec0 是 `RkgVidRcbWinVdec0`、vdec1 是 `RkgVidRcbWinVdec1`，其余引擎为 `NULL` |
+| `RKG_VID_ENG_DESC`（`driver/video_eng.h`） | `Rcb` | 本引擎的窗口：vdec0 是 `RkgVidRcbWinVdec0`、vdec1 是 `RkgVidRcbWinVdec1`，其余引擎为 `NULL` |
 
 ## 3. 函数
 
@@ -119,13 +119,13 @@ uint32_t RkgVidRcbInWin(const RKG_VID_RCB_WIN *W, uint64_t Iova);
 uint32_t RkgVidShadSramMapped(struct _RKG_PROCESS *P);
 ```
 
-`driver/vmmu.c` 的 `RkgVidShadCreateOne` 在建第 2 版影子、开关为 1 时映射两个窗口；`driver/video_calc.h` 的两个清除函数截在 `0xFFE00000`（`RkgVidShadClearSpan`、`RkgVidShadClearAll`）。
+`driver/vmmu.c` 的 `RkgVidShadCreateOne` 在建第 2 版影子、开关为 1 时映射两个窗口；`driver/video_shad_calc.h` 的两个清除函数截在 `0xFFE00000`（`RkgVidShadClearSpan`、`RkgVidShadClearAll`）。
 
 ## 4. 开关
 
 `VideoSramRcb`，`REG_DWORD`，缺省为 0。取值与其余视频开关同一套换算（`RkgVidSwitchPlan`）：0 不映射窗口、1 映射、2 一次性的 1（先把值写回持久状态键里的 0 并刷新，两步都成功才按 1 处理）；其余取值按 0 处理。开关先读持久状态键、再读服务键的 `Parameters` 子键；写回只动持久状态键。
 
-- 在 `RkgVidLifeUp` 开头读入，结果写 `GPU_VIDEO.RcbOn`：启动设备与每次回到 D0 都读。
+- 在 `RkgVidSwitchesRead` 开头读入（`vidSramRcbSwitchRead`），结果写 `GPU_VIDEO.RcbOn`：启动设备与每次回到 D0 都读。
 - 回到 D0 读到 0 时，此后建立的影子不再映射窗口；已映射的窗口留在影子里。
 - 没有这个值时一句日志都不记，影子页表的内容与没有本模块时相同。
 
@@ -155,4 +155,4 @@ uint32_t RkgVidShadSramMapped(struct _RKG_PROCESS *P);
 | [视频引擎与调度](../../engine/jobs/reference.md) | 引擎描述按窗口取 `RkgVidRcbWinVdec0` 或 `RkgVidRcbWinVdec1`；提交时按开关、影子的 `SramMapped` 与 `RkgVidRcbFmtFits` 置 `RKG_VID_JOB_F_RCB`，启动时（`vidJobStart`）按 `RkgVidRcbStep` 替换用户条目 |
 | [作业](../../engine/jobs/reference.md) | 读回行由 DPC 在每个引擎的第一个替换过的作业之后写；失败作业补写写表之后另写一行替换的笔数与窗口 |
 | [视频页错误](../page-faults/reference.md) | 窗口跨度内的故障改写成窗口名、地址与末尾地址的那一行，上报与复位不变 |
-| [电源域与时钟](../../platform/power-clock/README.md) | 开关在同一次 `RkgVidLifeUp` 里读 |
+| [电源域与时钟](../../platform/power-clock/README.md) | 开关在同一次 `RkgVidSwitchesRead` 里读 |

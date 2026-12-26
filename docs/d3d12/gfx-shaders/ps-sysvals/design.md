@@ -136,7 +136,7 @@ SM 6.0 的像素着色器里，部分系统值不写进签名，而由编译器�
 
 ### 片元段摘要
 
-图形编译入口经 `struct panvk_d3d12_gfx_shader_info`（`src/panfrost/vulkan/panvk_d3d12.h`）交出片元段的五项。五项都取该段硬件变体的 `pan_shader_info.fs`，没有片元段时全为假：
+图形编译入口经 `struct panvk_d3d12_gfx_shader_info`（`src/panfrost/vulkan/panvk_d3d12.h` 的子头 `panvk_d3d12_api_shader.h`）交出片元段的五项。五项都取该段硬件变体的 `pan_shader_info.fs`，没有片元段时全为假：
 
 | 摘要项 | 取值 | 含义 |
 |---|---|---|

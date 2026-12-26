@@ -83,9 +83,37 @@
 
 列表的队列类型由 `d3d12_video_list_queue_type` 返回那一个视频位（去掉附带的 3D、计算、复制位），提交一侧按它与队列的类型配对。完整设计见[视频队列与执行的设计](../../../video/d3d12-video/queue/design.md)。
 
+## 文件划分与钩子表
+
+命令列表对象的实现分在两个文件，对象本身在两者共用的私有头里：
+
+| 文件 | 内容 |
+|---|---|
+| `d3d12_cmd_list.c` | 生命周期（建、拆、复位、关闭）与选表；命令列表表里的设管线状态、设标记、设受保护资源会话、`SetDescriptorHeaps`、计算与图形根参数十四项与 `ClearRootArguments`；待建批的可写指针 `d3d12_cmd_list_rt_batch_rw`；钩子表的实例 |
+| `d3d12_cmd_list_state.c` | 状态层：录制入口的状态解析（`cmd_list_record_target` 与四个对外解析函数）与 Bundle 的允许清单、出错上报（`d3d12_cmd_list_enter_error`、`d3d12_cmd_list_report_error`、`d3d12_cmd_list_backend_failed`）、查询堆与保留资源的记账、待建批的冲刷、列表内容的访问器、池销毁时的收尾与视频处理硬件段 |
+| `d3d12_cmd_list_state.h` | 私有头，只给上面两个文件包含：魔数与 `struct d3d12_cmd_list`、钩子表 `struct d3d12_cmd_list_hooks`、两边共用的五个小助手（`static inline`，不写日志） |
+
+为什么分：命令池、谓词、内部着色器、标记、队列与视频处理这些核心文件经状态层取列表、报后端失败；状态层若点名调用渲染通道、显式通道、光追构建、命令包与绘制（这几个录制模块又调回核心文件），核心文件就经它把录制模块拉进同一个文件级调用环。状态层单独成文件，对录制模块的调用改经钩子表，依赖倒过来：状态层只知道"这一步要结束通道、要复位"，由哪个模块做由生命周期一侧在建列表时告诉它。
+
+钩子表有 7 项，签名与被调函数逐字相同：
+
+| 项 | 被调函数 | 状态层的调用时机 |
+|---|---|---|
+| `pass_end` | `d3d12_cmd_pass_end` | 结束渲染通道的解析（`end_pass` 为真）回列表之前、视频处理硬件段换命令缓冲之前 |
+| `pass_flush_pending` | `d3d12_cmd_pass_flush_pending` | 紧接上一项，兑现全部待清 |
+| `pass_reset` | `d3d12_cmd_pass_reset` | 换命令缓冲之后作废按命令缓冲记的状态、池销毁时 |
+| `rpass_reset` | `d3d12_cmd_rpass_reset` | 池销毁时 |
+| `rt_batch_clear` | `d3d12_rt_batch_clear` | 待建批交出之后、不能录而丢弃时、池销毁时 |
+| `bundle_fail` | `d3d12_cmd_bundle_fail` | Bundle 列表进入出错态时 |
+| `draw_dirty_graphics` | `d3d12_cmd_draw_dirty_graphics` | 换命令缓冲之后 |
+
+表的实例是 `d3d12_cmd_list.c` 里的一份 `static const`，`pfnCreateCommandList` 清零对象之后、写魔数之前装进 `list->hooks`，此后不改；销毁不清它（魔数已清）。状态层的调用点不判空：只会走到已建出的列表。
+
+约定：`d3d12_cmd_list_state.c` 不点名调用、也不取址任何录制模块的函数，也不调 `d3d12_cmd_list.c`；它只调命令池、根参数、查询堆、资源、保留资源与日志几个服务模块。要在状态层加一步调录制模块时加一项钩子，不点名调用；钩子表的实例不放进状态层（放进去仍是取址录制模块，依赖没有倒过来）。生命周期一侧照旧点名调各模块的复位与收尾。出错上报的两个函数在汇总行里的调用点名是 `d3d12_cmd_list_enter_error` 与 `d3d12_cmd_list_report_error`，原因键与正文不变。
+
 ## 录制入口的状态解析
 
-录制入口的状态解析只有一份（`d3d12_cmd_list.c` 的 `cmd_list_record_target`）：取对象 → 按转换表核对录制态 → 出错态静默返回 → 按需结束开着的渲染通道 → 交出列表之前把光追构建的待建批一次交给后端（批量合并打开、批不为空时；见[光线追踪的设计](../../advanced/raytracing/design.md)的"批量合并"）。`Close` 同样先交出待建批，`Reset` 丢弃它；构建入口自己取列表时不交出，连续的构建因此攒在一批里。四个对外解析函数（声明在 `d3d12_cmd_list.h`）与设管线状态、设标记都调它，只在"结束不结束渲染通道"与"交出什么"上不同：
+录制入口的状态解析只有一份（`d3d12_cmd_list_state.c` 的 `cmd_list_record_target`）：取对象 → 按转换表核对录制态 → 出错态静默返回 → 按需结束开着的渲染通道 → 交出列表之前把光追构建的待建批一次交给后端（批量合并打开、批不为空时；见[光线追踪的设计](../../advanced/raytracing/design.md)的"批量合并"）。`Close` 同样先交出待建批，`Reset` 丢弃它；构建入口自己取列表时不交出，连续的构建因此攒在一批里。四个对外解析函数（声明在 `d3d12_cmd_list.h`）与设管线状态、设标记都调它，只在"结束不结束渲染通道"与"交出什么"上不同：
 
 | 函数 | 结束渲染通道 | 交出 | 调用方 |
 |---|---|---|---|

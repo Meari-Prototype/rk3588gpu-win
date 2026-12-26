@@ -2,11 +2,11 @@
 id: D9-SHD-SEM
 title: D3D9 专有语义
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ShaderTranslate.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Draw.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9StateConvert.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderTranslate.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
 ---
 # D3D9 专有语义
 
@@ -99,11 +99,11 @@ st_read[2] point: (112,112) got=0x00ff0000 want=0x00ff0000 (144,112) got=0x0000f
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9NineShader.c` | `shader_add_ps_fog_stage`、`shader_add_ps_alpha_test_stage`、裁剪面与点大小的翻译尾段、`tx_odepth_dst`（深度的临时寄存器）与 `tx_emit_epilogue`（收尾子程序：深度的 `.x` 写进 `POSITION.z`） |
-| `src/gallium/frontends/d3d10umd/D3D9ShaderTranslate.cpp` | 状态参数进翻译请求（雾、裁剪面掩码、alpha 测试函数） |
-| `src/gallium/frontends/d3d10umd/D3D9Draw.cpp` | `D3D9UpdateTranslatedShaderState`（参数采集与状态键）、`D3D9CreateRasterizerState`（半像素偏移、裁剪面掩码进 `clip_plane_enable`）、`D3D9CreatePointPositionGs`（点位置几何着色器：精灵坐标写 TEXCOORD 0～7、透传颜色与裁剪距离）、`D3D9BindFramebuffer`（渲染目标的 sRGB 视图格式与无变体的原因行）、`D3D9StoreNinePsConstantSlot`/`D3D9StoreNineVsConstantSlot`（特殊槽填值） |
-| `src/gallium/frontends/d3d10umd/D3D9StateConvert.h` | `ClipPlaneMaskToPipe`（CLIPPLANEENABLE 低 8 位掩码）、`PointSpriteCornerSt`（角点精灵坐标）、`SrgbWriteEnable`（SRGBWRITEENABLE 的 BOOL 语义） |
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | `D3D9ColorToPipe`（清除色的 sRGB 转换） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c` | `shader_add_ps_fog_stage`、`shader_add_ps_alpha_test_stage`、裁剪面与点大小的翻译尾段、`tx_odepth_dst`（深度的临时寄存器）与 `tx_emit_epilogue`（收尾子程序：深度的 `.x` 写进 `POSITION.z`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9ShaderTranslate.cpp` | 状态参数进翻译请求（雾、裁剪面掩码、alpha 测试函数） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp` | `D3D9UpdateTranslatedShaderState`（参数采集与状态键）、`D3D9CreateRasterizerState`（半像素偏移、裁剪面掩码进 `clip_plane_enable`）、`D3D9CreatePointPositionGs`（点位置几何着色器：精灵坐标写 TEXCOORD 0～7、透传颜色与裁剪距离）、`D3D9BindFramebuffer`（渲染目标的 sRGB 视图格式与无变体的原因行）、`D3D9StoreNinePsConstantSlot`/`D3D9StoreNineVsConstantSlot`（特殊槽填值） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h` | `ClipPlaneMaskToPipe`（CLIPPLANEENABLE 低 8 位掩码）、`PointSpriteCornerSt`（角点精灵坐标）、`SrgbWriteEnable`（SRGBWRITEENABLE 的 BOOL 语义） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | `D3D9ColorToPipe`（清除色的 sRGB 转换） |
 
 ## 依赖
 

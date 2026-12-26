@@ -14,7 +14,7 @@
 | 几何链 1～5 | 域软件变体（一个索引一次调用）、count 着色器、前缀和、pre-GS、主 GS，按 setup 内核写的工作组数派发（`csf_launch_gs_compute` 的 `grid_addr`） | GPU |
 | 几何链 6 | rast 段，数量从 `poly_geometry_params.draw` 读 | GPU |
 
-- 派发入口是 `pan_cmdstream.c` 的 `panfrost_tess_single_draw`：细分链五段派发完，换回原顶点着色器的程序槽，发域阶段的资源（`panfrost_tess_emit_domain_resources`），把输出绘制参数的地址交给几何链的计划（`panfrost_gs_plan::unroll_in_draw`），再调 `panfrost_gs_dispatch_chain`。
+- 派发入口是 `pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw`：细分链五段派发完，换回原顶点着色器的程序槽，发域阶段的资源（`panfrost_tess_emit_domain_resources`），把输出绘制参数的地址交给几何链的计划（`panfrost_gs_plan::unroll_in_draw`），再调 `panfrost_gs_dispatch_chain`。
 - 几何链的计划由 `pan_gs.c` 的 `panfrost_gs_plan_init` 按输入 `from_tess` 填（`panfrost_gs_input`）：CPU 只定各级程序、rast 的绘制形态与 setup 内核要的常数；`dynamic` 为真，网格与缓冲不在 CPU 上算。
 - 外壳与软件顶点每笔只执行一遍，外壳里写外部内存的指令照常保留；不交批、不等 GPU，渲染通道不断开。
 - setup 内核分配失败（细分 heap 装不下）时把这一笔清成 0 个图元并在 `heap->bottom` 置溢出位（`geometry.cl` 的 `pan_gs_drop_draw`）；`RK_TESS_DEBUG=1` 时 flush 之后读这一位写原因（`panfrost_tess_heap_diag_check`），另为每批写一行用量。
@@ -39,7 +39,7 @@
 - 写入口是几何链：应用的几何着色器，或前端用域着色器字节码建的只做流输出对象（几何槽里是带声明的域 CSO，补丁绘制时取它按细分输出图元建的内部直通几何着色器，`panfrost_gs_tess_passthrough`）。截断与偏移推进都在 GPU 上：pre-GS 按 `xfb_size` 与偏移槽里的当前偏移算还能写几个整图元，rast 段按 `xfb_verts` 截断。偏移只有偏移槽这一份（`panfrost_streamout_target::offset_buf`）。
 - 绑着流输出目标而几何槽里没有含声明的对象时这条链没有写入口：按 D3D11 功能规范 14.6 节忽略那些目标，仍然画。
 - 声明用到而没绑目标的槽按已满的缓冲处理（同一节）：这条流什么也不写，`PrimitiveStorageNeeded` 仍然计数。
-- 剪空（`rasterizer_discard` 或这一批的视口与剪刀剪空整个目标）时的处置用 `pan_tess_cull.h` 的 `pan_tess_cull_decide`：这一笔要写流输出（声明用到且绑着目标的槽不为空，`pan_tess_cull_written_so_slots`），或光栅化之前的某一级（顶点、外壳、域、几何着色器）写外部内存、管线统计查询正在计数（`pan_cmdstream.c` 的 `panfrost_prerast_side_effects`）时，各段仍然派发，只有像素没有去处；三样都没有时整笔不派发。两个槽位图取 `pan_gs.c` 的 `panfrost_gs_so_declared_slots` 与 `panfrost_gs_so_bound_slots`，与几何链计划里的 `so_used`、`so_bound` 同一口径。`RasterizedStream` 不在程序写到的流中时同样算丢弃光栅化。
+- 剪空（`rasterizer_discard` 或这一批的视口与剪刀剪空整个目标）时的处置用 `pan_tess_cull.h` 的 `pan_tess_cull_decide`：这一笔要写流输出（声明用到且绑着目标的槽不为空，`pan_tess_cull_written_so_slots`），或光栅化之前的某一级（顶点、外壳、域、几何着色器）写外部内存、管线统计查询正在计数（`pan_cmdstream_gs.c` 的 `panfrost_prerast_side_effects`）时，各段仍然派发，只有像素没有去处；三样都没有时整笔不派发。两个槽位图取 `pan_gs.c` 的 `panfrost_gs_so_declared_slots` 与 `panfrost_gs_so_bound_slots`，与几何链计划里的 `so_used`、`so_bound` 同一口径。`RasterizedStream` 不在程序写到的流中时同样算丢弃光栅化。
 - 流输出统计、溢出谓词与 `DrawAuto` 都读 GPU 上的同一套计数与偏移，CPU 不读回：查询的 Begin / End 由命令流把 `ctx->so_counters` 拷进查询的结果缓冲（`pan_context.c` 的 `panfrost_query_gpu_snapshot`）；`DrawAuto` 的顶点数由命令流按偏移槽算好写成一条间接绘制命令（`pan_csf.c` 的 `csf_emit_drawauto_args`），补丁绘制按它走间接补丁绘制（下一节）。
 
 ## 间接补丁绘制
@@ -75,7 +75,7 @@ panfrost 一侧在补丁绘制时按细分输出的图元生成内部直通几�
 
 ## 统计口径
 
-- 补丁绘制（直接、间接与 `DrawAuto`）：`IAVertices`、`VSInvocations`、`HSInvocations` 与补丁拓扑的 `IAPrimitives` 由输入装配统计内核在进细分链之前在 GPU 上加（`pan_cmdstream.c` 的 `panfrost_ia_stats`），不回退成直接绘制。
+- 补丁绘制（直接、间接与 `DrawAuto`）：`IAVertices`、`VSInvocations`、`HSInvocations` 与补丁拓扑的 `IAPrimitives` 由输入装配统计内核在进细分链之前在 GPU 上加（`pan_cmdstream_gs.c` 的 `panfrost_ia_stats`），不回退成直接绘制。
 - `DSInvocations` 由细分器内核累加；后面接几何着色器时两个 C 计数由几何链的 pre-GS 在 GPU 上数，细分链的 `increment_stats` 为 0——两处都加就把同一个图元数算两遍。统计缓冲与几何链共用一份（`pan_gs_ensure_stats`），Begin / End 由命令流拷快照。
 
 ## 未接的项

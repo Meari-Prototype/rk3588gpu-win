@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_physical_device.h
   - mesa:src/panfrost/vulkan/panvk_device_init.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/panfrost/vulkan/panvk_vX_physical_device.c
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c

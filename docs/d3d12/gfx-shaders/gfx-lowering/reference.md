@@ -27,7 +27,7 @@
 
 层级 2 允许留空的描述符读到 0，由内部逻辑设备的 `nullDescriptor` 特性保证：PanVK 编译输入里的 `robust_descriptors` 与描述符降低的 `null_descriptor_support` 都取 `dev->vk.enabled_features.nullDescriptor`。内部设备的启用特性表按物理设备报告取交集建立，计算与图形两条编译路径、绘制路径读的是同一份；PanVK 的物理设备能力报告（`src/panfrost/vulkan/panvk_vX_physical_device.c`）在 `PAN_ARCH >= 10` 时恒报告这一项，内部启用特性表因此恒含它，与这里的推断同源。
 
-能力回答的 `caps_d3d12_options`（`d3d12_caps.c`）是纯函数，只取得查询结构与开关快照，无法获得设备对象和 `dev->vk.enabled_features`。因此 `caps_null_descriptor_enabled` 按 GPU 号换算出的架构号推断这一位：`d3d12_arch_from_gpu_id(sw->hw.gpu_id) >= D3D12_ARCH_V10`（GPU 号取打开适配器时从适配器私有信息读到的硬件事实）。本前端编出的函数表覆盖架构 10、12、13，三者都在 PanVK 恒报告这一项的一侧，推断与内部启用特性表的结果一致。为什么这样推断、与启用特性表的对应关系，见[能力回答的设计](../../loading/caps/design.md)的"1006 与绑定层级 2"。
+能力回答的 `caps_d3d12_options`（`d3d12_caps_options.c`）是纯函数，只取得查询结构与开关快照，无法获得设备对象和 `dev->vk.enabled_features`。因此 `caps_null_descriptor_enabled`（`d3d12_caps.c`）按 GPU 号换算出的架构号推断这一位：`d3d12_arch_from_gpu_id(sw->hw.gpu_id) >= D3D12_ARCH_V10`（GPU 号取打开适配器时从适配器私有信息读到的硬件事实）。本前端编出的函数表覆盖架构 10、12、13，三者都在 PanVK 恒报告这一项的一侧，推断与内部启用特性表的结果一致。为什么这样推断、与启用特性表的对应关系，见[能力回答的设计](../../loading/caps/design.md)的"1006 与绑定层级 2"。
 
 内部设备没有启用 `nullDescriptor` 时，1006 仍回答层级 1，并写一行原因（对象、字段、取值与原因），同一原因只写第一次。这是保守回答：没有空描述符时，留空项的读取结果不是 0，不能声称支持层级 2。
 

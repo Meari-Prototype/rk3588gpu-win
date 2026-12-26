@@ -2,18 +2,18 @@
 id: D9-RES-SHR
 title: 共享资源与显存让出
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Alloc_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Alloc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - driver/surfdesc.h
   - mesa:src/panfrost/lib/pan_afbc.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Draw.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9SharedDesc_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Offer.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Offer_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DxgiOffer.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9UserMem.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9SharedDesc_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Offer.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Offer_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DxgiOffer.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9UserMem.h
 ---
 # 共享资源与显存让出
 
@@ -44,7 +44,7 @@ D3D9Ex 的共享资源与显存让出：跨进程共享句柄（WPF 与 D3D11 �
 
 判定次序就是上表次序。可以共享的形态：单面、单 mip、无 MSAA 的 2D 表面与纹理，格式在共享格式对照内；`A16B16G16R16F` 可以共享，`RKG_SURF_PRIV.Format` 写 DXGI 10（`R16G16B16A16_FLOAT`），D3D11 打开方按这个值认出 FP16（格式对照见下一节）；共享的渲染目标纹理（D3D9Ex FLIPEX 后备缓冲的形态）也采用这条路，并按显示目标绑定建（内核翻页要可扫描）。主表面加共享的组合不置分配的 Primary 位，主表面身份留在资源级。带 Primary 的共享分配在本驱动上系统接受：dxgkrnl 对带 `SharedDisplayable` 的建分配反而要求这一位；dxgmms2 只在旧模式设备拒绝 Shareable 加 Primary 内部位（位 30）的组合，本驱动的设备不是旧模式（开发板实测带 Primary 的共享可显示分配建得出）。判读依据见[可显示分配能力的系统处理](../../../external/dxgkrnl/displayable.md)。
 
-`Flags.Dynamic`（0x4，[SDK: shared/d3dukmdt.h:1232]）的共享资源不进拒绝表，照走自建分配（`D3D9Alloc.h` 的 `own_path`，判定不含 Dynamic 位）。D3D10/11 前端把可映射用法（IMMUTABLE / DYNAMIC / STAGING）的共享请求拒掉（`UmdPolicy.h` 的 `SharedRejectFor`）[参考: src/gallium/frontends/d3d10umd/UmdPolicy.h:1553-1554、:1589-1592]。D3D9 的 Dynamic 资源本身可锁写，与共享分配的恒线性不冲突，拦下只会挡掉动态共享纹理的形态 [推断]。
+`Flags.Dynamic`（0x4，[SDK: shared/d3dukmdt.h:1232]）的共享资源不进拒绝表，照走自建分配（`D3D9Alloc.h` 的 `own_path`，判定不含 Dynamic 位）。D3D10/11 前端把可映射用法（IMMUTABLE / DYNAMIC / STAGING）的共享请求拒掉（`UmdPolicy.h` 的 `SharedRejectFor`）[参考: src/gallium/frontends/d3d10umd/common/UmdPolicy.h:1553-1554、:1589-1592]。D3D9 的 Dynamic 资源本身可锁写，与共享分配的恒线性不冲突，拦下只会挡掉动态共享纹理的形态 [推断]。
 
 ## 格式对照
 

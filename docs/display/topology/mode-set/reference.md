@@ -8,7 +8,7 @@
 
 | 入口 | 原型 | 说明 |
 |---|---|---|
-| `RkgDispPort1Preflight` | `driver/dispout.h` 的 `dispout_mode.c` 一节 | 只读核对第二个口的上电前提；PASSIVE |
+| `RkgDispPort1Preflight` | `driver/dispout_mode_k.h` 的 `dispout_mode.c` 一节 | 只读核对第二个口的上电前提；PASSIVE |
 | `RkgDispPort1Connect` | 同上 | 前提核对与就绪准备（口没在出图时）、读 EDID 进 `Tgt[1]`、记连接态，不点亮；PASSIVE，读 EDID 时持 `Disp->Lock` |
 | `RkgDispPort1EdidRead` | 同上 | 读一次第二个口的 EDID：口在出图时直接读，口关着时 PHY1 锁相给链路时钟、读完撤回；PASSIVE，持 `Disp->Lock` |
 | `RkgDispPort1SetMode` | 同上 | 换模式；失败先换回提交前的模式，再失败按 1080p60 重做；PASSIVE，持 `Disp->Lock` |
@@ -18,7 +18,7 @@
 - `RkgDispPort1Connect` 返回值：`TRUE` = 已点亮（EDID 读取失败只记日志，不影响返回值）；`FALSE` = 前提不满足或点亮失败，硬件已按相反顺序撤回。
 - `RkgDispPort1SetMode` 的入参：`Back` 是提交前的模式（`NULL` = 没有，失败后直接按 1080p60 重做）；`TestFail` 非 0 时请求的模式在第 5 步按失败处理。
 - `RkgDispPort1SetMode` 返回值：`TRUE` = 请求的模式已生效，入口在锁内把 `Port1Applied` 记成它，`Applied` 给同一个值。`FALSE` 时 `*Why` 是请求模式失败的原因，`*Result` 给硬件停在哪个模式：`RKG_DISP_MODESET_REFUSED`（校验失败或前提不满足，硬件不动）、`_BACK`（回到了 `Back`）、`_LOST`（停在 1080p60，或都失败已关输出）。点亮了的那一次都记进 `Port1Applied` 与 `Applied`；都失败时两者全 0。`Applied`、`Result` 可为 `NULL`。
-- 纯函数在 `driver/dispout_calc.c`，原型在 `driver/dispout_calc.h`，取值定义在 `driver/dispout_regs.h`：
+- 纯函数在 `driver/dispout_calc.c`，原型在 `driver/dispout_calc_decls.h`（由 `driver/dispout_calc.h` 包含），取值定义在 `driver/dispout_regs.h`：
   - `RkgDispCalcPort1BindCheckScale`（`D26`、`D122`）：绑图层前按路径缩放核对提交的源模式与生效模式，返回 `RKG_DISP_BIND_OK`、`_NO_MODE`、`_SIZE` 或 `_SPAN`。
   - `RkgDispCalcPort1NextTry`、`RkgDispCalcPort1TryResult`（`D90`）：换模式的下一次尝试（`RKG_DISP_P1TRY_REQUEST`、`_BACK`、`_FALLBACK`、`_NONE`）与点亮了哪一次对应的结果码。换模式与显示器唤醒共用这一份尝试（`RkgDispPort1TryLocked`），点亮了的那一条就是生效模式。
   - `RkgDispCalcCommitResult`（`D90`）：各口的 `RKG_DISP_MODESET_*` 合成提交的结论与要换回的口。`RkgDispCalcTestCommitFail`（`D91`）：测试开关对这一次 Commit 换模式起不起作用；`RkgDispCalcTestPowerOnFail`（`port 0 power-on fail`）：测试开关 bit4/bit5 对第一个口上电的这一次尝试起不起作用。
@@ -36,7 +36,7 @@
 |---|---|---|---|---|---|
 | `DispTestCommitFail` | 服务键 `Parameters` 下 | `REG_DWORD` | 0 | `CommitVidPn` 每次提交与第一个口每次上电经 `RkgDispReadTestCommitFail`（`driver/dispout_core.c`）共用读一次，改后不用重启 GPU 设备 | 只用于测试（六位按位独立）：bit0（`0x1`）令第一个口 Commit 请求的模式在第 4 步（PHY0 lane）按失败处理，bit1（`0x2`）令第二个口 Commit 请求的模式在第 5 步（PHY1 lane）按失败处理（换回提交前模式不受影响）；bit2（`0x4`）与 bit0 一起、bit3（`0x8`）与 bit1 一起令恢复接回后系统重新套用配置的那一次也按失败处理；bit4（`0x10`）令第一个口显示器上电时请求的模式在第 4 步按失败处理（1080p60 回落不受影响）；bit5（`0x20`）令第一个口显示器上电时每一次尝试（请求的模式与 1080p60 回落）都按失败处理；bit6 及以上不起作用 |
 
-- 名字与缺省值在 `driver/dispout.h`，六位常量在 `driver/dispout_regs.h`（`RKG_DISP_TEST_COMMIT_FAIL_PORT0` `0x1`、`_PORT1` `0x2`、`_PORT0_KEEP` `0x4`、`_PORT1_KEEP` `0x8`、`_PORT0_PWRON_REQ` `0x10`、`_PORT0_PWRON_ALL` `0x20`），读到的值缓存在 `RKG_DISP.TestCommitFail`。
+- 名字与缺省值在 `driver/dispout.h`，六位常量在 `driver/dispout_regs.h`（`RKG_DISP_TEST_COMMIT_FAIL_PORT0` `0x1`、`_PORT1` `0x2`、`_PORT0_KEEP` `0x4`、`_PORT1_KEEP` `0x8`、`_PORT0_PWRON_REQ` `0x10`、`_PORT0_PWRON_ALL` `0x20`），读到的值缓存在 `RKG_DISP.Test.TestCommitFail`。
 - Commit 位（bit0～bit3）不影响显示器上电，上电位（bit4～bit5）不影响 Commit。bit2、bit3 单独置位不让任何提交失败：它们只取消“开关对重新套用的那一次不起作用”这条规则。换回提交前模式的那一次在任何开关下都不失败。
 - 读不到时按 0 处理：没有这个值不记日志；类型不是 `REG_DWORD` 等其余失败，同一个状态码只写第一次 `W`，之后只加 `TestCommitFailBadCount`。
 - 测试做完后删掉这个值；没写时驱动的行为与没有这个开关时相同。
@@ -134,7 +134,7 @@
 | `RKG_DISP_RECOVER_DELAY_MS` | 1000 | 最后一次失败的提交之后等多久，热插拔线程才看目标有没有源 |
 | `RKG_DISP_RECOVER_UNPLUG_MS` | 5000 | 开始恢复后这个口按拔掉读多久；`RKG_DISP_RECOVER_UNPLUG_TICKS` = 20 拍（每拍 250 ms） |
 
-- 常量在 `driver/dispout_hpd.h`。状态在 `RKG_DISP` 的 `RecoverReq`（排了恢复的口）、`RecoverReqTime`（每个口最后一次失败的时刻）、`RecoverReapply`（开始恢复、未被提交用掉的口）、`RecoverHold`（恢复挂起的口）、`RecoverHeldFails`（挂起期间每个口失败的提交数），位同 `PortMask`；`CommitFailMask` 是最近一次提交里请求的模式没有生效的口，提交开始时清 0，时序提交回填各路径的结果时读。
+- 常量在 `driver/dispout_hpd.h`。状态在 `RKG_DISP` 的 `Recover.RecoverReq`（排了恢复的口）、`RecoverReqTime`（每个口最后一次失败的时刻）、`RecoverReapply`（开始恢复、未被提交用掉的口）、`RecoverHold`（恢复挂起的口）、`RecoverHeldFails`（挂起期间每个口失败的提交数），位同 `PortMask`；`CommitFailMask` 是最近一次提交里请求的模式没有生效的口，提交开始时清 0，时序提交回填各路径的结果时读。
 - “目标有源”的判据是有源号并且这个源可见（`RkgDispCalcRecoverFed`）：时序提交报 `0xD` 之后系统只把源设为不可见，驱动记的源号不变。
 - 没有注册表开关。热插拔线程不采的口（`Port0Hotplug` = 0 时的第一个口）不恢复。
 - 每个口只恢复一次：接回之后系统重新套用配置的那一次也失败时，这个口进入恢复挂起（`RkgDispCalcRecoverHold`）。挂起期间它的提交失败不排恢复，只计数。解除只有两条：一次成功的提交给这个口套上了模式（系统回退到只用另一个目标的那次成功提交不算）；这个口真的拔掉一次（提交失败之后的恢复自己造成的拔掉不算）。

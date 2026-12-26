@@ -466,7 +466,7 @@ RkgDispCalcDpRetryStep (RKG_DISP_DP_RETRY *Retry, uint32_t Linked, uint32_t Conn
 //
 // 每个口只模拟一次：接回之后系统按保存的配置重新提交，那一次也失败时，失败持续（例如第一个口的快照时钟为 0，换模式
 // 每次都拒绝），再排恢复就会每 7 s 左右循环一次模拟拔插、画面反复中断。因此那一次失败之后这个口进入"恢复挂起"
-// （`RKG_DISP.RecoverHold`，见 `RkgDispCalcRecoverHold`）：挂起期间这个口的提交失败不排恢复，只计数。解除只有两条，
+// （`RKG_DISP.Recover.RecoverHold`，见 `RkgDispCalcRecoverHold`）：挂起期间这个口的提交失败不排恢复，只计数。解除只有两条，
 // 都表示系统重新要这个口、条件可能已经变了：
 //   * 一次成功的提交给这个口套上了模式（提交里给了模式的目标，`RkgDispCommitClearHold` 的 `Put`）；系统回退到
 //     只用另一个目标的那次成功提交不含它，挂起留着。
@@ -486,7 +486,7 @@ RkgDispCalcDpRetryStep (RKG_DISP_DP_RETRY *Retry, uint32_t Linked, uint32_t Conn
 // ---- 第二个口换模式全部失败之后的待报断开 ---------------------------------------------------------------------------
 // RkgDispPort1SetMode 的请求模式、提交前的模式与 1080p60 都点不亮时关输出并清 Tgt[1].Connected。它在提交的调用栈里
 // （CommitVidPn 与时序提交共用的本体），不在这里同步上报（理由同第一个口上电失败的延迟上报，见
-// docs/display/monitors/monitor-power/design.md 的"第一个口唤醒失败之后的状态"），只登记（RKG_DISP.Port1DiscPending）。
+// docs/display/monitors/monitor-power/design.md 的"第一个口唤醒失败之后的状态"），只登记（RKG_DISP.Port1.Port1DiscPending）。
 // 热插拔线程每一拍按 RkgDispCalcPort1DiscAct 判这份登记：
 //   * 提交失败之后的恢复排着或正在按拔掉读时等：恢复的拔掉一支经 RkgDispHpdChange 上报断开，那次上报清掉登记；
 //   * 去抖后的稳定态不是接着时等：脉冲规则或拔掉一支会上报（短于阈值的低电平不上报，登记留着）；

@@ -9,13 +9,13 @@
 两份都登记在 mesa 源码树（`src/rockchip/vcore/meson.build`，套件 `rkvcore`），只在 x64 主机上运行，不需要安装本驱动。在 `rk3588gpu-win` 目录下运行：
 
 ```
-pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -BuildDir <x64 构建目录> -Target "d3d10umd_video_jpeg_state_test rkvcore_decode_test"
+pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -BuildDir <x64 构建目录> -Target "d3d10umd_video_jpeg_state_test rkvcore_decode_jpeg_test"
 ```
 
 | 组名 | 被测的部分 | 覆盖内容 |
 |---|---|---|
 | `d3d10umd_video_jpeg_state` | `VideoJpegState.h` | 六个 profile 的缓冲集合规则与原规则的缺省值；一帧的缓冲集合（含两份霍夫曼表、2,175 字节的表、带片控制的拒绝）；收缓冲的类型判定（收类型 10、拒类型 6）；输出描述（参考脚本五种尺寸的 NV12 与 YUY2 布局，行距、亮度地址、格式与色度偏移四种拒绝）；组库输入（libjpeg-turbo 的 `testorig.jpg` 的两张量化表与前 623 字节段头，`vcodec_jpeg_build` 成功；本帧不交量化矩阵与霍夫曼表时两个指针为空） |
-| `rkvcore_decode` | `vcore_decode.cpp` 的 JPEG 一帧 | 建解码器的四个作业槽与块大小；结束帧的各步次序与两处拒绝（缺色度填充回调、作业槽不成立）；补 EOI 的余量；色度填充回调的次数与在提交之前的次序 |
+| `rkvcore_decode_jpeg` | `vcore_decode.cpp` 的 JPEG 建块与 `vcore_decode_jpeg.cpp` 的结束帧 | 建解码器的四个作业槽与块大小；结束帧的各步次序与两处拒绝（缺色度填充回调、作业槽不成立）；补 EOI 的余量；色度填充回调的次数与在提交之前的次序 |
 
 ## 开发板测试
 

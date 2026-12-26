@@ -18,11 +18,11 @@
 | `d3d12_cmd_pass_flush_pending` | 通道状态、列表句柄、设备、当前命令缓冲 | 成功回真 | 兑现全部待清：先结束开着的通道，再按记下的次序逐项开 `LOAD_OP_CLEAR` 的小通道并结束。成功回真、表清空；任一步后端失败回假、表清空（列表已进出错态）；没有待清时回真、不调后端、不结束通道 |
 | `d3d12_cmd_pass_drop_pending` | 通道状态指针 | 无 | 丢掉全部待清、不调后端（出错态的关闭用）；通道状态为空时什么也不做 |
 
-通道状态是 `struct d3d12_cmd_pass`：`open`（通道开着）、`binding`（开通道时的附件快照，与渲染目标绑定快照同一结构；空指针表示还没有开过通道；通道开着时非空）与 `pending`（待清表，`struct d3d12_cmd_pass_pending`，首次推迟清除时按需分配，复位清个数不释放，销毁释放；空指针表示没有待清）。绘制一侧与单测经 `d3d12_cmd_list_pass_rw`（实现在 `d3d12_cmd_list.c`，声明在 `d3d12_cmd_pass.h`）取读写指针；没有建出的列表回空。开通道请求的另一个入参 `targets` 是命令列表当前的渲染目标绑定快照（`d3d12_cmd_rt.h` 的只读指针），没有绑定过时传空、按无附件开。
+通道状态是 `struct d3d12_cmd_pass`：`open`（通道开着）、`binding`（开通道时的附件快照，与渲染目标绑定快照同一结构；空指针表示还没有开过通道；通道开着时非空）与 `pending`（待清表，`struct d3d12_cmd_pass_pending`，首次推迟清除时按需分配，复位清个数不释放，销毁释放；空指针表示没有待清）。绘制一侧与单测经 `d3d12_cmd_list_pass_rw`（实现在 `d3d12_cmd_list_state.c`，声明在 `d3d12_cmd_pass.h`）取读写指针；没有建出的列表回空。开通道请求的另一个入参 `targets` 是命令列表当前的渲染目标绑定快照（`d3d12_cmd_rt.h` 的只读指针），没有绑定过时传空、按无附件开。
 
 ## 渲染参数的取值
 
-开通道的渲染参数按 [design.md](design.md) 的"渲染参数的计算"从绑定快照计算，填进后端表"绘制"一节的前端结构（`d3d12_device.h` 的 `struct d3d12_draw_render_params`）；并入待清的附件由并入一步改写加载方式与清除值：
+开通道的渲染参数按 [design.md](design.md) 的"渲染参数的计算"从绑定快照计算，填进后端表"绘制"一节的前端结构（`d3d12_draw_types.h` 的 `struct d3d12_draw_render_params`）；并入待清的附件由并入一步改写加载方式与清除值：
 
 | 字段 | 取值 |
 |---|---|
@@ -45,11 +45,11 @@
 
 | 接口 | 所在 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_recording_target`、`d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list.c` | 两个公共解析：按转换表核对录制态，回真之前结束开着的通道并兑现全部待清（[命令列表的参考](../../commands/command-lists/reference.md)） |
+| `d3d12_cmd_list_recording_target`、`d3d12_cmd_list_dispatch_target` | `d3d12_cmd_list_state.c` | 两个公共解析：按转换表核对录制态，回真之前结束开着的通道并兑现全部待清（[命令列表的参考](../../commands/command-lists/reference.md)） |
 | `d3d12_cmd_list_close` | 同上 | 关闭在录全屏障之前结束开着的通道并兑现待清；出错态的关闭丢掉待清。复位调 `d3d12_cmd_pass_reset`，销毁调 `d3d12_cmd_pass_cleanup` |
 | `d3d12_cmd_list_rt_targets` | 同上 | 当前的渲染目标绑定快照（[渲染目标绑定的参考](../rt-binding/reference.md)），开通道请求的比较与取附件都从它来 |
 | `d3d12_cmd_list_backend_failed` | 同上 | 开与结束失败时进入出错态并报一次 |
-| 后端表 `cmd_begin_rendering`、`cmd_end_rendering` | `d3d12_device.h` | 开与结束一次通道（换算见 [design.md](design.md) 的"后端表与转接"） |
+| 后端表 `cmd_begin_rendering`、`cmd_end_rendering` | `d3d12_cmd_backend.h` | 开与结束一次通道（换算见 [design.md](design.md) 的"后端表与转接"） |
 
 ## 日志行
 

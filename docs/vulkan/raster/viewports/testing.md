@@ -9,7 +9,7 @@
 运行方法：`pwsh -File mesa\build.ps1 -Arch x64 -Test -BuildDir mesa\build\x64` 会连同其他单测一起运行；单独运行用
 
 ```
-mesa\build\x64\src\panfrost\vulkan\panvk_viewport_array_test.exe
+mesa\build\x64\src\panfrost\vulkan\tests\panvk_viewport_array_test.exe
 ```
 
 结果：末行 `RESULT pass (0 failure(s))`，退出码 0。

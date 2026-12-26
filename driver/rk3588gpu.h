@@ -20,8 +20,11 @@
 #include "regs.h"
 #include "gpuload.h"          // 负载统计的忙 / 闲累计（GPU_LOAD；纯逻辑，由主机单测覆盖）
 #include "diagrep.h"          // 诊断报告：支持表与 Control 的受理判定（RKG_DIAG_REP；主机单测 KMD-DIAG-DREP）
-#include "video.h"            // 视频单元状态（GPU_VIDEO 进 GPU_DEVICE 尾部）
+struct _GPU_VIDEO;            // 视频单元状态（video.h 的 GPU_VIDEO）：GPU_DEVICE 只持指针，本头不包含 video.h
+struct _RKG_VID_NODE_TABLE;   // RkgRtpmHubBuild 的入参（video_calc.h 的 RKG_VID_NODE_TABLE）
 #include "gpu_rtpm_calc.h"    // 整个 GPU 的运行时电源：状态结构 RKG_GPU_RTPM 与判定（纯逻辑，由主机单测覆盖）
+#include "vid_ids.h"          // 视频主引擎数 RKG_VID_ENGINE_MASTER_COUNT：RKG_REPORT_NODES 按它定长
+#include "rk_seg.h"           // 段号 RKG_SEG_*、RKG_PAGE_SIZE 与 RkgSegSetHasSeg：核心的显存段概念
 #include "mmuwait.h"          // AS 命令的等待与 MMU 无响应标记（GPU_DEVICE.MmuWait）
 #include "cpuev.h"            // 内核态 CPU 事件的适配器级状态（RKG_CPUEV_DEV 进 GPU_DEVICE 尾部）
 #include "bstor.h"            // 共享后备存储的适配器级状态（RKG_BSTOR_DEV 进 GPU_DEVICE 尾部）
@@ -64,6 +67,18 @@ RkgLockRelease (_Inout_ PRKG_LOCK L)
 {
   KeReleaseMutex(L, FALSE);
 }
+
+// ---- 持锁断言：名字以 Locked 结尾、原型在头里的函数入口各一行，核"调用方持着这把锁"（锁序全表在 wddmif.h 第 10 节）----
+// 正式包（非 DBG）不生成代码；DBG 构建核 KMUTEX 的属主线程；主机 kshim 下查当前线程的持锁栈，没持就报
+// "KSHIM-VERIFIER: lock not held" 并退出（test/kshim/kshim_sync.c 的 kshim_lock_assert_held）。L 写取地址表达式，
+// 不要为它另设局部变量（非 DBG 下没人读，C4189）。Unless：Exempt 为真时不核，只给原型写明了例外的函数用。
+#ifdef GPUWIN_HOST_KSHIM
+#define RkgLockAssertHeld(L)                kshim_lock_assert_held((L), TRUE, __FUNCTION__, #L)
+#define RkgLockAssertHeldUnless(Exempt, L)  ((Exempt) ? (VOID)0 : kshim_lock_assert_held((L), TRUE, __FUNCTION__, #L))
+#else
+#define RkgLockAssertHeld(L)                NT_ASSERT((L)->OwnerThread == KeGetCurrentThread())
+#define RkgLockAssertHeldUnless(Exempt, L)  NT_ASSERT((Exempt) || (L)->OwnerThread == KeGetCurrentThread())
+#endif
 
 // 带超时获取：返回 BOOLEAN——只有 STATUS_SUCCESS 视为取得（STATUS_TIMEOUT 的 NT_SUCCESS() 为真，
 // 按 NT_SUCCESS 判会把超时视为取得、随后 KeReleaseMutex 未持有的 mutex → bugcheck）
@@ -220,7 +235,7 @@ typedef struct _GPU_MMU {
 #define GPU_CLK_SKIP_REASONS   5u   // 上面五个原因各一个计数
 
 // 有中断上报器的节点数：节点 0（3D）与每个视频主引擎一个节点（节点 1～RKG_VID_NODE_MAX，按节点表对应在运行的单元）。
-//   跟随主引擎数（video_calc.h 的 RKG_VID_ENGINE_MASTER_COUNT）：第二引擎（vdec1 与编码核 1）不产生自己的节点，
+//   跟随主引擎数（vid_ids.h 的 RKG_VID_ENGINE_MASTER_COUNT）：第二引擎（vdec1 与编码核 1）不产生自己的节点，
 //   完成上报按节点序走主引擎的引擎；它是数组长度与上限，报给系统的节点数是节点表的 Count
 #define RKG_REPORT_NODES  (1u + RKG_VID_ENGINE_MASTER_COUNT)
 
@@ -248,6 +263,59 @@ typedef struct _RKG_GPU_RTPM_K {
   volatile LONG       SwitchTo;      // 正在进行的切换的目标 F 状态（整卡复位等待超时的日志用）
   CHAR                SwitchSrc[48]; // 正在进行的切换的来源（同上；切换工作项写，整卡复位一侧只在写日志时读）
 } RKG_GPU_RTPM_K;
+
+// ---- 运行时电源三类组件的汇总与分派（rtpm_hub.c，GPU_DEVICE 的 RtpmHub） -----------------------------------------------
+// 两个运行时电源 DDI 的计数槽（RtpmHub.Ddi）。对用户态的 0xE01 里 ddi[] 是 64 项、原有 63 项，只剩一个空位，两个 DDI
+//   放不下；第一个占最后一个空位，第二个的计数放在这里，只进 StopDevice 的 "ddi counts" 日志行。
+#define RKG_RTPM_DDI_SLOTS      2u
+// 不支持的控制请求 GUID 的去重表容量（RtpmHub.CtlShown）：同一 GUID 只在第一次写 W 行，表满之后只计数
+#define RKG_RTPM_CTL_SHOWN_MAX  8u
+// "切换中"的两个域（RtpmHub.Quiet 的下标）：组件 0（gpu_rtpm.c 的 GpuRtpm.Switching）与视频节点（video_rtpm.c 的
+//   Vid.RtpmSwitching）。显示组件的切换只开关 VOP2 内部的电源域，不碰 GPU 与视频单元，整卡复位不等它
+#define RKG_RTPM_DOM_GPU        0u
+#define RKG_RTPM_DOM_VID        1u
+#define RKG_RTPM_DOM_COUNT      2u
+
+// 三个域的执行端登记表：rtpm_hub.c 只经它分派，不点名调用三个域的函数（hub 因此不进驱动的调用大环）。device.c 的
+//   AddDevice 登记一份静态常量表，设备生命期内不变。字段按用途命名，指向的函数在各字段的注释里
+typedef struct _RKG_RTPM_SINKS {
+  // 组件 0 的 F 状态请求（模式 1，入参已核对）：gpu_rtpm.c 的 RkgGpuRtpmSysRequest。不高于 DISPATCH
+  _IRQL_requires_max_(DISPATCH_LEVEL) VOID (*GpuFState)(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG FState);
+  // 整卡复位的组件 0 一段（截止时刻由调用者给，GpuNowUs 口径）：gpu_rtpm.c 的 RkgGpuRtpmTdrWait。PASSIVE
+  _IRQL_requires_(PASSIVE_LEVEL) VOID (*GpuTdrWait)(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG64 DeadlineUs);
+  // 视频组件 K 的 F 状态请求（入参已核对）：video_rtpm.c 的 RkgVidRtpmSysRequest。不高于 DISPATCH
+  _IRQL_requires_max_(DISPATCH_LEVEL) VOID (*VidFState)(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG K, _In_ ULONG FState);
+  // 整卡复位的视频一段：video_rtpm.c 的 RkgVidRtpmTdrWait。PASSIVE
+  _IRQL_requires_(PASSIVE_LEVEL) VOID (*VidTdrWait)(_In_ struct _GPU_DEVICE *Dev, _In_ ULONG64 DeadlineUs);
+  // 显示组件的 F 状态请求（入参已核对）：dispout_pwr.c 的 RkgDispPwrFState。不高于 DISPATCH
+  _IRQL_requires_max_(DISPATCH_LEVEL) VOID (*DispFState)(_In_opt_ struct _GPU_DEVICE *Dev, _In_ ULONG FState);
+  // 控制请求的 STARTED / STOPPED（RKG_RTPM_CTL_*）：dispout_pwr.c 的 RkgDispPwrControl。不高于 DISPATCH
+  _IRQL_requires_max_(DISPATCH_LEVEL) VOID (*DispControl)(_In_opt_ struct _GPU_DEVICE *Dev, _In_ ULONG State);
+} RKG_RTPM_SINKS;
+
+// 运行时电源的汇总（rtpm_hub.c）：组件表、两个 DDI 的判定与计数、控制请求记下的状态、两种查询的拒绝计数，以及整卡
+//   复位等"切换中"用的两个静默事件。AddDevice 经 RkgRtpmHubInit 初始化（池已清零），之后在设备的生命期内一直有效。
+//   计数与状态都用互锁操作；只有不支持的 GUID 的去重表在 Lock 下读写。执行在三个域：组件 0 → gpu_rtpm.c，显示组件 →
+//   dispout_pwr.c，视频组件 → video_rtpm.c，经 Sinks 分派，调任何 sink 都不持锁
+typedef struct _RKG_RTPM_HUB {
+  const RKG_RTPM_SINKS *Sinks;           // AddDevice 登记，设备生命期内不变
+  KSPIN_LOCK      Lock;                  // 叶级自旋锁：只护 CtlShown / CtlShownCount
+  RKG_RTPM_TAB    Tab;                   // 组件表（RkgRtpmHubBuild 在发布节点数之前写；停止设备先清 Reported）
+  ULONG           DispComp;              // 显示组件序；RKG_RTPM_INDEX_NONE = 没有报（建表时写，显示上下文销毁时清）
+  volatile LONG   PmState;               // 控制请求记下的电源管理状态（0 未收到、1 准备启动、2 已启动、3 已停止）
+  volatile LONG   CtlCount;              // 控制请求的调用次数
+  volatile LONG   CtlKnown;              // 三个 dxgkrnl GUID 的次数（前 8 次写 I 行）
+  volatile LONG   CtlUnknown;            // 其它 GUID 的次数
+  volatile LONG   CtlInvalid;            // 空 GUID 的拒绝次数
+  volatile LONG   CtlShownCount;         // 下面的去重表里已写过 W 行的 GUID 数
+  uint8_t         CtlShown[RKG_RTPM_CTL_SHOWN_MAX][16];   // 已经写过 W 行的 GUID（内存布局）；表满只计数
+  volatile LONG   DdiBadComp;            // F 状态请求的组件序不小于报告的组件数的拒绝次数
+  volatile LONG   DdiBadF;               // F 状态不小于该组件状态数的拒绝次数（组件 0 在模式 1 时计在 GpuRtpm.DdiBadF）
+  volatile LONG   Ddi[RKG_RTPM_DDI_SLOTS];   // 超出 RKG_DIAG_DDI_SLOTS 的两个运行时电源 DDI 的调用次数（wddmif.h 的 RKG_DDI_*）
+  volatile LONG   PcRefused;             // POWERCOMPONENTINFO 的入参拒绝次数
+  volatile LONG   PcShown;               // 入参拒绝的原因位图（1 = 长度不足、2 = 组件序越界），置过的位不再写行
+  KEVENT          Quiet[RKG_RTPM_DOM_COUNT]; // 通知事件：有信号 = 该域没有切换在进行（RkgRtpmSwitchingSet 维护）
+} RKG_RTPM_HUB;
 
 // 乙类入口（RkgGpuRtpmHwEnter 的 B）：每个入口的两种拒绝原因各占一位去重
 #define RKG_GPU_RTPM_B_QAI_TIMESTAMP  0u   // QueryAdapterInfo 的 DEV_QUERY TIMESTAMP_INFO
@@ -303,12 +371,15 @@ typedef struct _GPU_DEVICE {
   KSPIN_LOCK          GpuLoadLock;   // GpuLoad：调度线程记忙、GLB_IDLE 事件记闲，两处共用这一把
   GPU_LOAD            GpuLoad;       // 负载统计的忙 / 闲累计（gpuload.h；字段在 GpuLoadLock 下读写）
   GPU_IRQ             Irq[RK3588GPU_IRQ_COUNT];
+  const struct _RKG_IRQ_SINKS *IrqSinks;   // hw.c 回调上层的表：AddDevice 登记（irq_sink.h），设备生命期内不变
+  const struct _RKG_PG_HOOKS *PgHooks;     // vm.c / paging.c 调上层的表：AddDevice 登记（pg_hooks.h），设备生命期内不变
+  const struct _RKG_CORE_HOOKS *CoreHooks; // 核心文件调显示、视频与 L4 的表：AddDevice 登记（core_hooks.h），设备生命期内不变
   ULONG               IrqCreated;    // StartDevice 在翻译后资源表里登记到的中断资源数
   KEVENT              IrqEvent;      // 同步事件：DPC 合并 Seen 后置位
   GPU_POOL            Pool;
   GPU_FW              Fw;
   GPU_MMU             Mmu;
-  // AS 命令与清缓存（vm.c 的唯一一份实现，AS0 与用户 AS 共用）。MmuWait：AS 命令的等待状态与"MMU 无响应"标记
+  // AS 命令（vm.c）与清缓存（hw.c）的唯一一份实现，AS0 与用户 AS 共用。MmuWait：AS 命令的等待状态与"MMU 无响应"标记
   // （mmuwait.h），用户 AS 的命令在 Eng->AsLock 下改它。AS0 的命令有两路：MCU 窗口映射（vm.c 的 RkgMcuUpdate）在
   // 引擎运行时发 LOCK / UNLOCK，同样持 Eng->AsLock；AS0 的启用、停用与 UPDATE 只在没有用户 AS 命令能并发的阶段执行
   //（引擎停止、bringup、拆除持 CtlLock，整卡复位持 HwGate 独占）。FlushLock：GPU_CMD 清缓存与软复位共用 CLEAN_CACHES_COMPLETED /
@@ -435,11 +506,14 @@ typedef struct _GPU_DEVICE {
   // ---- Mali 硬件性能计数器的实验开关（Parameters\HwCounters，StartDevice 读一次）。不是 1 时不分配、不写全局接口 ----
   ULONG               HwCounters;    // 1 = 装载固件时分配环形缓冲，全局初始化后打开计数器；其它值都按关处理
   volatile LONG       HwcRefusals[8]; // Escape 0x815 各失败原因的次数（下标 RKGPU_HWC_R_*）；同一原因只在第一次写日志
-  // ---- 视频单元状态（video.h 的 GPU_VIDEO）：vdec0 窗口的映射与视频状态。映射只建不访问，按需探测才用 ----
-  GPU_VIDEO           Vid;
+  // ---- 视频单元状态（video.h 的 GPU_VIDEO）：视频窗口的映射与视频状态。AddDevice 紧接 GPU_DEVICE 分配（NonPagedNx、
+  //      清零），RemoveDevice 释放 GPU_DEVICE 之前释放；其间不为 NULL、不改指向，各路径直接解引用、不判空 ----
+  struct _GPU_VIDEO  *Vid;
   // ---- 整个 GPU（组件 0）的运行时电源（gpu_rtpm.c；开关 Parameters\GpuRtpm 在 RkgVidNodesSet 里读一次） ----
   RKG_GPU_RTPM        GpuRtpm;       // 模式、F 状态、请求字段与计数（gpu_rtpm_calc.h）
   RKG_GPU_RTPM_K      GpuRtpmK;      // 锁、工作项与"在 F0"事件
+  // ---- 运行时电源三类组件（整个 GPU、视频节点、显示控制器）的汇总与分派（rtpm_hub.c） ----
+  RKG_RTPM_HUB        RtpmHub;       // 组件表、两个 DDI 的判定与计数、控制请求的状态、整卡复位的两个静默事件
   // 退役连续块之后的 0xE03 测试分配簿记：最近一次 F_SCANOUT_TEST 驻留的段内地址与段号（段号 0 = 没有测试分配）。
   // alloc.c 在 NOTIFY_RESIDENCY 写：先写 64 位地址、后写段号；escape.c 原子读。
   volatile LONG64     TestAllocAddr;
@@ -547,6 +621,13 @@ GpuLoadSet (PGPU_DEVICE Dev, BOOLEAN Busy)
 // 行格式 "[sssss.uuuuuu] L message\n"（L = E/W/I/D），ASCII；≤ DISPATCH_LEVEL 可调，ISR 里不调。
 VOID GpuLogWrite(_In_ CHAR Level, _In_z_ _Printf_format_string_ PCSTR Fmt, ...);
 #define GpuLog(Level, ...)  GpuLogWrite((Level), __VA_ARGS__)
+// 按提交、围栏、中断频率出现的 D 行的限频（KMD-DIAG-KLOG；规则与清单见 docs/kmd/diagnostics/kernel-log/reference.md
+// "限频的行"）。Nth 是这一类事件的累计次数（InterlockedIncrement 的返回值，从 1 起）：前 First 次都写，之后每
+// GPU_LOG_EVERY 次写一行，行里带出 Nth，省掉的只计数。按 ULONG 比较，LONG 回绕成负数之后仍每 1024 次一行。
+// 反常情形（拒绝、失败、TLB 失效没做成等）不经它，照常每次写。宏把 Nth 求值两次：实参只写已经取好的局部变量，
+// 不要把 InterlockedIncrement(...) 直接写进实参。
+#define GPU_LOG_EVERY 1024u
+#define GpuLogSampled(Nth, First) ((ULONG)(Nth) <= (ULONG)(First) || ((ULONG)(Nth) % GPU_LOG_EVERY) == 0u)
 // DriverEntry 调；记下驱动对象，存 RegistryPath 副本（服务键），读 Parameters\LiveLog 与文件轮转的两个值
 // （LogFileMaxMB、LogFilesKeep）。驱动对象用于 IoOpenDriverRegistryKey 取参数键与持久状态键的位置。PASSIVE。
 VOID GpuLogInit(_In_ PDRIVER_OBJECT DriverObject, _In_ PCUNICODE_STRING RegistryPath);
@@ -589,6 +670,11 @@ _IRQL_requires_max_(DISPATCH_LEVEL) BOOLEAN GpuLogPersistAsync(VOID); // 只叫�
 // 逐步写全（set 只在 device.c 的 GpuHwUpLocked 里调）。
 VOID GpuLogSetStepPersist(_In_ BOOLEAN On);
 _IRQL_requires_(PASSIVE_LEVEL) VOID GpuLogPersistStep(VOID);
+// 本线程推迟同步落盘（整卡运行时电源切换在温断电、温重启前后进出，gpu_rtpm.c 的 gpuRtpmDo）：期内本线程的 GpuLogPersist /
+// GpuLogPersistIfOpen 不拿文件锁、只叫醒落盘线程（逐步落盘打开时照常同步写穿）；Leave 只清本线程置的那一次，失败分支先
+// 调它再照常同步写穿。任意 IRQL。
+_IRQL_requires_max_(DISPATCH_LEVEL) VOID GpuLogDeferSyncEnter(VOID);
+_IRQL_requires_max_(DISPATCH_LEVEL) VOID GpuLogDeferSyncLeave(VOID);
 // 停落盘线程并关文件。Unload = FALSE（RemoveDevice）时等线程有上限，超时保留线程引用与文件句柄；TRUE（卸载、
 // DriverEntry 失败）时等到线程退出。PASSIVE。
 VOID GpuLogClose(_In_ BOOLEAN Unload);
@@ -630,7 +716,8 @@ VOID GpuClockLogActual(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR When);         // 按 
 NTSTATUS GpuClockSetRuntime(_In_ PGPU_DEVICE Dev, _In_ ULONG Mhz, _Out_opt_ PULONG AppliedMhz, _Out_opt_ PULONG SelAfter,
                             _Out_opt_ PULONG DivFirst);
 // WDDM 下中断由 dxgkrnl 连接，只有一个 ISR 入口；GpuIrqCreate（WdfInterruptCreate）不再使用。
-VOID GpuIrqInitLines(_In_ PGPU_DEVICE Dev);                              // AddDevice：三路 Base（job/mmu/gpu）
+struct _RKG_IRQ_SINKS;
+VOID GpuIrqInitLines(_In_ PGPU_DEVICE Dev, _In_ const struct _RKG_IRQ_SINKS *Sinks);   // AddDevice：三路 Base（job/mmu/gpu）与回调上层的表
 VOID GpuIrqRecordResource(_In_ PGPU_DEVICE Dev, _In_ ULONG Index, _In_ PCM_PARTIAL_RESOURCE_DESCRIPTOR Trans); // StartDevice
 VOID GpuSetHwOn(_In_ PGPU_DEVICE Dev, _In_ BOOLEAN On);
 VOID GpuSetMasks(_In_ PGPU_DEVICE Dev, _In_ ULONG GpuMask, _In_ ULONG MmuMask, _In_ ULONG JobMask);
@@ -643,6 +730,64 @@ NTSTATUS GpuPoll32(_In_ PGPU_DEVICE Dev, _In_ ULONG Off, _In_ ULONG Mask, _In_ U
 NTSTATUS GpuPollReg(_In_ volatile ULONG *Reg, _In_ ULONG Mask, _In_ ULONG Want, _In_ ULONG TimeoutUs, _In_ BOOLEAN Sleep,
                     _Out_ PULONG Last, _Out_ PULONG Polls);
 VOID GpuSleepMs(_In_ ULONG Ms);
+// 等一个互锁标志归 0，按截止时刻计（PASSIVE）：每轮以互锁操作读一次 *Flag，读到 0 回 TRUE；没读到 0 且 GpuNowUs() 已到
+//   DeadlineUs 回 FALSE；否则 GpuSleepMs(1) 再读。上限按时间判、不按轮数：GpuSleepMs 按时钟中断取整（缺省 15.625 ms，
+//   见 dispout_wb.c），按"轮数 × 1 ms"计的上限实际会放大到约 15.6 倍。最后一次睡眠可能越过截止时刻至多一个时钟节拍；
+//   截止时刻已过时只读一次标志就返回。停止与挂起等"已排队"归 0 的四处用它（gpu_rtpm.c、video_rtpm.c）；整卡复位等
+//   "切换中"按事件等（下面的 GpuWaitZeroEventUntil）
+FORCEINLINE BOOLEAN
+GpuWaitZeroUntil (_In_ volatile LONG *Flag, _In_ ULONG64 DeadlineUs)
+{
+  for (;;) {
+    if (InterlockedCompareExchange(Flag, 0, 0) == 0) {
+      return TRUE;
+    }
+    if (GpuNowUs() >= DeadlineUs) {
+      return FALSE;
+    }
+    GpuSleepMs(1);
+  }
+}
+// 写一个域的"切换中"并维护它的静默事件 RtpmHub.Quiet[Dom]（有信号 = 该域没有切换在进行；不高于 DISPATCH）。置 1：先清
+//   事件、再互锁写 1（写 1 仍是完全屏障，之后读 Tdr.Active 的握手不变）；置 0：先互锁写 0、再置事件。两域的"切换中"
+//   一律经它写（gpu_rtpm.c 的 GpuRtpm.Switching、video_rtpm.c 的 Vid.RtpmSwitching）
+_IRQL_requires_max_(DISPATCH_LEVEL)
+FORCEINLINE VOID
+RkgRtpmSwitchingSet (_In_ PGPU_DEVICE Dev, _In_ ULONG Dom, _Inout_ volatile LONG *Flag, _In_ LONG V)
+{
+  if (V != 0) {
+    KeClearEvent(&Dev->RtpmHub.Quiet[Dom]);
+    InterlockedExchange(Flag, 1);
+  } else {
+    InterlockedExchange(Flag, 0);
+    (VOID)KeSetEvent(&Dev->RtpmHub.Quiet[Dom], IO_NO_INCREMENT, FALSE);
+  }
+}
+// 等"切换中"归 0，按截止时刻计（PASSIVE）：读到 0 回 TRUE；到截止时刻（GpuNowUs 口径）回 FALSE；否则带剩余时长等
+//   静默事件 Ev（RkgRtpmSwitchingSet 维护），按事件醒，不按睡眠轮询。醒来时标志仍为 1（置 0 与置 1 交错，事件被晚到的
+//   置位留成有信号）就清掉事件再等，不空转；清后回到循环头重读标志，不会丢掉在清之前已经写下的 0
+_IRQL_requires_(PASSIVE_LEVEL)
+FORCEINLINE BOOLEAN
+GpuWaitZeroEventUntil (_In_ volatile LONG *Flag, _In_ PKEVENT Ev, _In_ ULONG64 DeadlineUs)
+{
+  for (;;) {
+    ULONG64       Now;
+    LARGE_INTEGER To;
+
+    if (InterlockedCompareExchange(Flag, 0, 0) == 0) {
+      return TRUE;
+    }
+    Now = GpuNowUs();
+    if (Now >= DeadlineUs) {
+      return FALSE;
+    }
+    To.QuadPart = -(LONGLONG)((DeadlineUs - Now) * 10u);
+    (VOID)KeWaitForSingleObject(Ev, Executive, KernelMode, FALSE, &To);
+    if (InterlockedCompareExchange(Flag, 0, 0) != 0) {
+      KeClearEvent(Ev);
+    }
+  }
+}
 NTSTATUS GpuGpuReset(_In_ PGPU_DEVICE Dev, _In_ ULONG Cmd, _In_ ULONG TimeoutMs, _In_ BOOLEAN Poll, _Out_ PULONG ByIrq);
 NTSTATUS GpuCruHardReset(_In_ PGPU_DEVICE Dev);                            // CRU SRST_GPU 硬复位与簿记修复（TDR）
 // CRU SRST_GPU 复位线脉冲本身：HwState 不动，日志行写 "HwState <当前> -> <Next>"（TDR 与启动时的残留状态恢复共用）
@@ -650,20 +795,20 @@ NTSTATUS GpuCruPulse(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Next);
 // 硬复位的电源域一段：GPU 核停下之后，GPU 总线空闲握手为闸门，电源域断一次再上电、软复位、L2 上电（hw.c）。
 // 非驱动侧电源路径返回 STATUS_NOT_SUPPORTED（调用者照旧继续）；其它失败由调用者进 BROKEN，固件不启动。
 NTSTATUS GpuHardResetPowerCycle(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);
-// 清缓存（L2/LSC clean+inv、其他 inv，100 ms）：vm.c 的同一份实现，持 FlushLock；成功写一行 'I'，超时写 'E'。
+// 清缓存（L2/LSC clean+inv、其他 inv，100 ms）：hw.c 的同一份实现（GpuDevFlushCaches），持 FlushLock；成功写一行 'I'，超时写 'E'。
 // 超时不请求复位，由调用者决定失败后的处理。PASSIVE。
 NTSTATUS GpuFlushCaches(_In_ PGPU_DEVICE Dev);
-// vm.c：清缓存与 AS 命令的设备级实现（引擎不存在或不在运行时也可用）。GpuDevFlushCaches 超时只写 'E' 行；
-// GpuDevAsSendCmd 超时标记 MMU 无响应并经 RkgResetRequest 请求一次复位（引擎不在运行时该请求不起作用）。
+// hw.c：清缓存的设备级实现（引擎不存在或不在运行时也可用）。GpuDevFlushCaches 超时只写 'E' 行。
 NTSTATUS GpuDevFlushCaches(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Who);
 // 同一份清缓存序列，由调用者持 Dev->FlushLock，不写日志（IRQ_TEST 的 GPU 路要在同一次持锁里改、恢复中断屏蔽）
 NTSTATUS GpuDevFlushCachesLocked(_In_ PGPU_DEVICE Dev);
+// vm.c：AS 命令的设备级实现（引擎不存在或不在运行时也可用）。GpuDevAsSendCmd 超时标记 MMU 无响应并经 RkgResetRequest
+// 请求一次复位（引擎不在运行时该请求不起作用）。
 NTSTATUS GpuDevAsSendCmd(_In_ PGPU_DEVICE Dev, _In_ ULONG As, _In_ ULONG Cmd);
 NTSTATUS GpuDevAsProgram(_In_ PGPU_DEVICE Dev, _In_ ULONG As, _In_ ULONG64 Transtab, _In_ ULONG64 Memattr, _In_ ULONG64 Transcfg);
 NTSTATUS GpuL2Power(_In_ PGPU_DEVICE Dev, _In_ BOOLEAN On, _In_ ULONG TimeoutUs);
 VOID GpuDumpState(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Why);               // 失败现场：MCU/GPU/中断/故障寄存器
 VOID GpuReprogramMasks(_In_ PGPU_DEVICE Dev);
-VOID GpuOpReset(_In_ PGPU_DEVICE Dev, _In_ const RK3588GPU_RESET_IN *In, _Out_ RK3588GPU_RESET_OUT *Out);
 VOID GpuOpL2Power(_In_ PGPU_DEVICE Dev, _In_ const RK3588GPU_L2_IN *In, _Out_ RK3588GPU_L2_OUT *Out);
 VOID GpuOpIrqTest(_In_ PGPU_DEVICE Dev, _In_ const RK3588GPU_IRQ_TEST_IN *In, _Out_ RK3588GPU_IRQ_TEST_OUT *Out);
 
@@ -724,7 +869,7 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVrrReadSwitch(_In_ PCUNICODE_STRING Regis
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgPfnReadSwitch(_In_ PCUNICODE_STRING RegistryPath);
 // DriverEntry 记下的 Parameters\PeriodicFrame 归一取值（0 或 1；只计算变体恒 0）。
 ULONG RkgDispPfnSwitchValue(VOID);
-// ---- dispout_pwr.c：显示控制器电源组件的对外入口（视频运行时电源的 DDI 在 video_rtpm.c 也调它们） ----------------------------
+// ---- dispout_pwr.c：显示控制器电源组件的对外入口（运行时电源的 DDI（rtpm_hub.c）经登记表调它们） ----------------------------
 // 系统请求显示组件进某个 F 状态：记下目标状态并排工作项，由工作项按步骤表关开窗口电源域，放锁之后调完成回调（组件标志
 // DriverCompletesFStateTransition 置位，每一条请求恰好完成一次）。不能排时同步完成并写原因，不写寄存器。不持任何驱动锁；
 // 不高于 DISPATCH。实现见 dispout_pwr.c。
@@ -741,6 +886,7 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID GpuFwLoadFromFile(_In_ PGPU_DEVICE Dev, _In_
 // 从主机侧镜像副本 Dev->Fw.Image 装载（借用副本，失败也不释放它）。HwState ON、调用者持 CtlLock。
 VOID GpuOpFwLoad(_In_ PGPU_DEVICE Dev, _Out_ RK3588GPU_FW_LOAD_OUT *Out);
 VOID GpuOpFwStart(_In_ PGPU_DEVICE Dev, _In_ const RK3588GPU_FW_START_IN *In, _Out_ RK3588GPU_FW_START_OUT *Out);
+VOID GpuOpReset(_In_ PGPU_DEVICE Dev, _In_ const RK3588GPU_RESET_IN *In, _Out_ RK3588GPU_RESET_OUT *Out);
 NTSTATUS GpuMcuHaltAndDisable(_In_ PGPU_DEVICE Dev, _In_ ULONG DisableTimeoutMs, _Out_ PULONG McuStatus);
 // ---- 设备启停层（panthor 的 fw_pre_reset → mmu_suspend → gpu_suspend；拆除、D3 温断电与整卡复位都由这三个组合） ----
 // 固件：OnHang = FALSE 时 GLB_HALT 并等 HALT，然后 JOB 屏蔽 0、MCU_CONTROL = DISABLE 并等 DISABLED；HwState FW_RUNNING →
@@ -797,6 +943,7 @@ ULONG GpuHwcSample(_In_ PGPU_DEVICE Dev, _In_ ULONG TimeoutMs, _Inout_ struct rk
 // ---- device.c：整个 GPU 的运行时下电与上电（调用者持 CtlLock、PASSIVE；docs/kmd/power/runtime-pm/design.md） ----------
 // 下电：选档线程停止换档 → 温断电。失败按设计第 4 条处理，返回时组件不是 F1 就是回到了 F0（GpuRtpm.Cur 记结果）。
 // 上电：温重启 → 选档线程继续；温重启失败时收回保留的内存再冷 bringup。Source 只进切换行（system、idle、submit、ref、stop）。
+// gpu_rtpm.c 经 RKG_CORE_HOOKS 的 GpuPowerOff / GpuPowerOn 调（core_hooks.h，AddDevice 登记）。
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS GpuRtpmPowerOffLocked(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Source);
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS GpuRtpmPowerOnLocked(_In_ PGPU_DEVICE Dev, _In_z_ PCSTR Source);
 
@@ -835,13 +982,28 @@ _IRQL_requires_max_(DISPATCH_LEVEL) VOID RkgGpuRtpmSubmitInF1(_In_ PGPU_DEVICE D
 // 断电期间入口按拒绝返回时写原因（对象、HwState、模式与 F 状态），同一入口只写第一次，之后计数。任何不高于 DISPATCH
 _IRQL_requires_max_(DISPATCH_LEVEL) VOID RkgGpuRtpmEntryRefuse(_In_ PGPU_DEVICE Dev, _In_ ULONG Entry, _In_z_ PCSTR What,
                                                                _In_ NTSTATUS St);
-// 整卡复位一侧（ResetFromTimeout，已置 Tdr.Active、取 HwGate 独占之前，PASSIVE）：每 1 ms 读一次"切换中"，至多
-//   RKG_GPU_RTPM_TDR_WAIT_MS；等到过写一行 W，等满仍不归零写一行 E 并继续
-_IRQL_requires_(PASSIVE_LEVEL) VOID RkgGpuRtpmTdrWait(_In_ PGPU_DEVICE Dev);
+// 整卡复位的组件 0 一段（rtpm_hub.c 的 RkgRtpmHubTdrQuiesce 经登记表调用；已置 Tdr.Active、取 HwGate 独占之前，
+//   PASSIVE）：截止时刻 DeadlineUs 由调用者给（GpuNowUs 口径，两段共用），模式 0 或不在切换中时直接返回；否则按
+//   RtpmHub.Quiet[RKG_RTPM_DOM_GPU] 事件等"切换中"归 0。等到过写一行 W，到截止时刻仍不归零写一行 E 并继续
+_IRQL_requires_(PASSIVE_LEVEL) VOID RkgGpuRtpmTdrWait(_In_ PGPU_DEVICE Dev, _In_ ULONG64 DeadlineUs);
 // 整卡复位落在 F1 期间（ResetFromTimeout 持 HwGate 独占、引擎 SUSPENDED 且 RtpmOff 为 1，PASSIVE）：不读写寄存器，
 //   挂起保留的组不终止；硬件队列待发表里的作业先摘到各队列的待发链（RkgHwqDrainSubmitLocked），F1 期间到达的作业再按
 //   整卡复位对作业的同一处置带错退役（RkgQueueFailJobsLocked），写一行 W
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgGpuRtpmTdrInF1(_In_ PGPU_DEVICE Dev);
+
+// ---- rtpm_hub.c：运行时电源三类组件的汇总与分派 ------------------------------------------------------------------
+// 两个运行时电源 DDI（RkgDxgkSetPowerComponentFState、RkgDxgkPowerRuntimeControlRequest）声明在 wddmif.h。
+// AddDevice 调一次（池已清零）：登记三个域的执行端表 Sinks，初始化去重表的自旋锁与两个静默事件（有信号），显示组件序
+//   置 RKG_RTPM_INDEX_NONE
+_IRQL_requires_(PASSIVE_LEVEL) VOID RkgRtpmHubInit(_In_ PGPU_DEVICE Dev, _In_ const RKG_RTPM_SINKS *Sinks);
+// 启动设备建好节点表之后、发布节点数之前（qai.c 的 RkgVidNodesSet）：按视频开关、DisplayMode（显示开关的原值，Disp 为空
+//   或 GpuDisplay 为 0 时调用者按 RKG_RTPM_DISPLAY_OFF 传入）与 GpuRtpm 建组件表，写显示组件序与三行启动日志（显示
+//   开关取值不合法时另写一行 W）。返回显示组件序（RKG_RTPM_INDEX_NONE = 没有报）；显示上下文的 PwrComp 由调用者写
+_IRQL_requires_(PASSIVE_LEVEL) ULONG RkgRtpmHubBuild(_In_ PGPU_DEVICE Dev, _In_ const struct _RKG_VID_NODE_TABLE *Tab,
+                                                     _In_ uint32_t DispMode);
+// 整卡复位等运行时电源的切换（ResetFromTimeout 已置 Tdr.Active、取 HwGate 独占之前）：组件 0 与视频两段按同一个截止
+//   时刻 DeadlineUs（GpuNowUs 口径）先后等本域的静默事件，各自写自己的 W / E 行
+_IRQL_requires_(PASSIVE_LEVEL) VOID RkgRtpmHubTdrQuiesce(_In_ PGPU_DEVICE Dev, _In_ ULONG64 DeadlineUs);
 
 // ---- engine.c：运行时电源断电完成之后重开引擎入口的 rundown（持 CtlLock、PASSIVE） ---------------------------------
 // 引擎 SUSPENDED 且 RtpmOff 为 1 时，rundown 若已收掉就重开（只读缓存或只改内存的入口在断电期间放行）；其余情形不动

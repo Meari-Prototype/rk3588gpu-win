@@ -42,7 +42,7 @@ pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -Buil
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/rockchip/vcore/VideoLegacyState.h`、`mesa:src/rockchip/vcore/VideoNativeState.h`、`mesa:src/gallium/frontends/d3d10umd/VideoNativeNir.h` | — |
+| `code` | 源码 | `mesa:src/rockchip/vcore/VideoLegacyState.h`、`mesa:src/rockchip/vcore/VideoNativeState.h`、`mesa:src/gallium/frontends/d3d10umd/video/VideoNativeNir.h` | — |
 | `vdec0-off` | 切片 | `VID-D11V-LEGCY:vdec0-off` | — |
 
 - `code` 取 [README.md](README.md)"代码位置"表里只属于旧格式的三个文件；公共层、能力表与两侧的 DDI 文件是各视频模块共用的，不写进来。

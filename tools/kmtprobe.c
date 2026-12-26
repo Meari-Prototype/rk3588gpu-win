@@ -1307,7 +1307,7 @@ ReadBootOptionMark (void)
   if (N <= 0) {
     return 0;
   }
-  return OptHasWord(A, "RKGPUDISPLAY");   // = driver\dispout.h:40 RKG_DISP_BOOT_MARKER
+  return OptHasWord(A, "RKGPUDISPLAY");   // = driver\dispout.h 的 RKG_DISP_BOOT_MARKER
 }
 
 // GpuDisplay 决定适配器形态。为 1 时 StartDevice 报 1 个源、ADAPTERTYPE.DisplaySupported = 1，
@@ -4865,7 +4865,7 @@ ParseWalkVas (const char *S)
 // 则证明 CPU 映射也完整。工具不逐页走表：0xE02 要管理员，且这里只需要 0xE03 的段号与段内地址两个字段。
 
 #define KMP_TEST_BYTES      (8ull << 20)      // 8 MiB 测试分配
-#define KMP_APERTURE_SEG    1u                // RKG_SEG_APERTURE（driver/vopmmu.h；工具不引内核头）
+#define KMP_APERTURE_SEG    1u                // RKG_SEG_APERTURE（driver/rk_seg.h；工具不引内核头）
 #define KMP_TEST_PAGE       0x1000ull         // 段与页表项都按 4 KiB
 #define KMP_TEST_SEED       0x5EA11u          // 固定种子：板上抓回的日志可以复核
 

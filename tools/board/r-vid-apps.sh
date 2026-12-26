@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/board/r-vid-apps.sh：应用验证的电脑侧脚本。把测试页、三份短片与 vid-apps.ps1 复制到开发板的
 # C:\rock5t\tmp\vidapps\，逐项经 ssh 运行 "vid-apps.ps1 run <项>"（会话 1 的浏览器或播放器），按时刻拍 Linkr
-# 截图，取回每项的输出目录，最后汇总各项的 "APP <项> RESULT pass|fail|info <原因>"。
+# 截图，取回每项的输出目录，最后汇总各项的 "APP <项> RESULT pass|fail|info|skip <原因>"（skip：开发板没有装这一项的程序）。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari
 #
@@ -45,7 +45,7 @@
 # 发空格键（"KEY-SENT"），本脚本再用 Linkr 按一次作后备（页面只认第一次按键，在按键事件里开始录屏），之后 +4 秒与
 # +12 秒各拍一张。不逐字输入文字。
 # 本脚本不改开发板设置：开关与驱动由运行者事先设好。ssh 连不上开发板时停止并打印
-# "STOP: board not answering after <项>"，不继续下一项。末行 "R-VID-APPS DONE pass=<n> fail=<n> info=<n>"。
+# "STOP: board not answering after <项>"，不继续下一项。末行 "R-VID-APPS DONE pass=<n> fail=<n> info=<n> skip=<n>"。
 
 usage() {
   cat <<'EOF'
@@ -75,7 +75,7 @@ picture: every page shows one pattern only - a static grey gradient with one 32x
 screenshots: Linkr snaps at CASE-STARTED +12 s and +20 s; edge-rec-screen waits for PAGE-WAITING-KEY
   (at most 30 s; the runner sends Space over CDP), sends one more Space through Linkr as a fallback,
   then snaps at +4 s and +12 s; firstframe starts at PROGRAM-LAUNCH and snaps every 0.25 s.
-last line: R-VID-APPS DONE pass=<n> fail=<n> info=<n>
+last line: R-VID-APPS DONE pass=<n> fail=<n> info=<n> skip=<n>
 EOF
 }
 
@@ -218,13 +218,14 @@ for n in $CASES; do
 done
 
 echo "=== results"
-P=0; F=0; I=0
+P=0; F=0; I=0; K=0
 while IFS= read -r l; do
   echo "$l"
   case "$l" in
     *" RESULT pass"*) P=$((P + 1)) ;;
     *" RESULT fail"*) F=$((F + 1)) ;;
     *" RESULT info"*) I=$((I + 1)) ;;
+    *" RESULT skip"*) K=$((K + 1)) ;;
   esac
 done < <(grep -a '^APP ' "$E/a/results.txt" 2>/dev/null)
-echo "R-VID-APPS DONE pass=$P fail=$F info=$I"
+echo "R-VID-APPS DONE pass=$P fail=$F info=$I skip=$K"

@@ -4,8 +4,10 @@ title: 内存对象互通
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_memory.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_memory.h
   - mesa:src/panfrost/d3d12/d3d12_memory_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_api_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_api_test.cpp
 ---
@@ -33,9 +35,9 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_memory.c` | 本模块的实现：导入、打开借来的分配、释放、映射、解除映射、建缓冲、拆缓冲、让出与收回九个入口 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | 内部接口的内存一节：调用规则、所有权与九个入口的声明 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_memory.h`） | 内部接口的内存一节：调用规则、所有权与九个入口的声明 |
 | mesa 的 `src/panfrost/d3d12/d3d12_memory_panvk.c` | 设备后端表的内存九项：把前端的不透明句柄经 `uintptr_t` 显式换成 PanVK 类型、折算返回码，随后调本模块的九个入口 |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | `struct d3d12_device_backend` 的定义与内存九项的函数指针 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | `struct d3d12_device_backend` 的定义与内存九项的函数指针（经 `d3d12_device.h` 包含） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_panvk_api_test.c`、`d3d12_panvk_api_test.cpp` | 头文件单独包含与内存一节七个入口的符号解析（C 与 C++ 各一份；让出与收回由各自的用例覆盖） |
 
 ## 本目录的文件

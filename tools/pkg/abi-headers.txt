@@ -28,6 +28,12 @@
 # 包含者：kmod 后端、D3D10/11 前端、D3D12 与 rockchip 各库；各 meson.build 另以它判断契约头目录是否有效。
 driver/rk3588gpu_wddm.h
 
+# 显示段（0xE03～0xE05、0xE09、0xE0E、0xE0F、0xE10 的入出参）。由 rk3588gpu_wddm.h 包含。
+driver/rk3588gpu_wddm_disp.h
+
+# 视频段（0xE07、0xE08、0xE0A～0xE0C、0xE11 的入出参与视频私有数据）。由 rk3588gpu_wddm.h 包含。
+driver/rk3588gpu_wddm_video.h
+
 # 渲染类 Escape 的参数结构与常量。包含者：kmod 后端、D3D10/11 前端与 D3D12。
 driver/rk3588gpu_uapi.h
 
@@ -36,6 +42,12 @@ driver/stdalloc.h
 
 # 共享与主表面类分配的表面描述校验、格式转换与布局核对。包含者：D3D12。
 driver/surfdesc.h
+
+# NV12、P010 两平面与紧凑区的布局公式，内核 surfdesc.h 与 vcore 的 VideoFormatLayout.h 共用。包含者：surfdesc.h、rockchip 的 vcore。
+driver/rk_yuv420_layout.h
+
+# NV12、P010 布局的共享向量表。包含者：主机单测 test/core/test_mem.c 与 vcore 的 VideoFormat_test.cpp。
+driver/rk_yuv420_vectors.h
 
 # 视频寄存器写表的核对，用户态与内核按同一份规则判定。包含者：rockchip 的 iep2、rga3、vcodec、venc。
 driver/video_wtab.h

@@ -12,7 +12,7 @@ D3D12 的解析把多重采样纹理的一个子资源合成单采样：`Resolve
 |---|---|---|
 | 前端规则 | `d3d12_resolve_rules.h` 的 `d3d12_resolve_plan_make` | 纯函数：把一次请求判成四条路之一，并填好后端要的区域结构；不分配内存、不写日志、不访问设备 |
 | 入口 | `d3d12_cmd_resolve.c` 的 `resolve_record`（两个表项共用） | 写关键行，经公共解析核对录制态，核对两端资源，调规则，按路径调后端表，写拒绝行与详细行 |
-| 后端项 | `d3d12_device.h` 的 `cmd_resolve_image` | 前端结构 `struct d3d12_draw_image_resolve` 交给后端；前端不包含 Vulkan 头 |
+| 后端项 | `d3d12_cmd_backend.h` 的 `cmd_resolve_image` | 前端结构 `struct d3d12_draw_image_resolve`（`d3d12_draw_types.h`）交给后端；前端不包含 Vulkan 头 |
 | 转接 | `d3d12_draw_panvk.c` 的 `d3d12_panvk_cmd_resolve_image` | 换成 `VkResolveImageInfo2`（两端布局 `VK_IMAGE_LAYOUT_GENERAL`、一个区域），方式与转换位挂在 `VkResolveImageModeInfoKHR` 上 |
 | PanVK 一侧 | `panvk_d3d12_draw.c` 的 `panvk_d3d12_internal_cmd_resolve_image` | 核对参数后经设备分发表录 `CmdResolveImage2` |
 | `vk_meta` | PanVK 的 `CmdResolveImage2` 调 `vk_meta_resolve_image2` | 用片元着色器逐像素读源的样本、按方式合成后写进目的 [参考: mesa 的 src/panfrost/vulkan/panvk_vX_cmd_meta.c:286-296] |

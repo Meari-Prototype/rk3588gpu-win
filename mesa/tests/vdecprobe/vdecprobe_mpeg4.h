@@ -32,7 +32,7 @@
  * （VLM4_REJ_*）与两个取值，Vlm4RejectText 按它们写一行「字段=取值」：文件一侧的建段按这两个把段结论归
  * unsupported、parser 或 error（vdecprobe_conflegacy.h 的 VclM4Build），内置向量那一侧不看它们。VLM4_VOP
  * 另记 vop_coded 的位号（CodedBit），单测按这一位构造 N-VOP。由 vdecprobe.c（经
- * vdecprobe_mpegdec.h）与 vdecprobe_test.c 包含。
+ * vdecprobe_mpegdec.h）与 vdecprobe_test_legacy.c 包含。
  */
 #ifndef VDECPROBE_MPEG4_H
 #define VDECPROBE_MPEG4_H

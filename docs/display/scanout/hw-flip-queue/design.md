@@ -49,7 +49,7 @@
 
 ### 并发
 
-- 读开关与查询系统在 PASSIVE；判定读引擎的 `HwSchActive`、`Dev->Hwfq.OsAllows` 与 `Disp->MpoCapsOn`。
+- 读开关与查询系统在 PASSIVE；判定读引擎的 `HwSchActive`、`Dev->Hwfq.OsAllows` 与 `Disp->Plane.MpoCapsOn`。
 - 声明结果是一个 `ULONG`，只在上述两处写；入口、ISR 与 DPC 原子读，不需要锁。
 - 开关只在加载时读一次，加载之后没有写方。
 
@@ -363,7 +363,7 @@ DPC 处理每个待报的目标时判一次类型（`RkgDispCalcVsyncKindEx`）�
 
 ## 依赖
 
-- 依赖：服务键 `Parameters` 的开关 `HwFlipQueue` 与 `HwSch`，由 `driver/ddi.c` 在 `DriverEntry` 读一次。
+- 依赖：服务键 `Parameters` 的开关 `HwFlipQueue` 与 `HwSch`，由 `DriverEntry` 调 `driver/feature.c` 的读取函数读一次。
 - 依赖：系统对 `DXGK_FEATURE_HWFLIPQUEUE` 的回答，`StartDevice` 经现有特性入口取得。
 - 依赖：适配器报的多平面叠加能力与 `MaxOverlayPlanes`，与 `DRIVERCAPS` 在同一处填。
 - 依赖：VOP2 的帧开始（场）中断、`CFG_DONE` 与扫描地址的生效确认，归[垂直同步中断](../vsync/README.md)与[翻页](../flip/README.md)。

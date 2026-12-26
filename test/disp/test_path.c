@@ -625,7 +625,7 @@ TestPort1ModeSwitch (void)
 // 输入显式 0、1，以及非 0 的任意值 2 与 0xffffffff；未设时取缺省 1 由 D47 覆盖。另喂光标图层绑着的八种组合。
 
 // 从起点走到 DONE，经过的步按顺序记进 Out（不含 DONE），回步数；超过 Max 步还没到 DONE 回 Max + 1。
-// Cursor 是"光标图层绑着"（RKG_DISP.Cursor.Enabled）。
+// Cursor 是"光标图层绑着"（RKG_DISP.Pointer.Cursor.Enabled）。
 static uint32_t
 StopWalkC (uint32_t Fpm, uint32_t Joined, uint32_t Cursor, uint32_t *Out, uint32_t Max)
 {

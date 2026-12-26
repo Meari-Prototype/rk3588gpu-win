@@ -53,7 +53,7 @@
 //     对显示器 SCDC 的读写（守护的一拍、测试开关 bit9 的那一笔）都在 Disp->Lock 里经 dispout_ddc.c 的入口做，
 //     那一条锁序见下一条。
 //   * 守护的锁序：取输入与重写持 Disp->Lock，重写入口内部再拿 DdcLock（持 Disp->Lock
-//     时可以拿 DdcLock）；三项读数的读只经由 dispout_ddc.c 的入口拿 Disp->DdcLock[1]，那一段不带 Disp->Lock，
+//     时可以拿 DdcLock）；三项读数的读只经由 dispout_ddc.c 的入口拿 Disp->Ddc.DdcLock[1]，那一段不带 Disp->Lock，
 //     记进 Disp->Link[1] 的读数与时刻是不加锁的尽力记录（同 DdcScdcFailSeen/Count 的口径，只为日志与诊断）。
 //     持 DdcLock 的任何路径都不拿 Disp->Lock。
 //   * HpdVa 只归线程访问；HpdDeb 与 HpdDeb0 只归线程访问（起线程之前播种完）；HpdPorts 由 Start 在建线程之前写、
@@ -110,7 +110,7 @@ RkgDispHpdCchgSource (PRKG_DISP Disp, ULONG Child, ULONG Reported)
   if (Child == RKG_DISP_TGT_DP) {
     return "dp target";
   }
-  if (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) {
     return "child power";
   }
   return "hotplug";
@@ -123,12 +123,12 @@ RkgDispHpdCchgReject (PRKG_DISP Disp, uint32_t Result, ULONG Target, uint32_t St
   LONG Bit = (Result < RKG_DISP_CCHG_REJ_KINDS) ? (LONG)(1u << Result) : (LONG)(1u << 31);
   LONG Count;
 
-  Count = (Result < RKG_DISP_CCHG_REJ_KINDS) ? InterlockedIncrement(&Disp->CchgRejectCount[Result])
-                                             : InterlockedIncrement(&Disp->CchgRejectCount[0]);
-  if ((InterlockedCompareExchange(&Disp->CchgRejectSeen, 0, 0) & Bit) != 0) {
+  Count = (Result < RKG_DISP_CCHG_REJ_KINDS) ? InterlockedIncrement(&Disp->ConnChg.CchgRejectCount[Result])
+                                             : InterlockedIncrement(&Disp->ConnChg.CchgRejectCount[0]);
+  if ((InterlockedCompareExchange(&Disp->ConnChg.CchgRejectSeen, 0, 0) & Bit) != 0) {
     return;
   }
-  (VOID)InterlockedOr(&Disp->CchgRejectSeen, Bit);
+  (VOID)InterlockedOr(&Disp->ConnChg.CchgRejectSeen, Bit);
   GpuLog('W', RKG_DISP_LOG_CCHG " reject: %s: connection change target %lu status %s(%lu) is not queued (targets are 0 "
          "to %u, statuses are 0x8 to 0xA and 0xC to 0xE; %ld of this kind so far)", What, Target,
          RkgDispCalcCchgStatusName(Status), (ULONG)Status, (ULONG)(RKG_DISP_TGT_COUNT - 1u), Count);
@@ -150,13 +150,13 @@ RkgDispHpdCchgNotify (PGPU_DEVICE Dev, PRKG_DISP Disp, PCSTR What)
 {
   NTSTATUS Status;
 
-  (VOID)InterlockedIncrement(&Disp->HpdNotifies);
+  (VOID)InterlockedIncrement(&Disp->Hpd.HpdNotifies);
   Status = Dev->Iface.DxgkCbIndicateConnectorChange(Dev->DxgkDeviceHandle);
   if (!NT_SUCCESS(Status)) {
-    (VOID)InterlockedIncrement(&Disp->CchgIndicateFails);
+    (VOID)InterlockedIncrement(&Disp->ConnChg.CchgIndicateFails);
     GpuLog('W', RKG_DISP_LOG_CCHG " DxgkCbIndicateConnectorChange(%s) failed 0x%08x after a change was queued "
            "(%ld failure(s)): the change stays in the queue for the next query", What, (ULONG)Status,
-           InterlockedCompareExchange(&Disp->CchgIndicateFails, 0, 0));
+           InterlockedCompareExchange(&Disp->ConnChg.CchgIndicateFails, 0, 0));
     return FALSE;
   }
   return TRUE;
@@ -181,7 +181,7 @@ RkgDispHpdIndicateCchg (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Child, ULONG Repo
 
   Source = RkgDispHpdCchgSource(Disp, Child, Reported);
   if (Dev->Iface.DxgkCbIndicateConnectorChange == NULL || Dev->DxgkDeviceHandle == NULL) {
-    if (InterlockedExchange(&Disp->CchgNoCbSeen, 1) == 0) {
+    if (InterlockedExchange(&Disp->ConnChg.CchgNoCbSeen, 1) == 0) {
       GpuLog('E', RKG_DISP_LOG_CCHG " cannot report child %lu connected %lu from %s: DxgkCbIndicateConnectorChange %s, "
              "device handle %s (the two connection change slots are hooked): the report is dropped", Child, Reported,
              Source, (Dev->Iface.DxgkCbIndicateConnectorChange == NULL) ? "is NULL" : "is set",
@@ -191,24 +191,24 @@ RkgDispHpdIndicateCchg (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Child, ULONG Repo
   }
   Status = RkgDispCalcCchgMonStatus(Reported);
   LinkType = RkgDispCalcCchgLinkType(Child);
-  KeAcquireSpinLock(&Disp->CchgLock, &OldIrql);
-  (VOID)RkgDispCalcCchgLast(&Disp->Cchg, Child, RKG_DISP_CCHG_CLASS_MONITOR, &LastStatus, &LastId);
-  Action = RkgDispCalcCchgIndicate(1u, (Disp->CchgHpdOn != 0) ? 1u : 0u, (LastId != 0u) ? 1u : 0u, LastStatus, Status);
+  KeAcquireSpinLock(&Disp->ConnChg.CchgLock, &OldIrql);
+  (VOID)RkgDispCalcCchgLast(&Disp->ConnChg.Cchg, Child, RKG_DISP_CCHG_CLASS_MONITOR, &LastStatus, &LastId);
+  Action = RkgDispCalcCchgIndicate(1u, (Disp->ConnChg.CchgHpdOn != 0) ? 1u : 0u, (LastId != 0u) ? 1u : 0u, LastStatus, Status);
   if (Action == RKG_DISP_CCHG_ACT_PENDING) {
     // 通知关着：不发新通知，只记下有待报与这一条的状态；下一次 ENABLEHPD 按待报状态补报（DSP-MON-HPD 的停机与启用规则）。
     if (Child < RKG_DISP_TGT_COUNT) {
-      Disp->CchgPendingMask |= (LONG)(1u << Child);
-      Disp->CchgPendingStatus[Child] = Status;
+      Disp->ConnChg.CchgPendingMask |= (LONG)(1u << Child);
+      Disp->ConnChg.CchgPendingStatus[Child] = Status;
     }
-  } else if (Action == RKG_DISP_CCHG_ACT_QUEUE && Disp->CchgStopped == 0) {
-    Reject = RkgDispCalcCchgPush(&Disp->Cchg, Child, Status, LinkType, &Id);
+  } else if (Action == RKG_DISP_CCHG_ACT_QUEUE && Disp->ConnChg.CchgStopped == 0) {
+    Reject = RkgDispCalcCchgPush(&Disp->ConnChg.Cchg, Child, Status, LinkType, &Id);
     if (Reject == RKG_DISP_CCHG_OK) {
-      Disp->CchgEmptyLogged = 0;                 // 新的一条：下一次空查询重新写一行 D
+      Disp->ConnChg.CchgEmptyLogged = 0;                 // 新的一条：下一次空查询重新写一行 D
     }
   }
-  Mask = (ULONG)Disp->CchgPendingMask;
-  Pending = Disp->Cchg.Count;
-  KeReleaseSpinLock(&Disp->CchgLock, OldIrql);
+  Mask = (ULONG)Disp->ConnChg.CchgPendingMask;
+  Pending = Disp->ConnChg.Cchg.Count;
+  KeReleaseSpinLock(&Disp->ConnChg.CchgLock, OldIrql);
 
   if (Action == RKG_DISP_CCHG_ACT_SAME) {
     GpuLog('D', RKG_DISP_LOG_CCHG " child %lu connected %lu is the same as the last queued display state (%s(%lu), "
@@ -221,7 +221,7 @@ RkgDispHpdIndicateCchg (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Child, ULONG Repo
            "(mask 0x%lx), reported at the next ENABLEHPD", Child, Reported, Source, Mask);
     return TRUE;
   }
-  if (Action != RKG_DISP_CCHG_ACT_QUEUE || Disp->CchgStopped != 0) {
+  if (Action != RKG_DISP_CCHG_ACT_QUEUE || Disp->ConnChg.CchgStopped != 0) {
     return FALSE;                                // 已停止：不再入队，条目随适配器丢弃
   }
   if (Reject != RKG_DISP_CCHG_OK) {
@@ -251,7 +251,7 @@ RkgDispHpdIndicate (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Child, ULONG Reported
   if (Dev == NULL || Disp == NULL) {
     return FALSE;
   }
-  if (Disp->CchgHooked != 0u) {
+  if (Disp->ConnChg.CchgHooked != 0u) {
     return RkgDispHpdIndicateCchg(Dev, Disp, Child, Reported);
   }
   RkgDispCchgSourceHint = NULL;                   // 接口没挂：来源提示没有读者，清掉免得留给下一次
@@ -261,7 +261,7 @@ RkgDispHpdIndicate (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Child, ULONG Reported
            (Dev->DxgkDeviceHandle == NULL) ? "is NULL" : "is set");
     return FALSE;
   }
-  (VOID)InterlockedIncrement(&Disp->HpdNotifies);
+  (VOID)InterlockedIncrement(&Disp->Hpd.HpdNotifies);
   RtlZeroMemory(&ChildStatus, sizeof(ChildStatus));
   ChildStatus.Type = StatusConnection;
   ChildStatus.ChildUid = (UCHAR)Child;
@@ -301,17 +301,17 @@ RkgDispQueryConnectionChange (PVOID MiniportDeviceContext, IN_PDXGKARG_QUERYCONN
     return STATUS_INVALID_PARAMETER;
   }
   RtlZeroMemory(&Entry, sizeof(Entry));
-  KeAcquireSpinLock(&Disp->CchgLock, &OldIrql);
-  Got = RkgDispCalcCchgPop(&Disp->Cchg, &Entry);
-  Left = Disp->Cchg.Count;
-  KeReleaseSpinLock(&Disp->CchgLock, OldIrql);
+  KeAcquireSpinLock(&Disp->ConnChg.CchgLock, &OldIrql);
+  Got = RkgDispCalcCchgPop(&Disp->ConnChg.Cchg, &Entry);
+  Left = Disp->ConnChg.Cchg.Count;
+  KeReleaseSpinLock(&Disp->ConnChg.CchgLock, OldIrql);
   if (Got == 0u) {
-    if (InterlockedExchange(&Disp->CchgEmptyLogged, 1) == 0) {
+    if (InterlockedExchange(&Disp->ConnChg.CchgEmptyLogged, 1) == 0) {
       GpuLog('D', RKG_DISP_LOG_CCHG " query: empty");
     }
     return STATUS_ALREADY_COMPLETE;
   }
-  (VOID)InterlockedExchange(&Disp->CchgEmptyLogged, 0);
+  (VOID)InterlockedExchange(&Disp->ConnChg.CchgEmptyLogged, 0);
   RtlZeroMemory(&pQueryConnectionChange->ConnectionChange, sizeof(pQueryConnectionChange->ConnectionChange));
   pQueryConnectionChange->ConnectionChange.ConnectionChangeId = Entry.Id;
   pQueryConnectionChange->ConnectionChange.TargetId = Entry.Target;
@@ -337,11 +337,11 @@ RkgDispHpdCchgDetectReject (PRKG_DISP Disp, uint32_t Why, ULONG Type, ULONG Targ
   LONG     Bit = (LONG)(1u << (Slot & 30u));
   LONG     Count;
 
-  Count = InterlockedIncrement(&Disp->CchgRejectCount[Slot]);
-  if ((InterlockedCompareExchange(&Disp->CchgRejectSeen, 0, 0) & Bit) != 0) {
+  Count = InterlockedIncrement(&Disp->ConnChg.CchgRejectCount[Slot]);
+  if ((InterlockedCompareExchange(&Disp->ConnChg.CchgRejectSeen, 0, 0) & Bit) != 0) {
     return;
   }
-  (VOID)InterlockedOr(&Disp->CchgRejectSeen, Bit);
+  (VOID)InterlockedOr(&Disp->ConnChg.CchgRejectSeen, Bit);
   GpuLog('W', RKG_DISP_LOG_CCHG " detect control: reject: %s: type %s(%lu), target %lu, non-destructive %lu, the "
          "reported targets 0x%lx, notifications %s (%ld of this kind so far)", RkgDispCalcCchgDetectWhyName(Why),
          RkgDispCalcCchgDetectTypeName(Type), Type, Target, NonDestructive, Disp->PortMask,
@@ -389,9 +389,9 @@ RkgDispHpdCchgPollNote (PRKG_DISP Disp)
   ULONG    Count = 0u;
   uint32_t i;
 
-  KeAcquireSpinLock(&Disp->CchgLock, &OldIrql);
-  Differ = RkgDispCalcCchgPollDiff(&Disp->Cchg, Reported, Connected, &GivenOn);
-  KeReleaseSpinLock(&Disp->CchgLock, OldIrql);
+  KeAcquireSpinLock(&Disp->ConnChg.CchgLock, &OldIrql);
+  Differ = RkgDispCalcCchgPollDiff(&Disp->ConnChg.Cchg, Reported, Connected, &GivenOn);
+  KeReleaseSpinLock(&Disp->ConnChg.CchgLock, OldIrql);
   for (i = 0u; i < RKG_DISP_TGT_COUNT; i++) {
     if ((Differ & (1u << i)) != 0u) {
       Count++;
@@ -456,7 +456,7 @@ RkgDispDisplayDetectControl (PVOID MiniportDeviceContext,
   NonDestructive = (ULONG)pDisplayDetectControl->NonDestructiveOnly;
   // 报过的目标就是 QueryChildRelations 报出来的那些，位号等于目标号。
   ReportedMask = (uint32_t)(Disp->PortMask & RKG_DISP_TGT_MASK_ALL);
-  HpdOn = (InterlockedCompareExchange(&Disp->CchgHpdOn, 0, 0) != 0) ? 1u : 0u;
+  HpdOn = (InterlockedCompareExchange(&Disp->ConnChg.CchgHpdOn, 0, 0) != 0) ? 1u : 0u;
   Result = (RkgDispCalcCchgDetect((uint32_t)Type, (uint32_t)Target, HpdOn, ReportedMask, &Action, &Walk, &Why) != 0u)
                ? STATUS_INVALID_PARAMETER
                : STATUS_SUCCESS;
@@ -467,8 +467,8 @@ RkgDispDisplayDetectControl (PVOID MiniportDeviceContext,
       // 当前连接态在锁外读，与 QueryChildStatus 同一口径的三个来源；入队、每目标记录与待报位在 CchgLock 下。锁外
       // 采样之后、取到锁之前可能有一次翻转，那一路只置了待报位，所以每个目标的要报状态按待报状态与采样值取。
       Connected = RkgDispHpdCchgConnectedMask(Disp, ReportedMask);
-      KeAcquireSpinLock(&Disp->CchgLock, &OldIrql);
-      Disp->CchgHpdOn = 1;
+      KeAcquireSpinLock(&Disp->ConnChg.CchgLock, &OldIrql);
+      Disp->ConnChg.CchgHpdOn = 1;
       for (i = 0u; i < RKG_DISP_TGT_COUNT; i++) {
         uint32_t PendingSet;
 
@@ -477,20 +477,20 @@ RkgDispDisplayDetectControl (PVOID MiniportDeviceContext,
         }
         // 关闭期间记下的状态比锁外采样新：一次翻转可能刚好落在采样与取锁之间，它只置了待报位。按待报位取状态，
         // 处理完把该目标的待报位清掉。
-        PendingSet = (((uint32_t)Disp->CchgPendingMask & (1u << i)) != 0u) ? 1u : 0u;
-        Status = RkgDispCalcCchgEnablePick(PendingSet, Disp->CchgPendingStatus[i],
+        PendingSet = (((uint32_t)Disp->ConnChg.CchgPendingMask & (1u << i)) != 0u) ? 1u : 0u;
+        Status = RkgDispCalcCchgEnablePick(PendingSet, Disp->ConnChg.CchgPendingStatus[i],
                                            RkgDispCalcCchgMonStatus(Connected & (1u << i)));
-        Disp->CchgPendingMask &= (LONG)~(1u << i);
-        Have = (uint32_t)RkgDispCalcCchgLast(&Disp->Cchg, i, RKG_DISP_CCHG_CLASS_MONITOR, &LastStatus, &LastId);
-        if (Disp->CchgStopped != 0 || RkgDispCalcCchgNeedsQueue(Have, LastStatus, Status) == 0u) {
+        Disp->ConnChg.CchgPendingMask &= (LONG)~(1u << i);
+        Have = (uint32_t)RkgDispCalcCchgLast(&Disp->ConnChg.Cchg, i, RKG_DISP_CCHG_CLASS_MONITOR, &LastStatus, &LastId);
+        if (Disp->ConnChg.CchgStopped != 0 || RkgDispCalcCchgNeedsQueue(Have, LastStatus, Status) == 0u) {
           continue;
         }
-        Reject = RkgDispCalcCchgPush(&Disp->Cchg, i, Status, RkgDispCalcCchgLinkType(i), &QId[Qn]);
+        Reject = RkgDispCalcCchgPush(&Disp->ConnChg.Cchg, i, Status, RkgDispCalcCchgLinkType(i), &QId[Qn]);
         if (Reject == RKG_DISP_CCHG_OK) {
           QTarget[Qn] = i;
           QStatus[Qn] = Status;
           Qn++;
-          Disp->CchgEmptyLogged = 0;
+          Disp->ConnChg.CchgEmptyLogged = 0;
         } else {
           if (Rejected == 0u) {
             Rejected = 1u;
@@ -500,8 +500,8 @@ RkgDispDisplayDetectControl (PVOID MiniportDeviceContext,
           }
         }
       }
-      Pending = Disp->Cchg.Count;
-      KeReleaseSpinLock(&Disp->CchgLock, OldIrql);
+      Pending = Disp->ConnChg.Cchg.Count;
+      KeReleaseSpinLock(&Disp->ConnChg.CchgLock, OldIrql);
       if (Rejected != 0u) {
         RkgDispHpdCchgReject(Disp, RejectWhy, RejectTarget, RejectStatus, "enable hpd");
       }
@@ -515,19 +515,19 @@ RkgDispDisplayDetectControl (PVOID MiniportDeviceContext,
       break;
     case RKG_DISP_CCHG_DETECT_DISABLE:
       // 只关开关，队列不动：已经入队的变化照样等下一次查询取走（DISABLEHPD 不撤回在途的通知）。
-      KeAcquireSpinLock(&Disp->CchgLock, &OldIrql);
-      Disp->CchgHpdOn = 0;
-      Pending = Disp->Cchg.Count;
-      KeReleaseSpinLock(&Disp->CchgLock, OldIrql);
+      KeAcquireSpinLock(&Disp->ConnChg.CchgLock, &OldIrql);
+      Disp->ConnChg.CchgHpdOn = 0;
+      Pending = Disp->ConnChg.Cchg.Count;
+      KeReleaseSpinLock(&Disp->ConnChg.CchgLock, OldIrql);
       GpuLog('I', RKG_DISP_LOG_CCHG " notifications off: later reports are kept as pending until the next ENABLEHPD, "
              "the %lu queued change(s) still wait for a query", Pending);
       break;
     case RKG_DISP_CCHG_DETECT_POLL:
       // 只提交请求，不等结果：置请求并唤醒热插拔线程，它醒来这一拍立刻采样一次（去抖照旧，不等 250 ms）。
       // NonDestructiveOnly 不改变做法：本驱动的采样只读 SYS_GRF 的 HPD 位，不破坏画面。
-      (VOID)InterlockedExchange(&Disp->CchgPollReq, 1);
-      KeSetEvent(&Disp->HpdPollEvent, IO_NO_INCREMENT, FALSE);
-      NoThread = (Disp->HpdThread == NULL) ? TRUE : FALSE;
+      (VOID)InterlockedExchange(&Disp->ConnChg.CchgPollReq, 1);
+      KeSetEvent(&Disp->ConnChg.HpdPollEvent, IO_NO_INCREMENT, FALSE);
+      NoThread = (Disp->Hpd.HpdThread == NULL) ? TRUE : FALSE;
       if (NoThread != FALSE) {
         (VOID)RtlStringCbPrintfA(Extra, sizeof(Extra),
                                  ", no poll thread is running: the request is not sampled");
@@ -558,11 +558,11 @@ RkgDispHpdClearHold (PRKG_DISP Disp, ULONG Port, PCSTR Why)
   LONG Bit = (LONG)RKG_DISP_PORT_BIT(Port);
   LONG Count;
 
-  if ((InterlockedCompareExchange(&Disp->RecoverHold, 0, 0) & Bit) == 0) {
+  if ((InterlockedCompareExchange(&Disp->Recover.RecoverHold, 0, 0) & Bit) == 0) {
     return;
   }
-  (VOID)InterlockedAnd(&Disp->RecoverHold, ~Bit);
-  Count = InterlockedExchange(&Disp->RecoverHeldFails[Port], 0);
+  (VOID)InterlockedAnd(&Disp->Recover.RecoverHold, ~Bit);
+  Count = InterlockedExchange(&Disp->Recover.RecoverHeldFails[Port], 0);
   GpuLog('I', RKG_DISP_LOG_HPD " port %lu: commit-fail recovery hold cleared, reported unplugged (%s) (%ld held "
          "failure(s))", Port, (Why != NULL) ? Why : "the real hpd", Count);
 }
@@ -597,8 +597,8 @@ RkgDispHpdReportPort0Disconnect (PGPU_DEVICE Dev, PRKG_DISP Disp, uint32_t Sourc
            "Port0LeftOff %ld, Tgt[0].Connected %lu, Port0PwrDisc %lu%s%s)",
            (Reported != 0u) ? "connected" : "disconnected",
            RkgDispCalcPort0DiscSourceName(Source), RkgDispCalcPort0DiscContextName(Context), Reported,
-           InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0), Conn,
-           (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0), Conn,
+           (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0),
            (Why != NULL) ? "; reason: " : "", (Why != NULL) ? Why : "");
   }
 }
@@ -618,51 +618,51 @@ RkgDispHpdDrainPort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp, uint32_t Context
   if (Dev == NULL || Disp == NULL) {
     return;
   }
-  if (InterlockedCompareExchange(&Disp->Port0PwrDiscPending, 0, 0) == 0) {
+  if (InterlockedCompareExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0, 0) == 0) {
     return;
   }
   // 等待正在执行的时序提交或子设备电源 DDI 返回；等待挂在 HpdStopEvent 上，停止设备时立即返回、不阻塞拆除路径。
   // 若等待满 500 ms 后 DDI 仍未返回，不清除 Port0PwrDiscPending 直接返回，待 DDI 结束递减 PowerDdiInFlight 后再唤醒排空。
   Slice.QuadPart = -10ll * 10000ll;
-  while (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0 && Waits < 50u) {
-    if (KeWaitForSingleObject(&Disp->HpdStopEvent, Executive, KernelMode, FALSE, &Slice) == STATUS_WAIT_0) {
+  while (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0 && Waits < 50u) {
+    if (KeWaitForSingleObject(&Disp->Hpd.HpdStopEvent, Executive, KernelMode, FALSE, &Slice) == STATUS_WAIT_0) {
       break;
     }
     Waits++;
   }
-  if (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) != 0) {
-    (VOID)InterlockedExchange(&Disp->Port0PwrDiscPending, 0);
+  if (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) != 0) {
+    (VOID)InterlockedExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0);
     return;
   }
-  if (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) {
     return;
   }
   // DDI 已返回，再留 10 ms 让系统侧完成本次 DDI 收尾与锁释放；等待后复核 HpdStop 与 PowerDdiInFlight。
-  (VOID)KeWaitForSingleObject(&Disp->HpdStopEvent, Executive, KernelMode, FALSE, &Slice);
+  (VOID)KeWaitForSingleObject(&Disp->Hpd.HpdStopEvent, Executive, KernelMode, FALSE, &Slice);
   {
     KIRQL OldIrql;
     LONG  WasPending;
 
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    if (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) != 0) {
-      (VOID)InterlockedExchange(&Disp->Port0PwrDiscPending, 0);
-      KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    if (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) != 0) {
+      (VOID)InterlockedExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0);
+      KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
       return;
     }
-    if (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) {
-      KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    if (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) {
+      KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
       return;
     }
-    WasPending = InterlockedExchange(&Disp->Port0PwrDiscPending, 0);
-    Why = Disp->Port0PwrDiscWhy;
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    WasPending = InterlockedExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0);
+    Why = Disp->Port0Disc.Port0PwrDiscWhy;
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
     if (WasPending == 0) {
       return;
     }
   }
   RkgLockAcquire(&Disp->Lock);
   Conn = Disp->Tgt[RKG_DISP_PORT0].Connected;
-  PwrDisc = Disp->Port0PwrDisc;
+  PwrDisc = Disp->Port0Disc.Port0PwrDisc;
   RkgLockRelease(&Disp->Lock);
   if (Conn != 0u || PwrDisc == 0u) {
     GpuLog('I', RKG_DISP_LOG_HPD " child 0 deferred power-fail disconnect skipped: Tgt[0].Connected %lu, Port0PwrDisc %lu",
@@ -700,22 +700,22 @@ RkgDispHpdPort0DiscWorkRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In
 
   for (;;) {
     RkgDispHpdDrainPort0PowerDisc(Dev, Disp, RKG_DISP_P0DISC_CTX_WORK_ITEM);
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    if (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) != 0 ||
-        InterlockedCompareExchange(&Disp->Port0PwrDiscPending, 0, 0) == 0 ||
-        InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) {
-      Disp->Port0DiscWorkActive = 0u;
-      KeSetEvent(&Disp->Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
-      KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    if (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) != 0 ||
+        InterlockedCompareExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0, 0) == 0 ||
+        InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) {
+      Disp->Port0Disc.Port0DiscWorkActive = 0u;
+      KeSetEvent(&Disp->Port0Disc.Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
+      KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
       return;
     }
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
   }
 }
 
 // 当已离开时序提交与电源 DDI 调用栈且存在待报断开请求时，按 RkgDispCalcPort0DiscDispatch 唤醒热插拔线程或排队工作项。
 // 工作项模式下每次排队独立分配 IO_WORKITEM 并以本驱动对象初始化，不复用预分配对象也不绑定 ACPI PDO。
-// 调用条件：PASSIVE，调用方不持 Disp->Lock（可持或不持 Disp->PowerReqLock）。
+// 调用条件：PASSIVE，调用方不持 Disp->Lock（可持或不持 Disp->Mon.PowerReqLock）。
 // 返回值：无。
 _Use_decl_annotations_
 VOID
@@ -734,23 +734,23 @@ RkgDispHpdKickPort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp)
   if (Dev == NULL || Disp == NULL) {
     return;
   }
-  KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
+  KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
   Act = RkgDispCalcPort0DiscDispatch(
-      (InterlockedCompareExchange(&Disp->Port0PwrDiscPending, 0, 0) != 0) ? 1u : 0u,
-      (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) ? 1u : 0u,
-      (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) != 0) ? 1u : 0u,
-      (Disp->HpdThread != NULL) ? 1u : 0u);
+      (InterlockedCompareExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0, 0) != 0) ? 1u : 0u,
+      (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) ? 1u : 0u,
+      (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) != 0) ? 1u : 0u,
+      (Disp->Hpd.HpdThread != NULL) ? 1u : 0u);
   if (Act == RKG_DISP_P0DISC_ACT_HPD_THREAD) {
     WakeThread = TRUE;
-  } else if (Act == RKG_DISP_P0DISC_ACT_WORK_ITEM && Disp->Port0DiscWorkActive == 0u) {
-    Disp->Port0DiscWorkActive = 1u;
-    KeClearEvent(&Disp->Port0DiscIdleEvent);
+  } else if (Act == RKG_DISP_P0DISC_ACT_WORK_ITEM && Disp->Port0Disc.Port0DiscWorkActive == 0u) {
+    Disp->Port0Disc.Port0DiscWorkActive = 1u;
+    KeClearEvent(&Disp->Port0Disc.Port0DiscIdleEvent);
     NeedQueue = TRUE;
   }
-  KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+  KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
 
   if (WakeThread) {
-    KeSetEvent(&Disp->Port0DiscEvent, IO_NO_INCREMENT, FALSE);
+    KeSetEvent(&Disp->Port0Disc.Port0DiscEvent, IO_NO_INCREMENT, FALSE);
     return;
   }
   if (!NeedQueue) {
@@ -766,16 +766,16 @@ RkgDispHpdKickPort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp)
     }
   }
   if (Work == NULL) {
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    Disp->Port0DiscWorkActive = 0u;
-    KeSetEvent(&Disp->Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
-    Disp->Port0DiscNoWorkCount++;
-    NoWorkCount = Disp->Port0DiscNoWorkCount;
-    if (Disp->Port0DiscNoWorkSeen == 0u) {
-      Disp->Port0DiscNoWorkSeen = 1u;
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    Disp->Port0Disc.Port0DiscWorkActive = 0u;
+    KeSetEvent(&Disp->Port0Disc.Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
+    Disp->Port0Disc.Port0DiscNoWorkCount++;
+    NoWorkCount = Disp->Port0Disc.Port0DiscNoWorkCount;
+    if (Disp->Port0Disc.Port0DiscNoWorkSeen == 0u) {
+      Disp->Port0Disc.Port0DiscNoWorkSeen = 1u;
       LogNoWork = TRUE;
     }
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
     if (LogNoWork) {
       GpuLog('W', RKG_DISP_LOG_HPD " cannot queue child 0 power-fail disconnect work item: %s "
              "(driver object %p, bytes %lu, HpdThread is NULL; occurrence %lu, logged once)",
@@ -786,13 +786,13 @@ RkgDispHpdKickPort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp)
   }
   // 复核是否已进入停止流程：若已停止则直接本地反初始化并释放、归零活动态并置位空闲事件；
   // 若尚未停止，即使紧随放锁后进入停止流程，Port0DiscIdleEvent 仍会挡住停止路径直到本次工作项回调完成。
-  KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-  if (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) != 0) {
+  KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+  if (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) != 0) {
     Stopping = TRUE;
-    Disp->Port0DiscWorkActive = 0u;
-    KeSetEvent(&Disp->Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
+    Disp->Port0Disc.Port0DiscWorkActive = 0u;
+    KeSetEvent(&Disp->Port0Disc.Port0DiscIdleEvent, IO_NO_INCREMENT, FALSE);
   }
-  KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+  KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
   if (Stopping) {
     IoUninitializeWorkItem(Work);
     ExFreePoolWithTag(Work, RKG_DISP_POOL_TAG);
@@ -802,7 +802,7 @@ RkgDispHpdKickPort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp)
 }
 
 // 登记第一个口上电两次失败后的待报断开请求，不在此处同步调用 DxgkCbIndicateChildStatus。
-// 调用条件：PASSIVE，调用方不持 Disp->Lock（可持或不持 Disp->PowerReqLock）。
+// 调用条件：PASSIVE，调用方不持 Disp->Lock（可持或不持 Disp->Mon.PowerReqLock）。
 // 返回值：无。
 _Use_decl_annotations_
 VOID
@@ -814,17 +814,17 @@ RkgDispHpdQueuePort0PowerDisc (PGPU_DEVICE Dev, PRKG_DISP Disp, PCSTR Why)
   if (Dev == NULL || Disp == NULL) {
     return;
   }
-  KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-  if (InterlockedCompareExchange(&Disp->HpdStop, 0, 0) == 0) {
-    Disp->Port0PwrDiscWhy = Why;
-    (VOID)InterlockedExchange(&Disp->Port0PwrDiscPending, 1);
+  KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+  if (InterlockedCompareExchange(&Disp->Hpd.HpdStop, 0, 0) == 0) {
+    Disp->Port0Disc.Port0PwrDiscWhy = Why;
+    (VOID)InterlockedExchange(&Disp->Port0Disc.Port0PwrDiscPending, 1);
   }
-  KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+  KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
   Conn = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0);
   GpuLog('I', RKG_DISP_LOG_CHILD " child 0 disconnect queued after the power request (Tgt[0].Connected %lu, "
          "Port0LeftOff %ld, Port0PwrDisc %lu%s%s; reported outside the DDI)",
-         Conn, InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-         (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0),
+         Conn, InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+         (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0),
          (Why != NULL) ? "; reason: " : "", (Why != NULL) ? Why : "");
   RkgDispHpdKickPort0PowerDisc(Dev, Disp);
 }
@@ -917,8 +917,8 @@ RkgDispHpdChange (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, int Connect
     Disp->Tgt[RKG_DISP_PORT1].EdidInfoValid = 0;    // 解析结果随缓存一起清
     Disp->Tgt[RKG_DISP_PORT1].EdidModeCount = 0;
     RtlZeroMemory(&Disp->Tgt[RKG_DISP_PORT1].EdidInfo, sizeof(Disp->Tgt[RKG_DISP_PORT1].EdidInfo));
-    Disp->Port1LayerBound = 0;
-    Disp->Port1AppliedValid = 0;
+    Disp->Port1.Port1LayerBound = 0;
+    Disp->Port1.Port1AppliedValid = 0;
     RkgLockRelease(&Disp->Lock);
     if (EdidValid != 0 || EdidLen != 0) {
       GpuLog('I', RKG_DISP_LOG_HPD " port 1 edid cache cleared (Tgt[1].EdidValid %lu, EdidLen %lu): target 1 now "
@@ -934,7 +934,7 @@ RkgDispHpdChange (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, int Connect
   Reported = Disp->Tgt[RKG_DISP_PORT1].Connected;
   RkgLockRelease(&Disp->Lock);
   // 这一次上报带着拔插处置之后的实际连接态，换模式全部失败时登记的待报断开由它代替。
-  (VOID)InterlockedExchange(&Disp->Port1DiscPending, 0);
+  (VOID)InterlockedExchange(&Disp->Port1.Port1DiscPending, 0);
 
   // 子设备 1 = 目标 1（第二个口）。
   if (RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, Reported) && Reported == 0) {
@@ -1016,12 +1016,12 @@ static ULONG
 RkgDispHpdPortLit (PRKG_DISP Disp, ULONG Port)
 {
   if (Port == RKG_DISP_PORT1) {
-    return Disp->Port1AppliedValid;
+    return Disp->Port1.Port1AppliedValid;
   }
   if (Disp->FirstPortModeset != 0u) {
-    return Disp->Port0AppliedValid;
+    return Disp->Port0.Port0AppliedValid;
   }
-  return (Disp->Port0SnapClockKhz != 0u) ? 1u : 0u;
+  return (Disp->Port0.Port0SnapClockKhz != 0u) ? 1u : 0u;
 }
 
 // 链路重建（恢复阶梯的第二级，只用于第二个口）：持 Disp->Lock 先复核这一拍的输入没变（状态、字符率、在出图、显示器
@@ -1046,17 +1046,17 @@ RkgDispHpdScdcRelink (PRKG_DISP Disp, ULONG State, ULONG CharRate, RKG_DISP_EDID
   *Why = NULL;
   *Ms = 0u;
   RkgLockAcquire(&Disp->Lock);
-  *Mode = Disp->Port1Applied;
+  *Mode = Disp->Port1.Port1Applied;
   *NewState = Disp->Link[RKG_DISP_PORT1].State;
   *NewCharRate = Disp->Link[RKG_DISP_PORT1].CharRateKhz;
   // 复位期间的标记在持锁时读：调用方锁外读到 0 之后，ResetFromTimeout 可能已经取锁、置标记并做完显示一段。见到它就
   // 一笔不写（不计 RelinkCount），由调用方退回这一拍的计数。
-  if (RkgDispCalcScdcRelinkGate(1u, (uint32_t)Disp->TdrDisplayHold, 0u, NULL, NULL) == RKG_DISP_RELINK_GATE_DEFER) {
+  if (RkgDispCalcScdcRelinkGate(1u, (uint32_t)Disp->Reset.TdrDisplayHold, 0u, NULL, NULL) == RKG_DISP_RELINK_GATE_DEFER) {
     RkgLockRelease(&Disp->Lock);
     return RKG_DISP_RELINK_DEFERRED;
   }
   if (Disp->Link[RKG_DISP_PORT1].State != State || Disp->Link[RKG_DISP_PORT1].CharRateKhz != CharRate ||
-      Disp->Port1AppliedValid == 0u || Disp->PortPowerOff[RKG_DISP_PORT1] != 0u ||
+      Disp->Port1.Port1AppliedValid == 0u || Disp->Mon.PortPowerOff[RKG_DISP_PORT1] != 0u ||
       Disp->Tgt[RKG_DISP_PORT1].Connected == 0u) {
     RkgLockRelease(&Disp->Lock);
     return RKG_DISP_RELINK_CHANGED;
@@ -1074,7 +1074,7 @@ RkgDispHpdScdcRelink (PRKG_DISP Disp, ULONG State, ULONG CharRate, RKG_DISP_EDID
       *Why = "unknown step";
     }
   }
-  *Mode = Disp->Port1Applied;
+  *Mode = Disp->Port1.Port1Applied;
   *NewState = Disp->Link[RKG_DISP_PORT1].State;
   *NewCharRate = Disp->Link[RKG_DISP_PORT1].CharRateKhz;
   RkgLockRelease(&Disp->Lock);
@@ -1082,12 +1082,12 @@ RkgDispHpdScdcRelink (PRKG_DISP Disp, ULONG State, ULONG CharRate, RKG_DISP_EDID
   return Res;
 }
 
-// 链路重建这一拍延后（整卡复位期间）：每段复位只写第一次一行 I，之后只计数（RKG_DISP.TdrRelinkDefers，置标记时清 0，
+// 链路重建这一拍延后（整卡复位期间）：每段复位只写第一次一行 I，之后只计数（RKG_DISP.Reset.TdrRelinkDefers，置标记时清 0，
 // RestartFromTimeout 清标记时写进日志）。W 里的计数已经退回到这一拍之前。
 static VOID
 RkgDispHpdRelinkDeferLog (PRKG_DISP Disp, ULONG Port, const RKG_DISP_HPD_WATCH *W, ULONG Health)
 {
-  if (InterlockedIncrement(&Disp->TdrRelinkDefers) == 1) {
+  if (InterlockedIncrement(&Disp->Reset.TdrRelinkDefers) == 1) {
     GpuLog('I', RKG_DISP_LOG_HPD " scdc watch port %u: link rebuild deferred: a gpu reset is in progress "
            "(ResetFromTimeout took the display, RestartFromTimeout has not released it: TdrDisplayHold 1) and the sink is "
            "still %s; this beat writes nothing and is not counted (link rebuilds %u of %u, rewrites %u), the next beat "
@@ -1110,7 +1110,7 @@ RkgDispHpdScdcWatchFlush (PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_WATCH *W)
     return;
   }
   Rewrite = (BOOLEAN)(W->HeldKind == RKG_DISP_WATCH_HELD_REWRITE);
-  Level = RkgDispCalcScdcWatchHeldLevel(W->HeldWhy, W->HeldHpdLow, &Disp->ScdcWatchErrSeen[Port]);
+  Level = RkgDispCalcScdcWatchHeldLevel(W->HeldWhy, W->HeldHpdLow, &Disp->Ddc.ScdcWatchErrSeen[Port]);
   if (Level == 'I') {
     Tail = Rewrite ? " (one line per reason; the hpd went low within one beat after the failure: the cable is being "
                      "pulled or the sink dropped its hpd, not counted as a fault)"
@@ -1206,7 +1206,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
   RkgLockAcquire(&Disp->Lock);
   State = Disp->Link[Port].State;
   Lit = RkgDispHpdPortLit(Disp, Port);
-  PowerOff = Disp->PortPowerOff[Port];
+  PowerOff = Disp->Mon.PortPowerOff[Port];
   CharRate = Disp->Link[Port].CharRateKhz;
   GraceMs = Disp->ScdcGraceMs;
   RkgDispModeLinkInfo(Disp, Port, &HasEdid, &LinkMaxKhz, &ScdcPresent);
@@ -1309,7 +1309,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
   Relink = RkgDispCalcScdcRelink(Port, Step, Health, RKG_DISP_SCDC_RELINK_AFTER, RKG_DISP_SCDC_RELINK_MAX,
                                  RKG_DISP_SCDC_RELINK_CALM_BEATS, &W->Rewrites, &W->Relinks, &W->Calm);
   // 整卡复位期间不重建（标记在锁外先读一次，避免写重建行、取电源引用；重建入口持锁再判一次）。延后时计数退回。
-  Gate = RkgDispCalcScdcRelinkGate(Relink, (uint32_t)InterlockedCompareExchange(&Disp->TdrDisplayHold, 0, 0),
+  Gate = RkgDispCalcScdcRelinkGate(Relink, (uint32_t)InterlockedCompareExchange(&Disp->Reset.TdrDisplayHold, 0, 0),
                                    RewritesBefore, &W->Rewrites, &W->Relinks);
 
   // 第 4 步：日志。一段连续异常只写第一次，恢复时补一行；中间只计次数。
@@ -1323,7 +1323,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
   if (ReadFail) {
     // 宽限期内的 W 一段写一次。宽限期外这个口这个原因的第一条 E 不受这一段写过 W 的影响，但先压下一拍：拔线时显示器
     // 可能在 HPD 线掉之前就不应答，这一拍之间 HPD 变低就改写 I（RkgDispHpdScdcWatchFlush）。不压下时这一行是 W。
-    Hold = RkgDispCalcScdcWatchHold(Info.Why, InGrace, &Disp->ScdcWatchErrSeen[Port]);
+    Hold = RkgDispCalcScdcWatchHold(Info.Why, InGrace, &Disp->Ddc.ScdcWatchErrSeen[Port]);
     if (Hold != 0u || (W->WrittenMask & Bit) == 0u) {
       (VOID)RtlStringCbPrintfA(W->HeldText, sizeof(W->HeldText), RKG_DISP_LOG_HPD " scdc watch port %u: cannot read the "
                                "sink scdc (0x20, 0x21, 0x40; char rate %lu khz, state %s): offset 0x%02x count 0x%x "
@@ -1452,7 +1452,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
   // 显示器的 0x20（比率位 → 等 1 ms → 扰码位），不访问源端的 SCRAMB_CONFIG0，受理与否取 RkgDispCalcLinkSteps。
   RkgLockAcquire(&Disp->Lock);
   if (Disp->Link[Port].State != State || Disp->Link[Port].CharRateKhz != CharRate ||
-      RkgDispHpdPortLit(Disp, Port) == 0u || Disp->PortPowerOff[Port] != 0u) {
+      RkgDispHpdPortLit(Disp, Port) == 0u || Disp->Mon.PortPowerOff[Port] != 0u) {
     Changed = TRUE;
   } else {
     Rewritten = RkgDispHdmiQpScdcRestore(Disp, Port, &Why, &Info);
@@ -1469,7 +1469,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
   // 级别与读不到那一行同一规则（第一条 E 同样压下一拍），"写过 E"的位图也是同一份；W 按链路这一层的原因一个只写一次。
   // 开发板实测：第一个口在 3840x2160 下拔线，守护读到全 0、重写被 NACK 三次，约 2 s 后热插拔线程才去抖报断开，
   // 下一拍读的时候 HPD 已经低；压下一拍后这一行按 I 写。
-  Hold = RkgDispCalcScdcWatchHold(Info.Why, InGrace, &Disp->ScdcWatchErrSeen[Port]);
+  Hold = RkgDispCalcScdcWatchHold(Info.Why, InGrace, &Disp->Ddc.ScdcWatchErrSeen[Port]);
   if (Hold != 0u || (W->FailMask & Bit) == 0u) {
     // 失败总次数取 Disp->Link[Port].FailCount：重写入口每失败一笔加一次，本文件不再另记一份只加不读的计数。
     (VOID)RtlStringCbPrintfA(W->HeldText, sizeof(W->HeldText), RKG_DISP_LOG_HPD " scdc watch port %u: rewrite failed "
@@ -1492,7 +1492,7 @@ RkgDispHpdScdcWatch (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, RKG_DISP_HPD_W
 // 有没有声明 SCDC 那一格），本模块不另起一套。源端关扰码与清显示器 SCDC 判的是 HPD 的原始电平位、不经这里的
 // 掩码，测试开关也不写源端的 SCRAMB_CONFIG0。
 
-// 重读 Parameters\HdmiTestMask 并刷新 Disp->HdmiTestMask。值变了记一行：只有换出旧值的那一个调用者记
+// 重读 Parameters\HdmiTestMask 并刷新 Disp->Test.HdmiTestMask。值变了记一行：只有换出旧值的那一个调用者记
 // （线程每秒一次与开机那一次上电前提核对共用这份缓存，做法同 RkgDispHpdReadForceMask）。
 // 读失败（常见是类型不是 REG_DWORD）按缺省 0，同一个状态码只记第一次、之后只加 HdmiTestBadCount。
 // *OldOut 非空时写出换下来的旧值（上升沿按它判）。回这次的取值。PASSIVE。
@@ -1506,10 +1506,10 @@ RkgDispHpdRefreshTestMask (PRKG_DISP Disp, ULONG *OldOut)
 
   St = RkgDispReadParam(RKG_DISP_REG_HDMI_TEST_MASK, &Val);
   if (NT_SUCCESS(St) || St == STATUS_OBJECT_NAME_NOT_FOUND) {
-    (VOID)InterlockedExchange(&Disp->HdmiTestBadSt, 0);
+    (VOID)InterlockedExchange(&Disp->Test.HdmiTestBadSt, 0);
   } else {
-    Count = InterlockedIncrement(&Disp->HdmiTestBadCount);
-    if (InterlockedExchange(&Disp->HdmiTestBadSt, (LONG)St) != (LONG)St) {
+    Count = InterlockedIncrement(&Disp->Test.HdmiTestBadCount);
+    if (InterlockedExchange(&Disp->Test.HdmiTestBadSt, (LONG)St) != (LONG)St) {
       GpuLog('W', RKG_DISP_LOG_HPD " Parameters\\HdmiTestMask not readable (0x%08lx; want a REG_DWORD): using 0 "
              "(%ld read failure(s) so far)", (ULONG)St, Count);
     }
@@ -1517,8 +1517,8 @@ RkgDispHpdRefreshTestMask (PRKG_DISP Disp, ULONG *OldOut)
   if (!NT_SUCCESS(St)) {
     Val = RKG_DISP_DEF_HDMI_TEST_MASK;
   }
-  Old = InterlockedExchange(&Disp->HdmiTestMask, (LONG)Val);
-  InterlockedExchange(&Disp->HdmiTestMaskRead, 1);
+  Old = InterlockedExchange(&Disp->Test.HdmiTestMask, (LONG)Val);
+  InterlockedExchange(&Disp->Test.HdmiTestMaskRead, 1);
   if ((ULONG)Old != Val) {
     GpuLog('I', RKG_DISP_LOG_HPD " HdmiTestMask 0x%lx -> 0x%lx (%s): bit0's 0->1 edge makes port 0 read as unplugged "
            "for %u ms (Port0Hotplug 1 only, recovers by itself), bit1 makes port 1 read its hpd low, bit9's 0->1 edge "
@@ -1543,10 +1543,10 @@ RkgDispHpdTestMask (PRKG_DISP Disp)
   if (Disp == NULL) {
     return RKG_DISP_DEF_HDMI_TEST_MASK;
   }
-  if (InterlockedCompareExchange(&Disp->HdmiTestMaskRead, 0, 0) == 0) {
+  if (InterlockedCompareExchange(&Disp->Test.HdmiTestMaskRead, 0, 0) == 0) {
     (VOID)RkgDispHpdRefreshTestMask(Disp, NULL);
   }
-  return (ULONG)InterlockedCompareExchange(&Disp->HdmiTestMask, 0, 0);
+  return (ULONG)InterlockedCompareExchange(&Disp->Test.HdmiTestMask, 0, 0);
 }
 
 // bit9 的上升沿：清一次端口 1 显示器的 SCDC 0x20（写 0），模拟这台显示器重新上电而 HPD 没掉——它那一侧的两位
@@ -1575,8 +1575,8 @@ RkgDispHpdTestClearSinkScdc (PRKG_DISP Disp, ULONG SocStatus1, ULONG OldMask, UL
 
   RkgLockAcquire(&Disp->Lock);
   State = Disp->Link[RKG_DISP_PORT1].State;
-  Lit = Disp->Port1AppliedValid;
-  PowerOff = Disp->PortPowerOff[RKG_DISP_PORT1];
+  Lit = Disp->Port1.Port1AppliedValid;
+  PowerOff = Disp->Mon.PortPowerOff[RKG_DISP_PORT1];
   CharRate = Disp->Link[RKG_DISP_PORT1].CharRateKhz;
   RkgDispModeLinkInfo(Disp, RKG_DISP_PORT1, &HasEdid, &LinkMaxKhz, &ScdcPresent);
   HpdHigh = (SocStatus1 >> RkgDispPortHpdLevelBit[RKG_DISP_PORT1]) & 1u;
@@ -1609,7 +1609,7 @@ RkgDispHpdTestClearSinkScdc (PRKG_DISP Disp, ULONG SocStatus1, ULONG OldMask, UL
 }
 
 // EdidTestPort1 的拒绝行：写清值名、原因名、字节数与附带的细节，同一原因只写第一次，之后只加
-// Disp->EdidTestRejects。位图与次数都不加锁、也不判溢出（尽力计数的口径同 dispout.h 的 DdcScdcFailSeen/Count：
+// Disp->Test.EdidTestRejects。位图与次数都不加锁、也不判溢出（尽力计数的口径同 dispout.h 的 DdcScdcFailSeen/Count：
 // 只给日志读，不参与任何判定）。这条路径只在第二个口读到 EDID 时走一次，一秒不会超过一次。
 static VOID
 RkgDispHpdEdidTestReject (PRKG_DISP Disp, ULONG Accept, ULONG Len, PCSTR Detail)
@@ -1617,11 +1617,11 @@ RkgDispHpdEdidTestReject (PRKG_DISP Disp, ULONG Accept, ULONG Len, PCSTR Detail)
   LONG Bit = (LONG)(1u << Accept);
   LONG Count;
 
-  Count = InterlockedIncrement(&Disp->EdidTestRejects);
-  if ((Disp->EdidTestRejectWritten & Bit) != 0) {
+  Count = InterlockedIncrement(&Disp->Test.EdidTestRejects);
+  if ((Disp->Test.EdidTestRejectWritten & Bit) != 0) {
     return;                                      // 同一个原因已经写过：只加次数
   }
-  Disp->EdidTestRejectWritten |= Bit;
+  Disp->Test.EdidTestRejectWritten |= Bit;
   GpuLog('W', RKG_DISP_LOG_HPD " Parameters\\EdidTestPort1 ignored (%s; %s): %lu byte(s), target 1 keeps the edid "
          "it read (%ld rejection(s) so far)", RkgDispCalcEdidTestAcceptName(Accept), Detail, Len, Count);
 }
@@ -1693,15 +1693,15 @@ RkgDispHpdApplyEdidTest (PRKG_DISP Disp)
   if (!NT_SUCCESS(St)) {
     // 键打不开、值名不对、内核里的其它读失败：按没设处理。同一个状态码只写第一次，之后只加次数。
     (VOID)RtlStringCbPrintfA(Detail, sizeof(Detail), "read status 0x%08x", (ULONG)St);
-    (VOID)InterlockedIncrement(&Disp->EdidTestRejects);
-    if (InterlockedExchange(&Disp->EdidTestBadSt, (LONG)St) != (LONG)St) {
+    (VOID)InterlockedIncrement(&Disp->Test.EdidTestRejects);
+    if (InterlockedExchange(&Disp->Test.EdidTestBadSt, (LONG)St) != (LONG)St) {
       GpuLog('W', RKG_DISP_LOG_HPD " Parameters\\EdidTestPort1 not readable (%s; want a REG_BINARY of 128..512 "
              "bytes): target 1 keeps the edid it read", Detail);
     }
     ExFreePoolWithTag(Q, RKG_DISP_POOL_TAG);
     return FALSE;
   }
-  (VOID)InterlockedExchange(&Disp->EdidTestBadSt, 0);
+  (VOID)InterlockedExchange(&Disp->Test.EdidTestBadSt, 0);
 
   Len = Q->DataLength;
   TypeIsBinary = (Q->Type == REG_BINARY) ? 1u : 0u;
@@ -1771,10 +1771,10 @@ RkgDispHpdRecoverPort (PRKG_DISP Disp, ULONG Port, int Plugged, ULONG *Left)
   ULONG    Hidden;
   uint32_t Action;
 
-  if ((InterlockedCompareExchange(&Disp->RecoverReq, 0, 0) & Bit) == 0) {
+  if ((InterlockedCompareExchange(&Disp->Recover.RecoverReq, 0, 0) & Bit) == 0) {
     return FALSE;
   }
-  Then = InterlockedCompareExchange64(&Disp->RecoverReqTime[Port], 0, 0);
+  Then = InterlockedCompareExchange64(&Disp->Recover.RecoverReqTime[Port], 0, 0);
   Since = RkgDispCalcQpcAgeMs((uint64_t)Then, GpuNow100ns());
   Feed = Disp->Tgt[Port].Feed;
   // 源不可见也按没有源判（RkgDispCalcRecoverFed）：时序提交里报了链路配置失败的路径，系统只把它的源设为不可见、在自己
@@ -1785,14 +1785,14 @@ RkgDispHpdRecoverPort (PRKG_DISP Disp, ULONG Port, int Plugged, ULONG *Left)
   if (Action == RKG_DISP_RECOVER_WAIT) {
     return FALSE;
   }
-  (VOID)InterlockedAnd(&Disp->RecoverReq, ~Bit);
+  (VOID)InterlockedAnd(&Disp->Recover.RecoverReq, ~Bit);
   // 读时刻到清位之间又有一次提交失败（Commit 先写时刻、再置位）：把位放回去，下一拍按新的时刻重新判。
-  if (InterlockedCompareExchange64(&Disp->RecoverReqTime[Port], 0, 0) != Then) {
-    (VOID)InterlockedOr(&Disp->RecoverReq, Bit);
+  if (InterlockedCompareExchange64(&Disp->Recover.RecoverReqTime[Port], 0, 0) != Then) {
+    (VOID)InterlockedOr(&Disp->Recover.RecoverReq, Bit);
   }
   switch (Action) {
     case RKG_DISP_RECOVER_START:
-      (VOID)InterlockedOr(&Disp->RecoverReapply, Bit);
+      (VOID)InterlockedOr(&Disp->Recover.RecoverReapply, Bit);
       if (*Left < RKG_DISP_RECOVER_UNPLUG_TICKS) {
         *Left = RKG_DISP_RECOVER_UNPLUG_TICKS;
       }
@@ -1956,7 +1956,7 @@ static VOID
 RkgDispHpdPort1BootConnect (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, ULONG TestMask)
 {
   PCSTR   Why = NULL;
-  ULONG64 Start100ns = Disp->Port1BootStart100ns;
+  ULONG64 Start100ns = Disp->Port1.Port1BootStart100ns;
   ULONG64 ElapsedMs;
   ULONG   Masked;
   ULONG   SocNow;
@@ -1981,7 +1981,7 @@ RkgDispHpdPort1BootConnect (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, U
   Ok = RkgDispPort1Connect(Disp, &Why);
   // 读 EDID 要几十到几百毫秒：这一段里显示器可能被拔掉，而上游的接上入口在 EDID 读失败时也记连接态。按读完那一刻的 HPD
   // 改正，拔掉的线不报成已连接（去抖之后由本线程报断开）。
-  SocNow = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
+  SocNow = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->Hpd.HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
   if (RkgDispCalcHpdMasked((SocNow >> RKG_DISP_SYS_GRF_HDMI1_HPD_BIT) & 1u, TestMask, RKG_DISP_PORT1) == 0u) {
     RkgLockAcquire(&Disp->Lock);
     Disp->Tgt[RKG_DISP_PORT1].Connected = 0;
@@ -2027,7 +2027,7 @@ RkgDispHpdPort1Tick (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, int Samp
     P->LowSince100ns = 0u;
   }
 
-  Changed = RkgDispHpdDebStepN(&Disp->HpdDeb, Sample, RKG_DISP_HPD_PORT1_SAMPLES, RKG_DISP_HPD_PORT1_SAMPLES);
+  Changed = RkgDispHpdDebStepN(&Disp->Hpd.HpdDeb, Sample, RKG_DISP_HPD_PORT1_SAMPLES, RKG_DISP_HPD_PORT1_SAMPLES);
   if (Changed >= 0) {
     LowMs = RkgDispHpdPulseLowMs(P, Now);
     Step = RkgDispCalcHpdPulseStep((uint32_t)Changed, LowMs, P->Pending);
@@ -2071,7 +2071,7 @@ RkgDispHpdPort1Tick (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, int Samp
   }
 
   // 低电平压着的一段：每拍看有没有超过阈值，超过就按拔掉处理并上报（因此比去抖晚到 2 s）。
-  if (P->Pending != 0u && Disp->HpdDeb.Stable == 0) {
+  if (P->Pending != 0u && Disp->Hpd.HpdDeb.Stable == 0) {
     LowMs = RkgDispHpdPulseLowMs(P, Now);
     if (RkgDispCalcHpdPulseStep(0u, LowMs, 1u) == RKG_DISP_HPD_PULSE_UNPLUG) {
       P->Pending = 0;
@@ -2089,7 +2089,7 @@ RkgDispHpdPort1Tick (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG SocStatus1, int Samp
 static VOID
 RkgDispHpdPort1PendingDisc (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG FakeLeft1)
 {
-  LONG     Pending = InterlockedCompareExchange(&Disp->Port1DiscPending, 0, 0);
+  LONG     Pending = InterlockedCompareExchange(&Disp->Port1.Port1DiscPending, 0, 0);
   LONG64   Then;
   ULONG64  Age;
   ULONG    Connected;
@@ -2100,20 +2100,20 @@ RkgDispHpdPort1PendingDisc (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG FakeLeft1)
   if (Pending == 0) {
     return;
   }
-  Then = InterlockedCompareExchange64(&Disp->Port1DiscTime, 0, 0);
+  Then = InterlockedCompareExchange64(&Disp->Port1.Port1DiscTime, 0, 0);
   Age = RkgDispCalcQpcAgeMs((uint64_t)Then, GpuNow100ns());
   RkgLockAcquire(&Disp->Lock);
   Connected = Disp->Tgt[RKG_DISP_PORT1].Connected;
   RkgLockRelease(&Disp->Lock);
-  Armed = InterlockedCompareExchange(&Disp->RecoverReq, 0, 0) & (LONG)RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
+  Armed = InterlockedCompareExchange(&Disp->Recover.RecoverReq, 0, 0) & (LONG)RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
   Act = RkgDispCalcPort1DiscAct(1u, (Age > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)Age,
-                                (InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) != 0) ? 1u : 0u,
+                                (InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) != 0) ? 1u : 0u,
                                 (Armed != 0) ? 1u : 0u, (FakeLeft1 != 0u) ? 1u : 0u,
-                                (Disp->HpdDeb.Stable == 1) ? 1u : 0u, (Connected != 0u) ? 1u : 0u);
+                                (Disp->Hpd.HpdDeb.Stable == 1) ? 1u : 0u, (Connected != 0u) ? 1u : 0u);
   if (Act != RKG_DISP_P1DISC_DROP && Act != RKG_DISP_P1DISC_REPORT) {
     return;
   }
-  if (InterlockedCompareExchange(&Disp->Port1DiscPending, 0, Pending) != Pending) {
+  if (InterlockedCompareExchange(&Disp->Port1.Port1DiscPending, 0, Pending) != Pending) {
     return;                                      // 读完之后又登记了一次（或拔插处置已清掉）：下一拍按新的登记判
   }
   if (Act == RKG_DISP_P1DISC_DROP) {
@@ -2121,7 +2121,7 @@ RkgDispHpdPort1PendingDisc (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG FakeLeft1)
            "1 again (a later commit lit port 1, or a connect was reported)", (ULONGLONG)Age);
     return;
   }
-  Hold = (ULONG)InterlockedCompareExchange(&Disp->RecoverHold, 0, 0);
+  Hold = (ULONG)InterlockedCompareExchange(&Disp->Recover.RecoverHold, 0, 0);
   RkgDispCchgSourceHint = "port1 mode change failure";
   if (RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 0u)) {
     GpuLog('I', RKG_DISP_LOG_HPD " child 1 reported disconnected %llu ms after the port 1 mode change and every retry "
@@ -2160,7 +2160,7 @@ RkgDispHpdThread (PVOID Context)
     PsTerminateSystemThread(STATUS_SUCCESS);
     return;
   }
-  Ports = Disp->HpdPorts;
+  Ports = Disp->Hpd.HpdPorts;
   RtlZeroMemory(&Watch, sizeof(Watch));
   RtlZeroMemory(&WatchP0, sizeof(WatchP0));
   RtlZeroMemory(&Pulse1, sizeof(Pulse1));
@@ -2172,32 +2172,32 @@ RkgDispHpdThread (PVOID Context)
   // （3，每个线程内置的等待块数）时，最后一个参数 WaitBlockArray 必须给调用者自己的等待块数组；传 NULL 时内核以
   // MAXIMUM_WAIT_OBJECTS_EXCEEDED（0xC）蓝屏（开发板实测：0xC，四个参数均为 0）。
   // [SDK: km/wdm.h 的 KeWaitForMultipleObjects、MAXIMUM_WAIT_OBJECTS]
-  // 这里有四个对象，用 Disp->HpdWaitBlocks（非分页池，只有本线程使用），等待对象数组与等待块数组必须等长。
+  // 这里有四个对象，用 Disp->ConnChg.HpdWaitBlocks（非分页池，只有本线程使用），等待对象数组与等待块数组必须等长。
   C_ASSERT(RKG_DISP_HPD_WAIT_OBJECTS <= MAXIMUM_WAIT_OBJECTS);
   C_ASSERT(RTL_NUMBER_OF(WaitEvents) == RKG_DISP_HPD_WAIT_OBJECTS);
-  C_ASSERT(RTL_NUMBER_OF(((PRKG_DISP)0)->HpdWaitBlocks) == RKG_DISP_HPD_WAIT_OBJECTS);
+  C_ASSERT(RTL_NUMBER_OF(((PRKG_DISP)0)->ConnChg.HpdWaitBlocks) == RKG_DISP_HPD_WAIT_OBJECTS);
   Interval.QuadPart = -(LONGLONG)RKG_DISP_HPD_POLL_MS * 10000;   // 负值 = 相对时间，单位 100 ns
-  WaitEvents[0] = &Disp->HpdStopEvent;
-  WaitEvents[1] = &Disp->DpWakeEvent;
-  WaitEvents[2] = &Disp->Port0DiscEvent;
-  WaitEvents[3] = &Disp->HpdPollEvent;
+  WaitEvents[0] = &Disp->Hpd.HpdStopEvent;
+  WaitEvents[1] = &Disp->DpTgt.DpWakeEvent;
+  WaitEvents[2] = &Disp->Port0Disc.Port0DiscEvent;
+  WaitEvents[3] = &Disp->ConnChg.HpdPollEvent;
   WaitCount = RKG_DISP_HPD_WAIT_OBJECTS;
 
   for (;;) {
     // 最多四个事件一起等待：停止事件优先（同时置位时按数组顺序返回停止）。Port0DiscEvent 唤醒时仅排空第一个口上电失败
     // 的断开上报，不推进 250 ms 轮询节拍；连接器的状态变化与系统的轮询请求让这一拍提前开始，无事件时保持每 250 ms 一拍。
-    Wait = KeWaitForMultipleObjects(WaitCount, WaitEvents, WaitAny, Executive, KernelMode, FALSE, &Interval, Disp->HpdWaitBlocks);
+    Wait = KeWaitForMultipleObjects(WaitCount, WaitEvents, WaitAny, Executive, KernelMode, FALSE, &Interval, Disp->ConnChg.HpdWaitBlocks);
     PollTick = FALSE;
     if (Wait != STATUS_TIMEOUT) {
       if (Wait == STATUS_WAIT_2) {
-        KeClearEvent(&Disp->Port0DiscEvent);
+        KeClearEvent(&Disp->Port0Disc.Port0DiscEvent);
         RkgDispHpdDrainPort0PowerDisc(Dev, Disp, RKG_DISP_P0DISC_CTX_HPD_THREAD);
         continue;
       }
       if (Wait == STATUS_WAIT_3) {
         // 系统要求轮询：清掉请求，这一拍仍然走到下面的采样（去抖照旧），不等 250 ms。
-        KeClearEvent(&Disp->HpdPollEvent);
-        (VOID)InterlockedExchange(&Disp->CchgPollReq, 0);
+        KeClearEvent(&Disp->ConnChg.HpdPollEvent);
+        (VOID)InterlockedExchange(&Disp->ConnChg.CchgPollReq, 0);
         PollTick = TRUE;
       } else if (Wait != STATUS_WAIT_1) {
         // STATUS_WAIT_0 = 停止事件置位。KernelMode、不可警报的等待只会回 WAIT_0～WAIT_3 与 TIMEOUT；
@@ -2205,21 +2205,21 @@ RkgDispHpdThread (PVOID Context)
         break;
       } else {
         // 连接器的事件是通知型：清掉它，下一拍仍然按超时等。事件在处置期间再次置位时下一轮立即醒来。
-        KeClearEvent(&Disp->DpWakeEvent);
+        KeClearEvent(&Disp->DpTgt.DpWakeEvent);
       }
     }
-    if (InterlockedCompareExchange(&Disp->Port0PwrDiscPending, 0, 0) != 0 &&
-        InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) == 0) {
-      KeClearEvent(&Disp->Port0DiscEvent);
+    if (InterlockedCompareExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0, 0) != 0 &&
+        InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) == 0) {
+      KeClearEvent(&Disp->Port0Disc.Port0DiscEvent);
       RkgDispHpdDrainPort0PowerDisc(Dev, Disp, RKG_DISP_P0DISC_CTX_HPD_THREAD);
     }
-    if (Disp->HpdVa == NULL) {
+    if (Disp->Hpd.HpdVa == NULL) {
       break;                                                     // 防御：映射被异常清掉就不再读
     }
     {
-      ULONG SocStatus1 = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
+      ULONG SocStatus1 = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->Hpd.HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
       ULONG MaskOld = 0;
-      ULONG MaskNew = (ULONG)InterlockedCompareExchange(&Disp->HdmiTestMask, 0, 0);
+      ULONG MaskNew = (ULONG)InterlockedCompareExchange(&Disp->Test.HdmiTestMask, 0, 0);
       ULONG Rising0 = 0;
       int   Sample;
       int   Changed;
@@ -2244,7 +2244,7 @@ RkgDispHpdThread (PVOID Context)
       // 开机时第二个口的接上与读 EDID（StartDevice 只记了连接态）：线程第一拍做一次，系统的描述符查询在这期间等这一次读完
       // （RkgDispPort1EdidWait）。放在采样与去抖之前：接上之后本拍照常采样，去抖已是"接上"，不重复处置；HPD 掩码用刚才
       // 刷新过的那一份。
-      if (InterlockedExchange(&Disp->Port1BootConnect, 0) != 0) {
+      if (InterlockedExchange(&Disp->Port1.Port1BootConnect, 0) != 0) {
         RkgDispHpdPort1BootConnect(Dev, Disp, SocStatus1, MaskNew);
       }
       // 采样取掩码后的电平（纯函数 RkgDispCalcHpdMasked，与开机播种、上电前提核对同一份判据）：bit1 置位时
@@ -2257,7 +2257,7 @@ RkgDispHpdThread (PVOID Context)
         uint32_t Next1 = 0u;
         uint32_t Before = 0u;                    // 这一拍减完之前的剩余拍数：Sim 要按它判
 
-        (VOID)RkgDispHpdRecoverPort(Disp, RKG_DISP_PORT1, Disp->HpdDeb.Stable, &FakeLeft1);
+        (VOID)RkgDispHpdRecoverPort(Disp, RKG_DISP_PORT1, Disp->Hpd.HpdDeb.Stable, &FakeLeft1);
         Before = FakeLeft1;
         Sample = (int)RkgDispCalcPort0Sample(Masked1, 0u, FakeLeft1, &Next1);
         if (FakeLeft1 != 0u && Next1 == 0u) {
@@ -2280,7 +2280,7 @@ RkgDispHpdThread (PVOID Context)
         ULONG    Sample0;
 
         // 提交失败之后的恢复与 bit0 的上升沿共用一个倒数；同一拍都有时上升沿的 20 s 生效，日志按它写。
-        if (RkgDispHpdRecoverPort(Disp, RKG_DISP_PORT0, Disp->HpdDeb0.Stable, &FakeLeft)) {
+        if (RkgDispHpdRecoverPort(Disp, RKG_DISP_PORT0, Disp->Hpd.HpdDeb0.Stable, &FakeLeft)) {
           FakeRecover = 1;
         }
         if (Rising0 != 0u) {
@@ -2300,7 +2300,7 @@ RkgDispHpdThread (PVOID Context)
         }
         FakeLeft = Next;
         RkgDispHpdScdcWatchSeeHpd(&WatchP0, Raw0);
-        Changed = RkgDispHpdDebStepN(&Disp->HpdDeb0, (int)Sample0, RKG_DISP_HPD_PORT0_ON_SAMPLES,
+        Changed = RkgDispHpdDebStepN(&Disp->Hpd.HpdDeb0, (int)Sample0, RKG_DISP_HPD_PORT0_ON_SAMPLES,
                                      RKG_DISP_HPD_PORT0_OFF_SAMPLES);
         if (Changed >= 0) {
           RkgDispHpdChangePort0(Dev, Disp, SocStatus1, Changed,
@@ -2394,40 +2394,40 @@ RkgDispHpdStart (PGPU_DEVICE Dev)
   if (Disp->GpuDisplay == 0 || Disp->PortMask == 0) {
     return;                                        // 没有显示口：不读开关、不访问硬件
   }
-  if (Disp->Port0DiscStarted == 0u) {
+  if (Disp->Port0Disc.Port0DiscStarted == 0u) {
     KIRQL OldIrql;
 
     // 必须在 Ports == 0 或映射/建线程失败的早退分支之前清除 HpdStopEvent 与 Port0DiscEvent，
     // 否则无线程回退到工作项模式经历 Stop -> Start 后 HpdStopEvent 仍保持 signaled，会击穿
     // RkgDispHpdDrainPort0PowerDisc 的 PowerDdiInFlight 等待循环与 10 ms 收尾窗口。
-    KeClearEvent(&Disp->HpdStopEvent);
-    KeClearEvent(&Disp->Port0DiscEvent);
-    KeClearEvent(&Disp->HpdPollEvent);
-    (VOID)InterlockedExchange((volatile LONG *)&Disp->Port0PwrDisc, 0);
+    KeClearEvent(&Disp->Hpd.HpdStopEvent);
+    KeClearEvent(&Disp->Port0Disc.Port0DiscEvent);
+    KeClearEvent(&Disp->ConnChg.HpdPollEvent);
+    (VOID)InterlockedExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0);
     // 停止时置上的"不再入队"与轮询请求在这里清回：同一次适配器重启（Stop -> Start）之后连接变化队列仍然工作。
-    (VOID)InterlockedExchange(&Disp->CchgStopped, 0);
-    (VOID)InterlockedExchange(&Disp->CchgPollReq, 0);
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    InterlockedExchange(&Disp->HpdStop, 0);
-    Disp->Port0DiscNoWorkSeen = 0u;
-    Disp->Port0DiscNoWorkCount = 0u;
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
-    Disp->Port0DiscStarted = 1u;
+    (VOID)InterlockedExchange(&Disp->ConnChg.CchgStopped, 0);
+    (VOID)InterlockedExchange(&Disp->ConnChg.CchgPollReq, 0);
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    InterlockedExchange(&Disp->Hpd.HpdStop, 0);
+    Disp->Port0Disc.Port0DiscNoWorkSeen = 0u;
+    Disp->Port0Disc.Port0DiscNoWorkCount = 0u;
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
+    Disp->Port0Disc.Port0DiscStarted = 1u;
   }
-  if (Disp->HpdThread != NULL || Disp->HpdVa != NULL) {
+  if (Disp->Hpd.HpdThread != NULL || Disp->Hpd.HpdVa != NULL) {
     return;                                        // 已起：重复调是空操作
   }
   // 上一次启动留下的第二个口待报断开不带过来：重启之后第二个口的连接态由启动接线按这时的电平重新记。
-  (VOID)InterlockedExchange(&Disp->Port1DiscPending, 0);
-  Disp->Port0Hotplug = RkgDispHpdReadPort0Hotplug(Disp);
-  Ports = RkgDispCalcHpdPorts(Disp->GpuDisplay, Disp->PortMask, Disp->Port0Hotplug);
+  (VOID)InterlockedExchange(&Disp->Port1.Port1DiscPending, 0);
+  Disp->Hpd.Port0Hotplug = RkgDispHpdReadPort0Hotplug(Disp);
+  Ports = RkgDispCalcHpdPorts(Disp->GpuDisplay, Disp->PortMask, Disp->Hpd.Port0Hotplug);
   if (Ports == 0) {
     return;                                        // Hdmi1Port = 0 且 Port0Hotplug = 0：不起线程
   }
 
   Pa.QuadPart = (LONGLONG)RKG_DISP_SYS_GRF_PHYS;
-  Disp->HpdVa = (volatile ULONG *)MmMapIoSpaceEx(Pa, PAGE_SIZE, PAGE_READONLY | PAGE_NOCACHE);
-  if (Disp->HpdVa == NULL) {
+  Disp->Hpd.HpdVa = (volatile ULONG *)MmMapIoSpaceEx(Pa, PAGE_SIZE, PAGE_READONLY | PAGE_NOCACHE);
+  if (Disp->Hpd.HpdVa == NULL) {
     GpuLog('E', RKG_DISP_LOG_HPD " cannot map sys_grf 0x%016llx (page, read only): child 1 hpd frozen at 0, child 0 "
            "reported connected all the time", (ULONGLONG)RKG_DISP_SYS_GRF_PHYS);
     return;
@@ -2436,7 +2436,7 @@ RkgDispHpdStart (PGPU_DEVICE Dev)
   // 播种的电平也经掩码（与线程的采样、上电前提核对同一份判据）：设了 HdmiTestMask 的 bit1 时，稳定态从"低"
   // 起，第二个口留给下一次"设回 0"的上升沿接上——这条路径就是开发板上"模拟开机时没接"那一步。
   // 不管采哪几个口都先读一次 HdmiTestMask：缓存有了开机时的值，开关开机前就是 1 时线程第一拍看不到 bit0 的上升沿。
-  SocStatus1 = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
+  SocStatus1 = READ_REGISTER_ULONG((PULONG)((PUCHAR)Disp->Hpd.HpdVa + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF));
   TestMask = RkgDispHpdTestMask(Disp);
   if ((Ports & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0u) {
     Initial = (int)RkgDispCalcHpdMasked((SocStatus1 >> RKG_DISP_SYS_GRF_HDMI1_HPD_BIT) & 1u, TestMask,
@@ -2445,17 +2445,17 @@ RkgDispHpdStart (PGPU_DEVICE Dev)
       RKG_DISP_HPD_DEB_N Seed1 = RKG_DISP_HPD_DEB_N_INIT;
 
       (VOID)RkgDispHpdDebStepN(&Seed1, Initial, RKG_DISP_HPD_PORT1_SAMPLES, RKG_DISP_HPD_PORT1_SAMPLES);
-      Disp->HpdDeb = Seed1;
+      Disp->Hpd.HpdDeb = Seed1;
     }
     // 开机时第二个口已接上（掩码后的 HPD 为高）：连接态先记上——系统的子设备状态查询在启动返回之后就来，而锁相与读
     // EDID 要 155 ms 左右，这两步交给线程第一拍（RkgDispHpdPort1BootConnect）；读完之前到来的描述符查询等这一次读完。
     // 前提核对在启动里没通过时也照样让线程去接（它含 hdmi1 遗留使能的收尾与复检），但这一刻先按未接上报。
     if (Initial != 0) {
       RkgDispPort1EdidBegin(Disp);
-      Disp->Port1BootStart100ns = GpuNow100ns();
-      (VOID)InterlockedExchange(&Disp->Port1BootConnect, 1);
+      Disp->Port1.Port1BootStart100ns = GpuNow100ns();
+      (VOID)InterlockedExchange(&Disp->Port1.Port1BootConnect, 1);
       (VOID)InterlockedExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT1].Connected,
-                                (InterlockedCompareExchange(&Disp->Port1BootReady, 0, 0) != 0) ? 1 : 0);
+                                (InterlockedCompareExchange(&Disp->Port1.Port1BootReady, 0, 0) != 0) ? 1 : 0);
       GpuLog('I', RKG_DISP_LOG_HPD " port 1 start: hpd high, connection recorded %ld before the edid is read; the hotplug "
              "thread locks phy1 and reads the edid in the background (a descriptor query waits up to %u ms), then reports "
              "child 1 again", (LONG)Disp->Tgt[RKG_DISP_PORT1].Connected, RKG_DISP_PORT1_EDID_WAIT_MS);
@@ -2472,39 +2472,39 @@ RkgDispHpdStart (PGPU_DEVICE Dev)
 
     Initial0 = (int)RkgDispCalcHpdLevel(SocStatus1, RKG_DISP_PORT0);
     (VOID)RkgDispHpdDebStepN(&Seed, Initial0, RKG_DISP_HPD_PORT0_ON_SAMPLES, RKG_DISP_HPD_PORT0_OFF_SAMPLES);
-    Disp->HpdDeb0 = Seed;
+    Disp->Hpd.HpdDeb0 = Seed;
     if (Initial0 != 0) {
       RkgLockAcquire(&Disp->Lock);
-      if (InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0) == 0) {
+      if (InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0) == 0) {
         (VOID)InterlockedExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 1);
-        (VOID)InterlockedExchange((volatile LONG *)&Disp->Port0PwrDisc, 0);
+        (VOID)InterlockedExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0);
       }
       RkgLockRelease(&Disp->Lock);
     } else {
       RkgDispPort0Hotplug(Disp, 0u);
     }
   }
-  Disp->HpdInitSocStatus1 = SocStatus1;
+  Disp->Hpd.HpdInitSocStatus1 = SocStatus1;
   {
     KIRQL OldIrql;
 
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    InterlockedExchange(&Disp->HpdStop, 0);
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    InterlockedExchange(&Disp->Hpd.HpdStop, 0);
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
   }
-  (VOID)InterlockedExchange((volatile LONG *)&Disp->HpdPorts, (LONG)Ports); // 线程第一拍之前就要看到；失败的出口都清返回 0
+  (VOID)InterlockedExchange((volatile LONG *)&Disp->Hpd.HpdPorts, (LONG)Ports); // 线程第一拍之前就要看到；失败的出口都清返回 0
 
-  KeClearEvent(&Disp->HpdStopEvent);
+  KeClearEvent(&Disp->Hpd.HpdStopEvent);
   InitializeObjectAttributes(&Oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);   // 内核句柄：不漏进调用进程的句柄表
   Status = PsCreateSystemThread(&Handle, THREAD_ALL_ACCESS, &Oa, NULL, NULL, RkgDispHpdThread, Dev);
   if (!NT_SUCCESS(Status)) {
-    (VOID)InterlockedExchange((volatile LONG *)&Disp->HpdPorts, 0);
+    (VOID)InterlockedExchange((volatile LONG *)&Disp->Hpd.HpdPorts, 0);
     GpuLog('E', RKG_DISP_LOG_HPD " PsCreateSystemThread failed 0x%08x: child 1 hpd frozen at %d, child 0 reported "
            "connected all the time (soc_status1 0x%08lx)", (ULONG)Status, Initial, SocStatus1);
     // 线程没起：开机这次"等后台读"不会有人做完，置结束让描述符查询立即返回（缓存空着回"没有描述符"）。
     RkgDispPort1EdidEnd(Disp, FALSE);
-    MmUnmapIoSpace((PVOID)Disp->HpdVa, PAGE_SIZE);
-    Disp->HpdVa = NULL;
+    MmUnmapIoSpace((PVOID)Disp->Hpd.HpdVa, PAGE_SIZE);
+    Disp->Hpd.HpdVa = NULL;
     return;
   }
   {
@@ -2514,26 +2514,26 @@ RkgDispHpdStart (PGPU_DEVICE Dev)
     Status = ObReferenceObjectByHandle(Handle, SYNCHRONIZE, *PsThreadType, KernelMode, (PVOID *)&ThreadObj, NULL);
     if (!NT_SUCCESS(Status)) {
       // 叫它退出，并用句柄等它真正退出再解映射（线程只等停止事件（带轮询超时），一置位就退出，不会死锁）。
-      KeSetEvent(&Disp->HpdStopEvent, IO_NO_INCREMENT, FALSE);
+      KeSetEvent(&Disp->Hpd.HpdStopEvent, IO_NO_INCREMENT, FALSE);
       (VOID)ZwWaitForSingleObject(Handle, FALSE, NULL);
-      KeClearEvent(&Disp->HpdStopEvent);
-      (VOID)InterlockedExchange((volatile LONG *)&Disp->HpdPorts, 0);
+      KeClearEvent(&Disp->Hpd.HpdStopEvent);
+      (VOID)InterlockedExchange((volatile LONG *)&Disp->Hpd.HpdPorts, 0);
       GpuLog('E', RKG_DISP_LOG_HPD " ObReferenceObjectByHandle(thread) failed 0x%08x: child 1 hpd frozen at %d, child 0 "
              "reported connected all the time", (ULONG)Status, Initial);
       RkgDispPort1EdidEnd(Disp, FALSE);
       (VOID)ZwClose(Handle);
-      MmUnmapIoSpace((PVOID)Disp->HpdVa, PAGE_SIZE);
-      Disp->HpdVa = NULL;
+      MmUnmapIoSpace((PVOID)Disp->Hpd.HpdVa, PAGE_SIZE);
+      Disp->Hpd.HpdVa = NULL;
       return;
     }
-    KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-    Disp->HpdThread = ThreadObj;
-    KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
+    KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+    Disp->Hpd.HpdThread = ThreadObj;
+    KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
   }
   (VOID)ZwClose(Handle);
   // 第一拍不等到 250 ms 的轮询超时：启动时"第二个口已接上"的接上与读 EDID 等这一次唤醒（线程按超时醒也会做，但系统的
   // 描述符查询可能就在启动返回之后到，早一拍就少等一段）。DpWakeEvent 是通知型、线程醒来时清掉，没有别的语义变化。
-  KeSetEvent(&Disp->DpWakeEvent, IO_NO_INCREMENT, FALSE);
+  KeSetEvent(&Disp->DpTgt.DpWakeEvent, IO_NO_INCREMENT, FALSE);
   // initial hpd 是 -1 表示这个口不采（Hdmi1Port = 0 或 Port0Hotplug = 0）。
   GpuLog('I', RKG_DISP_LOG_HPD " poll thread started (sys_grf+0x%x every %u ms: port 1 bit%u initial hpd %d, port 0 "
          "bit%u initial hpd %d, debounce %u/%u samples to unplug/plug port 0; soc_status1 0x%08lx)",
@@ -2559,44 +2559,44 @@ RkgDispHpdStop (PGPU_DEVICE Dev)
   }
   // 停止之后不再入队：上报汇口与探测控制的补报都判这一格。队列里没取走的条目随适配器一起丢弃（系统重启适配器时
   // 会再调 ENABLEHPD 按当前连接态补报），轮询请求也不再唤醒线程。这两笔放在早退之前：没起过线程也要落下。
-  (VOID)InterlockedExchange(&Disp->CchgStopped, 1);
-  (VOID)InterlockedExchange(&Disp->CchgPollReq, 0);
-  KeClearEvent(&Disp->HpdPollEvent);
-  if (Disp->HpdThread == NULL && Disp->HpdVa == NULL && Disp->Port0DiscStarted == 0u) {
+  (VOID)InterlockedExchange(&Disp->ConnChg.CchgStopped, 1);
+  (VOID)InterlockedExchange(&Disp->ConnChg.CchgPollReq, 0);
+  KeClearEvent(&Disp->ConnChg.HpdPollEvent);
+  if (Disp->Hpd.HpdThread == NULL && Disp->Hpd.HpdVa == NULL && Disp->Port0Disc.Port0DiscStarted == 0u) {
     return;                                        // 没起过或已停过：不打日志、不调内核
   }
-  KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-  Thread = Disp->HpdThread;
-  Disp->HpdThread = NULL;
-  InterlockedExchange(&Disp->HpdStop, 1);
-  (VOID)InterlockedExchange(&Disp->Port0PwrDiscPending, 0);
-  KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
-  KeSetEvent(&Disp->HpdStopEvent, IO_NO_INCREMENT, FALSE);
+  KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+  Thread = Disp->Hpd.HpdThread;
+  Disp->Hpd.HpdThread = NULL;
+  InterlockedExchange(&Disp->Hpd.HpdStop, 1);
+  (VOID)InterlockedExchange(&Disp->Port0Disc.Port0PwrDiscPending, 0);
+  KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
+  KeSetEvent(&Disp->Hpd.HpdStopEvent, IO_NO_INCREMENT, FALSE);
   if (Thread != NULL) {
     KeWaitForSingleObject(Thread, Executive, KernelMode, FALSE, NULL);
     ObDereferenceObject(Thread);                   // 放掉 Start 里 ObReferenceObjectByHandle 拿的引用
-    GpuLog('I', RKG_DISP_LOG_HPD " poll thread stopped (%ld notification(s) total)", Disp->HpdNotifies);
+    GpuLog('I', RKG_DISP_LOG_HPD " poll thread stopped (%ld notification(s) total)", Disp->Hpd.HpdNotifies);
   }
   // 开机那次后台读没轮到（线程被停在读之前或读被停止打断）：置结束，等描述符的系统线程立即返回，缓存由 Destroy 清。
   RkgDispPort1EdidEnd(Disp, FALSE);
   // 等待任何在途的延迟断开工作项退出；随后经 Port0DiscLock 加放锁屏障，确保工作项回调中的
-  // KeReleaseSpinLock(&Disp->Port0DiscLock) 已彻底完成，避免后续释放 Disp 时发生 UAF。
-  KeWaitForSingleObject(&Disp->Port0DiscIdleEvent, Executive, KernelMode, FALSE, NULL);
-  KeAcquireSpinLock(&Disp->Port0DiscLock, &OldIrql);
-  KeReleaseSpinLock(&Disp->Port0DiscLock, OldIrql);
-  Disp->Port0DiscStarted = 0u;
-  if (Disp->HpdVa != NULL) {
-    MmUnmapIoSpace((PVOID)Disp->HpdVa, PAGE_SIZE); // 线程已退出，映射没有读者了
-    Disp->HpdVa = NULL;
+  // KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock) 已彻底完成，避免后续释放 Disp 时发生 UAF。
+  KeWaitForSingleObject(&Disp->Port0Disc.Port0DiscIdleEvent, Executive, KernelMode, FALSE, NULL);
+  KeAcquireSpinLock(&Disp->Port0Disc.Port0DiscLock, &OldIrql);
+  KeReleaseSpinLock(&Disp->Port0Disc.Port0DiscLock, OldIrql);
+  Disp->Port0Disc.Port0DiscStarted = 0u;
+  if (Disp->Hpd.HpdVa != NULL) {
+    MmUnmapIoSpace((PVOID)Disp->Hpd.HpdVa, PAGE_SIZE); // 线程已退出，映射没有读者了
+    Disp->Hpd.HpdVa = NULL;
   }
-  Disp->HpdInitSocStatus1 = 0;
-  Disp->HpdDeb.Stable = -1;
-  Disp->HpdDeb.Last = -1;
-  Disp->HpdDeb.Run = 0;
-  (VOID)InterlockedExchange((volatile LONG *)&Disp->HpdPorts, 0);
-  Disp->HpdDeb0.Stable = -1;
-  Disp->HpdDeb0.Last = -1;
-  Disp->HpdDeb0.Run = 0;
+  Disp->Hpd.HpdInitSocStatus1 = 0;
+  Disp->Hpd.HpdDeb.Stable = -1;
+  Disp->Hpd.HpdDeb.Last = -1;
+  Disp->Hpd.HpdDeb.Run = 0;
+  (VOID)InterlockedExchange((volatile LONG *)&Disp->Hpd.HpdPorts, 0);
+  Disp->Hpd.HpdDeb0.Stable = -1;
+  Disp->Hpd.HpdDeb0.Last = -1;
+  Disp->Hpd.HpdDeb0.Run = 0;
 }
 
 // 原子一致地读取决定端口 0 连接态的三项状态量，消除无锁观察撕裂。任意 IRQL，不拿锁。
@@ -2608,12 +2608,12 @@ RkgDispPort0ConnSnap (PRKG_DISP Disp, PULONG OutPorts, PULONG OutConn, PULONG Ou
   ULONG PwrDisc;
 
   for (;;) {
-    Ports = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->HpdPorts, 0, 0);
+    Ports = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Hpd.HpdPorts, 0, 0);
     Conn = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0);
-    PwrDisc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0);
-    if (Ports == (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->HpdPorts, 0, 0) &&
+    PwrDisc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0);
+    if (Ports == (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Hpd.HpdPorts, 0, 0) &&
         Conn == (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0) &&
-        PwrDisc == (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0)) {
+        PwrDisc == (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0)) {
       break;
     }
   }
@@ -2648,8 +2648,8 @@ RkgDispHpdReadForceMask (_Inout_ PRKG_DISP Disp)
 
   St = RkgDispReadParam(RKG_DISP_REG_HPD_FORCE_MASK, &Val);
   if (NT_SUCCESS(St) || St == STATUS_OBJECT_NAME_NOT_FOUND) {
-    (VOID)InterlockedExchange(&Disp->HpdForceBadSt, 0);
-  } else if (InterlockedExchange(&Disp->HpdForceBadSt, (LONG)St) != (LONG)St) {
+    (VOID)InterlockedExchange(&Disp->Hpd.HpdForceBadSt, 0);
+  } else if (InterlockedExchange(&Disp->Hpd.HpdForceBadSt, (LONG)St) != (LONG)St) {
     GpuLog('W', RKG_DISP_LOG_HPD " Parameters\\HpdForceMask not readable (0x%08lx; want a REG_DWORD): using 0",
            (ULONG)St);
   }
@@ -2677,7 +2677,7 @@ RkgDispHpdReadPort0 (_Inout_ PRKG_DISP Disp, _Out_ PULONG SocStatus1)
   Pa.QuadPart = (LONGLONG)RKG_DISP_SYS_GRF_PHYS;
   Va = (volatile ULONG *)MmMapIoSpaceEx(Pa, PAGE_SIZE, PAGE_READONLY | PAGE_NOCACHE);
   if (Va == NULL) {
-    if (InterlockedIncrement(&Disp->Port0HpdMapFails) == 1) {
+    if (InterlockedIncrement(&Disp->Hpd.Port0HpdMapFails) == 1) {
       GpuLog('W', RKG_DISP_LOG_HPD " escape 0xE03: cannot map sys_grf 0x%016llx (page, read only): port 0 reported "
              "connected without reading its hpd", (ULONGLONG)RKG_DISP_SYS_GRF_PHYS);
     }
@@ -2733,7 +2733,7 @@ RkgDispHpdQueryConn (PRKG_DISP Disp, BOOLEAN HwReadable, PULONG Mask, PULONG Seq
   Port0PwrDiscActive = (SnapPwrDisc != 0u && SnapConn == 0u) ? 1u : 0u;
   if (!HwReadable && Port0Polled == 0u && Port0PwrDiscActive == 0u &&
       (PortMask & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0) {
-    Cur = InterlockedCompareExchange64(&Disp->ConnState, 0, 0);
+    Cur = InterlockedCompareExchange64(&Disp->Hpd.ConnState, 0, 0);
     *Mask = (ULONG)(Cur & 0xFFFFFFFF);
     *Seq = (ULONG)RkgDispCalcConnSeqOf((uint64_t)Cur);
     return;
@@ -2752,9 +2752,9 @@ RkgDispHpdQueryConn (PRKG_DISP Disp, BOOLEAN HwReadable, PULONG Mask, PULONG Seq
   Port0Src = (Port0Polled != 0u) ? "Tgt[0].Connected" : ((Port0PwrDiscActive != 0u) ? "Port0PwrDisc" : "hpd");
   New = RkgDispCalcConnMask(PortMask, Port0Conn, Port1Conn, DpConn, Force);
 
-  Cur = InterlockedCompareExchange64(&Disp->ConnState, 0, 0);
+  Cur = InterlockedCompareExchange64(&Disp->Hpd.ConnState, 0, 0);
   while (RkgDispCalcConnStep((uint64_t)Cur, New, &Next) != 0) {
-    Seen = InterlockedCompareExchange64(&Disp->ConnState, (LONG64)Next, Cur);
+    Seen = InterlockedCompareExchange64(&Disp->Hpd.ConnState, (LONG64)Next, Cur);
     if (Seen == Cur) {
       GpuLog('I', RKG_DISP_LOG_HPD " escape 0xE03 connected mask 0x%lx -> 0x%lx, seq %lu (port 0 hpd %lu, soc_status1 "
              "0x%08lx, port 0 bit from %s %lu; Tgt[1].Connected %lu; Tgt[2].Connected %lu; PortMask 0x%lx; "

@@ -10,7 +10,7 @@
   Minutes = 5
   Visible = 'static'
   Screen  = 'The desktops on the connected display(s); the GPU device restart blanks them once, monitor-power turns them off for 60 s and wakes them back to the desktop; no test pattern is drawn.'
-  Paths   = @('driver/dispout_pwr.c', 'driver/dispout_calc.c', 'driver/video_rtpm_calc.h')
+  Paths   = @('driver/dispout_pwr.c', 'driver/dispout_calc.c', 'driver/video_rtpm_calc.h', 'driver/rtpm_common.h', 'driver/rtpm_hub.c')
   Needs   = @(
     @{ Fact = 'display.paths'; Min = 1; Text = 'at least one connected display showing the desktop' }
     @{ Fact = 'session.console'; Equals = 'yes'; Text = 'a logged-on console session (monitor-power and display-topo run there)' }

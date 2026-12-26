@@ -6,7 +6,7 @@
 
 rkjpegd 单元的六个 profile——MJPEG 与 JPEG 的 4:2:0、4:2:2、4:4:4——经 D3D11 视频接口接入（D3D9 的 DXVA2 不报，见 [submit](../submit/design.md) 与 [dxva2](../../dxva2/decode/design.md) 的说明）。与四种已上板格式和 VDPU121 的六种旧格式不同，JPEG 的输出直接写应用的输出表面：解码器没有私有原生缓冲，也没有表面号与参考帧，硬件按图像参数给出的宽高把 NV12 或 YUY2 写进输出视图那一层。库没有跨帧状态，每帧独立。
 
-纯逻辑在 `VideoJpegState.h`（`src/rockchip/vcore/`，D3D11、D3D9 与 D3D12 三侧共用的目录）；共用的一帧缓冲集合核对在 `VideoDecoderState.h`，本模块只给规则（`JpegBufferSetRule`）。建块、结束帧与日志在解码器公共层 `vcore_decode.cpp`，D3D11 的收缓冲与输出目标接线在 `VideoSubmit.cpp` 与 `VideoDecoder.cpp`。
+纯逻辑在 `VideoJpegState.h`（`src/rockchip/vcore/`，D3D11、D3D9 与 D3D12 三侧共用的目录）；共用的一帧缓冲集合核对在 `VideoDecoderState.h`，本模块只给规则（`JpegBufferSetRule`）。建块与日志在解码器公共层 `vcore_decode.cpp`，结束帧在 `vcore_decode_jpeg.cpp`，D3D11 的收缓冲与输出目标接线在 `VideoSubmit.cpp` 与 `VideoDecoder.cpp`。
 
 ## 解码器状态
 

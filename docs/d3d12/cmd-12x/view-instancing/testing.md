@@ -9,9 +9,9 @@
 | 检查 | 命令 | 通过的条件 |
 |---|---|---|
 | x64 的两个单测 | `pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch x64 -Src <mesa 工作树> -BuildDir <构建目录> -Target "d3d12_vinst_rules_test d3d12_pipeline_gfx_test"` | 两个 exe 的退出码都是 0 |
-| 直接运行单测 | `& "<构建目录>\src\panfrost\d3d12\d3d12_vinst_rules_test.exe"` 与 `...\d3d12_pipeline_gfx_test.exe` | 末行分别是 `d3d12_vinst_rules_test: PASS (0 checks failed)` 与 `d3d12_pipeline_gfx_test: PASS (0 checks failed)` |
+| 直接运行单测 | `& "<构建目录>\src\panfrost\d3d12\tests\d3d12_vinst_rules_test.exe"` 与 `...\d3d12_pipeline_gfx_test.exe` | 末行分别是 `d3d12_vinst_rules_test: PASS (0 checks failed)` 与 `d3d12_pipeline_gfx_test: PASS (0 checks failed)` |
 | 绘制与查询一侧 | `...\d3d12_cmd_draw_test.exe`、`d3d12_cmd_pass_test.exe`、`d3d12_cmd_bundle_test.exe` | 末行 `PASS (0 checks failed)` 或 `ok` |
-| 视口按视图生效的编译 | `...\d3d12_gfx_shader_compile_test.exe` 与 `...\<构建目录>\src\panfrost\vulkan\panvk_viewport_array_test.exe` | 末行分别是 `RESULT PASS` 与 `RESULT pass (0 failure(s))`（见下面的"视口按视图生效的编译用例"） |
+| 视口按视图生效的编译 | `...\d3d12_gfx_shader_compile_test.exe` 与 `...\<构建目录>\src\panfrost\vulkan\tests\panvk_viewport_array_test.exe` | 末行分别是 `RESULT PASS` 与 `RESULT pass (0 failure(s))`（见下面的"视口按视图生效的编译用例"） |
 | 探针 | `mesa\tests\build-tests.ps1 -Arch x64 -Only d3d12probe -Src <mesa 源目录>`，再运行 `mesa\tests\out\x64\d3d12probe.exe -x12 -warp` | 见下面的"探针 `-x12` 的视图实例化八项" |
 
 meson 里的测试名是 `D12-X12-VINST (rules)` 与 `D12-PSO-GPSO`（后者包含建管线状态的用例），都在 `d3d12` 套件里。

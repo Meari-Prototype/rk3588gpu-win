@@ -76,7 +76,7 @@
 
 ### 后端表的五个加速结构入口
 
-声明在 `d3d12_device.h`，PanVK 一侧的实现见 `panvk_d3d12.h` 与 `panvk_d3d12_rt.c`：
+声明在 `d3d12_rt_backend.h`（后端表的 rt 子表），PanVK 一侧的实现见 `panvk_d3d12.h`（子头 `panvk_d3d12_api_rt.h`）与 `panvk_d3d12_rt.c`：
 
 | 入口 | 原型（前端结构） | 返回 |
 |---|---|---|
@@ -92,7 +92,7 @@
 
 ### 后端表的光追管线与命令入口
 
-声明在 `d3d12_device.h`，PanVK 一侧的实现见 `panvk_d3d12.h` 的"光追管线"一节与 `panvk_d3d12_rt_pipeline.c`：
+声明在 `d3d12_rt_backend.h`（后端表的 rt 子表），PanVK 一侧的实现见 `panvk_d3d12.h`（子头 `panvk_d3d12_api_rt.h`）的"光追管线"一节与 `panvk_d3d12_rt_pipeline.c`：
 
 | 入口 | 原型（前端结构） | 返回 |
 |---|---|---|
@@ -595,7 +595,7 @@ DXIL 库子对象的码流被拒时，拒绝行（上表第三行）里的原因
 
 ### 内部的设备入口
 
-`panvk_d3d12_internal_rt_build_sizes`、`_cmd_rt_build`、`_cmd_rt_copy`、`_cmd_rt_postbuild_info`、`_rt_driver_identifier` 的调用规则写在 `panvk_d3d12.h` 的"光线追踪"一节。前四个在失败时返回 `VkResult`，最后一个返回 `bool`。参数不合法时写原因并返回 `VK_ERROR_INITIALIZATION_FAILED`，公共构建的录制失败返回它的 `VkResult`。
+`panvk_d3d12_internal_rt_build_sizes`、`_cmd_rt_build`、`_cmd_rt_copy`、`_cmd_rt_postbuild_info`、`_rt_driver_identifier` 的调用规则写在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_rt.h`）的"光线追踪"一节。前四个在失败时返回 `VkResult`，最后一个返回 `bool`。参数不合法时写原因并返回 `VK_ERROR_INITIALIZATION_FAILED`，公共构建的录制失败返回它的 `VkResult`。
 
 不透明度微图另有三项：`panvk_d3d12_internal_rt_omm_build_sizes`（返回 `bool`，失败时三个大小写 0）、`_cmd_rt_omm_build`（返回 `VkResult`）、`_rt_omm_driver_identifier`（返回 `bool`，写满 32 字节）。三项的前提与上一段相同；构建的中立描述按"细分级 × 格式"的 26 组项数交，三角形几何的 OMM 链接随构建描述一起交（"不透明度微图"）。
 

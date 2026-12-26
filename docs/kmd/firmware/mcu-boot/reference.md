@@ -89,7 +89,7 @@ WDDM 版把固件生命周期的四个码保留为占位，恒返回 `RKGPU_ST_E
 | `E` | `glb: control area rejected: %s (CSG %d, CS %d)` | 控制区校验失败，指出第几个 CSG/CS |
 | `E` | `glb: interface version %08x, expected %08x` | 版本不是 `0x01050000` |
 | `I` | `glb: init core_en_mask %016llx poweroff_timer %#x progress_timer %#x idle_timer %#x ack_irq_mask %#x req %08x ack %08x (cntfrq %llu)` | 全局初始化写了什么 |
-| `D` | `glb: events %08x (req %08x ack %08x), GLB_IDLE acked` | 处理了一次固件事件 |
+| `D` | `glb: events %08x (req %08x ack %08x), GLB_IDLE acked` | 处理了一次固件事件。只带 `GLB_IDLE` 的事件限频：首次与每 1024 次一行，行尾 `(idle ack #n)` 是累计数（[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”）；事件带别的位时照常每次写 |
 | `I` | `glb: GLB_HALT requested (req %08x)` | 已置 HALT 位并写全局门铃寄存器 |
 | `I` | `glb: CFG request acked: req %08x ack %08x (by %s)` | 配置应答到齐 |
 | `E` | `glb: CFG request NOT acked: …` | 100 ms 内没等到，随后导出寄存器现场 |

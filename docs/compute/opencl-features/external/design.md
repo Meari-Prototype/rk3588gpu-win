@@ -28,11 +28,11 @@
 
 ### 全局共享句柄
 
-Windows 上 `WINSYS_HANDLE_TYPE_SHARED` 表示 D3DKMT 的 32 位全局共享句柄：D3D10 建资源带 `D3D10_RESOURCE_MISC_SHARED`、D3D9Ex 的 `pSharedHandle` 给出的都是这一种。接口把它放在 `winsys_handle.handle`，`panfrost_resource_from_handle` 截成 32 位交给 kmod 的按全局共享句柄打开入口（用 `D3DKMTQueryResourceInfo` 查询长度、用 `D3DKMTOpenResource2` 打开分配），其后的两级私有数据核对、格式与大小判定与 NT 句柄同一条，见 `src/panfrost/lib/kmod/pan_wddm_xport.h` 的 `pan_wddm_kmod_bo_import_shared_global_handle`。句柄的高 32 位不为 0、或截断后为 0 时按原因拒绝。D3D 用户态驱动不传这一种：它传 WDDM 分配句柄，另有一处按 WIN32 句柄传内核资源句柄，见 `src/gallium/frontends/d3d10umd/D3D9Resource.cpp`。因此这一支只服务传入 D3D10 或 D3D9Ex 共享表面的调用方。
+Windows 上 `WINSYS_HANDLE_TYPE_SHARED` 表示 D3DKMT 的 32 位全局共享句柄：D3D10 建资源带 `D3D10_RESOURCE_MISC_SHARED`、D3D9Ex 的 `pSharedHandle` 给出的都是这一种。接口把它放在 `winsys_handle.handle`，`panfrost_resource_from_handle` 截成 32 位交给 kmod 的按全局共享句柄打开入口（用 `D3DKMTQueryResourceInfo` 查询长度、用 `D3DKMTOpenResource2` 打开分配），其后的两级私有数据核对、格式与大小判定与 NT 句柄同一条，见 `src/panfrost/lib/kmod/pan_wddm_xport.h` 的 `pan_wddm_kmod_bo_import_shared_global_handle`。句柄的高 32 位不为 0、或截断后为 0 时按原因拒绝。D3D 用户态驱动不传这一种：它传 WDDM 分配句柄，另有一处按 WIN32 句柄传内核资源句柄，见 `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp`。因此这一支只服务传入 D3D10 或 D3D9Ex 共享表面的调用方。
 
 ### NV12 平面
 
-资源级私有数据的格式是 NV12（DXGI 103）时，一张表面按平面导入两次：`winsys_handle.plane` 为 0 导入亮度平面（`R8_UNORM`，宽 × 高），为 1 导入色度平面（`R8G8_UNORM`，半宽 × 半高），其余值按拒绝处理。行距取私有数据的 `Pitch`，不按宽度重算；色度平面的起点等于行距 × 对齐高度，对齐高度在 `BindFlags` 带解码位（`D3D11_DDI_BIND_DECODER`，值 0x200 `[SDK: um/d3d10umddi.h:348]`）时为 `align(Height, 64)`，否则为 `Height`，与 `src/rockchip/vcore/VideoFormat.h` 的 `vfmtComputeLayout` 同一规则。起点写进资源布局的起点，平面要到的末端（色度平面为起点加行距 × 对齐高度 ÷ 2）与分配按字节精确比较：少一字节即拒绝。两个平面引用同一块 BO，kmod 按分配句柄去重，引用计数由 BO 自己管，不另开一份分配。宽高为奇数、模板格式不是该平面的格式、模板宽高不等于平面宽高各写原因拒绝。YV12 不收，P010 与 YUY2 仍按线性表外的格式拒绝。
+资源级私有数据的格式是 NV12（DXGI 103）时，一张表面按平面导入两次：`winsys_handle.plane` 为 0 导入亮度平面（`R8_UNORM`，宽 × 高），为 1 导入色度平面（`R8G8_UNORM`，半宽 × 半高），其余值按拒绝处理。行距取私有数据的 `Pitch`，不按宽度重算；色度平面的起点等于行距 × 对齐高度，对齐高度在 `BindFlags` 带解码位（`D3D11_DDI_BIND_DECODER`，值 0x200 `[SDK: um/d3d10umddi.h:348]`）时为 `align(Height, 64)`，否则为 `Height`，与 `src/rockchip/vcore/VideoFormatLayout.h` 的 `vfmtComputeLayout` 同一规则。起点写进资源布局的起点，平面要到的末端（色度平面为起点加行距 × 对齐高度 ÷ 2）与分配按字节精确比较：少一字节即拒绝。两个平面引用同一块 BO，kmod 按分配句柄去重，引用计数由 BO 自己管，不另开一份分配。宽高为奇数、模板格式不是该平面的格式、模板宽高不等于平面宽高各写原因拒绝。YV12 不收，P010 与 YUY2 仍按线性表外的格式拒绝。
 
 ## 没有表面描述的分配
 

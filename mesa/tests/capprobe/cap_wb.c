@@ -11,7 +11,7 @@
  * cap_wb.h；驱动一侧的流程与寄存器见 docs/display/scanout/writeback/。
  * 显示器到端口：按 -display 取到的 GDI 设备名，经 QueryDisplayConfig 的活动路径找到同名源，路径的
  * 适配器 LUID 用来打开适配器，目标号即端口号（`driver/dispout_calc.h` 的 `RKG_DISP_TGT_COUNT`
- * 与 `RKG_DISP_TGT_DP`：目标号也是子设备 UID，0、1 是两个 HDMI 口、2 是 DP；`driver/dispout.h`
+ * 与 `RKG_DISP_TGT_DP`：目标号也是子设备 UID，0、1 是两个 HDMI 口、2 是 DP；`driver/dispout_state.h`
  * 的 `RKG_DISP_VRR_TARGETS` 同样按目标号索引端口）。
  * 本方式不开窗口、不画任何东西；屏上的内容由被截的场景程序决定。
  *

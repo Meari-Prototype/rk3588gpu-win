@@ -153,7 +153,7 @@
 
 ## 绘制接线（panfrost_draw_vbo 的补丁转接）
 
-`panfrost_draw_vbo` 把 `MESA_PRIM_PATCHES` 整类分流到 `panfrost_tess_draw_vbo`（`pan_cmdstream.c`）：`pan_draw_mode` 没有补丁拓扑的硬件图元分支（`pan_cmdstream.h` 只列了点、线、三角形几族），普通绘制路径走到派发会撞 `UNREACHABLE`（调试版断言、发行版未定义行为），补丁绘制不能落进去。分流在管线统计记账与几何着色器分支之前：补丁拓扑的图元数不进 `u_prims_for_vertices` 的表（`u_prim_vertex_count` 对 `MESA_PRIM_PATCHES` 没有条目），落到普通记账会撞断言；管线统计的 `HSInvocations`、`DSInvocations` 与补丁拓扑 `IAPrimitives` 由绘制接线按细分口径另记（见[域着色器绘制](../ds-draw/design.md)的"调用数统计"）。
+`panfrost_draw_vbo` 把 `MESA_PRIM_PATCHES` 整类分流到 `panfrost_tess_draw_vbo`（`pan_cmdstream_tess.c`）：`pan_draw_mode` 没有补丁拓扑的硬件图元分支（`pan_cmdstream.h` 只列了点、线、三角形几族），普通绘制路径走到派发会撞 `UNREACHABLE`（调试版断言、发行版未定义行为），补丁绘制不能落进去。分流在管线统计记账与几何着色器分支之前：补丁拓扑的图元数不进 `u_prims_for_vertices` 的表（`u_prim_vertex_count` 对 `MESA_PRIM_PATCHES` 没有条目），落到普通记账会撞断言；管线统计的 `HSInvocations`、`DSInvocations` 与补丁拓扑 `IAPrimitives` 由绘制接线按细分口径另记（见[域着色器绘制](../ds-draw/design.md)的"调用数统计"）。
 
 ### 接上的形态与写原因的形态
 
@@ -164,7 +164,7 @@
 | 细分两阶段没开（架构低于 v10，或 `RK_GS` 为 0） | 开关没开时前端在建外壳处已拒绝，补丁绘制到不了驱动；这条是普通路径的挡板，防止落进 `pan_draw_mode` 的 `UNREACHABLE` |
 | 没有绑顶点 / 外壳 / 域着色器 | 前端的绘制前检查已挡（补丁拓扑缺外壳或缺域整次不画），这是三个准备入口直接解引用绑定的挡板 |
 
-笔数在 GPU 缓冲里的间接绘制在 `panfrost_draw_vbo` 开头一处回退成直接绘制（`pan_cmdstream.c` 的 `panfrost_draw_indirect_fallback`），之后与直接绘制同一条路径。补丁拓扑下的 DrawAuto 由命令流按 0 号流输出目标已写到的字节写出参数（`pan_csf.c` 的 `csf_emit_drawauto_args`），之后按间接绘制经过同一条路径。
+笔数在 GPU 缓冲里的间接绘制在 `panfrost_draw_vbo` 开头一处回退成直接绘制（`pan_cmdstream_gs.c` 的 `panfrost_draw_indirect_fallback`），之后与直接绘制同一条路径。补丁拓扑下的 DrawAuto 由命令流按 0 号流输出目标已写到的字节写出参数（`pan_csf.c` 的 `csf_emit_drawauto_args`），之后按间接绘制经过同一条路径。
 
 ### 一笔绘制的次序
 
@@ -282,7 +282,7 @@ rast 段的发射同几何着色器链的 rast 段：域硬件变体换进 VERTE
 要求：后一个批次的细分内核开始写这块缓冲之前，前一个批次读它的工作已经完成。做法是把这块缓冲按写访问记在批次上（`panfrost_tess_batch_heap` 调 `panfrost_batch_write_bo`），由提交时的 BO 同步点把批次串起来：
 
 1. `panfrost_batch_write_bo`（`pan_job.c`）经 `panfrost_batch_add_bo_old`在批次的 BO 访问表里记 `PAN_BO_ACCESS_WRITE` 与 `PAN_BO_ACCESS_VERTEX_TILER`，并对 BO 取一份引用。这一步只登记，不在这里等前一个批次。
-2. 提交时 `csf_submit_collect_wait_ops`（`pan_csf.c`）按批次的 BO 访问表收等待集合。Windows 上每块 BO 按提交上下文记读点与写点（`pan_bo_sync.h`，与 Linux 的 dma-resv 每个栅栏上下文一项的记法相同）：只读访问等各上下文的写点，写访问等读点与写点，本上下文自己的那一项不进等待集合（同一条队列按提交顺序执行）。Linux 后端照上游调 `panthor_kmod_bo_get_sync_point`，只读时取写点，读写时取 `MAX(read_point, write_point)`。
+2. 提交时 `csf_submit_collect_wait_ops`（WDDM 版在 `pan_csf_wddm.c`，DRM 版在 `pan_csf.c`）按批次的 BO 访问表收等待集合。Windows 上每块 BO 按提交上下文记读点与写点（`pan_bo_sync.h`，与 Linux 的 dma-resv 每个栅栏上下文一项的记法相同）：只读访问等各上下文的写点，写访问等读点与写点，本上下文自己的那一项不进等待集合（同一条队列按提交顺序执行）。Linux 后端照上游调 `panthor_kmod_bo_get_sync_point`，只读时取写点，读写时取 `MAX(read_point, write_point)`。
 3. 提交前 GPU 等这些点（Windows 由 `csf_submit_gpu_wait` 逐个上下文的栅栏等；Linux 为每个 BO 加 `DRM_PANTHOR_SYNC_OP_WAIT`）；提交后 `csf_attach_sync_points` 把本批的完成点按读写记到各 BO 上，供后面的批次等。
 4. 因此后一批（写）等到前一批的读与写都完成；前一批即使只读这块缓冲，后一批的写也会等它读完。
 
@@ -347,7 +347,7 @@ rast 段的发射同几何着色器链的 rast 段：域硬件变体换进 VERTE
 
 同一批先画三角形域、后画四边形域时，本批的块先按三角形域建（152 MiB），第二笔要 304 MiB，另建一块换上，同批两块；先四边形域后三角形域时大块覆盖小需求，不换。
 
-开发板上的整块大小：每核线程存储实例数 2048、核号范围 19（开发板实测：内核驱动启动日志的 `shader_present 0x50005` 与线程寄存器 `thread 00000800 00000400 00000400 04010000`），每线程 4 KiB（三角形域）时整块是 152 MiB（`0x9800000`），8 KiB（四边形域）时是 304 MiB（`0x13000000`）。后面接几何着色器时 `draw_tls` 还含几何着色器链的各级程序（`pan_cmdstream.c` 的 `panfrost_tess_single_draw` 把三个派发程序——软件顶点变体、外壳计算变体与域那一段——的 `tls_size` 与几何链第一段的软件变体、几何链的计数程序、pre-GS、主 GS 与 rast 段的取最大，批提交再按 `prog[]` 计入像素着色器），超过本域的取值时按那个更大的值建块。
+开发板上的整块大小：每核线程存储实例数 2048、核号范围 19（开发板实测：内核驱动启动日志的 `shader_present 0x50005` 与线程寄存器 `thread 00000800 00000400 00000400 04010000`），每线程 4 KiB（三角形域）时整块是 152 MiB（`0x9800000`），8 KiB（四边形域）时是 304 MiB（`0x13000000`）。后面接几何着色器时 `draw_tls` 还含几何着色器链的各级程序（`pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw` 把三个派发程序——软件顶点变体、外壳计算变体与域那一段——的 `tls_size` 与几何链第一段的软件变体、几何链的计数程序、pre-GS、主 GS 与 rast 段的取最大，批提交再按 `prog[]` 计入像素着色器），超过本域的取值时按那个更大的值建块。
 
 ### 共享内存块
 

@@ -2,10 +2,10 @@
 id: D11-SM5-ULOAD
 title: 可读写资源的声明与读取
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa/tests/sm5corpus/ps_uav_read.hlsl
   - mesa/tests/sm5corpus/ps_uav_raw_read.hlsl
   - mesa/tests/sm5corpus/vs_bufinfo.hlsl
@@ -40,10 +40,10 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c` | 本模块的全部翻译：状态、声明、取数与 `bufinfo` 的换算 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c` | 分派 `DCL_RESOURCE_RAW`、`DCL_RESOURCE_STRUCTURED`、`DCL_UNORDERED_ACCESS_VIEW_TYPED`、`DCL_UAV_RAW`、`DCL_UAV_STRUCTURED`、`LD_UAV_TYPED`、`LD_RAW`、`LD_STRUCTURED` 与 `BUFINFO`；`bufinfo` 按操作数类型分类 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c` | 本模块的全部翻译：状态、声明、取数与 `bufinfo` 的换算 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c` | 分派 `DCL_RESOURCE_RAW`、`DCL_RESOURCE_STRUCTURED`、`DCL_UNORDERED_ACCESS_VIEW_TYPED`、`DCL_UAV_RAW`、`DCL_UAV_STRUCTURED`、`LD_UAV_TYPED`、`LD_RAW`、`LD_STRUCTURED` 与 `BUFINFO`；`bufinfo` 按操作数类型分类 |
 | `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI.c` | 建好 `ureg` 之后调用 `Shader_tgsi_uav_begin`，每次翻译清零状态 |
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderSM5_test.c` | 语料的 NIR 核对与返回错误的边界 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c` | 语料的 NIR 核对与返回错误的边界 |
 | `mesa/tests/sm5corpus/ps_uav_read.hlsl`、`ps_uav_raw_read.hlsl`、`vs_bufinfo.hlsl`、`vs_buffers.hlsl` | 有类型 UAV 读取；原始与结构化 UAV 的读取与 `bufinfo`；顶点阶段的原始与结构化 SRV |
 
 ## 槽位约定

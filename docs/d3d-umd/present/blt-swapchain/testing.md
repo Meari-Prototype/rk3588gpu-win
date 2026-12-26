@@ -9,7 +9,7 @@
 | `d3d10umd_umd_policy` 第 22 节 | GPU 交帧的六项条件逐项、第一个不满足的原因、关闭开关三处的次序、拷贝程序未建好、dwm 的无窗口 Blt 帧（`Flags=0x1`、`src=0x2/0xa8`）与 Flip 帧（`Flags=0x2`）；板上应用窗口的 `0x8/0xa0` 源标志（开发板实测） |
 | `d3d10umd_umd_policy` 第 44 节 | `pDXGIContext` 的形态：板上两档接口（`0x000b000f`/`0x0000000a`、`0x000b0027`/`0x00040000`）各判出 1.2、1.6.1 表；板上 1.2 表的地址 `0x000000FD70CFD0E8` 判为内核呈现结构，1.6.1 表的 `1`、`2`、`3` 判为不透明值，另有 0、`0xFFFF`、`0x10000` 与 1.3 / 1.4 表的边界（开发板实测）。窗口不明时：LogonUI 与 dwm 的共享面帧（`src=0x2/0xa8`、`Flags=0x1`）不选 GPU 交帧，改走 `shared_present_cb` 交 `pfnPresentCb`（用例细目见 [flip 与合成交换链的测试](../flip-swapchain/testing.md)），旧档的地址下照旧读回、落空时回 `S_OK`；BitBlt 模型帧（`0x8/0xa0`）跳过窗口与尺寸两项、选 GPU 交帧，格式、开关、拷贝程序三项照判；窗口已知时两项照判；Flip、有目的与合成帧不受影响 |
 | `d3d10umd_umd_policy` 第 23 节 | GDI 读回的 `R10G10B10A2` 像素转换：全 0、全 1、各通道单独最大、A 的 0～3 四档、四舍五入的边界；`FormatTranslate` 未映射格式的日志文本（输入名字表里没有的格式 200） |
-| `d3d10umd_umd_policy` 第 24 节 | GPU 交帧接 `R10G10B10A2`：格式族判定接的五种与不接的六种（含整数版 `R10G10B10A2_UINT`）；选路三情况；转换参照函数 `PresentConv10To8`（写在 `UmdPolicy_test.cpp` 里） 对第 23 节全部边界值与 R 通道 0～1023 全扫，BGRA 序与 CPU 读回的 `Rgb10A2ToBgrx` 逐值相同 |
+| `d3d10umd_umd_policy` 第 24 节 | GPU 交帧接 `R10G10B10A2`：格式族判定接的五种与不接的六种（含整数版 `R10G10B10A2_UINT`）；选路三情况；转换参照函数 `PresentConv10To8`（写在 `UmdPolicyPresent_test.cpp` 里） 对第 23 节全部边界值与 R 通道 0～1023 全扫，BGRA 序与 CPU 读回的 `Rgb10A2ToBgrx` 逐值相同 |
 | `d3d10umd_umd_policy` 第 53 节 | 多重采样后备缓冲的选路：板上 4 倍多重采样的窗口后备缓冲（`samples=4`、`MiscFlags=0x8`、`BindFlags=0xa0`、184x161、`DXGI_FORMAT_R8G8B8A8_UNORM_SRGB`、没有 KMT 分配句柄、1.6.1 表的不透明上下文）选 `resolve_present_cb`；采样数 2、4、8、16 都选它，0 与 1 照旧选 `gpu_copy_present_cb`；格式、关闭开关、拷贝程序三项照判，源的修饰符不查；单采样现有的用例与"多采样又带分配句柄"的不可能组合逐项对照（开发板实测）。184x161 与 `DXGI_FORMAT_R8G8B8A8_UNORM_SRGB` 不进取路判定（选路纯函数只吃 `src_samples`、`src_has_allocation`、`format_ok` 等） |
 | `d3d10umd_umd_policy` 第 56 节 | dwm 桌面复制交换链的帧（开发板实测 `MiscFlags=0x0`、`BindFlags=0xa8`、1.6.1 表的不透明上下文）：`B8G8R8A8` 的 AFBC 源选 `resolve_present_cb`、原因 `PRESENT_STAGE_AFBC`，线性时照旧 `gpu_copy_present_cb`；FP16 源选 `resolve_present_cb`、原因 `PRESENT_STAGE_FORMAT`，不查修饰符；换算不了的格式照旧按格式落 GDI 读回、不读开关；中转同样要关闭开关没关、拷贝程序就绪；`PresentStageFormatFor` 与 `PresentStageDxgiFormatFor` 的取值（FP16 → `R10G10B10A2_UNORM`、DXGI 24）与原因名。临时撤掉选路改动时这一节与第 22 节的 AFBC 一组共 19 项失败 |
 | `d3d10umd_afbc_primary` 的 `test_copy_and_flip_rules` | 拷贝选路四种组合；GPU 交帧的源（线性放行、AFBC 拒绝）；直接翻转的格式族、行距与修饰符判定 |
@@ -98,7 +98,7 @@
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/panfrost/lib/kmod/pan_present_kit.c`、`mesa:src/panfrost/lib/kmod/pan_present_kit_nir.h`、`mesa:src/panfrost/lib/kmod/pan_present_kit_cs.h`、`mesa:src/gallium/frontends/d3d10umd/PresentKit.cpp`、`gpu-win:driver/dispout_pblt.c` | — |
+| `code` | 源码 | `mesa:src/panfrost/present_kit/pan_present_kit.c`、`mesa:src/panfrost/present_kit/pan_present_kit_nir.h`、`mesa:src/panfrost/present_kit/pan_present_kit_cs.h`、`mesa:src/gallium/frontends/d3d10umd/common/PresentKit.cpp`、`gpu-win:driver/dispout_pblt.c` | — |
 | `rgb10-conv` | 切片 | `D3D-PRES-BLT:rgb10-conv` | — |
 
 ## 验证记录

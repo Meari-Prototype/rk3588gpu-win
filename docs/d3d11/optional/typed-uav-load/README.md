@@ -2,11 +2,11 @@
 id: D11-OPT-TUAV
 title: 有类型 UAV 读的附加格式
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavFormatCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c
 ---
 # 有类型 UAV 读的附加格式
 
@@ -34,11 +34,11 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | `D3D11CapsAnswer` 里类型 129 的回答与 `CAPS_SHADER_TYPED_UAV_LOAD_ADDITIONAL_FORMATS` |
-| `src/gallium/frontends/d3d10umd/UavFormatCaps.h` | 有类型读的格式集合（`TypedUavLoadFormat`）与位合成 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | `D3D11CapsAnswer` 里类型 129 的回答与 `CAPS_SHADER_TYPED_UAV_LOAD_ADDITIONAL_FORMATS` |
+| `src/gallium/frontends/d3d10umd/d3d11/UavFormatCaps.h` | 有类型读的格式集合（`TypedUavLoadFormat`）与位合成 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | 与 WDK 宏同判的 `static_assert` |
-| `src/gallium/frontends/d3d10umd/ShaderTGSI_uav.h` | `uav_typed_format`：读的格式 |
-| `src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c` | 声明、`ld_uav_typed` 的翻译 |
+| `src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.h` | `uav_typed_format`：读的格式 |
+| `src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c` | 声明、`ld_uav_typed` 的翻译 |
 
 ## 测试
 

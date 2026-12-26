@@ -83,10 +83,10 @@
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/vdec.c` | — |
+| `code` | 源码 | `gpu-win:driver/vid_reset.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `node-isolation` | 切片 | `VID-MMU-PF:node-isolation` | — |
 
-- `code` 写[README.md](README.md)"代码位置"表里上报与复位所在的 `driver/vdec.c`：页错误行、读回诊断行与上报都在这里。这个文件同时是[作业执行与完成](../../engine/jobs/README.md)（`VID-ENG-JOB`）与[超时与单引擎复位](../../engine/engine-reset/README.md)（`VID-ENG-RST`）的主体，那边的改动同样让本模块的读数变旧。故障解码与归属的纯函数在各视频模块共用的 `driver/video_calc.h`，待处理位的传递在 `driver/video_hw.c`，影子页表在 `driver/vmmu.c`（归[影子页表](../shadow-tables/README.md)），都不写进来。
+- `code` 写[README.md](README.md)"代码位置"表里现场、上报与复位所在的 `driver/vid_reset.c`：页错误现场行、读回诊断行与上报都在这里（DPC 里的故障判定在 `driver/vdec.c`）。这个文件同时是[超时与单引擎复位](../../engine/engine-reset/README.md)（`VID-ENG-RST`）的主体，那边的改动同样让本模块的读数变旧。故障解码与归属的纯函数在 `driver/video_rst_calc.h`、`driver/video_life_calc.h`（经各视频模块共用的 `driver/video_calc.h` 包含），待处理位的传递在 `driver/video_hw.c`，影子页表在 `driver/vmmu.c`（归[影子页表](../shadow-tables/README.md)），都不写进来。
 - `unit` 运行整份核心主机自测，"单元测试"一节的 `VID-MMU-PF` 是其中一节；别的节失败时这一项同样不通过。
 - `node-isolation` 判"开发板测试"一节的第 11 条，读法见该节。第 1～10 条在判据文件里没有切片，本表不判（第 9、10 条由视频回归切片 `VID-TEST-APPS:regress` 的故障一步运行）。

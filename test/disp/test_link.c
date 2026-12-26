@@ -607,8 +607,8 @@ TestWiringTables (void)
 // 健康判定本身在 D58 已按三个读数核过 14 组，本组不重判一遍（不留第二套判定），只把结果喂进这一步。
 typedef struct _HOST_WATCH_CELL {
   uint32_t State;       // 0 关 / 1 开 / 2 未知 / 3 三档之外
-  uint32_t Lit;         // 是否在出图（Disp->Port1AppliedValid）
-  uint32_t PowerOff;    // 显示器是否被系统关着（Disp->PortPowerOff[1]）
+  uint32_t Lit;         // 是否在出图（Disp->Port1.Port1AppliedValid）
+  uint32_t PowerOff;    // 显示器是否被系统关着（Disp->Mon.PortPowerOff[1]）
   uint32_t Health;      // 健康判定结果（4 = 表之外的取值）
   uint32_t Streak;      // 进函数时这一段已经连了几拍异常
   uint32_t WantStep;    // 期望动作
@@ -4253,8 +4253,8 @@ TestDpSetMode (void)
 // 都能解 AFBC），但两个口桌面/叠加窗口的记录（DeskWin、池）里没有它，RkgDispCalcAfbcScanout 的集合仍是 CLUSTER1～3。
 // 真实输入：分配 1920×1080、行距 7680（AFBC 的 Wb × 64 = 120 × 64，与分配核对同一个式子）、格式 21（8 位）与
 // 31（10 位 AFBC）；SYS_STATUS0 = 0x00001002（板上读数）。
-// 第三个参数是分类（0 = 主表面），第四个是扫描窗口；原因码 0、7、8 是 dispout.h 的 RKG_DISP_DFLIP_R_OK、
-// _10BIT_LINEAR、_10BIT_WINDOW（这一支只包含纯函数头，那几组常量在 dispout.h）。
+// 第三个参数是分类（0 = 主表面），第四个是扫描窗口；原因码 0、7、8 是 dispout_state.h 的 RKG_DISP_DFLIP_R_OK、
+// _10BIT_LINEAR、_10BIT_WINDOW（这一支只包含纯函数头，那几组常量在只由 dispout.h 包含的 dispout_state.h）。
 void
 TestDpAfbc (void)
 {

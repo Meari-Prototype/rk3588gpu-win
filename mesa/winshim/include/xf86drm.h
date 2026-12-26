@@ -10,6 +10,8 @@
  *   drmSyncobj*、drmPrime*。
  * 本头只提供类型、宏与原型声明做编译期兜底，不提供任何 drm* 符号的定义：PanVK 的传输层是原生 WDDM kmod 后端
  * （pan_wddm_kmod.c 与 vk_wddm_sync.c），仍有活引用时链接缺符号。
+ * 不加 deprecated：pan_kmod.h 的内联与宏、vk_instance.c、u_screen.c 等在 Windows 档（全局定义 HAVE_LIBDRM）编进的
+ * 代码引用这些声明，标了会让这些包含方告警。
  */
 #ifndef W1_XF86DRM_H
 #define W1_XF86DRM_H

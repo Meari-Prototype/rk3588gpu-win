@@ -6,8 +6,12 @@ paths:
   - driver/dispout_mpo_calc.c
   - driver/dispout_calc.c
   - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - tools/gen-disp-calc-decls.py
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_win.c
+  - test/disp/mpo_pool.c
   - test/run-disp.ps1
 ---
 # 叠加平面的滤波
@@ -68,8 +72,10 @@ Esmart 窗口的横向放大按平面的拉伸质量在双线性与双三次之�
 | `driver/dispout_mpo.h` | 能力位 `RKG_DISP_MPO_CAP_HIGH_FILTER` 与 `RKG_DISP_MPO_CAP_DEFAULT`、拉伸质量的两个常量、写表入参 `RKG_DISP_MPO_WIN_IN.StretchQuality`、层 0 写表入参 `RKG_DISP_MPO_LAYER0_TABLE_IN.StretchQuality`、`RKG_DISP_MPO_CL_CTRL1_BIC_COE`、滤波函数 `RkgDispCalcMpoSclFilter` 的原型 |
 | `driver/dispout_mpo_calc.c` | `RkgDispCalcMpoCaps`、`RkgDispCalcMpoSclFilter`、`RkgDispCalcMpoWindowWrites` 与 `RkgDispCalcMpoYuvWrites` 的 `SCL_CTRL`、`RkgDispCalcMpoPlaneWinIn`（搬拉伸质量）、Cluster 两张表的 `WIN_CTRL1` 掩码、`RkgDispMpoLayer0Table` 的 Esmart 一支 |
 | `driver/dispout_calc.c` | `RkgDispCalcLayerWindowWritesFilter`（横向滤波由调用方给）与同族的两个入口 |
-| `driver/dispout_calc.h` | 上列三个入口的原型（由 `tools/gen-disp-calc-decls.py` 生成） |
-| `test/hosttest_mpo.c` | 主机单测 `DSP-MPO-FILT scl filter`；能力位的断言也在 `DSP-MPO-CHECK caps` |
+| `driver/dispout_calc_decls.h` | 上列三个入口的原型（由 `tools/gen-disp-calc-decls.py` 生成，经 `driver/dispout_calc.h` 包含） |
+| `test/hosttest_mpo.c`、`test/disp/hosttest_mpo.h` | `hosttest_mpo` 的骨架（`Check`、`Section`、影子寄存器夹具与 `main`）与共用头（用例原型、板上读数宏） |
+| `test/disp/mpo_win.c` | 主机单测 `DSP-MPO-FILT scl filter`、`DSP-MPO-FILT scl flip chain`、`DSP-MPO-FILT flip stretch quality` |
+| `test/disp/mpo_pool.c` | 能力位的断言在 `DSP-MPO-CHECK caps` |
 | `test/run-disp.ps1` | 第 4 段编译并运行 `hosttest_mpo`，本模块的用例与多平面叠加的其它小模块共用同一支可执行文件 |
 
 ## 本目录的文件

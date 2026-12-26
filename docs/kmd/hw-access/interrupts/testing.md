@@ -4,7 +4,18 @@
 
 ## 主机单测
 
-三路中断的 ISR、DPC 与 IRQ_TEST 的执行体直接读写 MMIO、用内核对象（`KEVENT`、`EX_RUNDOWN_REF`）与 dxgkrnl 回调，进不了用户态自测。
+三路中断的 ISR、DPC 与 IRQ_TEST 的执行体直接读写 MMIO、用内核对象（`KEVENT`、`EX_RUNDOWN_REF`）与 dxgkrnl 回调。寄存器访问部分（三路 `INT_STAT` 的读与清、等待、IRQ_TEST 的加锁）仍由开发板核对；回调上层的分派在内核垫片 kshim 里核（`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched,test_kmd_vidpwr`）：
+
+| 用例 | 文件 | 核什么 |
+|---|---|---|
+| `TestIrqSinkTable` | `test/kshim/test_kmd_sched_reset.c` | AddDevice 登记的回调表：`Domain[0]` 是显示（`RkgDispIsr`/`RkgDispDpc`），`Domain[1]` 是视频（`RkgVidIsrAll`/`RkgVidDpcAll`），其余四项依次指向 `RkgEngineOnIrq`、`GpuIfaceGlbEvents`、`GpuIfaceStop`、`RkgVopMmuNoteGpuPower` |
+| `TestIrqSinkIsrOrder` | 同上 | 换上记录表、`HwOn` 为假，在 `DIRQL` 调 ISR：显示认领、视频认领、都不认领三组，两个域都按表的次序被调（不短路）；有域认领时返回 `TRUE` 且不计 `IsrWhileOff`，都不认领时返回 `FALSE`、`IsrWhileOff[0]` 与 `Irq[0].WhileOff` 各加 1 |
+| `TestIrqSinkDpcOrder` | 同上 | 三路摆不读寄存器的位，在 `DISPATCH` 调 DPC：每路先 `EngineLine`，job 路的 `GlbEvents` 只在 `HwRundown` 可取时紧跟其后，之后两个域的 `Dpc` 按表的次序，`DxgkCbNotifyDpc` 最后；三路 `Pending` 清零、`Seen` 记位 |
+| `TestIrqSinkBrokenStop` | 同上 | `GpuEnterBroken` 经表的 `GlbStop` 恰调一次，`HwState` 记 `BROKEN` |
+| `TestVopMmuGpuPowerSnapshot` | 同上 | 上下电序列经表的 `GpuPowerNote` 写 `vopmmu: at the GPU power-off/on` 两行 |
+| `TestVidIsrAllDispatch` | `test/kshim/test_kmd_vidpwr.c` | ISR 经表的视频一项按 `RkgVidIsrOrder` 走到最后一项（IEP2） |
+
+反证（改坏后上面的用例必须失败，已核过）：表里两个域对调、ISR 认领后 `break`、删掉 `GpuEnterBroken` 调 `GlbStop` 的一行、删掉 `GpuPowerSeqOff` 调 `GpuPowerNote` 的一行、DPC 里把域的循环挪到逐路处理之前。
 
 本模块进主机单测的是 IRQ_TEST 的纯函数部分，都在 `test/hosttest_core.c` 的 KMD-HW-IRQ 组（`pwsh -NoProfile -File test\run-core.ps1`）：触发位 `GpuIrqTestTriggerBit`，与改屏蔽的加位、去位取值 `GpuIrqTestMaskAdd`、`GpuIrqTestMaskDrop`（都在 `driver/mcupt.c`）。
 

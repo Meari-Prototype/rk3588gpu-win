@@ -41,7 +41,7 @@
 | 顺序 | 保持 EDID 解析顺序：首选在前，其余按面积与刷新率降序；枚举出来的第一条标 `preferred` |
 | 报告方式 | 每条目标模式与监视器源模式按 `Port1Modes` 里对应那条自己的时序与有理数刷新率报告，报告给系统前按宽高与有理数刷新率去重：同宽高、同刷新率只留第一条 |
 | 取不到 | 回落到 1080p60（VIC 16）一条，第二个口仍有一个可用模式 |
-| 存处 | `RKG_DISP.Port1Modes` 存完整时序，`Tgt[1].Mode` 存宽高、行距（`RkgDispCalcPrimaryPitch`，宽 × 4 按 256 字节取整）与 A8R8G8B8 |
+| 存处 | `RKG_DISP.Port1.Port1Modes` 存完整时序，`Tgt[1].Mode` 存宽高、行距（`RkgDispCalcPrimaryPitch`，宽 × 4 按 256 字节取整）与 A8R8G8B8 |
 
 - 每次枚举都按缓存重建模式表；接上时或换显示器后 EDID 变了，模式表跟着变。
 - 复制里的目标 1 也报这张表（复制不再借用目标 0 的表）：目标模式集、监视器源模式集与换模式都按它，两个口可以各用自己的刷新率。
@@ -61,7 +61,7 @@
 | 顺序 | 固件点的模式（快照时钟加 VP2 读回的时序）在表里时排第一，其余保持 EDID 解析顺序；不在表里时顺序不变，首选是 EDID 的首选 |
 | 报告方式 | 与目标 1 相同：报告给系统前按宽高与有理数刷新率去重（`RkgDispCalcPort1ReportModes`），每条按自己的时序与有理数刷新率报告 |
 | 取不到 | 表为空，目标 0 退回接管模式，与开关为 0 时相同；不回落 1080p60 |
-| 存处 | `RKG_DISP.Port0Modes` 存完整时序，`Tgt[0].Mode` 存宽高、行距（`RkgDispCalcPrimaryPitch`，宽 × 4 按 256 字节取整）与 A8R8G8B8。容量与目标 1 相同，是 EDID 解析的模式上限 `RKG_DISP_EDID_MAX_MODES`（32 条）；模式集带的目标 0 时序副本（`RKG_DISP_SIGNAL.Modes`）同一容量 |
+| 存处 | `RKG_DISP.Port0.Port0Modes` 存完整时序，`Tgt[0].Mode` 存宽高、行距（`RkgDispCalcPrimaryPitch`，宽 × 4 按 256 字节取整）与 A8R8G8B8。容量与目标 1 相同，是 EDID 解析的模式上限 `RKG_DISP_EDID_MAX_MODES`（32 条）；模式集带的目标 0 时序副本（`RKG_DISP_SIGNAL.Modes`）同一容量 |
 
 按开发板实测的两份 EDID 原文计算（主机单测 `D77 port0 edid table`）：
 
@@ -286,7 +286,7 @@
 2. 取每条路径的目标，写 `Src[].TargetMask`；按位图重建每个目标的 `Tgt[].Feed` 与复制源（`RkgDispCalcMaskFeeds`）。位图的 bit2 是目标 2：源 0/1 接目标 2 时该源的翻页也写 CLUSTER0，见[翻页的设计 › 目标 2（DP）的翻页](../../scanout/flip/design.md#目标%202（DP）的翻页)。
 3. 取某个源的路径数。返回 `STATUS_GRAPHICS_SOURCE_NOT_IN_TOPOLOGY`（`0xC01E0339`）时按关源处理并返回成功；返回成功且 0 条同样处理。其余失败码与警告码判整次提交失败，记录不动，写一行 `path count failed`。判定在纯函数 `RkgDispCalcCommitSource`。
 4. 关源不加硬件动作。去掉的是提供像素给目标 1 的源时，目标 1 没有提供像素的源，关第二个口的输出；目标 1 仍由别的源提供像素时两个口都不动。
-5. 目标 1 的已生效模式记在 `RKG_DISP.Port1Applied`。按 `Tgt[1].Feed` 找到提供像素的源，用本次提交路径钉住的目标有效区（`Plan.TgtW[1]`/`TgtH[1]`）与 `Port1Applied` 比较，不同才调[模式设置](../mode-set/README.md)的换模式入口。要换的模式就是记账时精确对上的 `Plan.TgtMode[1]`；目标 1 的目标模式没 pin 时第二个口的模式不动。生效时序不变而窗口几何（源宽高、行距、目标矩形或缩放）变了时只解绑并重新绑窗口，PHY 与时序都不写（`RkgDispPort1Bind` 按 `Disp->Port1Geom` 比对）。
+5. 目标 1 的已生效模式记在 `RKG_DISP.Port1.Port1Applied`。按 `Tgt[1].Feed` 找到提供像素的源，用本次提交路径钉住的目标有效区（`Plan.TgtW[1]`/`TgtH[1]`）与 `Port1Applied` 比较，不同才调[模式设置](../mode-set/README.md)的换模式入口。要换的模式就是记账时精确对上的 `Plan.TgtMode[1]`；目标 1 的目标模式没 pin 时第二个口的模式不动。生效时序不变而窗口几何（源宽高、行距、目标矩形或缩放）变了时只解绑并重新绑窗口，PHY 与时序都不写（`RkgDispPort1Bind` 按 `Disp->Port1.Port1Geom` 比对）。
 6. 目标 0 有源时按目标 0 的模式表换第一个口的时序：要设的就是记账时精确对上的 `Plan.TgtMode[0]`；目标 0 没有 EDID 模式表（接管模式）或目标模式没 pin 时第一个口的模式不动。生效时序与窗口几何（源宽高、行距、目标矩形与缩放）分开比：都相同一笔不写；时序相同而窗口不同只做第 6 步；时序不同做六步。目标 0 由有源变为没有源时，把第一个口的扫描地址换成固件帧缓冲，时序、开关与接口选择都不动。
 7. 硬件动作的顺序：记录与 `Feed`，第二个口的复制进出与换模式，第一个口的换模式，最后是目标 0 离开拓扑时第一个口改为扫描固件帧缓冲。最后一步要在复制退出之后，复制时 VP2 还在给 `hdmi1` 提供像素。
 

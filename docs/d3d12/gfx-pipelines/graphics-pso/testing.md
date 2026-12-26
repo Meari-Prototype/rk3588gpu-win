@@ -6,7 +6,7 @@
 
 | 单测名 | 可执行文件 | 被测代码 |
 |---|---|---|
-| `D12-PSO-GPSO` | `d3d12_pipeline_gfx_test` | `d3d12_pipeline.c` 的分路与销毁选路、`d3d12_pipeline_gfx.c`、`d3d12_pipeline_area.c` 的三项 |
+| `D12-PSO-GPSO` | `d3d12_pipeline_gfx_test` | `d3d12_pipeline.c` 的分路与销毁选路、`d3d12_pipeline_gfx.c`、`d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_area.c` 的三项 |
 
 用例随 D3D12 档的全部单测一起运行：
 

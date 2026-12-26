@@ -122,7 +122,8 @@ HRESULT APIENTRY D3D12OpenCompilerDDI(D3D12DDIARG_COMPILER_OPEN_DDI *pOpenDDIArg
 | 打不开时 | 关键行与错误行退回 `OutputDebugStringA`，详细行丢弃 |
 | 行格式 | `时时:分分:秒秒.毫秒 t线程号 级别 正文`，级别取 `K`（关键）、`E`（错误）、`V`（详细） |
 | 详细开关 | 环境变量 `RK_D3D12_VERBOSE` 恰为 `"1"`，或 `C:\rock5t\tmp\rk_d3d12_verbose.txt` 存在且不是目录；每 5 s 复核一次，变化时写一行 |
-| 大小上限 | 详细关 1 MiB、详细开 64 MiB；达到上限时写一行说明，其后的行全部丢弃 |
+| 大小上限 | 详细关 1 MiB、详细开 64 MiB；关键行、详细行与汇总行写到上限为止，放不下时写一行说明，其后同一上限下的这三类行丢弃。每行按当前上限重新判定：运行中打开或关闭详细开关时按新上限判定，上限抬高后恢复写入。口径与 `d3d12umd-<进程号>.log` 相同（规则在 `d3d12_log_rules.h`） |
+| 余量 | open 行、详细开关变化行与原因行（`E`）在上限之外另有 256 KiB，余量用尽时再写一行说明，其后这几类行也丢弃 |
 | 单行长度 | 1024 字节（正文 992 字节），超出时截断并在行末写 `...` |
 | 原因行 | 同一原因只写第一次（带对象、字段与取值），之后只计数；插件对象销毁时写一行汇总 |
 
@@ -132,7 +133,8 @@ HRESULT APIENTRY D3D12OpenCompilerDDI(D3D12DDIARG_COMPILER_OPEN_DDI *pOpenDDIArg
 |---|---|
 | `d3d12plugin log open pid=<进程号> start=<进程创建时刻> verbose=<0 或 1> (source <env、file 或 none>) cap=<字节数>` | 第一次写日志；`start=` 是 `GetProcessTimes` 的创建时刻（FILETIME 的十进制值） |
 | `verbose switch <on 或 off> (source <来源>), cap=<字节数>` | 详细开关变化 |
-| `log cap reached (<字节数> bytes), further lines dropped` | 达到上限 |
+| `log cap reached (<字节数> bytes), further key and verbose lines dropped` | 关键行、详细行或汇总行写入会超过当前上限；每个上限值写一次（打开详细开关后上限抬高、恢复写入，新上限也写满时再写一次） |
+| `log reserve reached (<字节数> bytes), further lines dropped` | 走余量的行写入会超过"上限 + 256 KiB"；每个上限值写一次 |
 | `D3D12OpenCompilerDDI: plugin object <地址> opened for runtime handle <句柄>, reports 1 plugin DDI version 0x<版本>, compiler version 0x<版本>, adapter family ABI version <数>` | 打开插件 |
 | `pfnSetSelectedVersion: plugin object <地址>: selected plugin DDI version 0x<版本>, usermode DDI version 0x<版本>` | 选定版本；版本变化时另写 `the selected version changed from …` |
 | `pfnFillDDITable: plugin object <地址>: capability table filled (<字节数> bytes, 7 functions)` 与 `… compiler table filled (<字节数> bytes, 9 functions)` | 填好一张表 |

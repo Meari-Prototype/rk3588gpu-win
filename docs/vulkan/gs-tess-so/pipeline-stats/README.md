@@ -9,12 +9,15 @@ paths:
   - mesa:src/panfrost/vulkan/tests/panvk_query_copy_test.c
   - mesa:src/panfrost/vulkan/csf/panvk_cmd_buffer.h
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_nir_lower_poly.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/panvk_cmd_gs_params.h
   - mesa:src/panfrost/libpan/draw_helper.cl
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_dispatch.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c
   - mesa:src/panfrost/vulkan/panvk_cmd_tess_params.h
   - mesa:src/panfrost/libpan/statistics.cl
   - mesa:src/panfrost/libpan/tessellation.cl
@@ -53,7 +56,7 @@ paths:
 | 查询池、结果布局与寻址 | `VK-GTS-STATS-POOL` | 池子的创建校验、报告个数、压缩寻址算式、CPU 读回 | `panvk_query_pool.h`；`panvk_vX_query_pool.c`；`panvk_nir_lower_poly.c` 的 `panvk_nir_stat_query_address` |
 | 输入装配、顶点与计算调用 | `VK-GTS-STATS-IA` | 绘制前用 libpan 内核累加输入装配两项与顶点调用，派发时累加计算调用 | `csf/panvk_vX_cmd_draw.c` 的绘制准备；`csf/panvk_vX_cmd_dispatch.c`；`panvk_cmd_gs_params.h` 的 `panvk_pipeline_stat_addr`、`panvk_dispatch_plan_get`；`src/panfrost/libpan/statistics.cl` |
 | 几何、裁剪与片元调用 | `VK-GTS-STATS-GSFS` | pre-GS 写几何两项与有几何着色器时的裁剪两项，片元着色器原子加片元调用 | `src/poly/cl/geometry.cl`；`panvk_nir_lower_poly.c` 的 `panvk_nir_lower_fs_stats`；`panvk_vX_shader.c` 的编入条件 |
-| 细分两项 | `VK-GTS-STATS-TESS` | 外壳补丁数按补丁数 × 实例数累加（直接绘制走命令流，间接绘制走 setup 内核）；域着色器调用数由细分器分配域点时原子加 | `csf/panvk_vX_cmd_gs.c` 的 `cmd_tess_launch_chain`、`cmd_tess_launch_chain_indirect`、`cmd_tess_upload_indirect_params`；`panvk_cmd_tess_params.h` 的 `panvk_tess_fill_direct_params`；`src/poly/cl/tessellator.h` 的 `poly_heap_alloc_points`；`src/panfrost/libpan/tessellation.cl` 的 `panlib_tess_setup_indirect` |
+| 细分两项 | `VK-GTS-STATS-TESS` | 外壳补丁数按补丁数 × 实例数累加（直接绘制走命令流，间接绘制走 setup 内核）；域着色器调用数由细分器分配域点时原子加 | `csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_launch_chain`、`cmd_tess_launch_chain_indirect`、`cmd_tess_upload_indirect_params`；`panvk_cmd_tess_params.h` 的 `panvk_tess_fill_direct_params`；`src/poly/cl/tessellator.h` 的 `poly_heap_alloc_points`；`src/panfrost/libpan/tessellation.cl` 的 `panlib_tess_setup_indirect` |
 | 任务与网格调用 | `VK-GTS-STATS-MESH` | 任务着色器调用数（位 11）与网格着色器调用数（位 12）与核心十一项共用结果布局与压缩寻址；位 13 拒绝创建 | `csf/panvk_vX_cmd_mesh.c` 的两位计数；`panvk_query_pool.h` 的支持位与结果布局 |
 | Begin/End、复位、复制与可用位 | `VK-GTS-STATS-LIFE` | 两条收尾路径、片元收尾链、多报告循环、多视图、复制结果的字宽与可用位 | `csf/panvk_vX_cmd_query.c` 的 `panvk_cmd_begin_stats_query`、`panvk_cmd_end_stats_query`、`panvk_cmd_reset_queries`、`panvk_copy_query_results`、`panvk_cmd_signal_stats_available_on_fragment`；`panvk_query_copy.h` |
 

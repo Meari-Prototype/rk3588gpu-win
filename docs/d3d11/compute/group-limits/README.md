@@ -34,7 +34,7 @@ paths:
 - Vulkan 驱动直接取 kmod 的 `props.max_threads_per_wg`，不读这三个值 `[参考: mesa/src/mesa-26.0.8/src/panfrost/vulkan/panvk_vX_physical_device.c:805-819]`。
 - OpenCL（rusticl）读 `pipe_compute_caps` 的 `max_block_size`、`max_threads_per_block`、`max_local_size` `[参考: mesa/src/mesa-26.0.8/src/gallium/frontends/rusticl/core/device.rs:1081-1091、:1135-1137]`。
 - 两条路径报同一组数：每组 1024、每维 1024、共享内存 32768。
-- 单测 `pan_compute_caps` 用开发板报值作期望，核对三个数与"每维不小于总数" `[参考: mesa/src/mesa-26.0.8/src/panfrost/lib/kmod/pan_compute_caps_test.c:46-90、:99-118]`。
+- 单测 `pan_compute_caps` 用开发板报值作期望，核对三个数与"每维不小于总数" `[参考: mesa/src/mesa-26.0.8/src/gallium/drivers/panfrost/pan_compute_caps_test.c:46-90、:99-118]`。
 
 ## 1024 个线程时的寄存器约束
 

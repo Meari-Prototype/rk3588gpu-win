@@ -2,12 +2,12 @@
 id: D11-UAV-BIND
 title: 绑定
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Uav.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Uav.cpp
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
   - mesa:src/gallium/frontends/d3d10umd/OutputMerger.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavBindPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UavBindPolicy_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/Compute.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavBindPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavBindPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Compute.cpp
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
 ---
@@ -127,7 +127,7 @@ D3D11 要求前一次派发对可读写资源的写、以及追加与消耗计�
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Uav.cpp` | `CsSetUnorderedAccessViews`、`UavBindOutputMerger`、`UavWriteInitialCount`；按映射表重绑的 `UavBindCounterSlots`（映射表由 `Shader.cpp` 的 `ShaderStoreTranslationInfo` 存进着色器对象）；拒绝与钳位日志 |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Uav.cpp` | `CsSetUnorderedAccessViews`、`UavBindOutputMerger`、`UavWriteInitialCount`；按映射表重绑的 `UavBindCounterSlots`（映射表由 `Shader.cpp` 的 `ShaderStoreTranslationInfo` 存进着色器对象）；拒绝与钳位日志 |
 | 同目录 `OutputMerger.cpp` | `SetRenderTargets11`：先走 10.x 的渲染目标与深度模板视图，再把六个 UAV 参数转 `UavBindOutputMerger` |
 | 同目录 `UavBindPolicy.h` | 纯逻辑：槽范围折算、输出合并侧的更新段（`OmUavUpdateRange`、`OmUavBatchIndex`）、初始计数是否写、计数器映射表折成按槽的绑定表 |
 | 同目录 `UavBindPolicy_test.cpp` | 上者的 PC 单测 |

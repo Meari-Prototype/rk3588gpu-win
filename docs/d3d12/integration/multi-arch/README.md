@@ -3,6 +3,7 @@ id: D12-INTG-ARCH
 title: x64 与 x86
 paths:
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/d3d12umd.def.in
   - mesa:src/panfrost/d3d12/d3d12_panvk_backend.h
   - mesa/build.ps1
@@ -48,7 +49,7 @@ D3D12 用户态驱动在 x64 与 x86 两个架构上的做法：DDI 入口的调
 | 文件 | 内容 |
 |---|---|
 | `src/panfrost/d3d12/*.c`、`*.h` | DDI 入口的声明与定义，`APIENTRY` 写在返回类型之后 |
-| `src/panfrost/d3d12/meson.build` | x86 档的构建条件、单测登记的架构、导出表与版本资源 |
+| `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | x86 档的构建条件、导出表与版本资源（父级）；单测登记的架构（`tests/meson.build`） |
 | `src/panfrost/d3d12/d3d12umd.def.in` | 导出表模板，仅 `OpenAdapter12` |
 | `src/panfrost/d3d12/d3d12_panvk_backend.h` | 32 位下 `void *` 与 Vulkan 非分派句柄的换算宏；间接执行的补丁描述换成 PanVK 结构的换算函数 `d3d12_panvk_istat_desc` |
 | `src/panfrost/d3d12/*_panvk.c`、`vulkan/panvk_d3d12*.c` | 后端边界：句柄换算与格式串 |

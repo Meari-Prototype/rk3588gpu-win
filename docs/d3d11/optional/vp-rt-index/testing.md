@@ -185,7 +185,7 @@ panfrost: tiler OOM: batch <序号> ran the incremental-rendering handler <次�
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c`、`mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h`、`mesa:src/gallium/frontends/d3d10umd/Adapter.cpp`、`mesa:src/gallium/drivers/panfrost/pan_screen.c`、`mesa:src/gallium/drivers/panfrost/pan_shader.c`、`mesa:src/gallium/drivers/panfrost/pan_gs.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.c`、`mesa:src/gallium/drivers/panfrost/pan_csf.c`、`mesa:src/gallium/drivers/panfrost/pan_csf_layers.h`、`mesa:src/gallium/drivers/panfrost/pan_ir_fbd.h`、`mesa:src/panfrost/compiler/pan_nir_lower_viewport_index.c` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c`、`mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h`、`mesa:src/gallium/frontends/d3d10umd/Adapter.cpp`、`mesa:src/gallium/drivers/panfrost/pan_screen.c`、`mesa:src/gallium/drivers/panfrost/pan_shader.c`、`mesa:src/gallium/drivers/panfrost/pan_gs.h`、`mesa:src/gallium/drivers/panfrost/pan_gs.c`、`mesa:src/gallium/drivers/panfrost/pan_csf.c`、`mesa:src/gallium/drivers/panfrost/pan_csf_layers.h`、`mesa:src/gallium/drivers/panfrost/pan_ir_fbd.h`、`mesa:src/panfrost/compiler/pan_nir_lower_viewport_index.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File mesa/build.ps1 -D3d12 -Arch x64 -Src {mesa-src} -BuildDir {mesa-build-x64} -Test -Suites pan-gallium,d3d10umd-shader,d3d10umd-common` | `^meson test 退出码 0` |
 | `opt` | 切片 | `D11-OPT-VPRT:opt` | — |
 | `opt-only` | 切片 | `D11-OPT-VPRT:opt-only` | — |
@@ -193,7 +193,7 @@ panfrost: tiler OOM: batch <序号> ran the incremental-rendering handler <次�
 | `ir-susp` | 切片 | `D11-OPT-VPRT:ir-susp` | — |
 
 - `code` 取 [README.md](README.md) "代码位置"表里的源文件（不含单测），另加编译器里与 Vulkan 驱动共用的 `pan_nir_lower_viewport_index.c`：写视口号的程序按视口号取视口变换参数就在那里做，`opt` 切片里的 `opt_vp16` 判的就是它。`pan_screen.c`、`pan_shader.c`、`pan_csf.c`、`Adapter.cpp` 与 `ShaderTGSI.c` 里也有别的模块的代码，那些模块改动时本模块的读数同样变旧。
-- `unit` 在 `{mesa-build-x64}`（D3D12 档 x64 构建目录）里运行三个套件：`pan-gallium` 含 `pan_viewport_array`、`pan_tess_compile`、`pan_gs_tess_so`；`d3d10umd-shader` 在这个目录里只有 `tgsi_to_nir_txd`；`d3d10umd-common` 含 `d3d10umd_umd_policy`（`UmdPolicy_test.cpp`，类型 152 的应答与运行时判据）。三个套件里别的单测失败时这一项同样不通过。
+- `unit` 在 `{mesa-build-x64}`（D3D12 档 x64 构建目录）里运行三个套件：`pan-gallium` 含 `pan_viewport_array`、`pan_tess_compile`、`pan_gs_tess_so`；`d3d10umd-shader` 在这个目录里只有 `tgsi_to_nir_txd`；`d3d10umd-common` 含 `d3d10umd_umd_policy`（`UmdPolicyCaps_test.cpp`，类型 152 的应答与运行时判据）。三个套件里别的单测失败时这一项同样不通过。
 - 不在本表的单测：`d3d10umd_shader`、`d3d10umd_shader_sm5` 只在打开 `gallium-d3d10umd`、`build-tests` 且 `gallium-drivers` 含 `panfrost` 的构建目录里编译（见[电脑单测的套件](../../../testing/host/mesa-unit/suites.md)）；`pan_csf_layers` 与 `pan_ir_fbd` 只登记在 `src/gallium/drivers/panfrost/meson.build`，要 `gallium-drivers` 含 `panfrost` 且打开 `build-tests`。D3D12 档的目录 `gallium-drivers` 为空，这几项都没有；它们按上面"单测"一节运行。
 
 ## 已知限制

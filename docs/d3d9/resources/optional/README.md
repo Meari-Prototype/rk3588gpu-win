@@ -2,11 +2,11 @@
 id: D9-RES-OPT
 title: 可选资源入口
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ResOpt.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9ResOpt_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ResOpt.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ResOpt_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 可选资源入口

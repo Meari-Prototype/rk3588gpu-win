@@ -11,7 +11,7 @@
 // 复位 I2CM 全程持本口的 DdcLock[Port]，与读 EDID、读写 SCDC、探测 HDCP 串行；锁序同 dispout_ddc.c：
 // 持 Disp->Lock 时可以拿 DdcLock，持 DdcLock 时不许拿 Disp->Lock。
 // 第一个口在 FirstPortModeset = 0 时不切换（那时 hdmi0 一个偏移都不访问）。切回之后不访问 hdmi 控制器：
-// 只经 dispout_ddc.c 的 RkgDispDdcI2cmInvalidate 清本口"已初始化"标记，下一次 DDC 事务过了时钟守卫再初始化 I2CM
+// 只经 dispout.h 的 RkgDispDdcI2cmInvalidate（内联）清本口"已初始化"标记，下一次 DDC 事务过了时钟守卫再初始化 I2CM
 // （本口时钟没开时访问 0xB0 以上的偏移会 SError，这里不访问任何控制器寄存器）。
 // 任何返回路径都先切回复用号 5、清"已初始化"标记、再放锁：引脚停在 GPIO 时系统读 EDID 会失败。
 #include "dispout.h"
@@ -521,7 +521,7 @@ RkgDispDdcciXfer (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG DdiAddr,
     Io.SdaBit = 21u;   // GPIO3_C5
   }
 
-  RkgLockAcquire(&Disp->DdcLock[Port]);
+  RkgLockAcquire(&Disp->Ddc.DdcLock[Port]);
   Locked = TRUE;
 
   // 保存复用原值，切成 GPIO；两根线先放开为高阻，由外部上拉拉高
@@ -697,7 +697,7 @@ Cleanup:
   RkgDispDdcI2cmInvalidate(Disp, Port);
 
   if (Locked) {
-    RkgLockRelease(&Disp->DdcLock[Port]);
+    RkgLockRelease(&Disp->Ddc.DdcLock[Port]);
     Locked = FALSE;
   }
 

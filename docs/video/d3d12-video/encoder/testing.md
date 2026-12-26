@@ -61,7 +61,7 @@ d3d12probe.exe -venc -expect-h264e on -expect-hevce on
 1. 能力：`d3d12probe-arm64.exe -vcaps -expect-h264e on -expect-hevce on`。判据：H.264 编码的支持位多出 0x2、0x100、0x200；`RESOURCE_REQUIREMENTS` 的 `MaxEncoderOutputMetadataBufferSize` 等于元数据结构的 152 字节；HEVC 编码协商一行（`negotiated codec=HEVC …`）的 `set_flags=0x98`，含 `ASYMETRIC_MOTION_PARTITION_SUPPORT`（0x10）、不含 `_REQUIRED`（0x20）；末行 `fail=0`；其余与上一版相同。x64 进程同样运行一次，判据相同。
 2. 编码：`d3d12probe-arm64.exe -venc -expect-h264e on -expect-hevce on`。判据同"探针"一节；另读回驱动日志里每帧的直读行与完成行，以及 `gpudiag state` 的三个编码计数（两个编码核都上电时按两核之和计）。
 3. 解码回读：`-venc` 各项的 `psnr_min=` 与 `vencprobe -h264e`、`-h265e` 同配置的读数相差不超过 1 dB，两边的值记入验证记录。
-4. 上游 MFT（驱动包另加 `-WithHmft`）：`hmftenc.exe -codec h264 -enum -frames 60 -qp 26`，再用 x64 的 `hmftenc.exe` 运行一次；`hmftenc.exe -codec h264 -sinkwriter -manager d3d12 -expect-ours -frames 60`。判据：三次末行 `hmftenc: PASS (...)`；驱动日志里没有 `pfnEncodeFrame` 的拒绝行，上游 MFT 的栅栏共享成功。下面三种编码能力查询的拒绝行可以出现：它们是上游 d3d12 驱动的枚举与每帧的协商，不影响编码。
+4. 上游 MFT（驱动包另加 `-WithHmft`）：`hmftenc.exe -codec h264 -enum -frames 60 -qp 26`，再用 x64 的 `hmftenc.exe` 运行一次；`hmftenc.exe -codec h264 -sinkwriter -manager d3d11 -expect-ours -frames 60`。Sink Writer 一次交 D3D11 设备管理器：交 D3D12 设备管理器时 Windows 的 Sink Writer 不配硬件 MFT、选中系统的软件编码器，不经过本驱动的 D3D12 视频编码（[硬件 MFT 的系统规则](../../encode/hmft/platform.md)的"Sink Writer 加 D3D12 设备管理器：不选硬件 MFT"）。判据：三次末行 `hmftenc: PASS (...)`；驱动日志里没有 `pfnEncodeFrame` 的拒绝行，上游 MFT 的栅栏共享成功。下面三种编码能力查询的拒绝行可以出现：它们是上游 d3d12 驱动的枚举与每帧的协商，不影响编码。
    - `Type=45 … encode query not supported (rate-control-config) RateControl mode=1 flags=0xc0 bytes=16`：上游每帧先带质量档标志查一次，不支持时去掉标志再查一次。
    - `Type=38 … encode query not supported (subregion) Codec=0 SubregionMode=4`。
    - `Type=36 … encode query not supported (rate-control-mode) Codec=0 RateControlMode=4`。

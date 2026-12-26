@@ -2,11 +2,14 @@
 id: KMD-RCV-TDR
 title: TDR 复位与重启
 paths:
-  - driver/ddi.c
+  - driver/ddi_tdr.c
   - driver/reset.c
   - driver/render.h
   - driver/group.c
   - driver/submit.c
+  - driver/rtpm_hub.c
+  - driver/host_tdr.h
+  - driver/core_state.c
 ---
 # TDR 复位与重启
 
@@ -26,8 +29,8 @@ Windows 检测到 GPU 任务超时后，驱动分两个 DDI 完成整卡复位�
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 停止阶段 | `KMD-RCV-TDR-STOP` | ①～⑦：落盘、停看门狗、`HwGate` 独占、`RESETTING`、在槽组尽力 `TERMINATE`、主因与连带判定、AS 账面释放、固件重载、停 MCU 与软复位、CRU 硬复位重试 | `driver/ddi.c` 的 `RkgDxgkResetFromTimeout`；`driver/group.c` 的 `RkgSchedPreReset`、`RkgSchedTerminateAllLocked` |
-| 重启阶段 | `KMD-RCV-TDR-BOOT` | ⑧：屏蔽恢复与 READY/LOST、看门狗、fence 补报；拆除入口收回未完成的 TDR | `driver/ddi.c` 的 `RkgDxgkRestartFromTimeout`、`RkgTdrAbandon`；`driver/vm.c` 的 `RkgVmReleaseAllAs`；`driver/fw.c` 的 `GpuFwReloadAndStart`；`driver/engine.c` 的 `RkgEngineMapIfaces`；`driver/submit.c` 的 `RkgRetireTdrRestart`；`driver/group.c` 的 `RkgSchedPostReset` |
+| 停止阶段 | `KMD-RCV-TDR-STOP` | ①～⑦：落盘、停看门狗、`HwGate` 独占、`RESETTING`、在槽组尽力 `TERMINATE`、主因与连带判定、AS 账面释放、固件重载、停 MCU 与软复位、CRU 硬复位重试 | `driver/ddi_tdr.c` 的 `RkgDxgkResetFromTimeout`；`driver/group.c` 的 `RkgSchedPreReset`、`RkgSchedTerminateAllLocked` |
+| 重启阶段 | `KMD-RCV-TDR-BOOT` | ⑧：屏蔽恢复与 READY/LOST、看门狗、fence 补报；拆除入口收回未完成的 TDR | `driver/ddi_tdr.c` 的 `RkgDxgkRestartFromTimeout`、`RkgTdrAbandon`；`driver/vm.c` 的 `RkgVmReleaseAllAs`；`driver/fw.c` 的 `GpuFwReloadAndStart`；`driver/engine.c` 的 `RkgEngineMapIfaces`；`driver/submit.c` 的 `RkgRetireTdrRestart`；`driver/group.c` 的 `RkgSchedPostReset` |
 | 手动慢复位 | `KMD-RCV-TDR-SLOW` | ②～⑧ 在调度线程里一条控制流做完，供诊断与故障注入后逃生 | `driver/reset.c` 的 `RkgResetRun`、`RkgResetManual`、`RkgResetLockCtl` |
 
 ## 边界
@@ -47,16 +50,19 @@ Windows 检测到 GPU 任务超时后，驱动分两个 DDI 完成整卡复位�
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | 五个 TDR 相关 DDI 的入口与包装、`RkgTdrAbandon`。 |
+| `driver/ddi_tdr.c` | 五个 TDR 相关 DDI 的入口与 `RkgTdrAbandon`（包装与挂表在 `driver/ddi.c`）。 |
 | `driver/reset.c` | 12 s 看门狗、复位请求、慢复位 `RkgResetRun` 与 `RkgResetManual`。 |
 | `driver/render.h` | `RKG_TDR`、`RKGPU_RESET_TDR`、引擎状态与 `Tdr` 字段。 |
 | `driver/group.c` | 复位 ②③ 的 `RkgSchedPreReset`、复位 ⑦ 的 `RkgSchedPostReset`。 |
 | `driver/submit.c` | 调度线程的 `Tdr.Active` 门、`RkgRetireTdrRestart`、`RkgSchedEngineResponsive`。 |
+| `driver/rtpm_hub.c` | 取 `HwGate` 独占之前等运行时电源切换的静默期 `RkgRtpmHubTdrQuiesce`：组件 0 与视频两段，共用从 `Tdr.T0` 起算的 3000 ms，按事件醒。 |
+| `driver/host_tdr.h` | 宿主窄头：`RkgHostTdrActive` 的声明。视频运行时电源（`driver/video_rtpm.c`）与显示引擎复位（`driver/dispout_resume.c`）经它读"整卡复位进行中"，不包含 `render.h`、不读 `Tdr.Active`。 |
+| `driver/core_state.c` | `RkgHostTdrActive` 的实现：`Dev->Eng` 为空时 FALSE，否则互锁读 `Tdr.Active`。 |
 
 ## 依赖
 
 - 依赖：`driver/fw.c` 的 `GpuFwResetHalt` 与 `GpuFwReloadAndStart`；`driver/hw.c` 的 `GpuCruHardReset` 与中断屏蔽；`driver/vm.c` 的 `RkgVmReleaseAllAs`；`driver/engine.c` 的 `RkgEngineMapIfaces`。
-- 被依赖：`driver/device.c` 的拆除与电源入口；`driver/ddi.c` 的 `RkgDxgkResetEngine`；`driver/qai.c` 的能力声明。
+- 被依赖：`driver/device.c` 的拆除与电源入口；`driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`；`driver/qai.c` 的能力声明。
 
 ## 本目录的文件
 

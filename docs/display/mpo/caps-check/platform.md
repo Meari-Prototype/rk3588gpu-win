@@ -187,7 +187,7 @@ VOP2 的通用规则在[显示控制器 VOP2 与 HDMI](../../../external/vop2-hd
   `I disp.mpo: caps source 0 call 5 (Mpo 1, port 1)` 后接六个能力取值。
 - 平面属性里仅有被拒字段有完整读数：`SDRWhiteLevel` 取值 0 是普通 SDR 桌面平面（层 0，窗口 CLUSTER1），
   按 SDK 是缺省 80 尼特，放宽后放行。通过行的颜色空间等其余字段没有板上读数，
-  因此仍按 SDK 把每个枚举的未定与未指定取值都输入单测（`TestMpoCheck`，`test/hosttest_mpo.c`）。
+  因此仍按 SDK 把每个枚举的未定与未指定取值都输入单测（`TestMpoCheck`，`test/disp/mpo_check.c`）。
 - 开发板实测另一组：两个口的探针 `CheckOverlaySupport` 都是 `flags=0x0`。
   GPU 设备重启之后到探针结束，日志里没有一行 `disp.mpo: caps`，也没有核对的拒绝行；当时能力查询每源前 8 次逐次写，
   因此这段时间驱动没收到能力查询。

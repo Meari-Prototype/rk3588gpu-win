@@ -31,5 +31,5 @@ d3d11probe -dswap -seconds 12
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp`、`mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp`、`mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | — |
 | `slices` | 切片 | `D3D-PRES-DSWAP:slices` | — |

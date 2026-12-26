@@ -4,7 +4,7 @@
 
 ## 单测
 
-目标 `d3d10umd_tile_mapping`，源是 `src/gallium/frontends/d3d10umd/TileMapping_test.cpp`，注册在 `src/panfrost/lib/kmod/meson.build`。只包含 `TileMapping.h`，不依赖 WDK、D3D、gallium 与 meson 的其它目标；只在 x64 host 运行。
+目标 `d3d10umd_tile_mapping`，源是 `src/gallium/frontends/d3d10umd/d3d11/TileMapping_test.cpp`，注册在 `src/panfrost/lib/kmod/meson.build`。只包含 `TileMapping.h`，不依赖 WDK、D3D、gallium 与 meson 的其它目标；只在 x64 host 运行。
 
 | 节 | 覆盖 |
 |---|---|

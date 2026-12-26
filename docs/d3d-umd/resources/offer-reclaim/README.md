@@ -3,10 +3,11 @@ id: D3D-RES-OFFER
 title: 显存让出与收回
 paths:
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DxgiOffer.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DxgiOffer.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DxgiOffer_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DxgiOffer_test.cpp
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm_offer.c
   - mesa:src/gallium/drivers/panfrost/pan_resource.h
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
   - mesa:src/gallium/drivers/panfrost/pan_bo.h
@@ -20,7 +21,7 @@ paths:
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_kmt.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_xport_d3dddi_test.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_paging_test.c
-  - mesa:src/panfrost/lib/kmod/pan_resource_offer_test.c
+  - mesa:src/gallium/drivers/panfrost/pan_resource_offer_test.c
 ---
 # 显存让出与收回
 
@@ -46,7 +47,7 @@ paths:
 | 传输层 | `D3D-RES-OFFER-XPORT` | 把让出与收回交给 VidMm，检查参数并折算返回码 | `pan_wddm_xport_d3dddi.c` 的 `rt_offer_allocations`、`rt_reclaim_allocations`、`rt_hr_to_nt`；`pan_wddm_xport_kmt.c` 的两个直通入口 |
 | BO 级的让出与收回 | `D3D-RES-OFFER-BO` | 解除 CPU 映射后让出一块 BO，收回时合并分页 fence；D3D12 的应用级让出已由运行时处理时只更新 BO 状态 | `pan_wddm_kmod.c` 的 `pan_wddm_kmod_bo_offer`、`pan_wddm_kmod_bo_reclaim`、`pan_wddm_kmod_bo_mark_offered`、`pan_wddm_kmod_bo_mark_reclaimed`、`wddm_bo_drop_cpu_map_locked`、`wddm_vm_record_paging_fence`；`pan_wddm_kmod_submit.c` 的 `pan_wddm_kmod_group_submit` |
 | BO 缓存的可驱逐钩子 | `D3D-RES-OFFER-CACHE` | 闲置 BO 按阈值让出，取出时收回，结果决定这块 BO 能不能用 | `pan_wddm_kmod.c` 的 `wddm_bo_make_evictable`、`wddm_bo_make_unevictable`、`pan_wddm_kmod_offer_min_bytes`；`pan_bo.c` 的 `panfrost_bo_cache_put`、`panfrost_bo_cache_fetch` |
-| 资源的让出与收回 | `D3D-RES-OFFER-RSRC` | 收集一个资源的全部 BO 逐个让出，丢弃时清有效标记 | `pan_resource.c` 的 `panfrost_resource_offer`、`panfrost_resource_reclaim`、`panfrost_resource_bo_count`；`pan_resource.h` 的 `pan_resource_collect_bos`、`pan_resource_offer_bos`、`pan_resource_reclaim_rsrc`、`pan_resource_discard_contents_all` |
+| 资源的让出与收回 | `D3D-RES-OFFER-RSRC` | 收集一个资源的全部 BO 逐个让出，丢弃时清有效标记 | `pan_resource_wddm_offer.c` 的 `panfrost_resource_offer`、`panfrost_resource_reclaim`、`panfrost_resource_bo_count`；`pan_resource.h` 的 `pan_resource_collect_bos`、`pan_resource_offer_bos`、`pan_resource_reclaim_rsrc`、`pan_resource_discard_contents_all` |
 | DXGI 入口的让出与收回 | `D3D-RES-OFFER-DXGI` | 按句柄找资源，逐项回填丢弃结果 | `DxgiFns.cpp` 的 `_OfferResources`、`_ReclaimResources`；`DxgiOffer.h` 的 `PriorityAccepted`、`OfferAll`、`ReclaimAll` |
 
 ## 现状
@@ -72,8 +73,8 @@ paths:
 
 | 层 | 文件与函数 |
 |---|---|
-| DXGI DDI 入口 | `src/gallium/frontends/d3d10umd/DxgiFns.cpp` 的 `_OfferResources`、`_ReclaimResources`；纯逻辑 `src/gallium/frontends/d3d10umd/DxgiOffer.h` 的 `PriorityAccepted`、`OfferAll`、`ReclaimAll`；填表 `src/gallium/frontends/d3d10umd/Device.cpp` 的 DXGI 1.2 表分支；单测 `DxgiOffer_test.cpp` |
-| 资源到 BO | `src/gallium/drivers/panfrost/pan_resource.c` 的 `panfrost_resource_offer`、`panfrost_resource_reclaim`、`panfrost_resource_bo_count`；`src/gallium/drivers/panfrost/pan_resource.h` 的 `pan_resource_collect_bos`、`pan_resource_offer_bos`、`pan_resource_reclaim_rsrc`、`pan_resource_discard_contents`、`pan_resource_discard_contents_all`、`pan_resource_bo_slot_name`；资源字段 `bo`、`separate_stencil`、`shadow_image`、`afbcp` 与 `valid`、`valid_buffer_range` |
+| DXGI DDI 入口 | `src/gallium/frontends/d3d10umd/DxgiFns.cpp` 的 `_OfferResources`、`_ReclaimResources`；纯逻辑 `src/gallium/frontends/d3d10umd/d3d11/DxgiOffer.h` 的 `PriorityAccepted`、`OfferAll`、`ReclaimAll`；填表 `src/gallium/frontends/d3d10umd/Device.cpp` 的 DXGI 1.2 表分支；单测 `DxgiOffer_test.cpp` |
+| 资源到 BO | `src/gallium/drivers/panfrost/pan_resource_wddm_offer.c` 的 `panfrost_resource_offer`、`panfrost_resource_reclaim`、`panfrost_resource_bo_count`；`src/gallium/drivers/panfrost/pan_resource.h` 的 `pan_resource_collect_bos`、`pan_resource_offer_bos`、`pan_resource_reclaim_rsrc`、`pan_resource_discard_contents`、`pan_resource_discard_contents_all`、`pan_resource_bo_slot_name`；资源字段 `bo`、`separate_stencil`、`shadow_image`、`afbcp` 与 `valid`、`valid_buffer_range` |
 | BO 缓存 | `src/gallium/drivers/panfrost/pan_bo.c` 的 `panfrost_bo_cache_put`（放入前清 CPU 指针并让出）、`panfrost_bo_cache_fetch`（先判忙与有界等待、再收回、失败就释放并继续找）、`panfrost_bo_cache_evict_stale_bos`、`panfrost_bo_cache_evict_all`；取出与淘汰的判定在 `src/gallium/drivers/panfrost/pan_bo.h` |
 | BO 级让出与收回 | `src/panfrost/lib/kmod/pan_wddm_kmod.c` 的 `wddm_bo_drop_cpu_map_locked`（丢 `Lock2` 映射）、`pan_wddm_kmod_bo_offer`（让出）、`pan_wddm_kmod_bo_reclaim`（收回）、`pan_wddm_kmod_bo_mark_offered` 与 `pan_wddm_kmod_bo_mark_reclaimed`（让出与收回已在别处做过时只改状态）、`wddm_vm_record_paging_fence`、`pan_wddm_kmod_vm_paging_point`、`pan_wddm_kmod_note_offered_ref`、`pan_wddm_kmod_offered_submit_refused`；对外入口在 `pan_wddm_kmod.h`；提交拒绝在 `pan_wddm_kmod_submit.c` 的 `pan_wddm_kmod_group_submit`；挂点声明在 `pan_wddm_kmod_priv.h` |
 | BO 缓存的可驱逐钩子 | `src/panfrost/lib/kmod/pan_wddm_kmod.c` 的 `wddm_bo_make_evictable`（阈值加让出）、`wddm_bo_make_unevictable`（收回，结果决定这块 BO 能不能用）、`pan_wddm_kmod_offer_min_bytes`（阈值环境变量）、`wddm_offer_min_bytes_not_a_size`（不是数字的处理）、`pan_wddm_kmod_offer_stats_get`（计数器快照）、`wddm_offer_stats_log_total`（销毁时的七项总数）；两个钩子挂在 `pan_wddm_kmod_ops` 上，声明在 `pan_wddm_kmod.h` |
@@ -81,8 +82,8 @@ paths:
 | 传输层 | `src/panfrost/lib/kmod/pan_wddm_xport.h` 的两个入口；回调传输 `pan_wddm_xport_d3dddi.c` 的 `rt_offer_allocations`、`rt_reclaim_allocations`、`rt_reclaim_check_results`、`rt_reclaim_bools_to_results`、`rt_hr_to_nt`；KMT 传输 `pan_wddm_xport_kmt.c` 的 `kmt_offer_allocations`、`kmt_reclaim_allocations` |
 | 传输层单测 | `src/panfrost/lib/kmod/pan_wddm_xport_d3dddi_test.c`：优先级、结果、折算、pending、新旧回调退路 |
 | BO 级单测 | `src/panfrost/lib/kmod/pan_wddm_kmod_paging_test.c` 第 13 组：丢映射、重复让出、映射中让出、分页 fence、pending、丢弃、提交拒绝；第 17 组：只改状态的两个入口（丢映射、重复让出、提交拒绝、收回不记分页点） |
-| 资源级单测 | `src/panfrost/lib/kmod/pan_resource_offer_test.c`：收集 BO、让出顺序、优先级越界、收回结果与有效标记、带模板与 AFBC-P 的资源 |
-| DXGI 入口单测 | `src/gallium/frontends/d3d10umd/DxgiOffer_test.cpp`：优先级、板上原值、多个资源、一块被拒、句柄找不到、轮换过身份、收回的 `pDiscarded` 回填 |
+| 资源级单测 | `src/gallium/drivers/panfrost/pan_resource_offer_test.c`：收集 BO、让出顺序、优先级越界、收回结果与有效标记、带模板与 AFBC-P 的资源 |
+| DXGI 入口单测 | `src/gallium/frontends/d3d10umd/d3d11/DxgiOffer_test.cpp`：优先级、板上原值、多个资源、一块被拒、句柄找不到、轮换过身份、收回的 `pDiscarded` 回填 |
 | BO 缓存钩子单测 | `src/panfrost/lib/kmod/pan_wddm_kmod_paging_test.c` 第 14 组：阈值解析、阈值以下与阈值 0 不让出、丢弃后 BO 仍可用、三态收回、pending 不释放、让出被拒后仍可用、真失败时 BO 被释放 |
 | CreateDevice 的回调日志 | `src/gallium/frontends/d3d10umd/Device.cpp` 的 `CreateDevice`：列出五个让出与收回回调的有无 |
 

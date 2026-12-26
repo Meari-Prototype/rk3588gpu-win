@@ -13,6 +13,8 @@ pwsh -NoProfile -File tools\check-abi.ps1
 
 判据：前者末行 `selftest: OK`；后者文本对照与 x64、ARM64 两份 MSVC 编译均通过，退出码 0。
 
+`gpudiag.ps1` 与其它诊断脚本另有 mock 用例，在 `tools/test/cases/tools/` 下，由 `tools/test/test-tools.ps1` 按次序点源运行，不访问开发板：`01-gpudiag-stage0.ps1` 收 `selftest`、各命令在 mock 上的输出与下一节的 `powercycle`；`06-gpudiag-disp.ps1` 收显示相关的 Escape（0xE03 末尾的多平面与桌面窗口状态、0xE04、0xE05、0xE0D）与 `vop2`、`wire` 读数；`08-diag-scripts.ps1` 收 `gpudiag state` 的视频作业行（0xE08）、视频探测（0xE07），以及 `advcolor.ps1`、`hrxdiag.ps1`、`usbcdiag.ps1` 的解码函数。
+
 ### `gpudiag powercycle` 的离线核对
 
 离线回归核对 `gpudiag powercycle` 的请求次序与发送字节：模式 2 在初次读到 F1 或轮询到 F1 后只发送一次温循环，缺省入参为 `64 00 00 00 00 00 00 00`；另核对模式 0 直接发送、等待超时和零等待、开关拒绝与锁忙、旧版和截短的 `VIDEO_STATE`、截短的循环出参、查询与发送失败，以及参数错误时零请求。循环发出后读一次组件 0，重读失败不改变循环结果。

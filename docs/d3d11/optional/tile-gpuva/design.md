@@ -115,7 +115,7 @@ Tier 1 下未映射块的读写未定义，但必须可访问、不产生页错�
 
 1. 提交待执行批次（`pipe->flush`）。
 2. 等本上下文的监视栅栏到当前提交点（`panfrost_wait_context_fence`）。
-3. 逐个上下文等设备的平铺资源访问记录（`pan_bo.c` 的 `panfrost_device_wait_gpu_va_idle`）。平铺资源与平铺池的分配不在批次的 BO 表里，有平铺资源活着时，设备上每个上下文的每次成功提交都按写记进 `panfrost_device` 的 `gpu_va_sync`（与 BO 的访问记录同一种记法，每个上下文一项、记最后一点；`pan_csf.c` 的 `csf_attach_sync_points`）。每个上下文的提交栅栏到点即它此前的提交全部完成，这一步覆盖设备上其它上下文的提交。不用 VM 时间线：它被同 VM 的各上下文共用，读数随先完成的组前进，到点不代表别的上下文的前序提交已经完成。等待不设超时，失败只在设备丢失或栅栏读数饱和（TDR 之后）时发生，这时返回 `-EIO` 并写一行原因（`tiled resources: waiting for the submissions ... the caller frees the storage anyway`）。GPU 上已没有在跑的工作，销毁资源与放池段的调用方照常放掉存储（`Tiled.cpp` 的 `TiledPoolWaitBeforeFree` 与平铺资源销毁一段各写一行原因），拷贝平铺数据的 `CopyTiles`、`UpdateTiles` 回 `E_OUTOFMEMORY`。
+3. 逐个上下文等设备的平铺资源访问记录（`pan_bo_wddm.c` 的 `panfrost_device_wait_gpu_va_idle`）。平铺资源与平铺池的分配不在批次的 BO 表里，有平铺资源活着时，设备上每个上下文的每次成功提交都按写记进 `panfrost_device` 的 `gpu_va_sync`（与 BO 的访问记录同一种记法，每个上下文一项、记最后一点；`pan_csf_wddm.c` 的 `csf_attach_sync_points`）。每个上下文的提交栅栏到点即它此前的提交全部完成，这一步覆盖设备上其它上下文的提交。不用 VM 时间线：它被同 VM 的各上下文共用，读数随先完成的组前进，到点不代表别的上下文的前序提交已经完成。等待不设超时，失败只在设备丢失或栅栏读数饱和（TDR 之后）时发生，这时返回 `-EIO` 并写一行原因（`tiled resources: waiting for the submissions ... the caller frees the storage anyway`）。GPU 上已没有在跑的工作，销毁资源与放池段的调用方照常放掉存储（`Tiled.cpp` 的 `TiledPoolWaitBeforeFree` 与平铺资源销毁一段各写一行原因），拷贝平铺数据的 `CopyTiles`、`UpdateTiles` 回 `E_OUTOFMEMORY`。
 4. 等分页队列的待同步点（`pan_wddm_kmod_vm_paging_point` 取点，`pan_wddm_fence_wait_from_cpu` 等）。没有待同步点时不等。
 
 四步都用已有的栅栏与分页队列原语，不新增内核入口。等到点后 `Resource.cpp` 才 unref 资源：kmod 先销毁身份分配，再按预留起点整段 `Free`，段里漏下的映射一起放掉。`panfrost_bo_wait` 对身份分配是空操作（它没有挂过读写点），真正的等待在这一步。

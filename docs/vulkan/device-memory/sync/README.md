@@ -6,6 +6,8 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_wddm_sync_glue.c
   - mesa:src/panfrost/vulkan/panvk_physical_device.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_bind_queue.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_fence.c
   - mesa:src/vulkan/runtime/vk_fence.c
@@ -31,7 +33,7 @@ paths:
 | 时间线与二值 ops | `VK-DEV-SYNC-TLOP` | 时间线类型的特征与 ops、二值包装到时间线点的换算、对象的建毁与移动 | `vk_wddm_sync.c` 的 `vk_wddm_sync_get_type`、`vk_wddm_sync_init`、`vk_wddm_sync_finish`、`vk_wddm_sync_signal`、`vk_wddm_sync_signal_many`、`vk_wddm_sync_move`、`vk_wddm_sync_resolve` |
 | CPU 等待与超时 | `VK-DEV-SYNC-WAIT` | CPU 等一组点、读当前值、原语返回值到 `VkResult` 的映射、TDR 饱和值按设备丢失上报 | `vk_wddm_sync.c` 的 `fence_st_to_vkresult`、`vk_wddm_sync_get_value`、`vk_wddm_sync_wait_many`、`vk_wddm_sync_gpu_wait`、`vk_wddm_sync_gpu_signal` |
 | Win32 句柄与共享栅栏 | `VK-DEV-SYNC-W32` | 时间线类型的三个 Win32 回调（建时导出、导出交副本、导入替换载荷）；共享栅栏类型的特征、建法与奇偶编码的纯函数；栅栏的 Win32 入口 | `vk_wddm_sync.c` 的 `vk_wddm_sync_set_win32_export_params`、`vk_wddm_sync_export_win32_handle`、`vk_wddm_sync_import_win32_handle`、`vk_wddm_fence_get_type`、`vk_wddm_fence_init`、`vk_wddm_fence_gpu_signal`、`vk_wddm_fence_wait_many`；`vk_wddm_sync.h` 的 `vk_wddm_fence_parity_signal`、`vk_wddm_fence_parity_wait`、`vk_wddm_fence_parity_reset`；`vk_fence.c` 的 Win32 一段 |
-| 提交中的等待与信号顺序 | `VK-DEV-SYNC-SUBM` | 一次提交按"GPU 等待 → 提交 → GPU 信号"排进 D3DKMT，分页点并进 GPU 等待，调试模式下先发内部点再 CPU 等 | `csf/panvk_vX_gpu_queue.c` 的 `panvk_queue_submit_init_waits`、`panvk_queue_submit_ioctl`、`panvk_queue_submit_process_signals`、`panvk_gpu_queue_wait_paging`；`csf/panvk_vX_bind_queue.c` 的 `panvk_per_arch(bind_queue_submit)`、`panvk_bind_queue_wait_paging` |
+| 提交中的等待与信号顺序 | `VK-DEV-SYNC-SUBM` | 一次提交按"GPU 等待 → 提交 → GPU 信号"排进 D3DKMT，分页点并进 GPU 等待，调试模式下先发内部点再 CPU 等 | `csf/panvk_vX_gpu_queue.c` 的 `panvk_queue_submit_init_waits`、`panvk_queue_submit_ioctl`、`panvk_queue_submit_process_signals`；`csf/panvk_vX_gpu_queue_wddm.c` 的 `panvk_gpu_queue_wait_paging` 与各 WDDM 提交钩子；`csf/panvk_vX_bind_queue.c` 的 `panvk_per_arch(bind_queue_submit)`、`panvk_bind_queue_wait_paging` |
 
 ## Vulkan 对象与底层对象
 

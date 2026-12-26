@@ -24,7 +24,7 @@
 | 入口 | 规则 | 本驱动 | 后果 |
 |---|---|---|---|
 | 用户态驱动 `Present`，`hDstResource` 不为 0（`DxgiFns.cpp` 的 `PresentSurface`，路线 `DST_COPY`，选路在 `UmdPolicy.h` 的 `DecidePresentRoute`） | 调 `pfnPresentCb`，目的分配填 `hDstAllocation` | 用 `CopySubresourceForPresent` 拷到目的资源后冲刷，不调 `pfnPresentCb` | 系统看不到这次呈现：应用独占显示源时，桌面复制得不到这一帧 |
-| `DxgkDdiPresent`，普通上下文，`Flags` 带 `Blt`（`ddi.c` 的 `RkgDxgkPresentStub`） | 完成拷贝 | 上下文经登记码登记过拷贝模板时由 GPU 拷贝；没有登记时返回 `STATUS_NOT_SUPPORTED`，写 `blt/fill on a non-null context without a present blt registration` 与 `ddi: app-context blt` 两行 | 系统在应用的上下文上为复制会话提交的拷贝完不成 |
+| `DxgkDdiPresent`，普通上下文，`Flags` 带 `Blt`（`driver/ddi_disp.c` 的 `RkgDxgkPresentStub`） | 完成拷贝 | 上下文经登记码登记过拷贝模板时由 GPU 拷贝；没有登记时返回 `STATUS_NOT_SUPPORTED`，写 `blt/fill on a non-null context without a present blt registration` 与 `ddi: app-context blt` 两行 | 系统在应用的上下文上为复制会话提交的拷贝完不成 |
 | 用户态驱动 `Present`，BitBlt 模型后备缓冲不满足 GPU 交帧条件（路线 `GDI_READBACK`） | 调 `pfnPresentCb` | 读回后备缓冲，用 GDI 画到窗口 | 画面经 GDI 进了窗口，dwm 合成与截屏都看得到；系统没有这次呈现的记录 |
 
 ## 录屏的三种组合

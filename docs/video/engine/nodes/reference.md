@@ -4,9 +4,9 @@
 
 ## 1. 节点表
 
-节点数出现在两处回答，两处都取 `driver/qai.c` 的 `RkgVidNodes`。`DRIVERCAPS` 的 `GpuEngineTopology.NbAsymetricProcessingNodes` 是一处。`PHYSICALADAPTERCAPS` 的 `NumExecutionNodes` 是另一处。系统按物理适配器能力逐节点调用 `GetNodeMetadata`：开发板实测 `NumExecutionNodes` 为 1 时，日志里只有 `GetNodeMetadata node 0`（engine type 1）。
+节点数出现在两处回答，两处都取 `driver/video_hw.c` 的 `RkgVidNodes`。`DRIVERCAPS` 的 `GpuEngineTopology.NbAsymetricProcessingNodes` 是一处。`PHYSICALADAPTERCAPS` 的 `NumExecutionNodes` 是另一处。系统按物理适配器能力逐节点调用 `GetNodeMetadata`：开发板实测 `NumExecutionNodes` 为 1 时，日志里只有 `GetNodeMetadata node 0`（engine type 1）。
 
-节点表由启动设备在各单元的上电链之后算一次（`driver/qai.c` 的 `RkgVidNodesSet`），写进 `GPU_VIDEO` 的 `NodeTable` 与 `NodeCount`，停止设备清零，其间只读。节点序按主引擎的引擎号次序（vdec0、AV1、编码核 0、VDPU121、rkjpegd、VEPU121 四核、RGA3 核 0 与 IEP2），把在运行的主引擎编成连续的节点序，跳过的单元不占号；第二引擎（vdec1、编码核 1 与 RGA3 核 1）不占节点序，只进主引擎节点的引擎集合（判定在 `driver/video_calc.h` 的 `RkgVidNodeLayoutEng`）。八种组合的次序见[设计](design.md)的"节点表与节点数"。
+节点表由启动设备在各单元的上电链之后算一次（`driver/qai.c` 的 `RkgVidNodesSet`），写进 `GPU_VIDEO` 的 `NodeTable` 与 `NodeCount`，停止设备清零，其间只读。节点序按主引擎的引擎号次序（vdec0、AV1、编码核 0、VDPU121、rkjpegd、VEPU121 四核、RGA3 核 0 与 IEP2），把在运行的主引擎编成连续的节点序，跳过的单元不占号；第二引擎（vdec1、编码核 1 与 RGA3 核 1）不占节点序，只进主引擎节点的引擎集合（判定在 `driver/video_node_calc.h` 的 `RkgVidNodeLayoutEng`）。八种组合的次序见[设计](design.md)的"节点表与节点数"。
 
 | 节点序 | 类型 | 名字 | 引擎号 | 单元号 | 引擎数 | 何时存在 |
 |---|---|---|---|---|---|---|
@@ -20,7 +20,7 @@
 | 10 | 视频处理 | `RGA3` | 11（核 1 也在运行时集合里有 12） | 7 | 1～2 | VEPU121 之后的 RGA3 核 0 在运行（`VideoRga` 为 1 且该核被 `VideoRgaCores` 选中、链完成；核 1 在运行时只进引擎集合） |
 | 11 | 视频处理 | `IEP2` | 13 | 8 | 1 | RGA3 之后的 IEP2 在运行（`VideoIep` 为 1 且链完成；它的链排在其余各单元之后） |
 
-依据：`driver/video_calc.h` 的 `RkgVidNodeLayoutEng`、`RKG_VID_NODE` 与 `driver/qai.c` 的 `RkgVidNodesSet`。
+依据：`driver/video_node_calc.h` 的 `RkgVidNodeLayoutEng`、`RKG_VID_NODE` 与 `driver/qai.c` 的 `RkgVidNodesSet`。
 
 - 对系统每个视频节点都只报 `EngineOrdinal` 0 一个引擎；节点 1 的第二个引擎（vdec1）在驱动内部分派，系统不经手（见[两核调度的设计](../multicore/design.md)）。
 - 节点的引擎集合存在节点表的 `RKG_VID_NODE.Set`（位掩码，bit = 引擎号），取法是 `RkgVidNodeEngines`：节点 1 在 vdec0 与 vdec1 都在运行时是 `0x9`，只有 vdec0 时是 `0x1`；节点 2、3 各只有主引擎一位；VDPU121 的节点只有它自己一位（`0x20`），rkjpegd 的节点只有它自己一位（`0x40`），四个 VEPU121 节点各只有自己的引擎一位（`0x80`、`0x100`、`0x200`、`0x400`），RGA3 的节点在两核都在运行时是 `0x1800`、只有核 0 时是 `0x800`，IEP2 的节点是 `0x2000`；节点 0、越界的节点序与空项回 0。集合随节点表建立，停止设备清零。
@@ -66,7 +66,7 @@ W ddi: create context on device <设备>: node 2 refused: the adapter reports 2 
 W ddi: create context on device <设备>: node 3 refused: the adapter reports 3 node(s), so this node does not exist; the units are numbered in the order vdec0, AV1, encoder as they come up (Parameters\VideoEnable=0, VideoAv1=0, VideoEnc=0); the same reason is only counted after this (n=1)
 ```
 
-依据：`driver/ddi.c` 的 `RkgCreateVideoContext`。
+依据：`driver/ddi_ctx.c` 的 `RkgCreateVideoContext`。
 
 私有数据不合格的四种各有一行，第五行是单元号不符——期望值取节点表，同一个节点序在不同配置下可能是另一个单元：
 
@@ -79,7 +79,7 @@ W ddi: create context on device <设备>: node 3 refused: unit 1 != 3 (VEPU580) 
 W ddi: create context on device <设备>: node 2 refused: unit 2 != 3 (VEPU580) (n=1)
 ```
 
-依据：`driver/ddi.c` 的 `RkgCreateVideoContext`。单元号换算成名字用 `RkgVidJobUnitName`（1 = `VDPU381`、2 = `VDPU981`、3 = `VEPU580`、4 = `VDPU121`、5 = `RKJPEGD`、6 = `VEPU121`、7 = `RGA3`、8 = `IEP2`，其余回 `?`；文字取共享头的节点名串，单元 6 的这一串不带核号后缀）[参考: driver/video_calc.h:4764]。
+依据：`driver/ddi_ctx.c` 的 `RkgCreateVideoContext`。单元号换算成名字用 `RkgVidJobUnitName`（1 = `VDPU381`、2 = `VDPU981`、3 = `VEPU580`、4 = `VDPU121`、5 = `RKJPEGD`、6 = `VEPU121`、7 = `RGA3`、8 = `IEP2`，其余回 `?`；文字取共享头的节点名串，单元 6 的这一串不带核号后缀）[参考: driver/video_calc.h:4764]。
 
 节点序为 0、或超出节点序上限（`RKG_VID_NODE_MAX`）时走四个查询接口共用的那一行（只换接口名）：
 
@@ -108,10 +108,10 @@ E ddi: create context on device <设备>: node 2 refused: the VSI shadow page ta
 
 | 接口 | 节点 0 | 视频节点（节点 1 起） |
 |---|---|---|
-| `GetNodeMetadata` | 现有取值，逐字不变 | 见[设计](design.md)的"视频节点的元数据"：解码节点上报 `VIDEO_DECODE`（名字 `VDPU381`、`VDPU981`、`VDPU121` 或 `RKJPEGD`），编码节点上报 `VIDEO_ENCODE`（名字 `VEPU580` 或 `VEPU121-0`～`VEPU121-3`），`FriendlyName` 经 `driver/video_calc.h` 的 `RkgVidNodeFriendlyNameWrite` 由 `RkgVidNodeNameText` 生成；`GpuMmuSupported` 为 `TRUE`、`IoMmuSupported` 为 `FALSE`、三个调度标志位为 0（`driver/ddi.c` 的 `RkgDxgkGetNodeMetadata`） |
-| `QueryDependentEngineGroup` | `0x1` | `1 << 节点序`：`0x2`、`0x4`、`0x8`（`driver/ddi.c` 的 `RkgDxgkQueryDependentEngineGroup`） |
-| `QueryEngineStatus` | 现有回答，走 GPU 固件 | 纯函数 `RkgVidEngineStatus`：该单元在运行时 `Responsive` 为 1；`StallMs` 由该节点的作业队列给出，"复位进行中"取同一个引擎的复位标志（`driver/ddi.c` 的 `RkgDxgkQueryEngineStatus`） |
-| `CalibrateGpuClock` | 现有回答 | 返回节点 0 的同一组标定读数（借用节点 0 的 `GPU_TIMESTAMP` 计数器，频率同为 `Dev->GpuCntFrq`；`driver/ddi.c` 的 `RkgDxgkCalibrateGpuClock`） |
+| `GetNodeMetadata` | 现有取值，逐字不变 | 见[设计](design.md)的"视频节点的元数据"：解码节点上报 `VIDEO_DECODE`（名字 `VDPU381`、`VDPU981`、`VDPU121` 或 `RKJPEGD`），编码节点上报 `VIDEO_ENCODE`（名字 `VEPU580` 或 `VEPU121-0`～`VEPU121-3`），`FriendlyName` 经 `driver/video_node_calc.h` 的 `RkgVidNodeFriendlyNameWrite` 由 `RkgVidNodeNameText` 生成；`GpuMmuSupported` 为 `TRUE`、`IoMmuSupported` 为 `FALSE`、三个调度标志位为 0（`driver/ddi_misc.c` 的 `RkgDxgkGetNodeMetadata`） |
+| `QueryDependentEngineGroup` | `0x1` | `1 << 节点序`：`0x2`、`0x4`、`0x8`（`driver/ddi_tdr.c` 的 `RkgDxgkQueryDependentEngineGroup`） |
+| `QueryEngineStatus` | 现有回答，走 GPU 固件 | 纯函数 `RkgVidEngineStatus`：该单元在运行时 `Responsive` 为 1；`StallMs` 由该节点的作业队列给出，"复位进行中"取同一个引擎的复位标志（`driver/ddi_tdr.c` 的 `RkgDxgkQueryEngineStatus`） |
+| `CalibrateGpuClock` | 现有回答 | 返回节点 0 的同一组标定读数（借用节点 0 的 `GPU_TIMESTAMP` 计数器，频率同为 `Dev->GpuCntFrq`；`driver/ddi_misc.c` 的 `RkgDxgkCalibrateGpuClock`） |
 | `NODEPERFDATA`（查询类型 24） | 回答：`Frequency` 当前档、`MaxFrequency` 上限档 | 回答同一组值（视频与 GPU 共用 GPLL）[参考: driver/qai.c:1048] |
 
 编码节点的队列是引擎 2 的那一条：有作业在执行时 `StallMs` 是队首作业已执行的毫秒数，队列空闲时为 0 [参考: driver/video_calc.h:4130]。
@@ -124,7 +124,7 @@ W vdec: submit <栅栏号> on video context <上下文>: node <节点序> has no
 
 这一行只作防御：建上下文已经拒绝没有引擎的节点，提交到不了这里。
 
-节点表里有单元的节点（vdec0、AV1 与编码核 0）都进视频的抢占路径（`driver/ddi.c` 的 `RkgDxgkPreemptCommand` 转 `driver/vdec.c` 的 `RkgVidPreempt`），按节点表取引擎；只有节点 0 走 3D 的抢占路径。
+节点表里有单元的节点（vdec0、AV1 与编码核 0）都进视频的抢占路径（`driver/ddi_submit.c` 的 `RkgDxgkPreemptCommand` 转 `driver/vid_mcore.c` 的 `RkgVidPreempt`），按节点表取引擎；只有节点 0 走 3D 的抢占路径。
 
 节点序不在报出的节点里时这四个接口与建上下文都返回 `STATUS_INVALID_PARAMETER` 并计数：节点 0 恒存在；视频节点在节点数为 2 及以上时存在，具体有哪几个由节点表给出（判定是纯函数 `RkgVidNodeExists`，视频不可用或某个单元不可用时对应的节点也在拒绝之列，一笔视频寄存器都不读）[参考: driver/video_calc.h:4112]。第一次写对象（设备）、字段（接口名）与取值（节点序）：
 
@@ -139,7 +139,7 @@ W ddi: QueryEngineStatus on device <设备>: node 2 refused: the adapter reports
 W ddi: CalibrateGpuClock on device <设备>: node 1 engine 1 refused: each node reports only engine 0 (non-LDA adapter, 3 node(s)) -> 0xc000000d (STATUS_INVALID_PARAMETER); the same reason is only counted after this (n=1)
 ```
 
-编码节点的单引擎复位走引擎 2 的复位体：清编码队列、按失败上报被中止的作业、`RkgVidVencReset`、清"等复位"、推队列，与超时、错误位、页错误三条路径同一个复位体；返回成功并写一行 `W`（`driver/ddi.c` 的 `RkgErRunReset`）。
+编码节点的单引擎复位走引擎 2 的复位体：清编码队列、按失败上报被中止的作业、`RkgVidVencReset`、清"等复位"、推队列，与超时、错误位、页错误三条路径同一个复位体；返回成功并写一行 `W`（`driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`（`RkgErResetVideoNode`））。
 
 ```
 W tdr: ResetEngine node 3 (video encode, VEPU580): last aborted fence <栅栏号>, <已中止数> job(s) aborted so far, <复位次数> video engine reset(s)
@@ -180,7 +180,7 @@ W tdr: ResetEngine node 3 (video encode, VEPU580): last aborted fence <栅栏号
 | 系统查询 `GetNodeMetadata` | `I` | `ddi: GetNodeMetadata node <节点序> adapter <适配器序> -> 0x00000000 (engine type <类型>, name "<名字>", sched <CtxSch>/<RingRel>/<MaxInFl>)`：输出节点序、物理适配器序、返回码、引擎类型、由 `FriendlyName` 读回的节点名字与三个调度标志位；节点 0 输出 `GPU CSF`（软件调度为 `sched 0/0/0`，硬件调度生效时为 `sched 1/1/0`），视频节点输出与 `vdec: nodes` 一行相同的名字且恒为 `sched 0/0/0`（`driver/ddi.c` 的 `RkgLogGetNodeMetadata`） |
 | 建视频上下文 | `I` | 上下文指针、设备、节点序、运行时句柄、标志、亲和、进程指针与进程号、影子页表、`ContextInfo` 的三项与当前打开数 |
 | 销毁视频上下文 | `I` | 上下文指针、设备、节点序、进程指针、影子页表，以及是否还剩视频上下文（影子页表只随进程释放） |
-| 视频节点的 `QueryEngineStatus` | `I` | 节点序、引擎序、`Responsive`、`StallMs`，以及"视频没有固件、不 ping"一句；解码节点写"video decode"并标出名字（`VDPU981`），编码节点写"video encode, node <n> VEPU580"（`driver/ddi.c` 的 `RkgDxgkQueryEngineStatus`） |
+| 视频节点的 `QueryEngineStatus` | `I` | 节点序、引擎序、`Responsive`、`StallMs`，以及"视频没有固件、不 ping"一句；解码节点写"video decode"并标出名字（`VDPU981`），编码节点写"video encode, node <n> VEPU580"（`driver/ddi_tdr.c` 的 `RkgDxgkQueryEngineStatus`） |
 | 进程没有 VM、建不了视频上下文 | `E` | 设备、节点序、进程指针、进程句柄、VM、返回码，只写第一次 |
 | `NODEPERFDATA` 被拒 | `W` | 设备、节点号、节点数、输入指针与长度，只写第一次 |
 | `CalibrateGpuClock` 传入非 0 引擎序或越界入参被拒 | `W` | 设备、节点序、引擎序、返回码，仅首次输出 |

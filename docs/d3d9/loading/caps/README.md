@@ -2,12 +2,11 @@
 id: D9-LOAD-CAPS
 title: 能力与格式表
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Caps.h
-  - mesa:src/gallium/frontends/d3d10umd/ArchCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9CapsR1.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Caps_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9CapsPanBridge.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h
+  - mesa:src/gallium/frontends/d3d10umd/common/ArchCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9CapsR1.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 能力与格式表
@@ -235,7 +234,7 @@ OpenAdapter: d3d9 caps r1 switch: groups=<组列表|none> unknown=<无法识别�
 | 整表规则 | 五条规则各一个触发与一个不触发的输入；WARP 的 42 行整表（电脑实测） | 触发的回对应规则，不触发的与 WARP 整表回 `ok` |
 | 退回开关取值 | 没设、空串、四个组名各自与组合、空段、重复、大小写与空格、无法识别的段 | 认出的组位与无法识别的段数；日志列表的次序与截断 |
 
-panfrost 的 v10 表声明按包含语言链接，C++ 测试单元直接引用会链不到 C 编译的表；`D3D9CapsPanBridge.c` 只侢单测使用（不编进 DLL），经桥函数向测试传入真表地址与 tile buffer 公式。
+`D3D9PanSupport` 与本单测都经同目录的 C 桥 `PanFormatBridge.c`（`d3d10umd_pan10_format_row`，与 D3D10/11 一侧的仿真屏共用）取 v10 表的一行：桥文件直接包含 `pan_format.h`，按真结构读表，布局由编译器保证；`pan_format.h` 里 `pan_blendable_formats_v*` 的声明不在 `extern "C"` 里，C++ 单元不能直接引用。没有 panfrost 的档编 `PanFormatBridgeNone.c`（恒返回 false）。桥函数的输出由单测 `d3d10umd_pan_format_bridge`（`PanFormatBridge_test.c`）逐格式与真结构对照；tile buffer 公式与 `MALI_EXTRACT_INDEX` 仍直接取 `pan_format.h`。
 
 开发板实测的查询能力次序与取值见"运行时查询能力的次序与停用 HAL"。
 
@@ -243,11 +242,11 @@ panfrost 的 v10 表声明按包含语言链接，C++ 测试单元直接引用�
 
 | 内容 | 位置 |
 |---|---|
-| 判定（类型路由、查询类型与 Gamma 的应答值、类型 45、46、50、51 的定长应答、格式表、裁剪、运行时整表规则、采样换算） | `src/gallium/frontends/d3d10umd/D3D9Caps.h`（纯逻辑） |
+| 判定（类型路由、查询类型与 Gamma 的应答值、类型 45、46、50、51 的定长应答、格式表、裁剪、运行时整表规则、采样换算） | `src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h`（纯逻辑） |
 | 与 D3D10/11 一侧共用的架构信息、最低精度与标记取值 | 同目录 `ArchCaps.h`（纯逻辑） |
 | 退回开关的取值解析与退回表 | 同目录 `D3D9CapsR1.h`（纯逻辑） |
 | 表的裁剪、自查、开关读取与 `GetCaps` 应答 | 同目录 `D3D9Adapter.cpp` 的 `D3D9BuildFormatTable`、`D3D9CapsR1SwitchRead`、`D3D9GetCaps`、`OpenAdapter` |
-| 单测与桥 | 同目录 `D3D9Caps_test.cpp`、`D3D9CapsPanBridge.c`，注册在 `src/panfrost/lib/kmod/meson.build`（x64 主机档运行） |
+| 单测与读表的桥 | 同目录 `D3D9Caps_test.cpp`；桥 `PanFormatBridge.h`、`PanFormatBridge.c`（无 panfrost 档 `PanFormatBridgeNone.c`），桥的单测 `PanFormatBridge_test.c`；单测注册在 `src/panfrost/lib/kmod/meson.build`（x64 主机档运行） |
 
 ## 依赖
 

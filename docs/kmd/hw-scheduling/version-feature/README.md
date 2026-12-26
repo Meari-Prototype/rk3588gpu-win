@@ -3,6 +3,8 @@ id: KMD-HWS-VER
 title: 接口版本与特性握手
 paths:
   - driver/ddi.c
+  - driver/ddi_ctx.c
+  - driver/ddi_misc.c
   - driver/qai.c
   - driver/device.c
   - driver/feature.c
@@ -26,9 +28,9 @@ Windows 的硬件调度（HAGS）要求驱动报 WDDM 2.7 以上。本模块管�
 - 在 `DRIVERCAPS` 与 `WDDMDEVICECAPS` 两处报与级别对应的 `DXGKDDI_WDDMv*`：30 档是 `0x3000`，29 档是 `0x2900`，32 档是 `0x3200`，27 档是 `0x2700`（`driver/qai.c` 的两处 `WDDMVersion`，值取 `driver/ddilevel.h` 的 `RkgDdiLevelWddmVersion`）。
 - 核对 2.7 带来的结构变化，让现有应答不受影响。差量见下文"2.7 的结构差"。
 - 日志里打出版本：`loaded` 行、`add device` 行、`start device` 行都写出当前级别名字，`loaded` 行与 `start device` 行另写出驱动声明的接口版本值。
-- 读开关 `HwSch`：`DriverEntry` 在 `DxgkInitialize` 之前先读服务键的持久状态键，没有再读 `Parameters` 下的同名 DWORD（`driver/ddi.c` 的 `RkgHwSchReadSwitch`）。没有这个值或写 1 时按缺省报告支持（询问系统、系统允许时声明）；写 0 才关。读到 2 是一次性打开：驱动把 0 写回持久状态键，这一次加载按 1 处理；`Parameters` 里的 2 不改。注册值到判定用的取值的换算在 `driver/hwq_calc.c` 的 `RkgHwSchRegMap`，归一在同文件的 `RkgHwSchNormalize`。一次性开关的写回与失败处理见[上下文挂起恢复与引擎复位](../suspend-reset/README.md)的"开关 HwSch"一节。
+- 读开关 `HwSch`：`DriverEntry` 在 `DxgkInitialize` 之前先读服务键的持久状态键，没有再读 `Parameters` 下的同名 DWORD（`driver/feature.c` 的 `RkgHwSchReadSwitch`）。没有这个值或写 1 时按缺省报告支持（询问系统、系统允许时声明）；写 0 才关。读到 2 是一次性打开：驱动把 0 写回持久状态键，这一次加载按 1 处理；`Parameters` 里的 2 不改。注册值到判定用的取值的换算在 `driver/hwq_calc.c` 的 `RkgHwSchRegMap`，归一在同文件的 `RkgHwSchNormalize`。一次性开关的写回与失败处理见[上下文挂起恢复与引擎复位](../suspend-reset/README.md)的"开关 HwSch"一节。
 - 向系统询问：没有这个值、开关取值 1、2 或 3 时，`StartDevice` 调 `RkgFeatureQueryOsEnabled`（`driver/device.c` 的 `GpuHwSchHandshake`）。3.2 档采用系统特性接口，取不到时按编译级别退回 `qfs`（2.9 起）或 `ife`（2.7），并写一行 `feature: HWSCH os enabled <0|1> … via <路>`。
-- 声明支持：没有这个值或开关取值 1、2（一次性开关已写回 0）且系统允许时，仅在节点 0（`GPU CSF`）的节点元数据报 `ContextSchedulingSupported` = 1、`RingBufferFenceRelease` = 1、`MaxInFlightHwQueueBuffers` = 0（`driver/ddi.c` 的 `GetNodeMetadata` 调 `RkgHwSchNodeFlags`）`[SDK: shared/d3dkmdt.h:1969-2000]`。视频节点（节点 1 起）的三个调度标志位恒报 0，按 WDDM 混合调度继续由驱动软件调度（见[节点与上下文](../../../video/engine/nodes/design.md)）。
+- 声明支持：没有这个值或开关取值 1、2（一次性开关已写回 0）且系统允许时，仅在节点 0（`GPU CSF`）的节点元数据报 `ContextSchedulingSupported` = 1、`RingBufferFenceRelease` = 1、`MaxInFlightHwQueueBuffers` = 0（`driver/ddi_misc.c` 的 `GetNodeMetadata` 调 `RkgHwSchNodeFlags`）`[SDK: shared/d3dkmdt.h:1969-2000]`。视频节点（节点 1 起）的三个调度标志位恒报 0，按 WDDM 混合调度继续由驱动软件调度（见[节点与上下文](../../../video/engine/nodes/design.md)）。
 - 这个位还有第二个作用：系统看到节点声明了上下文调度后，会拒绝不带 `HwQueueSupported` 的用户态上下文（`D3DKMTCreateContextVirtual` 返回 `0xC0000001`）。用户态驱动因此必须按系统是否打开硬件调度给 `D3DKMT_CREATECONTEXTVIRTUAL.Flags` 补 `0x10`，条件见[硬件上下文与硬件队列](../hw-queues/README.md)的"用户态建上下文的系统条件"。
 - 用户态核对：`kmtprobe -wddm27caps` 用 `D3DKMTQueryAdapterInfo` 读 `D3DKMT_WDDM_2_7_CAPS`，打印系统一侧的三个位。用法见 [内核测试工具](../../../testing/board/kmt-tools/README.md)。
 
@@ -59,7 +61,7 @@ Windows 的硬件调度（HAGS）要求驱动报 WDDM 2.7 以上。本模块管�
 
 - 声明支持后，节点 0 的三个位由 `RkgHwSchNodeFlags` 填（`driver/hwq_calc.c`），视频节点（节点 1 起）在 `GetNodeMetadata` 中三个位恒为 0（软件调度，不建硬件队列，建上下文若误带 `HwQueueSupported` 由 `RkgCreateVideoContext` 拒绝并返回 `STATUS_NOT_SUPPORTED`）。`MaxInFlightHwQueueBuffers` 报 0：微软文档说这个字段是硬件调度器交给内核驱动的最多命令缓冲数，0 表示不设上限 `[网页: learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmdt/ns-d3dkmdt-_dxgk_nodemetadata_flags（"A value of zero indicates no limit"）][SDK: shared/d3dkmdt.h:1989]`。
 - 没声明支持时三个位全 0，节点元数据与升版本之前相同。
-- 硬件调度 DDI 挂在缺省（没有这个值）、开关 1 与已写回 0 的开关 2 上。开关为 0、3 或写回 0 失败的 2 时 `CreateContext` 遇到 `HwQueueSupported` 返回 `STATUS_NOT_SUPPORTED`，日志写出开关、系统回答与声明状态三项（`driver/ddi.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext`）。
+- 硬件调度 DDI 挂在缺省（没有这个值）、开关 1 与已写回 0 的开关 2 上。开关为 0、3 或写回 0 失败的 2 时 `CreateContext` 遇到 `HwQueueSupported` 返回 `STATUS_NOT_SUPPORTED`，日志写出开关、系统回答与声明状态三项（`driver/ddi_ctx.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext`）。
 - 缺省报告：驱动不再用开关决定"要不要报支持"。缺省（`Parameters\HwSch` 没有这个值，INF 写的是 1）就向系统报支持并询问，写 0 才是不报、不问。
 - 握手与缺省启用位：参与握手的是驱动类特性 `DXGK_FEATURE_HWSCH`（`DXGK_DRIVER_FEATURE_HWSCH` 的宏，`DXGK_FEATURE_ID` 的低 28 位是 `DXGK_DRIVER_FEATURE_*` 的号）`[SDK: shared/d3dukmdt.h 的 DXGK_DRIVER_FEATURE、DXGK_FEATURE_ID]`。3.2 档驱动在 `DXGKDDI_FEATURE_INTERFACE.QueryFeatureSupport`（入参 `DXGKARG_QUERYFEATURESUPPORT`）里回答支持与版本；2.9～3.1 档调 `DxgkCbQueryFeatureSupport`（`DXGKARGCB_QUERYFEATURESUPPORT`），参数 `DriverSupportState` 写 2；2.7 档调 `DxgkCbIsFeatureEnabled`，三条路见下一节。
 - 报的支持级别是 `DXGK_FEATURE_SUPPORT_STABLE`（2），不是 `DXGK_FEATURE_SUPPORT_ALWAYS_ON`（3）：前者表示驱动支持、由系统设置与系统策略决定是否打开；后者表示驱动离开这个特性就不能工作，会盖住系统设置。这一档的四个取值是 `DXGK_FEATURE_SUPPORT_ALWAYS_OFF`、`_EXPERIMENTAL`、`_STABLE`、`_ALWAYS_ON` `[SDK: shared/d3dkmdt.h 的 DXGK_FEATURE_SUPPORT_*]`。
@@ -119,7 +121,8 @@ Windows 的硬件调度（HAGS）要求驱动报 WDDM 2.7 以上。本模块管�
 
 | 文件 | 本模块用到的部分 |
 |---|---|
-| `driver/ddi.c` | 版本宏的回退定义、`C_ASSERT`、`Init.Version`、`loaded` 行；`RkgHwSchReadSwitch`（读开关）、`RkgHwSchLoadValue`（给 `StartDevice` 取值）、`DriverEntry` 的挂表；`GetNodeMetadata` 的三个位；`CreateContext` 的拒绝原因 |
+| `driver/ddi.c`、`driver/ddi_ctx.c`、`driver/ddi_misc.c` | 版本宏的回退定义、`C_ASSERT`、`Init.Version`、`loaded` 行与 `DriverEntry` 的挂表（`ddi.c`）；`GetNodeMetadata` 的三个位（`ddi_misc.c`）；`CreateContext` 的拒绝原因（`ddi_ctx.c`） |
+| `driver/feature.c` | `RkgHwSchReadSwitch`（读开关）、`RkgHwSchLoadValue`（给 `DriverEntry` 与 `StartDevice` 取值） |
 | `driver/qai.c` | 两处 `WDDMVersion`、结构大小的 `C_ASSERT`、`PHYSICALADAPTERCAPS` 的应答、`SchedulingCaps.HwQueuePacketCap` 报 0 |
 | `driver/device.c` | `add device` 行与 `start device` 行的级别与版本；`GpuHwSchHandshake`（调 `RkgFeatureQueryOsEnabled`、置引擎标志）；`FeatureProbe` 位 0 时查一次 `NATIVE_FENCE` |
 | `driver/feature.c`、`driver/feature.h`、`driver/feature_calc.c` | `RkgFeatureGetSystemInterface`（取系统特性接口）、`RkgFeatureQueryOsEnabled`（三条路与日志）；纯函数 `RkgFeatureRoute`、`RkgFeatureProbe`、`RkgFeatureViaName`，与驱动同一份，主机单测编同一个文件 |

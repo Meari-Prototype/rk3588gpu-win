@@ -2,13 +2,13 @@
 id: D9-SHD-CONST
 title: 常量与声明
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9StateConvert.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Draw.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9NineShader_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader_test.c
 ---
 # 常量与声明
 
@@ -63,7 +63,7 @@ D3D9 的三类着色器常量（浮点 `c`、整数 `i`、布尔 `b`）、顶点
 
 ## 流频率（实例化）
 
-`pfnSetStreamSourceFreq` 把分频值连同两个标志位存进设备的流表：`D3DSTREAMSOURCE_INDEXEDDATA`（`1<<30`）与 `D3DSTREAMSOURCE_INSTANCEDATA`（`2<<30`）[SDK: shared/d3d9types.h:799-800]。SDK 头只有这一节的标题"Values for SetStreamSourceFreq's Setting parameter"，没有逐标志的语义注释；两个标志的语义按参考实现对照 [推断]：`INSTANCEDATA` 标记实例数据流，分频数值 N 是"每个顶点连用 N 个实例"（参考实现的实例流分频按该标志取值 [参考: virtio-win-mesa/src/gallium/frontends/d3d10umd/D3D9Draw.cpp]）；`INDEXEDDATA` 设在 stream 0，分频数值是本次绘制要画的实例数（参考实现的实例数判定同口径）。
+`pfnSetStreamSourceFreq` 把分频值连同两个标志位存进设备的流表：`D3DSTREAMSOURCE_INDEXEDDATA`（`1<<30`）与 `D3DSTREAMSOURCE_INSTANCEDATA`（`2<<30`）[SDK: shared/d3d9types.h:799-800]。SDK 头只有这一节的标题"Values for SetStreamSourceFreq's Setting parameter"，没有逐标志的语义注释；两个标志的语义按参考实现对照 [推断]：`INSTANCEDATA` 标记实例数据流，分频数值 N 是"每个顶点连用 N 个实例"（参考实现的实例流分频按该标志取值 [参考: virtio-win-mesa/src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp]）；`INDEXEDDATA` 设在 stream 0，分频数值是本次绘制要画的实例数（参考实现的实例数判定同口径）。
 
 解码是纯函数（`D3D9StateConvert.h`，`D3D9Draw.cpp` 用 `static_assert` 与 SDK 头对齐）：
 
@@ -92,13 +92,13 @@ D3D9 的三类着色器常量（浮点 `c`、整数 `i`、布尔 `b`）、顶点
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9State.cpp` | 六个常量入口、`D3D9CreateVertexShaderDecl`、`D3D9SetVertexShaderDecl`、`D3D9SetStreamSourceFreq` |
-| `src/gallium/frontends/d3d10umd/D3D9Private.h` | 常量数组、声明对象与 16 路流表的存放 |
-| `src/gallium/frontends/d3d10umd/D3D9StateConvert.h` | 流频率解码（`StreamFreq*`）、槽位布局解码（`NineVs/NinePsSlotDecode`）与顶点偏移适用流判定（`StreamDrawOffsetAppliesTo`）的纯函数 |
-| `src/gallium/frontends/d3d10umd/D3D9Draw.cpp` | `D3D9CreateNineVsConstants`、`D3D9CreateNinePsConstants`（常量缓冲组装与特殊槽）、`D3D9ActiveVertexDeclHasPositionT`、`DrawPrimitive2`/`DrawIndexedPrimitive2`、流频率消费（实例数与元素 `instance_divisor`） |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader.h` | 槽位布局常量（`NINE_MAX_CONST_*`）、浮点常量之后各区的起始（`NINE_CONST_I_BASE`、`NINE_CONST_B_BASE`、`NINE_MAX_CONST_VS_SPE_OFFSET`） |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader.c` | `tx_const_rel_src`（顶点着色器相对寻址读的下标计算、夹取与选择）、`nine_float_constant_src`（浮点常量槽与 `slots_used`） |
-| `src/gallium/frontends/d3d10umd/D3D9NineShader_test.c` | 相对寻址读的单测（`vs_plain_pos`、`vs_rel_oob_high`、`vs_rel_in_range`、`vs_rel_negative`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp` | 六个常量入口、`D3D9CreateVertexShaderDecl`、`D3D9SetVertexShaderDecl`、`D3D9SetStreamSourceFreq` |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h` | 常量数组、声明对象与 16 路流表的存放 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9StateConvert.h` | 流频率解码（`StreamFreq*`）、槽位布局解码（`NineVs/NinePsSlotDecode`）与顶点偏移适用流判定（`StreamDrawOffsetAppliesTo`）的纯函数 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Draw.cpp` | `D3D9CreateNineVsConstants`、`D3D9CreateNinePsConstants`（常量缓冲组装与特殊槽）、`D3D9ActiveVertexDeclHasPositionT`、`DrawPrimitive2`/`DrawIndexedPrimitive2`、流频率消费（实例数与元素 `instance_divisor`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.h` | 槽位布局常量（`NINE_MAX_CONST_*`）、浮点常量之后各区的起始（`NINE_CONST_I_BASE`、`NINE_CONST_B_BASE`、`NINE_MAX_CONST_VS_SPE_OFFSET`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader.c` | `tx_const_rel_src`（顶点着色器相对寻址读的下标计算、夹取与选择）、`nine_float_constant_src`（浮点常量槽与 `slots_used`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9NineShader_test.c` | 相对寻址读的单测（`vs_plain_pos`、`vs_rel_oob_high`、`vs_rel_in_range`、`vs_rel_negative`） |
 
 ## 测试
 

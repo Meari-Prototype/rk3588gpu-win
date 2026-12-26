@@ -2,15 +2,15 @@
 id: D11-SM5-CS
 title: 计算阶段与组内共享内存
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_cs.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_uav.c
-  - mesa:src/gallium/frontends/d3d10umd/Compute.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ComputeState.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_cs.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_uav.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Compute.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ComputeState.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTestHarness.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
 ---
 # 计算阶段与组内共享内存
 
@@ -50,7 +50,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_cs.c` | 计算阶段的翻译：线程编号、线程组、`sync`、共享内存的声明；计算阶段的翻译状态（`Shader_xlate.cs`） |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_cs.c` | 计算阶段的翻译：线程编号、线程组、`sync`、共享内存的声明；计算阶段的翻译状态（`Shader_xlate.cs`） |
 | 同目录 `ShaderTGSI_uav.c` | `g#` 与 `u#`、`t#` 共用的原始、结构化读写与原子 |
 | 同目录 `Compute.cpp`、`ComputeState.h` | 建计算着色器时按声明总长设 `shared_size` 与 `static_shared_mem` |
 | 同目录 `ShaderTGSI_sm5.c` | 分派 `DCL_THREAD_GROUP`、`SYNC`、`DCL_TGSM_RAW`、`DCL_TGSM_STRUCTURED`、`LD_RAW`、`STORE_RAW`、`LD_STRUCTURED`、`STORE_STRUCTURED` 与 21 条原子；按目标操作数类型在 `g#` 与 `u#`、`t#` 之间选择 |

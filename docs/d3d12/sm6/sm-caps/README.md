@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_caps.c
   - mesa:src/panfrost/d3d12/tests/d3d12_sm_rules_test.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 着色器模型报告
 
@@ -29,6 +31,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` | 建设备时取能力、判定、存结果、写建成行与不一致的原因行（`d3d12_device_resolve_shader_model`、`d3d12_device_adapter_shader_model`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | `caps_shader_model`、`caps_shader_models`（1012）、`caps_shader`（1004） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_sm_rules_test.c` | 判定与列表的单测 |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_device.h` | 内部接口的"设备"与"着色器能力"两节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_shader_caps` |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `adapter_hw`、`shader_caps` |
 
 ## 本目录的文件
 

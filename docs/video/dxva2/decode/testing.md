@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-测名 `d3d10umd_d3d9_video_state`，源码 `src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp` 的第 15～22 组；函数表的处置在 `d3d10umd_d3d9_functable`（`D3D9FuncTable_test.cpp`）。覆盖：
+测名 `d3d10umd_d3d9_video_state`，源码 `src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp` 的第 15～22 组；函数表的处置在 `d3d10umd_d3d9_functable`（`D3D9FuncTable_test.cpp`）。覆盖：
 
 - 第 15 组，解码设备与一帧的入口：`DXVADDI_CONFIGPICTUREDECODE` 逐项比较（十二个 `UINT`、两个 `USHORT`、三个加密 GUID 各改一处，报出的字段名逐字核对）；建解码设备的五类拒绝与核对次序（GUID、六个尺寸与该格式上限一档、四种格式与两种 profile 的收法、保护级别、配置）；一帧三个入口的核对次序；解码目标的层数 1、2、17。
 - 第 16 组，执行的换算与核对：`D3DDDIFMT` 150～158 换 DXVA 1～9 逐值、149 与 159 换不出；偏移与长度落在后备存储里（整块、末尾、越界一字节、偏移越过后备、偏移加长度按 64 位相加）；逐条受理（落点容量的四类、大小为 0、不收的类型、本帧第二份码流）；一帧分两次 `DecodeExecute` 交齐、跨调用的第二份码流；缓冲集合的每类拒绝（图像参数、量化矩阵、片控制、码流，五种不收的类型各带出 DXVA 编号）。
@@ -23,7 +23,7 @@
 
 真实输入与 D3D11 一侧同一份：四种格式的帧取自寄存器库的向量数据头；第 22 组的栅栏值取开发板实测（H.264 第一帧 `fence=4`、共享表面一次等待的 `value=16`、3D 上下文 VM 栅栏 `point=53 completed=53`），饱和值取 TDR 的 `UINT64_MAX`，设备状态按 `D3D9Lost.h` 的三个值各输入一遍。
 
-能力与开关的纯逻辑在测名 `d3d10umd_d3d9_video_caps`（源码 `src/gallium/frontends/d3d10umd/D3D9VideoCaps_test.cpp`，22 组），开关读法（[reference.md](reference.md) 第 8 节）是其中的第 22 组：逐行输入 `nt`、`status`、`size`、`dword`，核对 `RegSwitchReadFromKmt` 换算后 `SwitchKindFromRead` 的种类、读到时的值与 `hr` 原值——键里没有值 `nt=0xC0000034` 归 `missing`、类型不符 `nt=0xC000000D` 归 `wrong-type`、其余非 0 的 `nt` 归 `call-failed`（`hr` 带原值）；`nt` = 0 时按回执状态判（读到 1 与别的值、缓冲不够归 `wrong-type`、回执失败归 `missing`、SDK 之外的状态归 `bad-status`）。第 22 组的 nt 取开发板实测码（见下一节第 12、13 条）。第 24 组核 VDPU121 的六行：映射 `1 2 3 0 0`（开发板现行设置）下解码组的 GUID 与次序与起点相同、六行状态 `node-unavailable`，映射 `1 2 3 4 0`（VDPU121 有节点）时十二行都报出、解码组十二个 GUID（前六行次序不变、六个旧格式按表序在后）、每行配置 1 项，汇总行两个列表逐行核对。
+能力与开关的纯逻辑在测名 `d3d10umd_d3d9_video_caps`（源码 `src/gallium/frontends/d3d10umd/video/D3D9VideoCaps_test.cpp`，26 组），开关读法（[reference.md](reference.md) 第 8 节）是其中的第 22 组：逐行输入 `nt`、`status`、`size`、`dword`，核对 `RegSwitchReadFromKmt` 换算后 `SwitchKindFromRead` 的种类、读到时的值与 `hr` 原值——键里没有值 `nt=0xC0000034` 归 `missing`、类型不符 `nt=0xC000000D` 归 `wrong-type`、其余非 0 的 `nt` 归 `call-failed`（`hr` 带原值）；`nt` = 0 时按回执状态判（读到 1 与别的值、缓冲不够归 `wrong-type`、回执失败归 `missing`、SDK 之外的状态归 `bad-status`）。第 22 组的 nt 取开发板实测码（见下一节第 12、13 条）。第 24 组核 VDPU121 的六行：映射 `1 2 3 0 0`（开发板现行设置）下解码组的 GUID 与次序与起点相同、六行状态 `node-unavailable`，映射 `1 2 3 4 0`（VDPU121 有节点）时十二行都报出、解码组十二个 GUID（前六行次序不变、六个旧格式按表序在后）、每行配置 1 项，汇总行两个列表逐行核对。第 26 组是 D3D11 一侧的开关读数经 `VideoCapsWire.h` 的 `SwitchKindFromRead` 换成种类（自 `VideoCaps_test.cpp` 搬来）。
 
 命令：
 

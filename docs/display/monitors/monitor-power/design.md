@@ -29,7 +29,7 @@
 - `F_LIT` 取 `RkgDispVpLit(1)`：VP1 的点亮记录还在。显示器电源关停执行过“VP 关”，这一格是假；恢复路径只把 `PortPowerOff[1]` 记成 1、没有执行关停时，这一格是真。
 - 一张表最多 10 步（`RKG_DISP_PWR_STEP_MAX`，`F_LIT` 的端口 1 恢复：关停六步加恢复四步）。
 
-恢复的最后一步重写桌面窗口（`RkgDispPowerScan` → `RkgDispDeskRewrite`，`driver/dispout_flip.c`）：缓冲取传入本口的源（`Tgt[Port].Feed`）最近一次翻页记下的主表面（`RKG_DISP.MainBuf`：地址、所属提交号、分配的宽高、行距、长度、布局与格式；口关着时收到的翻页同样记下），写法与翻页同一个判定（`RkgDispCalcDeskFlipPlan`）：配得上描述写整张表，窗口不归本驱动描述时只写地址，配不上（例如 Commit 换过模式、缓冲属于更早的提交）时不写本口。换模式第 6 步关着的窗口在这一步按新几何打开，不等下一次翻页；第二个口没有绑桌面时不写。
+恢复的最后一步重写桌面窗口（`RkgDispPowerScan` → `RkgDispDeskRewrite`，`driver/dispout_flip.c`）：缓冲取传入本口的源（`Tgt[Port].Feed`）最近一次翻页记下的主表面（`RKG_DISP.Flip.MainBuf`：地址、所属提交号、分配的宽高、行距、长度、布局与格式；口关着时收到的翻页同样记下），写法与翻页同一个判定（`RkgDispCalcDeskFlipPlan`）：配得上描述写整张表，窗口不归本驱动描述时只写地址，配不上（例如 Commit 换过模式、缓冲属于更早的提交）时不写本口。换模式第 6 步关着的窗口在这一步按新几何打开，不等下一次翻页；第二个口没有绑桌面时不写。
 
 端口 0 恢复时的图层几何由 `RkgDispCalcPowerPort0Geom`（`driver/dispout_calc.c`）按三级次序求解：
 
@@ -94,7 +94,7 @@
 ### 关停不清什么
 
 - 端口 1 关停不改 `Tgt[1].Connected`、`Port1Applied`、`Port1AppliedValid` 与源的地址记录。拔线入口 `RkgDispModeOffLocked` 会把它们清掉；关停不能清，因为恢复按它们重做，系统也不应看到断开。
-- 端口 1 关停只清两样：`Port1LayerBound`（ESMART0 确实关了，恢复时重新绑）与一次性准备标记 `RKG_DISP.ModePrepared`（TX_ON 已恢复，恢复时点亮要重做 GRF 复用与 TX_ON）。
+- 端口 1 关停只清两样：`Port1LayerBound`（ESMART0 确实关了，恢复时重新绑）与一次性准备标记 `RKG_DISP.LightUp.ModePrepared`（TX_ON 已恢复，恢复时点亮要重做 GRF 复用与 TX_ON）。
 - 端口 0 关停把 `Port0PhyTouched` 置 1：PHY0 已不是快照里的样子，之后的写回先按快照时钟重新锁定 PHY0。
 - 关停期间 `RkgDispVpLit(1)` 是 FALSE（VP1 已撤回）。端口 0 不出帧，`VsyncCount` 不涨。
 
@@ -142,7 +142,7 @@
 - 锁：调用方持 `Disp->Lock`；端口 0 点亮调用内部函数 `RkgDispPort0TryModeLocked`（不再重入 `RkgDispPort0SetMode`），端口 1 的 `RkgDispPort1Bind` 自己重入 KMUTEX。
 - 持 `Disp->Lock` 时不拿 GPU 的 `CtlLock`。子设备电源的分派也不拿，免得显示器关闭等 GPU 的拆除锁。
 - 端口 0 关停与上电之前，调用方都在 `Disp->Lock` 外先调 `RkgDispPort0RetryStop` 收掉可能仍在运行的 Commit 失败 10 秒重写回线程（上电仅在端口当前记着关 `WasOff != 0` 时收，避免幂等 D0 误取消正在等待的重写回）。收不掉就拒绝本次关停或上电，不读写硬件并写一行 `W`。向系统报告断开（`RkgDispChildReportConnection` → `RkgDispHpdIndicate`）也在放掉 `Disp->Lock` 之后执行，全路径无持锁等线程或持锁回调的例外。
-- 一次请求从头到尾持 `Disp->PowerReqLock`，含锁外收重写回线程与锁外报断开的那两段。两个来源同时到达同一个口或不同的口时，一个做完另一个才开始。锁序严格为先 `PowerReqLock`、后 `Disp->Lock`、最内 `DdcLock`；持 `Disp->Lock` 时不拿 `PowerReqLock`。休眠恢复接管入口不经共用入口，在拿 `Disp->Lock` 之前同样先在锁外收重写回线程。
+- 一次请求从头到尾持 `Disp->Mon.PowerReqLock`，含锁外收重写回线程与锁外报断开的那两段。两个来源同时到达同一个口或不同的口时，一个做完另一个才开始。锁序严格为先 `PowerReqLock`、后 `Disp->Lock`、最内 `DdcLock`；持 `Disp->Lock` 时不拿 `PowerReqLock`。休眠恢复接管入口不经共用入口，在拿 `Disp->Lock` 之前同样先在锁外收重写回线程。
 - 关闭期间或端口 0 处于不出帧态（`RkgDispPort0NotScanning`，经纯函数 `RkgDispCalcPort0NotScanning` 判定：`PortPowerOff[0]`、`Port0LeftOff` 或 `Port0VpStandby` 任一非 0）时，翻页不拿锁、可在 DIRQL：它读 `PortPowerOff` 与原子标志 `Port0LeftOff`、`Port0VpStandby`，关停或不出帧的口不写硬件（`PortPowerOff` 时只记地址，其余不出帧态不计入 `RkgDispReadyMask` 并由其他扫描口代报或经合成 DPC 上报，避免向无像素时钟的 VP2 写入等待自清）。
 - 光标在端口 0 处于不出帧态期间均不写寄存器；启动接管若遇端口 0 不出帧则仅预留并清零 `CursorPa` 缓冲、延后硬件绑定（不计为绑定拒绝），待端口 0 点亮或唤醒真正恢复扫描（`RkgDispPort0NotScanning` 为 `FALSE`）之后在锁内补绑一次并补写光标窗口。
 - `PowerFails`、`PowerLastWhy` 只在两个入口里改。`PortPowerOff` 与 `PortResumeRetry` 另由恢复接管入口在持 `Disp->Lock` 时改：判定为丢失时把 `PortPowerOff` 置 1，重做失败时把两者置 1。
@@ -221,7 +221,7 @@
 
 两个来源都调共用入口 `RkgDispPortPowerRequest(Dev, Port, On, Source, Who, OutWakeFailedDisc)`，门槛、步骤表与失败处置只有这一份：
 
-1. 入口将可选出参 `*OutWakeFailedDisc` 清零为 `FALSE`，拿 `Disp->PowerReqLock`，整次请求做完才放。`Disp` 为 NULL 时一行都不执行。
+1. 入口将可选出参 `*OutWakeFailedDisc` 清零为 `FALSE`，拿 `Disp->Mon.PowerReqLock`，整次请求做完才放。`Disp` 为 NULL 时一行都不执行。
 2. 记这个口最后一次请求的方向与来源（`PowerWant[口]`、`PowerWantSrc[口]`），`PowerRequests[口]` 加 1。
 3. 按门槛（第一个口；第二个口恒为 1）、方向与 `PortResumeRetry[口]` 查询 `RkgDispCalcChildPowerAction`。门槛为 1 时做硬件动作；门槛为 0 时写一行原因返回，一笔寄存器都不写，只有“开且有恢复接管留下的待重试”时重做一次唤醒步骤，见[恢复接管留下的待重试](#恢复接管留下的待重试)。
 4. 关：第一个口先在 `Disp->Lock` 外调 `RkgDispPort0RetryStop`，返回 FALSE 就不关，写一行 `NOT stopped` 与原因；然后拿 `Disp->Lock` 调 `RkgDispPortPowerOff`。
@@ -315,7 +315,7 @@
 | 从 `RkgDispPort0SetMode` 拆出内部纯尝试函数 `RkgDispPort0TryModeLocked` 供 Commit 与上电共用 | Commit 换模式失败与上电失败的处置不同：Commit 仍按快照写回并排 10 秒重写回，上电改为 1080p60 回落 → 关输出并报断开；拆出纯尝试本体避免双重实现，也彻底消除“持 `Disp->Lock` 重入调 `RkgDispPort0SetMode` 与收重写回线程”的锁序例外 | 上电直接调 `RkgDispPort0SetMode` 并由开关控制是否写回；或在电源模块另抄一份六步序列 | `driver/dispout_mode.c` 的 `RkgDispPort0TryModeLocked`、`RkgDispPowerProgram` |
 | 端口 0 上电失败不再写回固件快照，改与端口 1 统一为 1080p60 回落 → 关输出 → 报断开 | 运行中写回开机固件快照会把桌面窗口迁回 ESMART2、把扫描地址切回陈旧固件帧缓冲，并可能在换显示器后输出不兼容时序；改为 1080p60 回落与关输出报断开，与端口 1 及主流 KMS 驱动语义一致 | 失败后按快照写回固件时序并排 10 秒重写回 | `driver/dispout_calc.c` 的 `RkgDispCalcPort0PowerOnNextTry`、`RkgDispCalcPowerFail`；`driver/dispout_mode.c` 的 `RkgDispPowerProgram`、`RkgDispModeOffLocked` |
 | 1080p60 回落保持当前桌面窗口并按原源尺寸整屏缩放到 `1920×1080` | 4K 桌面唤醒回落到 1080p60 时，主表面仍是 3840×2160；经 `RkgDispCalcPowerPort0Geom` 在原桌面窗口（`CLUSTER2`/`ESMART2`）上算缩小计划（横向 `0x2002` + 纵向 GT2 隔行抽取）即可完整显示桌面，无需迁回 `ESMART2` 或切回固件帧缓冲；源不可缩放时才退回 1:1 作为最后的处理 | 写死 1920×1080 1:1 导致 4K 桌面翻页被尺寸核对拒掉而黑屏；或迁回 `ESMART2` | `driver/dispout_mode.c` 的 `RkgDispPowerProgram` |
-| `Port0LeftOff` 改为原子字段并接入翻页、中断、可见性与光标路径 | 端口 0 上电失败关输出或核对无输出后 VP2 处于待机且无像素时钟，DIRQL 翻页与中断、PASSIVE 可见性与光标必须识别该状态，防止等待 `CFG_DONE` 超时；下一次 Commit 见它非 0 时必重新点亮 | 只靠 `PortPowerOff[0]` 判定（唤醒失败后 `PortPowerOff[0]` 已清 0） | `driver/dispout.h`、`dispout_flip.c`、`dispout_irq.c`、`dispout_cursor.c`、`dispout_vidpn.c` |
+| `Port0LeftOff` 改为原子字段并接入翻页、中断、可见性与光标路径 | 端口 0 上电失败关输出或核对无输出后 VP2 处于待机且无像素时钟，DIRQL 翻页与中断、PASSIVE 可见性与光标必须识别该状态，防止等待 `CFG_DONE` 超时；下一次 Commit 见它非 0 时必重新点亮 | 只靠 `PortPowerOff[0]` 判定（唤醒失败后 `PortPowerOff[0]` 已清 0） | `driver/dispout_state.h`、`dispout_flip.c`、`dispout_irq.c`、`dispout_cursor.c`、`dispout_vidpn.c` |
 | 端口 0 恢复的图层几何按 `Port0Geom` → 源提交模式 → `Port0Win` / 生效模式三级次序求解 | 关停前或关闭期间提交保存的 `Port0Geom` 含完整源尺寸、目标矩形与缩放因子；无有效 `Port0Geom` 时按传入本口的源提交模式经缩放计划重算，不再将目标宽高误作源尺寸；两者皆无时保留既有窗口记录回退 | 仅按 `Port0Win` 或生效模式宽高加源行距反推窗口 | `driver/dispout_calc.c` 的 `RkgDispCalcPowerPort0Geom`、`driver/dispout_mode.c` 的 `RkgDispPowerProgram` |
 | 恢复时缓冲取最近一次翻页记下的主表面，写法与翻页同一个判定 | 同一块缓冲在翻页与恢复里得出同一个结论；口关着时收到的翻页也记下，唤醒后显示的是最新的一帧 | 取 `PendingPa`/`ScanPa`，缓冲不够长时改为扫描固件帧缓冲 | `driver/dispout_flip.c` 的 `RkgDispDeskRewrite` |
 | 失败行同一原因只写第一次 `W` | 显示器每天会关好几次，同一原因反复出现时只计数 | 每次都写 `W` | `driver/dispout_mode.c` 的 `RkgDispPowerLog` |

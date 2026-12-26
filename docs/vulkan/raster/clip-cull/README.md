@@ -7,6 +7,8 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_nir_lower_gs.c
   - mesa:src/panfrost/vulkan/panvk_passthrough_gs.c
   - mesa:src/panfrost/vulkan/panvk_vX_shader.c
+  - mesa:src/panfrost/vulkan/panvk_vX_shader_variants.c
+  - mesa:src/panfrost/vulkan/panvk_shader_variants.h
   - mesa:src/panfrost/vulkan/panvk_shader.h
   - mesa:src/panfrost/vulkan/panvk_vX_cmd_draw.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
@@ -14,6 +16,7 @@ paths:
   - mesa:src/panfrost/vulkan/tests/panvk_clip_cull_test.c
   - mesa:src/panfrost/vulkan/tests/panvk_godot_spv_test.c
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/vulkan/tests/meson.build
 ---
 # 裁剪与剔除距离
 
@@ -61,7 +64,7 @@ Mali 没有裁剪平面。顶点阶段仍然写 `gl_ClipDistance`，"距离小�
 | `src/panfrost/vulkan/tests/panvk_clip_cull_test.c` | 离线单测，直接在 NIR 上运行同一段降低 |
 | `src/panfrost/vulkan/tests/panvk_godot_spv_test.c` | 离线单测，CTS 距离用例的真实 SPIR-V 按驱动次序编出各段二进制 |
 
-单测由 `src/panfrost/vulkan/meson.build` 注册为 `panvk_clip_cull`，只在 x86_64 主机、开了单测时编。
+单测由 `src/panfrost/vulkan/tests/meson.build` 注册为 `panvk_clip_cull`，只在 x86_64 主机、开了单测时编。
 
 ## 限制
 

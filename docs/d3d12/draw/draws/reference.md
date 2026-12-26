@@ -4,7 +4,7 @@
 
 ## 输入装配的三个入口
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`，声明与状态在同目录 `d3d12_cmd_draw.h`。三个入口都是命令列表表的项，只存状态不写命令缓冲；先导 `d3d12_cmd_list_bind_target` 与设备取用 `d3d12_cmd_list_bind_device` 在 `d3d12_cmd_list.c`（[命令列表的参考](../../commands/command-lists/reference.md)）。已建与已关闭的列表被拒并写一行原因；出错态按转换表"忽略"接受、不写行。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`，声明与状态在同目录 `d3d12_cmd_draw.h`。三个入口都是命令列表表的项，只存状态不写命令缓冲；先导 `d3d12_cmd_list_bind_target` 与设备取用 `d3d12_cmd_list_bind_device` 在 `d3d12_cmd_list_state.c`（[命令列表的参考](../../commands/command-lists/reference.md)）。已建与已关闭的列表被拒并写一行原因；出错态按转换表"忽略"接受、不写行。
 
 | 入口（下标） | 入参 | 存进状态的内容 |
 |---|---|---|
@@ -14,7 +14,7 @@
 
 ## 两类绘制的两个入口
 
-同在两个文件里，命令列表表的 `pfnDrawInstanced`（下标 2）与 `pfnDrawIndexedInstanced`（下标 3）。两个入口把参数交给共用的 `draw_record`（`static`），按"做法"第 4 条的次序先核拒绝、再刷新状态、最后录绘制。绘制一侧的解析是 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_draw_target`（不结束开着的渲染通道）。
+同在两个文件里，命令列表表的 `pfnDrawInstanced`（下标 2）与 `pfnDrawIndexedInstanced`（下标 3）。两个入口把参数交给共用的 `draw_record`（`static`），按"做法"第 4 条的次序先核拒绝、再刷新状态、最后录绘制。绘制一侧的解析是 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_draw_target`（不结束开着的渲染通道）。
 
 | 入口（下标） | 入参 | 录制的命令 |
 |---|---|---|
@@ -37,7 +37,7 @@
 | `ds_write_set`、`ds_depth_write`、`ds_stencil_mask` | 只读 DSV 下的深度模板写入的记账：是否已设过、上一次设的深度写开关与模板写掩码；不在七个脏位之内，复位清掉 |
 | `vaf_set`、`vaf_location_mask` | 属性格式与偏移替换的记账：是否已交过与已交给命令缓冲的替换位置号掩码；不在七个脏位之内，复位清掉；设图形状态成功后按"有效、掩码 0"记（命令缓冲里此时是管线状态的原格式与原偏移） |
 
-访问器与生命周期（实现在 `d3d12_cmd_list.c` 与 `d3d12_cmd_draw.c`）：
+访问器与生命周期（访问器实现在 `d3d12_cmd_list_state.c`，生命周期在 `d3d12_cmd_list.c` 与 `d3d12_cmd_draw.c`）：
 
 | 入口 | 说明 |
 |---|---|

@@ -34,7 +34,7 @@
  * 带来的差不到一级。
  *
  * 上半是不依赖 D3D 的纯函数（渐变、取样、矩阵、缩放取点、叠层、容差），
- * vdecprobe_test.c 定义 VDECPROBE_D3D9VP_PURE 后只包含这一部分做逐值单测。
+ * vdecprobe_test_vpp.c 定义 VDECPROBE_D3D9VP_PURE 后只包含这一部分做逐值单测。
  * 下半是两组的入口 VpRunD3d9Vp、VpRunDxvahd：在 vdecprobe.c 的入口段、
  * vdecprobe_vp.h 与 vdecprobe_d3d9.h 之后包含，复用它们的 Test/Info/Skip、
  * VPD9、Vpd9Open、Vpd9Close、Vpd9Unbuilt、Vpd9SurfaceBuild、Vpd9DecoderBuild、
@@ -105,7 +105,7 @@ Vpd9vpGradientY (uint32_t X)
 /* 渐变内容的色度：Cb 随行每 8 行升一级（96～125），Cr 随列每 16 列升一级
  * （88～107）。两个色度都低于 128，Cr 离 128 至少 21 级：BT.601 与 BT.709 的 G
  * 一项的两个色度系数之差（Cb 0.178、Cr 0.280）乘上色差，在每个取样点上都超过
- * 容差（vdecprobe_test.c 的 d3d9-vp-gradient-matrix 逐点核对），矩阵用错时每个
+ * 容差（vdecprobe_test_vpp.c 的 d3d9-vp-gradient-matrix 逐点核对），矩阵用错时每个
  * 取样点都看得出。Cb 与 Cr 随不同的方向变，在大部分位置不相等，YUY2 两个色度的
  * 位置互换看得出。X、Y 是该色度样本覆盖的第一个亮度像素的坐标。 */
 static uint8_t

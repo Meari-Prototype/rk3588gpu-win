@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-测名 `d3d10umd_fl_limit`，源码 `src/gallium/frontends/d3d10umd/FlLimitCheck_test.cpp`。覆盖：
+测名 `d3d10umd_fl_limit`，源码 `src/gallium/frontends/d3d10umd/common/FlLimitCheck_test.cpp`。覆盖：
 
 - `TextureExtent`：级数与边长的换算，级数 15 得 16384。
 - 检查表逐项取门槛与门槛减一：16 个项名各在 11_0 与 11_1 上核第一条不满足项、要求值与实际值；11_1 另收 `bpp16`。`bpp16` 在 11_0 不检查。`vp` 取 15 与 16 两个值，两档都要求 16。

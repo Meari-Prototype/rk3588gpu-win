@@ -7,7 +7,7 @@
 | 接口 | 调用方 | 参数与返回值 | 说明 |
 |---|---|---|---|
 | `OpenAdapter12` | D3D12 运行时，经 D3D12 垫片 | 入：`D3D12DDIARG_OPENADAPTER *`。返回 `S_OK`；参数为空时 `E_INVALIDARG`；被开关或名单拒绝时 `E_FAIL`；分配失败时 `E_OUTOFMEMORY` | 唯一的导出 [SDK: um/d3d12umddi.h:2686-2694]。最后一步注册分配日志的 provider |
-| `pfnCloseAdapter` | D3D12 运行时 | 入：适配器句柄。返回 `S_OK`；句柄为空时 `E_INVALIDARG` | 写计数汇总与关闭行（含进程内存活的设备数与持有本适配器的设备数），放掉运行时的引用；最后一个引用放掉时注销 provider 并释放适配器对象 |
+| `pfnCloseAdapter` | D3D12 运行时 | 入：适配器句柄。返回 `S_OK`；句柄为空时 `E_INVALIDARG` | 写关闭行（含进程内存活的设备数与持有本适配器的设备数），放掉运行时的引用；最后一个引用放掉时（进程里没有存活设备则先写计数汇总）注销 provider 并释放适配器对象 |
 | `d3d12_adapter_rt_tier`（`d3d12_adapter.h`） | 光追状态对象的校验与建立输入的转储（`d3d12_rt_state_object.c`） | 无入参。返回 0 或 11（取值同 `D3D12DDI_RAYTRACING_TIER`：不支持或层级 1.1）；本进程没有打开过适配器时返回 0 | 最近一次 `OpenAdapter12` 按能力回答 1006 的 `RaytracingTier` 的同一判定计算得到的层级，按进程记一份，见 [design.md](design.md#按进程记的光追层级) |
 | `d3d12_adapter_batched_markers`（`d3d12_adapter.h`） | 命令列表建历史缓冲的判定（带 `ENABLE_MARKERS` 的列表） | 入：适配器指针。返回本适配器是否打开标记；适配器为空时返回 `false` | 取能力回答快照里的标记开关与内核 VERSION 载荷的能力位，按 `d3d12_caps_batched_markers`（`d3d12_caps_rules.h`）判定；与能力 1071 的回答用同一份结论 |
 
@@ -33,4 +33,4 @@
 - 能力回答的行由能力回答模块写，见[能力回答的参考](../caps/reference.md)。
 - 填表的行由函数表与未实现项模块写，见[函数表与未实现项的参考](../ddi-tables/reference.md)。
 - 设备创建与销毁的行由设备创建与销毁模块写，见[设备创建与销毁的参考](../device/reference.md)。
-- 计数汇总的行由日志模块写，见[日志的参考](../logging/reference.md)。
+- 计数汇总的行由日志模块写，见[日志的参考](../logging/reference.md)。适配器放掉最后一个引用、且进程里没有存活设备时写，排在释放行之前；行首一律是 `summary CloseAdapter:`（汇总的名字），放最后一个引用的可能是 `CloseAdapter`，也可能是 `pfnDestroyDevice`。

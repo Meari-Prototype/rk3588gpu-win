@@ -6,6 +6,7 @@ paths:
   - driver/paging.c
   - driver/render.h
   - driver/video_calc.h
+  - driver/video_shad_calc.h
   - driver/video.h
 ---
 # 影子页表
@@ -37,9 +38,9 @@ paths:
 | 内容 | 位置 |
 |---|---|
 | 影子页表的建立、同步、释放 | `driver/vmmu.c` |
-| 三个入口：`UPDATE_PAGE_TABLE` 的钩子、`COPY_PAGE_TABLE_ENTRIES` 的钩子、进程销毁时的释放（持 `PagingLock`） | `driver/paging.c` 的 `RkgPgExecUpdate`、`RkgPgExecCopy`、`RkgDxgkDestroyProcess` |
+| 三个入口：`UPDATE_PAGE_TABLE` 的钩子、`COPY_PAGE_TABLE_ENTRIES` 的钩子（两处都经 `RKG_PG_HOOKS.VidShadSync`，`driver/device.c` 登记）、进程销毁时的释放（持 `PagingLock`） | `driver/paging.c` 的 `RkgPgExecUpdate`、`RkgPgExecCopy`；释放由 `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`）调 |
 | 每进程的两份影子指针、目录物理地址与 PTA 页物理地址 | `driver/render.h` 的 `RKG_PROCESS` 的四个字段 |
-| 范围判定、槽号、同步计划与同步引擎（表页与读表经回调） | `driver/video_calc.h`，静态内联 |
+| 范围判定、槽号、同步计划与同步引擎（表页与读表经回调） | `driver/video_shad_calc.h`（经伞头 `driver/video_calc.h` 包含），静态内联 |
 | 累计计数 | `driver/video.h` 的 `GPU_VIDEO`（`Shad*`） |
 
 ## 本目录的文件

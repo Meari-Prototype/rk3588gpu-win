@@ -79,7 +79,7 @@
 | 选择 | 理由 | 被否决的做法 | 依据 |
 |---|---|---|---|
 | 校验先做成纯函数，再由新入口调用 | 校验口径可脱离开发板测试；新入口只做接线与输出回填 | 直接在 DDI 里写校验：无法脱离开发板测试 | 输入仅含 `DXGK_SET_TIMING_PATH_INFO` 的字段 `[SDK: d3dkmddi.h:9156-9219]`，不依赖硬件状态 |
-| 编码取值与 GRF 编码字段同值 | 后续写视频端口时无需再换一次编号 | 另立一套 0～4 的枚举，写寄存器时再映射 | GRF 编码字段：RGB 0、YUV422 1、YUV444 2、YUV420 3；见 `driver/dispout.h` 的 `RKG_DISP_WIRE_*` |
+| 编码取值与 GRF 编码字段同值 | 后续写视频端口时无需再换一次编号 | 另立一套 0～4 的枚举，写寄存器时再映射 | GRF 编码字段：RGB 0、YUV422 1、YUV444 2、YUV420 3；见 `driver/dispout_calc.h` 的 `RKG_DISP_WIRE_*` |
 | 位深在纯函数里解出 | 调用方仅需读 `Bits`，无需再访问 SDK 的位标志 | 把位标志原样传给调用方 | `[SDK: d3dkmdt.h:570-576]`；三个位深标志为 `0x02`、`0x04`、`0x08` |
 | 拒绝写字段与原值 | 日志按“对象、字段、取值”写原因，开发板测试时能定位 | 仅返回一个失败码 | 本项目诊断日志约定（拒绝须写明对象、字段与取值） |
 | 更新类型原样保留 | 移除、新增、修改的处置属于提交计划，不在这一步解释 | 在这里把移除的路径丢掉 | `[SDK: d3dkmddi.h:9102-9107]`；取值 3 表示移除 |
@@ -201,7 +201,7 @@
 - 系统值的取值与映射：`D3DKMDT_VPPC_GRAPHICS`（1）→ 图形，`D3DKMDT_VPPC_VIDEO`（2）→ 影院；`UNINITIALIZED`（0）、`NOTSPECIFIED`（255）与其它值按图形。SDK 的这个枚举只有 `UNINITIALIZED`、`GRAPHICS`、`VIDEO`、`NOTSPECIFIED` 四个取值 `[SDK: d3dkmdt.h:1082-1095]`，照片与游戏两档在本接口下收不到，但 AVI 的映射与单测覆盖四档。
 - AVI 分两处写：ITC 在数据字节 3（缓冲下标 6）的 bit7，与量化范围 Q 的 `[3:2]` 同一字节；CN 是 2 位，在数据字节 5（缓冲下标 8）的 `[5:4]`，字节为 `0x00`、`0x10`、`0x20`、`0x30`（图形 00、照片 01、影院 10、游戏 11）`[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/hdmi.c:156-167]`。没有收到过请求时两处都写 0，帧与改动前逐字节相同。
 - 只在第二个口与 `FirstPortModeset` 非 0 的第一个口发：第一个口缺省由固件写 AVI，驱动不访问。复制模式不禁内容类型（复制只影响线路编码，AVI 仍由本驱动写）。
-- 请求先记进 `Disp->Tgt[t].ContentType`，本口由驱动写 AVI 时另置 `ContentValid`；再按本口最后一次写成的 AVI 参数（`Disp->AviLast[Port]`）只重写五个字与 `AVI_TX_EN`。本口未写成过 AVI、控制器时钟没全开或访问被拒时不改已生效的记录（`Disp->Wire.Port[Port].ContentItc`/`ContentCn` 保持旧值），下一次写 AVI 的路径（换模式、线路格式切换、EDID 读后的补写）按请求重试。
+- 请求先记进 `Disp->Tgt[t].ContentType`，本口由驱动写 AVI 时另置 `ContentValid`；再按本口最后一次写成的 AVI 参数（`Disp->InfoFrame.AviLast[Port]`）只重写五个字与 `AVI_TX_EN`。本口未写成过 AVI、控制器时钟没全开或访问被拒时不改已生效的记录（`Disp->Output.Wire.Port[Port].ContentItc`/`ContentCn` 保持旧值），下一次写 AVI 的路径（换模式、线路格式切换、EDID 读后的补写）按请求重试。
 - 入口一律回 `STATUS_SUCCESS`（目标号越界回 `STATUS_INVALID_PARAMETER` 并写原因），因为这项请求只改变 AVI 的声明，不影响出图。
 
 ## 拒绝理由的计数与结果码分工
@@ -211,4 +211,4 @@
 - `color-unsupported`（9）不是参数错：调用方把该路径报告为不支持，不使整次提交失败。
 - 其余失败结果码是参数错：调用方使整次提交失败，由 DDI 返回失败。
 - 纯函数只返回第一条拒绝。遇到 `color-unsupported` 时入口把其余路径（最多一条）逐条再校验一遍，并核对是否与这条路径同目标；两条路径的色彩空间都不支持时两条都报，整次调用仍成功。
-- 计数存在 `Disp->SetTimingRejectCount`，已写位图存在 `Disp->SetTimingRejectSeen`；`Disp->SetTimingCalls` 是调用次数。这三项只用于日志去重与诊断。
+- 计数存在 `Disp->SetTiming.SetTimingRejectCount`，已写位图存在 `Disp->SetTiming.SetTimingRejectSeen`；`Disp->SetTiming.SetTimingCalls` 是调用次数。这三项只用于日志去重与诊断。

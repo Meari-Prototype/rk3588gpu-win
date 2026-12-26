@@ -210,7 +210,7 @@ RkgDispHdptxDisable (_In_opt_ PRKG_DISP Disp, PRKG_DISP_PHY_CTX C)
   }
   mResetsReleased[C->Port] = FALSE;
   if (C->Port == RKG_DISP_PORT0 && Disp != NULL) {
-    (VOID)InterlockedExchange(&Disp->Port0VpStandby, 1);
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 1);
   }
   // 复位重新置位 = PHY 回到没配置的样子：本口的码率记录一起清掉，下一次 lane 相必须先重走锁相环相。
   RkgDispHdptxSetBitRate(C->Port, 0u);

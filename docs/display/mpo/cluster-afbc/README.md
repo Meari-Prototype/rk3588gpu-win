@@ -6,7 +6,10 @@ paths:
   - driver/dispout_mpo_calc.c
   - driver/dispout_vop2.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_cluster.c
   - driver/dispout_flip.c
+  - driver/dispout_dpsurf.c
 ---
 # Cluster 窗口与 AFBC
 
@@ -58,7 +61,7 @@ AFBC 布局核对也归本模块。
   （`RkgDispVop2GroupCheck`，`driver/dispout_vop2.c`）。
 - `RkgDispCalcMpoClusterAfbcWrites`：AFBC 打开的 20 笔。块内偏移、掩码、AFBC 格式码与两种 10 位
   格式的常量都在 `driver/dispout_mpo.h` 的 AFBC 那一节。
-- 单测在 `test/hosttest_mpo.c` 的 `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC cluster afbc`（含 CLUSTER0 与 CLUSTER1 逐笔对比的
+- 单测在 `test/disp/mpo_cluster.c` 的 `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC cluster afbc`（影子寄存器夹具在骨架 `test/hosttest_mpo.c`，原型在 `test/disp/hosttest_mpo.h`；含 CLUSTER0 与 CLUSTER1 逐笔对比的
   "同一张表、只有块偏移差 0x200" 用例）。
 - 调用方：第二个口的桌面绑定（`RkgDispLayerBindGeom` 经 `RkgDispLayerBindCommon`，`DeskCluster` bit1 = 1 时接上）、第一个口的换桌面窗口
   （`RkgDispPort0DeskSwitchTo`，`DeskCluster` bit0 = 1 时接上）与目标 2 的点亮、每帧翻页（`RkgDispVp0DeskTable`、

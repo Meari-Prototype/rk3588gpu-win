@@ -22,7 +22,7 @@
 | 5 | `pfnGetSupportedVersions` | `*puEntries=1` | `0x000C0050006E0000` |
 | 6 | `pfnCalcPrivateDeviceSize` | `Flags=0` | `sizeof(struct d3d12_device)` |
 | 7 | `pfnCreateDevice` | `Interface=0xC0050`，`Version=0x6E0000`，`Flags=0` | 建出设备，保存回调与保留地址范围，存活设备数加一 |
-| 8 | `CloseAdapter` | — | 写汇总与关闭行（含存活设备数），放掉运行时的引用；第 7 步建出的设备仍持有引用，适配器对象留到设备销毁时释放 |
+| 8 | `CloseAdapter` | — | 写关闭行（含存活设备数），放掉运行时的引用；第 7 步建出的设备仍持有引用，适配器对象留到设备销毁时释放。计数汇总改到最后一次放引用、且没有存活设备时写（这里是设备销毁时，见[设计](design.md)的 `CloseAdapter` 一节） |
 
 - 第 6、7 步只在请求的功能等级为 `D3D_FEATURE_LEVEL_1_0_GENERIC` 时出现。设备创建实现之前，运行时在第 7 步返回 `0x80004001`（`E_NOTIMPL`）；现在的回答见[设备创建与销毁的参考](../device/reference.md)。
 - 请求 `1_0_CORE`、`11_0`、`12_0` 时，运行时在第 5 步之后直接调用 `CloseAdapter`，返回 `0x887A0004`（`DXGI_ERROR_UNSUPPORTED`），不调用 `pfnCalcPrivateDeviceSize` 与 `pfnCreateDevice`。由此推断运行时按第 2、3 步的两项能力决定能否建这些等级的设备 `[推断]`。

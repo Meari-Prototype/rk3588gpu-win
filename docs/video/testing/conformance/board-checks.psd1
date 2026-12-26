@@ -516,7 +516,8 @@
         @{ Id = 'vcaps.result'; From = 'base-vcaps'; Kind = 'match'; Pattern = '^RESULT pass=[1-9]\d* fail=0 exit=0( |$)' }
         @{ Id = 'vdec.result'; From = 'base-vdec'; Kind = 'match'; Pattern = '^RESULT pass=[1-9]\d* fail=0 exit=0( |$)' }
         @{ Id = 'vdec.klog'; From = 'base-vdec:klog'; Kind = 'klog-clean' }
-        @{ Id = 'vpure.result'; From = 'base-vpure'; Kind = 'match'; Pattern = '^RESULT pass=22 fail=0 exit=0( |$)' }
+        # vpure 的用例数按名单钉死（少一项即失败）：12-13 bb5f82408 加了 vpure_h264_ltr、vpure_vp_alpha，22 → 24。
+        @{ Id = 'vpure.result'; From = 'base-vpure'; Kind = 'match'; Pattern = '^RESULT pass=24 fail=0 exit=0( |$)' }
         @{ Id = 'smoke-decode'; From = 'smoke-decode'; Kind = 'match'; Pattern = '^RUN-VCONF: DONE mode=decode ran=12 skipped=0 total=12 pass=10 fail=0 unsupported=2 parser=0 other=0' }
         @{ Id = 'smoke-decode.klog'; From = 'smoke-decode:klog'; Kind = 'klog-clean' }
         @{ Id = 'smoke-d3d12'; From = 'smoke-d3d12'; Kind = 'match'; Pattern = '^RUN-VCONF: DONE mode=d3d12 ran=12 skipped=0 total=12 pass=10 fail=0 unsupported=2 parser=0 other=0' }

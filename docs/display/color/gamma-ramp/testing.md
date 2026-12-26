@@ -17,15 +17,15 @@ pwsh -NoProfile -File test\run-disp.ps1
 
 ## 用户态单测
 
-`GammaCaps_test.cpp` 核对控制点数 1025、首末位置 0.0 与 1.0、第 i 点是 i/1024、逐点严格递增，以及容量少一项时一项也不写。Windows 下位置表的容量按 SDK 结构 `DXGI_GAMMA_CONTROL_CAPABILITIES.ControlPointPositions` 的项数取（`sizeof` 相除，同 `DxgiFns.cpp`），非 Windows 用 1025 项字面量。注册名是 `d3d10umd_gamma_caps`，注册在 `src/panfrost/lib/kmod/meson.build`，只在 x64 host 且开了单测时构建。
+`GammaCaps_test.cpp` 核对控制点数 1025、首末位置 0.0 与 1.0、第 i 点是 i/1024、逐点严格递增，以及容量少一项时一项也不写。Windows 下位置表的容量按 SDK 结构 `DXGI_GAMMA_CONTROL_CAPABILITIES.ControlPointPositions` 的项数取（`sizeof` 相除，同 `DxgiFns.cpp`），非 Windows 用 1025 项字面量。注册名是 `d3d10umd_gamma_caps`，注册在 `src/gallium/frontends/d3d10umd/hosttest/meson.build`（源文件在 `src/gallium/frontends/d3d10umd/d3d11/`），只在 x64 host 且开了单测时构建。
 
 ```
-pwsh -File mesa\build.ps1 -Arch x64 -Test -Src mesa\src\mesa-s13color -BuildDir mesa\build\s13color-x64
+pwsh -File mesa\build.ps1 -Arch x64 -Test
 ```
 
 结果：全部单测通过，输出里有一行 `40/50 panfrost - mesa:d3d10umd_gamma_caps         OK`，单测程序自己打印 `d3d10umd_gamma_caps: all passed`。
 
-> 注意：上述命令中的 `-Src` 与 `-BuildDir` 按实际 mesa 源码树与构建目录替换。
+> 注意：用别的 mesa 源码树或构建目录时另加 `-Src` 与 `-BuildDir`。
 
 ## 验证记录
 

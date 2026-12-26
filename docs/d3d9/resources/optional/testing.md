@@ -48,7 +48,7 @@ d3d9probe -ropt
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp`、`mesa:src/gallium/frontends/d3d10umd/D3D9ResOpt.h`、`mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h` | — |
+| `code` | 源码 | `mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9ResOpt.h`、`mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h` | — |
 | `ropt` | 切片 | `D9-RES-OPT:ropt` | — |
 
 ## 验证记录

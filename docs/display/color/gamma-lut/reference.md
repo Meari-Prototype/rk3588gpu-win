@@ -101,7 +101,7 @@ color: LUT_PORT_SEL [13:12] 1; port0 dsp_ctrl bit28 0, bit22 0, table off, insta
 | 11 | `event number out of range` | 时机判定的事件号越界 |
 | 其他 | `unknown` | 未定义的结果码 |
 
-数据在 0xE03 `DISP_STATE` 出参末尾的 Gamma 块（`RKG_DISP_GAMMA_DIAG`，出参偏移 1032，64 字节；结构在 `driver/dispout.h` 末尾）：
+数据在 0xE03 `DISP_STATE` 出参末尾的 Gamma 块（`RKG_DISP_GAMMA_DIAG`，出参偏移 1032，64 字节；结构在 `driver/dispout_diagout.h`，填充是 `driver/dispout_diag.c` 的 `RkgDispGammaStateFill`）：
 
 | 偏移 | 字段 | 内容 |
 |---|---|---|

@@ -120,7 +120,7 @@
 | 表结构 | `D3D12DDI_RENDER_PASS_FUNCS_0053`，x64 与 arm64 上 16 字节、x86 上 8 字节 | 填表时按精确相等核对 |
 | 回调表 | 没有 | 登记行的回调表类型为 0 |
 
-- "报不报"与 1006 的 `RenderPassTier` 取同一个判定（`d3d12_caps.c` 的 `d3d12_caps_render_pass_supported`）：缺省报，`RK_D3D12_RPASS` 为 `"0"` 时不报、层级报 0。
+- "报不报"与 1006 的 `RenderPassTier` 取同一个判定（`d3d12_caps_switches.c` 的 `d3d12_caps_render_pass_supported`）：缺省报，`RK_D3D12_RPASS` 为 `"0"` 时不报、层级报 0。
 - 表类型 20 不论扩展特性 10 是否报出都填满两项：运行时的两种调用次序（先填表还是先启用特性）都成立。
 - 缺省两个查询报 `[4, 10]`；视频特性报出时报 `[2, 4, 10]`。启用特性 10 时写一行 `pfnEnableExtendedFeature: render pass feature (10) version %u enabled on device %p, pfnBeginRenderPass and pfnEndRenderPass answer from now on`。
 

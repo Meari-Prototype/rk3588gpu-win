@@ -118,4 +118,4 @@ pwsh -NoProfile -File tools\board\on12-run.ps1 -SelfTest
 
 ## 开发板切片
 
-`D12-LAYR-ON12:d9on12-groups`（同目录 `board-checks.psd1`）在会话 1 依次运行 `d3d9probe -9on12` 带可见画面的七组（`-clear`、`-tri`、`-ff`、`-states`、`-tex`、`-const`、`-query`），每组之前停 2 秒；每组末行 `RESULT … fail=0 exit=0`、退出码 0、内核日志干净才通过。
+`D12-LAYR-ON12:d9on12-groups`（同目录 `board-checks.psd1`）在会话 1 依次运行 `d3d9probe -9on12` 带可见画面的七组（`-clear`、`-tri`、`-ff`、`-states`、`-tex`、`-const`、`-query`），每组之前停 2 秒；每组末行 `RESULT … fail=0 exit=0`、退出码 0、内核日志干净才通过。`-tri` 的诊断行只记录、不进判定：`tri.display` 记 `tri_display:` 一行（活动路径数、主显示器与窗口所在显示器的 DPI），`tri.late` 记 verdict 不是 `on-time` 的 `tri_late[n]:` 行（`late` 是晚到，`never-prev`、`never` 是这一幅始终没上屏，`lost` 是上了又丢）。`-tri` 另有一个前提 `tri_live`（d3d9probe 2.17 起）：第一帧 `Present` 之前窗口角点是类画刷的深灰，`tri_screen_pre:` 行写 `live=1`，即桌面合成在工作；读不到时只出一行 `INVALID tri.premise.tri_live`，`tri.result` 与 `tri.exit` 不判，屏上取点全黑不算呈现回归；合成正常而帧没上屏时 `tri_scr_*` 照旧让 `tri.result` 判 FAIL。`tri.pre` 原样记下那一行。别的六组只读后备缓冲、不在屏上取点，不加这个前提。出处是 2026-12-26 的开发板实测：同批前一片 `VID-ENG-RST:slow-reset-decode` 的手动整卡慢复位留下 dwm 的死组，桌面合成停到下次重启 GPU 设备，这一次 `-tri` 四幅读回全对、屏上 8 个点全是 0,0,0。回归自测 `tools/ci/test/test-d9on12-tri-premise.ps1`。

@@ -30,7 +30,7 @@ meson test -C <构建目录> --suite panvk panvk_shared_layout
 
 ```
 meson compile -C <构建目录> panvk_shared_layout_test
-<构建目录>\src\panfrost\vulkan\panvk_shared_layout_test.exe
+<构建目录>\src\panfrost\vulkan\tests\panvk_shared_layout_test.exe
 ```
 
 已有的 `panvk_spv_to_pnir_test` 与 `panvk` 套件照旧通过，说明不带光线查询的着色器的 `shared_size` 与本改动之前逐个相同。

@@ -51,7 +51,7 @@ RkgVidMcPick (uint32_t CtxInflight, uint32_t CtxEng, const uint32_t Depth[2], co
 // 板上的两核判据只有四个计数（Rg0Start、Rg1Start、Rg1Node、RgMcPairStart；VIDEO_STATE 的核 1 段），
 //   从"Rg1Start 没长"分不清三种情形：驱动没把第二引擎放进可用集合、两个引擎都空闲（没有可分的排队作业）、
 //   第二引擎的队列更深。RkgVidMcPickWhy 把一次分派的入参与结果折成一档，提交路径按节点限次写进内核日志，
-//   板上的切片与主机单测按同一档核对（vdec.c 的 vidMcDispatchLog、board-checks.psd1 的 info.dispatch）。
+//   板上的切片与主机单测按同一档核对（vid_mcore.c 的 vidMcDispatchLog、board-checks.psd1 的 info.dispatch）。
 //   档与 RkgVidMcPick 的返回值一一对应：选中 1 = 两核在分派；选中 0 时按入参分成绑定、不可用与两种
 //   "深度不占优"。
 #define RKG_VID_MC_WHY_PICKED1    0u   // 这一次选了第二引擎（两核在分派）

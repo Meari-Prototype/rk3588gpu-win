@@ -9,7 +9,7 @@
 | 检查 | 命令 | 通过的条件 |
 |---|---|---|
 | x64 的两个单测 | `pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch x64 -Src <mesa 工作树> -BuildDir <构建目录> -Target "d3d12_rpass_rules_test d3d12_cmd_rpass_test"` | 两个 exe 的退出码都是 0 |
-| 直接运行单测 | `& "<构建目录>\src\panfrost\d3d12\d3d12_rpass_rules_test.exe"` 与 `...\d3d12_cmd_rpass_test.exe` | 末行分别是 `d3d12_rpass_rules_test: PASS (0 checks failed)` 与 `d3d12_cmd_rpass_test: PASS (0 checks failed)` |
+| 直接运行单测 | `& "<构建目录>\src\panfrost\d3d12\tests\d3d12_rpass_rules_test.exe"` 与 `...\d3d12_cmd_rpass_test.exe` | 末行分别是 `d3d12_rpass_rules_test: PASS (0 checks failed)` 与 `d3d12_cmd_rpass_test: PASS (0 checks failed)` |
 | 探针 | `mesa\tests\build-tests.ps1 -Arch x64 -Only d3d12probe -Src <mesa 源目录>`，再运行 `mesa\tests\out\x64\d3d12probe.exe -x12 -warp` | 末行 `RESULT pass=16 fail=0 exit=0`，渲染通道八项的结果见下面的"电脑上的结果" |
 
 meson 里的测试名是 `D12-X12-RPASS (rules)` 与 `D12-X12-RPASS`，两个都在 `d3d12` 套件里。失败时打印第一处不符的表达式与行号。

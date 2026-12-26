@@ -74,7 +74,7 @@
 ### 并发与加锁
 
 - IRQL：PASSIVE。轮询用 `KeStallExecutionProcessor`。
-- 锁：调用方持 `Disp->Lock`。映射成功之后到本相结束持本口的 `Disp->DdcLock[Port]`（`RkgDispDdcLinkHold`，锁序先 `Disp->Lock` 后 DDC 锁）：置 PHY 复位与重配锁相环会停本口链路时钟，DDC 事务途中停会 SError；持锁让进行中的事务先做完，新事务等本相写完再查时钟守卫。
+- 锁：调用方持 `Disp->Lock`。映射成功之后到本相结束持本口的 `Disp->Ddc.DdcLock[Port]`（`RkgDispDdcLinkHold`，锁序先 `Disp->Lock` 后 DDC 锁）：置 PHY 复位与重配锁相环会停本口链路时钟，DDC 事务途中停会 SError；持锁让进行中的事务先做完，新事务等本相写完再查时钟守卫。
 
 ## DSP-HDMI-PHY-LANE lane 相
 
@@ -99,7 +99,7 @@ lane 相的 LNTOP `0x804`～`0x814` 五笔决定 TMDS 时钟线与字符率的�
 ### 并发与加锁
 
 - IRQL：PASSIVE。轮询用 `KeStallExecutionProcessor`。
-- 锁：映射成功之后到本相结束持本口的 `Disp->DdcLock[Port]`，理由同锁相环相。
+- 锁：映射成功之后到本相结束持本口的 `Disp->Ddc.DdcLock[Port]`，理由同锁相环相。
 
 ## DSP-HDMI-PHY-EXEC 映射、轮询与失败收口
 
@@ -132,7 +132,7 @@ lane 相的 LNTOP `0x804`～`0x814` 五笔决定 TMDS 时钟线与字符率的�
 | 项目 | 规则 |
 |---|---|
 | IRQL | PASSIVE。轮询用 `KeStallExecutionProcessor`，一次最多 50 乘 20 µs 加 50 乘 100 µs |
-| 锁 | 本模块不拿 `Disp->Lock`：它被夹在 HDMI 控制器配置两侧调用，调用方已持。锁相环相、lane 相与三个关断入口（失败收口、停止清理、显示器关闭）在写 PHY 期间持本口的 `Disp->DdcLock[Port]`（`RkgDispDdcLinkHold`），与本口的 DDC 事务串行，并把本口 I2CM 记为要重新初始化 |
+| 锁 | 本模块不拿 `Disp->Lock`：它被夹在 HDMI 控制器配置两侧调用，调用方已持。锁相环相、lane 相与三个关断入口（失败收口、停止清理、显示器关闭）在写 PHY 期间持本口的 `Disp->Ddc.DdcLock[Port]`（`RkgDispDdcLinkHold`），与本口的 DDC 事务串行，并把本口 I2CM 记为要重新初始化 |
 | 调用方 | 点亮与撤回序列在 PASSIVE 持 `Disp->Lock` |
 | 分配 | 每次调用分配一份计划缓冲（最多 160 项），返回前释放 |
 
@@ -155,7 +155,7 @@ lane 相的 LNTOP `0x804`～`0x814` 五笔决定 TMDS 时钟线与字符率的�
 | 锁相环参数先查表、再算式 | 表是厂商按硬件调过的值；算式对同一码率给出另一组值（1 485 000 kHz 计算得到 `mdiv` 124，表里是 123） | 一律用算式，不要表 | `driver/dispout_pll.c` 的 `RkgDispHdptxRopllFromBitRate` |
 | 表与算式取自 EDK2（BSD-2-Clause-Patent）、做成纯函数 | 21 档与各计算档要能在电脑上核对；参考的写法绑着 regmap 与延时，迁移不了 | 照参考的写法迁移寄存器序列 | `driver/dispout_pll.c` |
 | 算式的后分频按 Linux 取（高速从 16 往下、低速从 1 往上，奇数只允许 1） | 与参考一致；高速一侧取 VCO 最高的一档 | 一律从 1 往上找（EDK2）；或按开发板现象排除 10 与 14 | `driver/dispout_pll.c` 的 `RkgDispHdptxRopllCalc` |
-| 小数部分的分数逼近自写、与 HDMI 输入共用 | EDK2 的 `RationalBestApproximation` 与 Linux `lib/math/rational.c`（GPL-2.0）逐字同源，许可不清；它在上一收敛值为 0/1 时还会除以 0。另写的版本取上限内离目标最近的分数，在本驱动的全部码率上与原来的结果逐项相同 | 沿用 EDK2 的连分数写法，只修除以 0 | `driver/ratapprox.h` 的 `RkgRatApprox` |
+| 小数部分的分数逼近自写、与 HDMI 输入共用 | EDK2 的 `RationalBestApproximation` 与 Linux `lib/math/rational.c`（GPL-2.0）逐字同源，许可不清；它在上一收敛值为 0/1 时还会除以 0。另写的版本取上限内离目标最近的分数，在本驱动的全部码率上与原来的结果逐项相同 | 沿用 EDK2 的连分数写法，只修除以 0 | `common/ratapprox.h` 的 `RkgRatApprox` |
 | 锁相环相只等 `PHY_CLK_RDY`，`PLL_LOCK_DONE` 为 0 只写一行 | 判据与 EDK2 相同，第二个口与写回的重走不受影响；没锁上的档在 lane 相按失败收口，日志在锁相环相就能看出原因 | 锁相环相也等 `PLL_LOCK_DONE` | `driver/dispout_hdptx.c` 的 `RkgDispHdptxPhyCmnInit` |
 | 入口收像素时钟（kHz） | 调用方手上是模式；码率是派生量，让一个地方乘 10 就不会两处不一致 | 让调用方自己计算码率传进来 | `driver/dispout_hdptx.h` 的 `RkgDispHdptxPhyCmnInit` |
 | lane 相的时钟档按码率判，门槛取"高于 3 400 000 kHz" | 扰码与 1/40 时钟比是同一件事，与开扰码的门槛用同一个数才不会写出不一致的组合；Linux 主线也按字符率高于 340 MHz 判 | 照 EDK2 的 `>= 3 400 000`：正好 340 MHz 字符率时 lane 走 1/40 档而扰码不开 | `driver/dispout_hdptx.h` 的 `RkgDispHdptxPhyLaneIs1_40` |

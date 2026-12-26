@@ -13,9 +13,9 @@
   Screen  = 'A console window (dark background, light title bar, no text) appears once for each probe architecture and closes when the probe ends; the probe itself draws only to offscreen surfaces.'
   # 改动到模块的对应：驱动源码在 mesa 树（同目录 README.md 的“代码位置”），探针的两组在本仓库的 mesa\tests\vdecprobe\。
   Paths   = @(
-    'src/gallium/frontends/d3d10umd/D3D9VideoProcess.cpp'
-    'src/gallium/frontends/d3d10umd/D3D9VideoState.h'
-    'src/gallium/frontends/d3d10umd/D3D9VideoCaps.h'
+    'src/gallium/frontends/d3d10umd/video/D3D9VideoProcess.cpp'
+    'src/gallium/frontends/d3d10umd/video/D3D9VideoState.h'
+    'src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.h'
     'mesa/tests/vdecprobe/vdecprobe_d3d9vp.h'
     'mesa/tests/vdecprobe/vdecprobe_vp.h'
   )

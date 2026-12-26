@@ -139,12 +139,12 @@ RkgDispPfnArm (_Inout_ PRKG_DISP Disp, _In_ ULONG Target)
   if (Disp->Pfn.Used[Target] == 0u || InterlockedCompareExchange(&Disp->Pfn.Masked, 0, 0) != 0) {
     return;
   }
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   if ((Prev & RKG_DISP_IRQ_LINE1(Target)) != 0u) {
     return;                                      // 已经开着：INT_EN 由别的改动方按镜像收敛
   }
-  (VOID)InterlockedOr((volatile LONG *)&Disp->IrqEnable, (LONG)RKG_DISP_IRQ_LINE1(Target));
-  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  (VOID)InterlockedOr((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)RKG_DISP_IRQ_LINE1(Target));
+  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   RkgDispIrqApply(Disp, Prev, New, En);
 }
 
@@ -161,12 +161,12 @@ RkgDispPfnDisarm (_Inout_ PRKG_DISP Disp, _In_ ULONG Target)
     return;
   }
   (VOID)InterlockedAnd((volatile LONG *)&Disp->Pfn.Pending, (LONG)~(LONG)RKG_DISP_PFN_BIT(Target));
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   if ((Prev & RKG_DISP_IRQ_LINE1(Target)) == 0u) {
     return;
   }
-  (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1(Target));
-  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+  (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1(Target));
+  New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
   RkgDispIrqApply(Disp, Prev, New, En);
 }
 
@@ -199,7 +199,7 @@ RkgDispPfnRecomputeLocked (_Inout_ PRKG_DISP Disp, _In_ ULONG Target)
   if ((RkgDispReadyMask(Disp) & RKG_DISP_PFN_BIT(Target)) == 0u) {
     return;                                      // 口没有在出帧：点亮时按登记重算，这里不写
   }
-  if ((InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0) & (LONG)RKG_DISP_IRQ_LINE1(Target)) == 0) {
+  if ((InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0) & (LONG)RKG_DISP_IRQ_LINE1(Target)) == 0) {
     // 建通知时本目标没有点亮，那时只登记：口已经就绪而中断还没开，先写比较行再打开。
     if (RkgDispPfnWriteLine(Disp, Target, Line) == FALSE) {
       return;
@@ -369,7 +369,7 @@ RkgDispPfnDpc (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp)
     return;
   }
   {
-    ULONG Armed = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+    ULONG Armed = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
     ULONG Ready = RkgDispReadyMask(Disp);
 
     for (Target = 0u; Target < RKG_DISP_TGT_COUNT; Target++) {
@@ -699,10 +699,10 @@ RkgDispPfnMask (_Inout_ PRKG_DISP Disp)
   (VOID)InterlockedExchange(&Disp->Pfn.Pending, 0);
   (VOID)InterlockedExchange(&Disp->Pfn.FsLog, 0);
   (VOID)InterlockedExchange(&Disp->Pfn.FsDirty, 0);
-  Prev = Disp->IrqEnable;
+  Prev = Disp->Irq.IrqEnable;
   if ((Prev & RKG_DISP_IRQ_LINE1_ALL) != 0u) {
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1_ALL);
-    New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0);
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1_ALL);
+    New = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0);
     RkgDispIrqApply(Disp, Prev, New, En);
     GpuLog('I', RKG_DISP_LOG_PFN " line flag 1 disabled on every target at device stop (IrqEnable 0x%02x -> 0x%02x)",
            Prev, New);

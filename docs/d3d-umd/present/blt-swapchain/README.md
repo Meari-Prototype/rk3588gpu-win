@@ -3,13 +3,13 @@ id: D3D-PRES-BLT
 title: blit 交换链
 paths:
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/panfrost/lib/kmod/pan_present_kit_nir.h
-  - mesa:src/panfrost/lib/kmod/pan_present_kit.c
-  - mesa:src/panfrost/lib/kmod/pan_present_kit.h
-  - mesa:src/gallium/frontends/d3d10umd/PresentKit.cpp
-  - mesa:src/gallium/frontends/d3d10umd/PresentKit.h
-  - mesa:src/panfrost/lib/kmod/pan_present_kit_cs.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/panfrost/present_kit/pan_present_kit_nir.h
+  - mesa:src/panfrost/present_kit/pan_present_kit.c
+  - mesa:src/panfrost/present_kit/pan_present_kit.h
+  - mesa:src/gallium/frontends/d3d10umd/common/PresentKit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/PresentKit.h
+  - mesa:src/panfrost/present_kit/pan_present_kit_cs.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
 ---
 # blit 交换链
@@ -41,7 +41,7 @@ paths:
 | GDI 读回 | `D3D-PRES-BLT-GDI` | 取窗口、判格式、有界等待、重打包、画到窗口 | `DxgiFns.cpp` 的 `PresentGdiBlt`、`PresentContextWindow`；`SharedSync.cpp` 的 `PresentSyncBeforePresentCb`；`UmdPolicy.h` 的 `Rgb10A2ToBgrx`、`DecideGdiMiss` |
 | `_Blt` | `D3D-PRES-BLT-BLIT` | 两个子资源之间的拷贝、格式转换与拉伸 | `DxgiFns.cpp` 的 `_Blt`、`_Blt1` |
 | 多重采样的解析路线 | `D3D-PRES-BLT-MSAA` | 多采样源的选路、线性中转分配的建法、解析与交那份分配的句柄 | `UmdPolicy.h` 的 `DecidePresentRoute`（`src_samples`、`src_has_allocation` 与 `PRESENT_ROUTE_RESOLVE_CB`）；`DxgiFns.cpp` 的 `PresentResolve`、`PresentCbSubmit` 的 `src_allocation`；`Resource.cpp` 的 `ResourceCreatePresentResolve` |
-| NIR 构造 | `D3D-PRES-BLT-NIR` | 用 NIR 手写三个变体：参数块当 UBO 0 读、一次 4 个像素、红蓝交换与 10 位缩 8 位 | `src/panfrost/lib/kmod/pan_present_kit_nir.h` 的 `PresentKitBuildNir`、`PresentKitNirLoadUbo`、`PresentKitNirLoadVa`、`PresentKitNirShrink10`；`pan_present_kit.c` 的 `pan_present_kit_compile` 里取 NIR 选项与调用 `PresentKitBuildNir` 的部分 |
+| NIR 构造 | `D3D-PRES-BLT-NIR` | 用 NIR 手写三个变体：参数块当 UBO 0 读、一次 4 个像素、红蓝交换与 10 位缩 8 位 | `src/panfrost/present_kit/pan_present_kit_nir.h` 的 `PresentKitBuildNir`、`PresentKitNirLoadUbo`、`PresentKitNirLoadVa`、`PresentKitNirShrink10`；`pan_present_kit.c` 的 `pan_present_kit_compile` 里取 NIR 选项与调用 `PresentKitBuildNir` 的部分 |
 | 编译与上载 | `D3D-PRES-BLT-KIT` | 调用 panfrost 的编译链、核对参数块落进推入常量，排布、上载与释放那段设备分配 | `pan_present_kit.c` 的 `kit_compile`、`pan_present_kit_compile` 与 `pan_present_kit_layout`（两个前端共用）；`PresentKit.cpp` 的 `pk_upload_open`、`PresentKit_Create`、`PresentKit_Destroy` |
 | 模板流与登记 | `D3D-PRES-BLT-TPL` | 三段 CSF 模板流、参数指针的取法、经 Escape 登记给交帧用的上下文 | `pan_present_kit_cs.h` 的 `PresentKitCsBuild`；`pan_present_kit.c` 的 `pan_present_kit_layout`、`pan_present_kit_fill_reg`；`PresentKit.cpp` 的 `PresentKit_RegisterOwner`；`Device.cpp` 的设备表与 `d3d10umd_present_kit`；`PresentKitScreen.h` 的 `PresentKitStepFor` |
 
@@ -54,7 +54,7 @@ paths:
 | 10 位源 | 拷贝程序的第三个变体把 10 位缩成 8 位，按参数块的目的字节序写 BGRA 或 RGBA；采用这条路要三个变体都建好、登记成功 | `pan_present_kit_nir.h`、`pan_present_kit.c` |
 | 多重采样的源 | 采样数大于 1、没有 KMT 分配句柄的源走解析路线：解析进单级单层单采样、行距 256 字节对齐的线性中转分配之后交帧。板上是 4 倍多重采样的窗口后备缓冲（`R8G8B8A8_UNORM_SRGB` 184x161，开发板实测） | `UmdPolicy.h` 的 `DecidePresentRoute`；`DxgiFns.cpp` 的 `PresentResolve`；`Resource.cpp` 的 `ResourceCreatePresentResolve` |
 | 关闭开关 | 环境变量 `RK_UMD_BLTGPU` 恰好为 `"0"`、`C:\rock5t\rk_umd_bltgpu_off.txt`、DLL 同目录的 `rk_umd_bltgpu_off.txt`，任一处在即整进程退回 GDI 读回 | `DxgiFns.cpp`、`UmdPolicy.h` |
-| 内核侧 Blt | 登记过的普通上下文采用 GPU 拷贝；空上下文（开机与 GDI 路径）由 CPU 在之后的空提交里完成；没登记的普通上下文回 `STATUS_NOT_SUPPORTED` | `driver/ddi.c` 的 `RkgDxgkPresentStub` |
+| 内核侧 Blt | 登记过的普通上下文采用 GPU 拷贝；空上下文（开机与 GDI 路径）由 CPU 在之后的空提交里完成；没登记的普通上下文回 `STATUS_NOT_SUPPORTED` | `driver/ddi_disp.c` 的 `RkgDxgkPresentStub` |
 | 软件档 | 不编拷贝程序，Blt 帧照旧由 CPU 读回后用 GDI 画 | `meson.build` |
 
 - 1080p 窗口每帧 CPU 耗时 13.2 ms（采用 GPU 交帧）；放关闭文件退回 GDI 读回时 55.0 ms（开发板实测）。
@@ -87,9 +87,9 @@ paths:
 | GDI 读回 | 同文件的 `PresentGdiBlt` |
 | 选路、关闭开关与"没选中"的日志 | 同文件的 `BltGpuSwitchOn`（经 `ReadProcessSwitch` 读一次）、`d3d10umd_present_gpu_report_totals`；纯函数在 `UmdPolicy.h` 的 `DecidePresentRoute`、`PresentBltGpuFormatOk`、`PresentBltGpuSourceOk`、`EvaluateProcessSwitch`（开关描述 `BLTGPU_SWITCH`，`ProcessSwitchSpec`） |
 | `_Blt` 与 11.1 表的 `Blt1` | 同文件的 `_Blt`、`_Blt1` |
-| 着色器的 NIR 构造 | `src/panfrost/lib/kmod/pan_present_kit_nir.h` 的 `PresentKitBuildNir`、`PresentKitNirLoadUbo`、`PresentKitNirLoadU32`、`PresentKitNirLoadVa`、`PresentKitNirShrink10`；`pan_present_kit.c` 的 `pan_present_kit_compile` 里调用处 |
-| 编译、排布与上载（着色器、描述符与释放） | 共用的 `src/panfrost/lib/kmod/pan_present_kit.c` 的 `kit_compile`、`pan_present_kit_build`（接口 `pan_present_kit.h`）；本前端的 `PresentKit.cpp` 的 `pk_upload_open`、`PresentKit_Create`、`PresentKit_Destroy`，接口在 `PresentKit.h` |
-| 三段模板流（编、排布、上载） | `src/panfrost/lib/kmod/pan_present_kit_cs.h` 的 `PresentKitCsBuild`；`pan_present_kit.c` 的 `pan_present_kit_build` |
+| 着色器的 NIR 构造 | `src/panfrost/present_kit/pan_present_kit_nir.h` 的 `PresentKitBuildNir`、`PresentKitNirLoadUbo`、`PresentKitNirLoadU32`、`PresentKitNirLoadVa`、`PresentKitNirShrink10`；`pan_present_kit.c` 的 `pan_present_kit_compile` 里调用处 |
+| 编译、排布与上载（着色器、描述符与释放） | 共用的 `src/panfrost/present_kit/pan_present_kit.c` 的 `kit_compile`、`pan_present_kit_build`（接口 `pan_present_kit.h`）；本前端的 `PresentKit.cpp` 的 `pk_upload_open`、`PresentKit_Create`、`PresentKit_Destroy`，接口在 `PresentKit.h` |
+| 三段模板流（编、排布、上载） | `src/panfrost/present_kit/pan_present_kit_cs.h` 的 `PresentKitCsBuild`；`pan_present_kit.c` 的 `pan_present_kit_build` |
 | 登记给交帧用的上下文（Escape `0xC41`，第 2 版） | 载荷由 `pan_present_kit.c` 的 `pan_present_kit_fill_reg` 填；`PresentKit.cpp` 的 `PresentKit_RegisterOwner` 发 Escape |
 | 每设备的懒建、登记与销毁 | `Device.cpp` 的小表与 `d3d10umd_present_kit` 调用点 |
 

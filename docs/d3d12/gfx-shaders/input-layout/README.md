@@ -9,6 +9,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_pipeline_area.c
   - mesa:src/panfrost/d3d12/tests/d3d12_element_layout_test.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
 ---
 # 顶点输入
 
@@ -45,7 +46,7 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_vertex_input_vk.h` | 能力结构、结果结构与翻译入口的声明；PanVK 的能力取值 |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline_area.c` | `d3d12_ddi_area_pipelines`：在三种状态对象之后填输入布局的三项 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_element_layout_test.c` | 单测：对象、合法性规则、翻译的各类情形与计数 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | 源文件与单测的登记；翻译入口编进 PanVK 一侧的静态库 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | 源文件登记与编进 PanVK 一侧静态库的翻译入口（父级）；单测登记（`tests/meson.build`） |
 
 ## 本目录的文件
 

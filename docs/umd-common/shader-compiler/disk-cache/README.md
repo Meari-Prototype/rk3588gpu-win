@@ -19,7 +19,7 @@ paths:
   - mesa:src/gallium/auxiliary/pipe-loader/pipe_loader_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_shader_cache.h
   - mesa:src/gallium/targets/d3d10umd/d3d10_panfrost.c
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
   - mesa:src/panfrost/vulkan/panvk_physical_device.c
   - mesa:src/panfrost/vulkan/panvk_cache_uuid.h
   - mesa:src/panfrost/vulkan/panvk_shader_compile_env.h
@@ -72,7 +72,7 @@ mesa 源码路径相对 mesa 源码树。
 | `src/gallium/auxiliary/pipe-loader/pipe_loader_wddm.c` | OpenCL 的打开处 |
 | `src/gallium/drivers/panfrost/pan_shader_cache.h` | 驱动标识串的纯函数 `panfrost_shader_cache_driver_key` |
 | `src/gallium/targets/d3d10umd/d3d10_panfrost.c` | D3D9 的打开处（建屏函数按 `open_disk_cache` 打开） |
-| `src/gallium/frontends/d3d10umd/D3D9Adapter.cpp` | D3D9 建屏时要求打开（`open_disk_cache = true`） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp` | D3D9 建屏时要求打开（`open_disk_cache = true`） |
 | `src/panfrost/vulkan/panvk_physical_device.c` | PanVK 的驱动标识串与 `init_shader_caches` |
 | `src/panfrost/vulkan/panvk_cache_uuid.h` | 把模块标识计入 `pipelineCacheUUID` 与 `shaderBinaryUUID` 的纯函数 |
 | `src/panfrost/vulkan/panvk_shader_compile_env.h` | 编译环境：由物理设备与进程决定的各项（含 `subgroupSupportedStages`）进两个 UUID 的散列 |

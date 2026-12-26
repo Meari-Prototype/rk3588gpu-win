@@ -1,14 +1,14 @@
 // vopmmu_calc.c：光圈的 IOVA 规划与页表相关的纯函数——规划（基址、恒等窗口）、光圈内的范围与页下标、翻页的首末页
 //   核对、恢复分类、接管时发不发强制复位、MAP/UNMAP 的核对与逐页填表。可上屏的缓冲改走 vop_mmu 分页的工作流：本文件
 //   只算，不分配也不访问硬件；页表对象的分配与拆放在 vopmmu.c。
-//   表项编码、STATUS 的位与 DTE_ADDR 的读回掩码复用视频 IOMMU 的同一份（video_calc.h 的 RkgVidMmuEnt、
+//   表项编码、STATUS 的位与 DTE_ADDR 的读回掩码复用视频 IOMMU 的同一份（rk_iommu_v2.h 的 RkgVidMmuEnt、
 //   RKG_VID_MMU_ST_*、RKG_VID_MMU_DTE_RD_MASK），依据见 docs/video/iommu/rk-iommu/design.md 的"表项编码"与
 //   "打开分页"；规划与两个分类的规则见 docs/kmd/memory/scanout-segment/design.md。
 //   本文件不包含 rk3588gpu.h/ntddk.h，才能进主机单测 test/run-core.ps1 的 hosttest_core。
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 #include "vopmmu.h"
-#include "video_calc.h"   // RkgVidMmuEnt、RKG_VID_MMU_ST_PAGING/ST_FAULT、RKG_VID_MMU_DTE_RD_MASK
+#include "rk_iommu_v2.h"  // RkgVidMmuEnt、RKG_VID_MMU_ST_PAGING/ST_FAULT、RKG_VID_MMU_DTE_RD_MASK 与执行器（经它带入）
 
 // 三个候选的基址按次序取第一个合格的
 static const uint64_t RkgVopMmuBaseCandidate[3] = {
@@ -73,7 +73,7 @@ RkgVopMmuCalcPlan (uint64_t FwScanPa, uint64_t FwLen, RKG_VOPMMU_PLAN *Plan)
   return 0;
 }
 
-// 页表项：有效、可读、可写。VID_MMU_ENT_VALID/READ/WRITE 的取值见 video_calc.h（1、2、4），与视频 IOMMU 的
+// 页表项：有效、可读、可写。VID_MMU_ENT_VALID/READ/WRITE 的取值见 rk_iommu_v2.h（1、2、4），与视频 IOMMU 的
 //   表项同一套。
 uint32_t
 RkgVopMmuCalcEnt (uint64_t Pa)

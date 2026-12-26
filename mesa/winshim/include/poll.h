@@ -4,8 +4,10 @@
  *
  * 文档：VK
  * 只给 src/util/libsync.h 的 sync_wait() 用（等 sync_file）。Windows 没有 sync_file：poll() 只做声明、
- * 没有实现（sync_file 的消费方 vk_drm_syncobj.c 在 Windows 不编，本头没有引用点）。
+ * 没有实现（sync_file 的消费方 vk_drm_syncobj.c 在 Windows 不编，sync_wait 没有调用方，链接不缺符号）。
  * 已经包含了 winsock2.h（它自带 struct pollfd 与 POLL* 常量）时只补 poll() 的声明。
+ * 不加 deprecated：src/util/libsync.h 的 static inline 函数体（sync_wait）引用 poll、clock_gettime，libsync.h 被
+ * Gallium panfrost 的 pan_context.c 等包含，标了会让每个包含方告警。
  */
 #ifndef W1_POLL_H
 #define W1_POLL_H

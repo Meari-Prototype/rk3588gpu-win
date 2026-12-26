@@ -4,6 +4,7 @@ title: 周期帧通知
 paths:
   - driver/dispout_pfn.c
   - driver/dispout.h
+  - driver/dispout_state.h
   - driver/dispout_vrr.h
   - driver/dispout_vrr_calc.c
   - driver/dispout_irq.c
@@ -11,6 +12,7 @@ paths:
   - driver/dispout_vop2.c
   - driver/dispout_core.c
   - driver/ddi.c
+  - driver/ddi_disp.c
   - driver/rk3588gpu.vcxproj
 ---
 # 周期帧通知
@@ -38,7 +40,7 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 建与毁 | `DSP-SCAN-PFN-OBJ` | 开关与挂表、参数检查、同目标行号一致、4 项上限、12 项表、句柄编码、计数与日志 | `driver/ddi.c` 的 `RkgPfnReadSwitch`、`RkgPfnSwitchOn` 与挂表处；`driver/dispout_pfn.c` 的 `RkgDispCreatePeriodicFrameNotification`、`RkgDispDestroyPeriodicFrameNotification`、`RkgDispPfnInit`、`RkgDispPfnDestroy`、`RkgDispPfnMask`；`driver/dispout_vrr.h` 的 `RkgPfnCalcHandle`、`RkgPfnCalcHandleIndex` |
+| 建与毁 | `DSP-SCAN-PFN-OBJ` | 开关与挂表、参数检查、同目标行号一致、4 项上限、12 项表、句柄编码、计数与日志 | `driver/ddi_disp.c` 的 `RkgPfnReadSwitch`、`RkgPfnSwitchOn` 与 `driver/ddi.c` 的挂表处；`driver/dispout_pfn.c` 的 `RkgDispCreatePeriodicFrameNotification`、`RkgDispDestroyPeriodicFrameNotification`、`RkgDispPfnInit`、`RkgDispPfnDestroy`、`RkgDispPfnMask`；`driver/dispout_vrr.h` 的 `RkgPfnCalcHandle`、`RkgPfnCalcHandleIndex` |
 | 行号与行标志 | `DSP-SCAN-PFN-LINE` | `Time` 换算成行、帧开始行、`NUM1` 的写组、换模式与恢复接管时重算 | `driver/dispout_vrr.h` 的 `RkgPfnCalcLine`；`driver/dispout_pfn.c` 的 `RkgDispPfnLineForTarget`、`RkgDispPfnRearmLines`、`RkgDispPfnRecomputeLocked`；`driver/dispout_vop2.c` 的 `RkgDispPfnWriteLine` 与时序写组；`driver/dispout_dp.c` 的点亮 |
 | 中断与上报 | `DSP-SCAN-PFN-IRQ` | `LINE_FLAG1` 的认领、帧开始行、DPC 的日志与类型 14、镜像与 `INT_EN` | `driver/dispout_pfn.c` 的 `RkgDispIsrPfnLine1`、`RkgDispIsrPfnFrameStart`、`RkgDispPfnDpc`、`RkgDispPfnArm`、`RkgDispPfnDisarm`；`driver/dispout_irq.c` 的两个 ISR 分支与 `RkgDispIrqApply`；`driver/dispout_calc.c` 的 `RkgDispCalcIrqRearmPorts` |
 
@@ -47,14 +49,15 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/dispout_pfn.c` | 两个 DDI 的本体、行标志的写入口、重算比较行的工作项、两个 ISR 分支与 DPC |
-| `driver/dispout.h` | `RKG_DISP_PFN`（12 项表、每目标项数、帧开始行、四个待办位、计数与拒绝去重）与原型 |
+| `driver/dispout.h` | 成员 `RKG_DISP.Pfn` 与原型（"周期帧通知"一节） |
+| `driver/dispout_state.h` | 类型 `RKG_DISP_PFN`（12 项表、每目标项数、帧开始行、四个待办位、计数与拒绝去重）；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_vrr.h` | `RKG_PFN_*` 常量、`RkgPfnCalcLine`、`RkgPfnCalcHandle`、`RkgPfnCalcHandleIndex`、镜像的行标志位 |
 | `driver/dispout_vrr_calc.c` | 行号与句柄编码的纯函数 |
 | `driver/dispout_irq.c` | 两个 ISR 的 `LINE_FLAG1` 分支与帧开始行；DPC 的调用；`RkgDispIrqApply` 按镜像写 `INT_EN` |
 | `driver/dispout_calc.c` | `RkgDispCalcIrqRearmPorts` 把行标志位当作打开条件 |
 | `driver/dispout_vop2.c` | 时序写组里的 `NUM1`；`RkgDispPfnWriteLine`；目标 2 点亮后的重写 |
 | `driver/dispout_core.c` | 建上下文初始化、停设备的两步 |
-| `driver/ddi.c` | 开关与挂表 |
+| `driver/ddi.c`、`driver/ddi_disp.c` | 开关读取与 `RkgPfnSwitchOn`（`ddi_disp.c`）；挂表（`ddi.c`） |
 | `driver/rk3588gpu.vcxproj` | 源文件的编译项 |
 
 ## 依赖

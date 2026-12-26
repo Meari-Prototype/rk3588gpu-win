@@ -10,8 +10,8 @@
   Minutes = 3
   # 只开临时 ETW 会话、离屏运行 vdecprobe 与系统自带的 logman、tracerpt，不出画面。
   Visible = 'none'
-  # 事件的字段填写与写出（etw.h、etw.c）与三个挂点（vdec.c）。
-  Paths   = @('driver/etw.h', 'driver/etw.c', 'driver/vdec.c')
+  # 事件的字段填写与写出（etw.h、etw.c）与三个挂点（vdec.c 的作业失败，vid_reset.c 的页错误与复位完成）。
+  Paths   = @('driver/etw.h', 'driver/etw.c', 'driver/vdec.c', 'driver/vid_reset.c')
   Slices  = @(
     # etw-events：从缺省状态验证（不写开关、不重启 GPU 设备）。testing.md"开发板判据"一节的第 1、2 条与第 4 条的内核日志一半。
     # 前提（Preflight）：GPU 设备正常，Parameters\VideoEnable 为缺省（absent 或 1）。

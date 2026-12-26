@@ -8,6 +8,7 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_gs.h
   - mesa:src/gallium/drivers/panfrost/pan_sidefx.h
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_context.c
   - mesa:src/gallium/drivers/panfrost/pan_context.h
@@ -74,7 +75,7 @@ paths:
 | `src/gallium/frontends/d3d10umd/InputAssembly.cpp` | `DrawAuto` 只取 0 号槽 |
 | `src/gallium/drivers/panfrost/pan_gs.h` | `panfrost_xfb_from_decl`（声明 → `xfb_info`） |
 | `src/gallium/drivers/panfrost/pan_sidefx.h` | `pan_draw_gs_route`（顶点着色器的流输出改走几何链） |
-| `src/gallium/drivers/panfrost/pan_cmdstream.c` | 选路、`panfrost_indirect_command`（`DrawAuto` 的命令）、`RK_GS=0` 时的 `panfrost_launch_xfb` 与 `panfrost_drawauto_cpu_count` |
+| `src/gallium/drivers/panfrost/pan_cmdstream.c`、`pan_cmdstream_gs.c` | 选路、`panfrost_indirect_command`（`DrawAuto` 的命令）、`RK_GS=0` 时的 `panfrost_launch_xfb` 在 `pan_cmdstream.c`；`panfrost_drawauto_cpu_count` 在 `pan_cmdstream_gs.c` |
 | `src/gallium/drivers/panfrost/pan_csf.c` | `csf_emit_drawauto_args`、`csf_xfb_barrier`；`RK_GS=0` 时的 `csf_launch_xfb` |
 | `src/gallium/drivers/panfrost/pan_context.c`、`pan_context.h` | 流输出目标、偏移槽与查询快照 |
 | `src/gallium/drivers/panfrost/pan_blit.c` | blitter 存取流输出目标 |

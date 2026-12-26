@@ -18,13 +18,13 @@
 
 ## 物理内存表与按物理地址读
 
-0xE02 走页表时按物理地址逐级读描述符，读之前先核对地址落在 Windows 管的物理内存里（`RkgEscPaIsRam`）。
+0xE02 走页表时按物理地址逐级读描述符，读之前先核对地址落在 Windows 管的物理内存里（`driver/vm.c` 的 `RkgVmPaIsRam`）。
 
 | 项 | 规则 |
 |---|---|
 | 内存表 | `MmGetPhysicalMemoryRanges` 返回一张物理内存范围表，以全 0 项结尾 |
 | 每次都取表 | 每次调用取一次，用完立刻释放 |
-| 读的方法 | `MmCopyMemory` 用 `MM_COPY_MEMORY_PHYSICAL`，只接受 8 对齐、小于 2^40 的地址（`RkgEscReadPhys64`） |
+| 读的方法 | `MmCopyMemory` 用 `MM_COPY_MEMORY_PHYSICAL`，只接受 8 对齐、小于 2^40 的地址（`RkgVmReadPhys64`） |
 | IRQL | `MmCopyMemory` 不高于 `APC_LEVEL`；本 DDI 在 `PASSIVE_LEVEL` 运行 |
 | 不在表里就不读 | UEFI 保留区与 MMIO 不进这张表；读这些地址会外部中止。PTE 单位判错时表描述符里的地址也可能落在这里，因此每一级都先核对 `[推断]` |
 

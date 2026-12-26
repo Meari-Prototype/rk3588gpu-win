@@ -12,7 +12,7 @@
 // DP 的 AUX 模型把 GENERAL_INTERRUPT 的 AUX_REPLY 位作为写一清零位，并在 AUX_CMD 写入时按 g_DpAuxMode 应答
 // （正常读回 / NACK / 状态超时 / 完全不应答）。
 #include "kmd_test.h"
-#include "video.h"
+#include "../../driver/video.h"  // 驱动的 GPU_VIDEO：包含次序里 WDK 的 km\video.h 排在 driver\ 之前（run-kshim.ps1 的 $kshimInc），写 "video.h" 取到 WDK 的头
 #include "dispout.h"
 #include "dispout_regs.h"
 #include "dispout_ctm.h"
@@ -27,15 +27,13 @@
 #include "rk3588gpu.h"
 #include "vopmmu.h"
 #include "../fixtures/ddi/disp_board.h"
+#include <io.h>      // _findfirst / _findnext：dispext-port0-single-writer 列 driver\ 的源文件
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define VOP2_REG(off)   (RKG_DISP_VOP2_PHYS + (off))
 #define CFG_DONE_PA     VOP2_REG(RKG_DISP_VOP2_CFG_DONE)
-
-// dispout_core.c 的实体；头文件里没有声明，device.c 同样就地声明
-VOID RkgDispSetParams(ULONG GpuDisplay, ULONG Vop2Irq);
-VOID RkgDispSetDpWindow(const RKG_DISP_DP_WIN *Win);
 
 // ---- 虚拟 MMIO：VOP2、DP 与通用窗口 ------------------------------------------------------------------------------------
 static BOOLEAN g_DropWinRegion0;     // 1 = 丢掉 ESMART2 REGION0_CTRL 的写（测交回时保留口可见性写未确认的失败出口）
@@ -208,16 +206,16 @@ static BOOLEAN ExtRigUp(EXT_RIG *R)
   RkgDispSetParams(0, 1);
   St = RkgDispCreate(Dev);
   PRKG_DISP Disp = Dev->Disp;
-  KCHECK(NT_SUCCESS(St) && Disp != NULL && Disp->Vop2 != NULL && Disp->Gamma != NULL && Disp->Dp.Regs != NULL,
+  KCHECK(NT_SUCCESS(St) && Disp != NULL && Disp->Vop2 != NULL && Disp->Gamma != NULL && Disp->DpTgt.Dp.Regs != NULL,
          "RkgDispCreate: status 0x%08lx, context %p, vop2 %p gamma %p dp %p", (ULONG)St, Disp,
-         Disp ? (PVOID)Disp->Vop2 : NULL, Disp ? (PVOID)Disp->Gamma : NULL, Disp ? (PVOID)Disp->Dp.Regs : NULL);
+         Disp ? (PVOID)Disp->Vop2 : NULL, Disp ? (PVOID)Disp->Gamma : NULL, Disp ? (PVOID)Disp->DpTgt.Dp.Regs : NULL);
   R->Disp = Disp;
   if (!NT_SUCCESS(St) || Disp == NULL) {
     return FALSE;
   }
   Disp->GpuDisplay = 1;
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
-  Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
   Disp->HwCursor = RKG_DISP_DEF_HW_CURSOR;
   Disp->GammaLut = 1;
   Disp->Tgt[RKG_DISP_PORT0].Feed = 0u;
@@ -305,13 +303,13 @@ static VOID TestPostAcquireTakeover(VOID)
     g_AcqCalls = 0;
     R.Dev->Iface.DxgkCbAcquirePostDisplayOwnership = ExtAcquireCb;
     RkgDispPostAcquire(R.Dev);
-    KCHECK(Disp->AcquireStatus == STATUS_SUCCESS && g_AcqCalls == 1 && Disp->AcquireInfo.Width == 1280 &&
-           Disp->AcquireInfo.Height == 720 && Disp->AcquireInfo.Pitch == 5120 &&
-           Disp->AcquireInfo.PhysicAddress.QuadPart == 0x12345000 && Disp->AcquireInfo.AcpiId == 7,
+    KCHECK(Disp->Post.AcquireStatus == STATUS_SUCCESS && g_AcqCalls == 1 && Disp->Post.AcquireInfo.Width == 1280 &&
+           Disp->Post.AcquireInfo.Height == 720 && Disp->Post.AcquireInfo.Pitch == 5120 &&
+           Disp->Post.AcquireInfo.PhysicAddress.QuadPart == 0x12345000 && Disp->Post.AcquireInfo.AcpiId == 7,
            "acquire callback copied: status 0x%08lx calls %lu width %lu height %lu pitch %lu pa 0x%llx acpi %lu",
-           (ULONG)Disp->AcquireStatus, g_AcqCalls, (ULONG)Disp->AcquireInfo.Width, (ULONG)Disp->AcquireInfo.Height,
-           (ULONG)Disp->AcquireInfo.Pitch, (ULONGLONG)Disp->AcquireInfo.PhysicAddress.QuadPart,
-           (ULONG)Disp->AcquireInfo.AcpiId);
+           (ULONG)Disp->Post.AcquireStatus, g_AcqCalls, (ULONG)Disp->Post.AcquireInfo.Width, (ULONG)Disp->Post.AcquireInfo.Height,
+           (ULONG)Disp->Post.AcquireInfo.Pitch, (ULONGLONG)Disp->Post.AcquireInfo.PhysicAddress.QuadPart,
+           (ULONG)Disp->Post.AcquireInfo.AcpiId);
     RkgDispPostTakeoverMode(R.Dev);
     KCHECK(Disp->Src[0].Mode.Width == 1280 && Disp->Src[0].Mode.Height == 720 && Disp->Src[0].Mode.Pitch == 5120 &&
            Disp->Src[0].Mode.Format == D3DDDIFMT_A8R8G8B8 && Disp->Src[0].Mode.Rotation == D3DDDI_ROTATION_IDENTITY,
@@ -320,24 +318,24 @@ static VOID TestPostAcquireTakeover(VOID)
 
     // 没有回执回调：按 STATUS_NOT_SUPPORTED 处理，回执清零
     R.Dev->Iface.DxgkCbAcquirePostDisplayOwnership = NULL;
-    Disp->AcquireInfo.Width = 99;
+    Disp->Post.AcquireInfo.Width = 99;
     RkgDispPostAcquire(R.Dev);
-    KCHECK(Disp->AcquireStatus == STATUS_NOT_SUPPORTED && Disp->AcquireInfo.Width == 0,
-           "without acquire callback: status 0x%08lx width %lu", (ULONG)Disp->AcquireStatus,
-           (ULONG)Disp->AcquireInfo.Width);
+    KCHECK(Disp->Post.AcquireStatus == STATUS_NOT_SUPPORTED && Disp->Post.AcquireInfo.Width == 0,
+           "without acquire callback: status 0x%08lx width %lu", (ULONG)Disp->Post.AcquireStatus,
+           (ULONG)Disp->Post.AcquireInfo.Width);
 
     // 回退路径：定时读回不可用 → CEA-861 1920x1080，行距 = 宽 × 4，扫描地址取 FwScanPa
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
-    Disp->Timing.Valid = 0;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Post.Timing.Valid = 0;
     RkgDispPostTakeoverMode(R.Dev);
     KCHECK(Disp->Src[0].Mode.Width == 1920 && Disp->Src[0].Mode.Height == 1080 &&
            Disp->Src[0].Mode.Pitch == 7680 && Disp->Src[0].Mode.Format == RKG_DISP_FMT_A8R8G8B8 &&
-           Disp->AcquireInfo.Width == 1920 && Disp->AcquireInfo.Height == 1080 && Disp->AcquireInfo.Pitch == 7680 &&
-           Disp->AcquireInfo.PhysicAddress.QuadPart == (LONGLONG)BOARD_FW_SCAN_PA &&
-           Disp->AcquireStatus == STATUS_NOT_SUPPORTED,
+           Disp->Post.AcquireInfo.Width == 1920 && Disp->Post.AcquireInfo.Height == 1080 && Disp->Post.AcquireInfo.Pitch == 7680 &&
+           Disp->Post.AcquireInfo.PhysicAddress.QuadPart == (LONGLONG)BOARD_FW_SCAN_PA &&
+           Disp->Post.AcquireStatus == STATUS_NOT_SUPPORTED,
            "takeover fallback: %lux%lu pitch %lu fmt %lu acquire pa 0x%llx status 0x%08lx", Disp->Src[0].Mode.Width,
            Disp->Src[0].Mode.Height, Disp->Src[0].Mode.Pitch, Disp->Src[0].Mode.Format,
-           (ULONGLONG)Disp->AcquireInfo.PhysicAddress.QuadPart, (ULONG)Disp->AcquireStatus);
+           (ULONGLONG)Disp->Post.AcquireInfo.PhysicAddress.QuadPart, (ULONG)Disp->Post.AcquireStatus);
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -359,17 +357,17 @@ static VOID TestPostStopInvalid(VOID)
     ULONG WinOff = RKG_DISP_WIN_ESMART2;
     RKG_DISP_LAYER_WIN Win;
 
-    Disp->FwScanPa = 0;                            // 没接管：没有可用固件地址
+    Disp->Post.FwScanPa = 0;                            // 没接管：没有可用固件地址
     Disp->FirstPortModeset = 0;
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
     Disp->Tgt[RKG_DISP_PORT0].Connected = 0;
-    Disp->AcquireStatus = STATUS_SUCCESS;
-    RtlZeroMemory(&Disp->AcquireInfo, sizeof(Disp->AcquireInfo));
-    Disp->AcquireInfo.Width = 1920;
-    Disp->AcquireInfo.Height = 1080;
-    Disp->AcquireInfo.Pitch = 7680;
-    Disp->AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
-    Disp->AcquireInfo.AcpiId = 7;
+    Disp->Post.AcquireStatus = STATUS_SUCCESS;
+    RtlZeroMemory(&Disp->Post.AcquireInfo, sizeof(Disp->Post.AcquireInfo));
+    Disp->Post.AcquireInfo.Width = 1920;
+    Disp->Post.AcquireInfo.Height = 1080;
+    Disp->Post.AcquireInfo.Pitch = 7680;
+    Disp->Post.AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
+    Disp->Post.AcquireInfo.AcpiId = 7;
     if (RkgDispCalcLayerWindow(WinOff, &Win) != 0u) {
       kshim_mmio_poke32(VOP2_REG(Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF), 0u);
     }
@@ -387,34 +385,34 @@ static VOID TestPostStopInvalid(VOID)
            "FwScanPa 0: status 0x%08lx width %lu writes %lu", (ULONG)St, (ULONG)Info.Width, ExtWritesSince(Mark));
 
     // 非页对齐与 >= 4 GiB 的固件地址都按不可用处理
-    Disp->FwScanPa = BOARD_FW_SCAN_PA + 1u;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA + 1u;
     Mark = kshim_mmio_trace_count();
     St = RkgDispPostStopAndRelease(R.Dev, 0, &Info);
     KCHECK((St == STATUS_UNSUCCESSFUL || St == STATUS_NOT_SUPPORTED) && ExtWritesSince(Mark) == 0,
            "unaligned FwScanPa: status 0x%08lx writes %lu", (ULONG)St, ExtWritesSince(Mark));
-    Disp->FwScanPa = 0x100000000ull;
+    Disp->Post.FwScanPa = 0x100000000ull;
     Mark = kshim_mmio_trace_count();
     St = RkgDispPostStopAndRelease(R.Dev, 0, &Info);
     KCHECK((St == STATUS_UNSUCCESSFUL || St == STATUS_NOT_SUPPORTED) && ExtWritesSince(Mark) == 0,
            "FwScanPa >= 4 GiB: status 0x%08lx writes %lu", (ULONG)St, ExtWritesSince(Mark));
 
     // 有效 FwScanPa，但几何不可用：行距短于一行 / 块超过 256 MiB，CalcPostClean 拒绝，固件缓冲一字不动
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
     if (RkgDispCalcLayerWindow(WinOff, &Win) != 0u) {
       // ESMART2 MST 预置为 FwScanPa，交回时 RkgDispStop 读回已一致，不再写
       kshim_mmio_poke32(VOP2_REG(Win.Offset + RKG_DISP_WIN_YRGB_MST_OFF), (ULONG)BOARD_FW_SCAN_PA);
     }
-    Disp->AcquireInfo.Width = 1920;
-    Disp->AcquireInfo.Height = 1080;
-    Disp->AcquireInfo.Pitch = 100;                 // < 宽 × 4
+    Disp->Post.AcquireInfo.Width = 1920;
+    Disp->Post.AcquireInfo.Height = 1080;
+    Disp->Post.AcquireInfo.Pitch = 100;                 // < 宽 × 4
     St = RkgDispPostStopAndRelease(R.Dev, 0, &Info);
     KCHECK(St == STATUS_UNSUCCESSFUL && (ULONG)Fw[0] == 0x5A && (ULONG)Fw[BOARD_FW_SCAN_LEN - 1u] == 0x5A,
            "pitch too short: status 0x%08lx fw[0] 0x%02x fw[end] 0x%02x", (ULONG)St, (ULONG)Fw[0],
            (ULONG)Fw[BOARD_FW_SCAN_LEN - 1u]);
 
-    Disp->AcquireInfo.Width = 8192;
-    Disp->AcquireInfo.Height = 8193;
-    Disp->AcquireInfo.Pitch = 32768;               // 32768 * 8193 > 256 MiB
+    Disp->Post.AcquireInfo.Width = 8192;
+    Disp->Post.AcquireInfo.Height = 8193;
+    Disp->Post.AcquireInfo.Pitch = 32768;               // 32768 * 8193 > 256 MiB
     St = RkgDispPostStopAndRelease(R.Dev, 0, &Info);
     KCHECK(St == STATUS_UNSUCCESSFUL && (ULONG)Fw[0] == 0x5A && ExtWritesSince(Mark) >= 0,
            "oversize framebuffer: status 0x%08lx fw[0] 0x%02x", (ULONG)St, (ULONG)Fw[0]);
@@ -447,22 +445,22 @@ static VOID TestPostStopClear(VOID)
 
     Fw = kshim_mmio_add("fwfb", BOARD_FW_SCAN_PA, BOARD_FW_SCAN_LEN, NULL, NULL, NULL);
     memset((void *)Fw, 0xA5, (size_t)BOARD_FW_SCAN_LEN);
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
     Disp->FirstPortModeset = 0;
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
     Disp->Tgt[RKG_DISP_PORT0].Connected = 1;
     Disp->Tgt[RKG_DISP_PORT0].Feed = 0;
     Disp->HwCursor = 1;
-    Disp->CursorPa = 0;
-    Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-    Disp->AcquireStatus = STATUS_SUCCESS;
-    RtlZeroMemory(&Disp->AcquireInfo, sizeof(Disp->AcquireInfo));
-    Disp->AcquireInfo.Width = 1920;
-    Disp->AcquireInfo.Height = 1080;
-    Disp->AcquireInfo.Pitch = 7680;
-    Disp->AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
-    Disp->AcquireInfo.AcpiId = 7;
-    Disp->AcquireInfo.PhysicAddress.QuadPart = (LONGLONG)BOARD_FW_SCAN_PA;
+    Disp->Pointer.CursorPa = 0;
+    Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+    Disp->Post.AcquireStatus = STATUS_SUCCESS;
+    RtlZeroMemory(&Disp->Post.AcquireInfo, sizeof(Disp->Post.AcquireInfo));
+    Disp->Post.AcquireInfo.Width = 1920;
+    Disp->Post.AcquireInfo.Height = 1080;
+    Disp->Post.AcquireInfo.Pitch = 7680;
+    Disp->Post.AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
+    Disp->Post.AcquireInfo.AcpiId = 7;
+    Disp->Post.AcquireInfo.PhysicAddress.QuadPart = (LONGLONG)BOARD_FW_SCAN_PA;
     if (RkgDispCalcLayerWindow(RKG_DISP_WIN_ESMART2, &Win) != 0u) {
       kshim_mmio_poke32(VOP2_REG(Win.Offset + RKG_DISP_WIN_YRGB_MST_OFF), (ULONG)BOARD_FW_SCAN_PA);
       kshim_mmio_poke32(VOP2_REG(Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF), 0u);
@@ -512,23 +510,23 @@ static VOID TestPostStopFirstPortDisconnected(VOID)
     ULONG LogMark;
     ULONG64 Region0Pa = 0;
 
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
-    Disp->Port0PwrDisc = 0;
-    RtlZeroMemory(&Disp->AcquireInfo, sizeof(Disp->AcquireInfo));
-    Disp->AcquireInfo.Width = 1920;
-    Disp->AcquireInfo.Height = 1080;
-    Disp->AcquireInfo.Pitch = 7680;
-    Disp->AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
-    Disp->AcquireStatus = STATUS_SUCCESS;
-    Disp->HpdPorts = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);        // 采端口 0 的 HPD
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Port0Disc.Port0PwrDisc = 0;
+    RtlZeroMemory(&Disp->Post.AcquireInfo, sizeof(Disp->Post.AcquireInfo));
+    Disp->Post.AcquireInfo.Width = 1920;
+    Disp->Post.AcquireInfo.Height = 1080;
+    Disp->Post.AcquireInfo.Pitch = 7680;
+    Disp->Post.AcquireInfo.ColorFormat = D3DDDIFMT_A8R8G8B8;
+    Disp->Post.AcquireStatus = STATUS_SUCCESS;
+    Disp->Hpd.HpdPorts = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);        // 采端口 0 的 HPD
     Disp->Tgt[RKG_DISP_PORT0].Connected = 0;                   // 端口 0 没接显示器
     Disp->Tgt[RKG_DISP_PORT0].Feed = RKG_DISP_FEED_NONE;       // 不在活动拓扑里
     Disp->Tgt[RKG_DISP_PORT1].Connected = 1;                   // 端口 1 接着
     Disp->Tgt[RKG_DISP_PORT1].Feed = 0;                        // 端口 1 点亮
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
-    Disp->Port1AppliedValid = 1;
-    Disp->Port1Applied.HDisplay = 1280;                        // 模式不同于固件缓冲 1920x1080
-    Disp->Port1Applied.VDisplay = 720;
+    Disp->Port1.Port1AppliedValid = 1;
+    Disp->Port1.Port1Applied.HDisplay = 1280;                        // 模式不同于固件缓冲 1920x1080
+    Disp->Port1.Port1Applied.VDisplay = 720;
     if (RkgDispCalcLayerWindow(RKG_DISP_WIN_ESMART2, &Win) != 0u) {
       Region0Pa = VOP2_REG(Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF);
     }
@@ -551,7 +549,7 @@ static VOID TestPostStopFirstPortDisconnected(VOID)
            "first port unplugged: the keep-port-none rejection is logged at W level");
 
     // 零回归：HpdPorts = 0（不采端口 0）时端口 0 仍按常连缺省，Tgt[0].Connected = 0 不使它落到"无显示器"拒绝。
-    Disp->HpdPorts = 0;
+    Disp->Hpd.HpdPorts = 0;
     Disp->Tgt[RKG_DISP_PORT0].Connected = 0;
     KCHECK(RkgDispPort0Connected(Disp) == TRUE, "HpdPorts 0: port 0 still reported connected");
     RtlZeroMemory(&Info, sizeof(Info));
@@ -582,12 +580,12 @@ static VOID TestCursor(VOID)
     BOOLEAN Ok;
 
     Disp->HwCursor = 1;
-    Disp->CursorPa = RKG_VOPMMU_CURSOR_BASE;
+    Disp->Pointer.CursorPa = RKG_VOPMMU_CURSOR_BASE;
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-    InterlockedExchange(&Disp->Port0LeftOff, 0);
-    InterlockedExchange(&Disp->Port0VpStandby, 1);     // 第一个口暂时不出帧：延后绑定
-    RtlZeroMemory(&Disp->CursorLayer[0], sizeof(Disp->CursorLayer[0]));
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+    InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 1);     // 第一个口暂时不出帧：延后绑定
+    RtlZeroMemory(&Disp->Pointer.CursorLayer[0], sizeof(Disp->Pointer.CursorLayer[0]));
     Disp->Tgt[RKG_DISP_PORT0].Feed = 0;
     Disp->Tgt[RKG_DISP_PORT1].Feed = RKG_DISP_FEED_NONE;
     Disp->Tgt[RKG_DISP_TGT_DP].Feed = RKG_DISP_FEED_NONE;
@@ -596,8 +594,8 @@ static VOID TestCursor(VOID)
     Disp->Src[0].Mode.Pitch = 7680;
     Disp->Src[0].Mode.Format = D3DDDIFMT_A8R8G8B8;
     Disp->Src[0].Mode.Rotation = D3DDDI_ROTATION_IDENTITY;
-    Disp->Port0Win = 0;
-    Disp->DeskGeomValid[RKG_DISP_PORT0] = 0;
+    Disp->Port0.Port0Win = 0;
+    Disp->Desk.DeskGeomValid[RKG_DISP_PORT0] = 0;
     if (RkgDispCalcLayerWindow(CursorWin, &Win) != 0u) {
       CtrlOff = Win.Offset + RKG_DISP_WIN_REGION0_CTRL_OFF;
       kshim_mmio_poke32(VOP2_REG(CtrlOff), 0u);
@@ -607,59 +605,59 @@ static VOID TestCursor(VOID)
     {
       ULONG Mark = kshim_mmio_trace_count();
       RkgDispCursorPort0BindIfNeeded(Disp);
-      KCHECK(Disp->CursorLayer[RKG_DISP_PORT0].Bound == 0u && ExtWritesSince(Mark) == 0u,
+      KCHECK(Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0u && ExtWritesSince(Mark) == 0u,
              "late bind deferred while port 0 not scanning: bound %lu writes %lu",
-             Disp->CursorLayer[RKG_DISP_PORT0].Bound, ExtWritesSince(Mark));
+             Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, ExtWritesSince(Mark));
     }
     // 2. 口恢复出帧：补绑（经 RkgDispCursorLayerBind）
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
     RkgDispCursorPort0BindIfNeeded(Disp);
-    KCHECK(Disp->CursorLayer[RKG_DISP_PORT0].Bound == 1u && Disp->CursorLayer[RKG_DISP_PORT0].Failed == 0u &&
-           Disp->CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 1u,
+    KCHECK(Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 1u && Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed == 0u &&
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 1u,
            "cursor layer bound on port 0: bound %lu failed %lu ctrl1saved %lu",
-           Disp->CursorLayer[RKG_DISP_PORT0].Bound, Disp->CursorLayer[RKG_DISP_PORT0].Failed,
-           Disp->CursorLayer[RKG_DISP_PORT0].Ctrl1Saved);
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed,
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Ctrl1Saved);
 
     // 3. 装形状与位置后刷新窗口：WIN_EN 打开、坐标/尺寸写入、Cursor 状态更新
-    Disp->CursorSrc[0].ShapeOk = 1u;
-    Disp->CursorSrc[0].Slot = 1u;
-    Disp->CursorSrc[0].Width = 32u;
-    Disp->CursorSrc[0].Height = 32u;
-    Disp->CursorSrc[0].Format = 2u;
-    Disp->CursorSrc[0].ReqVisible = 1u;
-    Disp->CursorSrc[0].ReqX = 100;
-    Disp->CursorSrc[0].ReqY = 120;
+    Disp->Pointer.CursorSrc[0].ShapeOk = 1u;
+    Disp->Pointer.CursorSrc[0].Slot = 1u;
+    Disp->Pointer.CursorSrc[0].Width = 32u;
+    Disp->Pointer.CursorSrc[0].Height = 32u;
+    Disp->Pointer.CursorSrc[0].Format = 2u;
+    Disp->Pointer.CursorSrc[0].ReqVisible = 1u;
+    Disp->Pointer.CursorSrc[0].ReqX = 100;
+    Disp->Pointer.CursorSrc[0].ReqY = 120;
     Disp->Tgt[RKG_DISP_PORT0].Feed = 0;
     RkgDispCursorPortRefresh(Disp, RKG_DISP_PORT0);
-    Ok = (Disp->CursorPort[RKG_DISP_PORT0].WinOn == 1u) && (Disp->Cursor.Visible == 1u) &&
-         (Disp->CursorPort[RKG_DISP_PORT0].Slot == 1u);
+    Ok = (Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn == 1u) && (Disp->Pointer.Cursor.Visible == 1u) &&
+         (Disp->Pointer.CursorPort[RKG_DISP_PORT0].Slot == 1u);
     KCHECK(Ok && kshim_mmio_peek32(VOP2_REG(CtrlOff)) == 1u,
-           "cursor window on: winon %lu slot %lu visible %lu ctrl 0x%08lx", Disp->CursorPort[RKG_DISP_PORT0].WinOn,
-           Disp->CursorPort[RKG_DISP_PORT0].Slot, Disp->Cursor.Visible, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
+           "cursor window on: winon %lu slot %lu visible %lu ctrl 0x%08lx", Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn,
+           Disp->Pointer.CursorPort[RKG_DISP_PORT0].Slot, Disp->Pointer.Cursor.Visible, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
 
     // 4. 关窗口（RkgDispCursorPortOff）：WIN_EN 清 0，图层绑定状态不变
     RkgDispCursorPortOff(Disp, RKG_DISP_PORT0, "case");
-    KCHECK(Disp->CursorPort[RKG_DISP_PORT0].WinOn == 0u && Disp->CursorLayer[RKG_DISP_PORT0].Bound == 1u &&
+    KCHECK(Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn == 0u && Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 1u &&
            (kshim_mmio_peek32(VOP2_REG(CtrlOff)) & RKG_DISP_LAYER_WIN_EN) == 0u,
-           "port off closes window: winon %lu bound %lu hw ctrl 0x%08lx", Disp->CursorPort[RKG_DISP_PORT0].WinOn,
-           Disp->CursorLayer[RKG_DISP_PORT0].Bound, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
+           "port off closes window: winon %lu bound %lu hw ctrl 0x%08lx", Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn,
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
 
     // 5. 解绑（RkgDispCursorLayerUnbind）：Bound/Ctrl1Saved 清 0，窗口记录清空
     RkgDispCursorLayerUnbind(Disp, RKG_DISP_PORT0);
-    KCHECK(Disp->CursorLayer[RKG_DISP_PORT0].Bound == 0u && Disp->CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 0u &&
-           Disp->CursorPort[RKG_DISP_PORT0].WinOn == 0u && (kshim_mmio_peek32(VOP2_REG(CtrlOff)) & 1u) == 0u,
+    KCHECK(Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0u && Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 0u &&
+           Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn == 0u && (kshim_mmio_peek32(VOP2_REG(CtrlOff)) & 1u) == 0u,
            "cursor unbind: bound %lu ctrl1saved %lu winon %lu ctrl 0x%08lx",
-           Disp->CursorLayer[RKG_DISP_PORT0].Bound, Disp->CursorLayer[RKG_DISP_PORT0].Ctrl1Saved,
-           Disp->CursorPort[RKG_DISP_PORT0].WinOn, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Ctrl1Saved,
+           Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn, kshim_mmio_peek32(VOP2_REG(CtrlOff)));
 
     // 6. 直接调用 RkgDispCursorLayerBind 再绑一次并解绑（清零后绑定必成）
     Bound = RkgDispCursorLayerBind(Disp, RKG_DISP_PORT0);
-    KCHECK(Bound && Disp->CursorLayer[RKG_DISP_PORT0].Bound == 1u,
-           "explicit node bind: ret %u bound %lu", Bound, Disp->CursorLayer[RKG_DISP_PORT0].Bound);
+    KCHECK(Bound && Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 1u,
+           "explicit node bind: ret %u bound %lu", Bound, Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound);
     RkgDispCursorLayerUnbind(Disp, RKG_DISP_PORT0);
-    KCHECK(Disp->CursorLayer[RKG_DISP_PORT0].Bound == 0u, "second unbind: bound %lu",
-           Disp->CursorLayer[RKG_DISP_PORT0].Bound);
-    Disp->CursorPa = 0;
+    KCHECK(Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0u, "second unbind: bound %lu",
+           Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound);
+    Disp->Pointer.CursorPa = 0;
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -678,15 +676,15 @@ static VOID TestColor(VOID)
     ULONG DspCtrl0 = VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp0));
     ULONG DspCtrl1 = VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp1));
     ULONG Rc;
-    ULONG EvCount0 = Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY];
+    ULONG EvCount0 = Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY];
     ULONG Mark;
 
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
     Disp->GammaLut = 1;
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-    Disp->PortPowerOff[RKG_DISP_PORT1] = 0;
-    InterlockedExchange(&Disp->Port0LeftOff, 0);
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 0;
+    InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
     kshim_mmio_poke32(DspCtrl0, 0u);
     kshim_mmio_poke32(DspCtrl1, 0u);
 
@@ -697,83 +695,83 @@ static VOID TestColor(VOID)
     KCHECK(RkgDispColorPortState(Disp, RKG_DISP_PORT0) == RKG_DISP_COLOR_PORT_STANDBY,
            "port 0 standby: state %u", RkgDispColorPortState(Disp, RKG_DISP_PORT0));
     kshim_mmio_poke32(DspCtrl0, 0u);
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 1;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 1;
     KCHECK(RkgDispColorPortState(Disp, RKG_DISP_PORT0) == RKG_DISP_COLOR_PORT_NO_CLOCK,
            "port 0 power off: state %u", RkgDispColorPortState(Disp, RKG_DISP_PORT0));
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-    InterlockedExchange(&Disp->Port0VpStandby, 1);
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 1);
     KCHECK(RkgDispColorPortState(Disp, RKG_DISP_PORT0) == RKG_DISP_COLOR_PORT_NO_CLOCK,
            "port 0 vp standby state: state %u", RkgDispColorPortState(Disp, RKG_DISP_PORT0));
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
     kshim_mmio_poke32(DspCtrl1, RKG_DISP_VOP2_VP_STANDBY);
     KCHECK(RkgDispColorPortState(Disp, RKG_DISP_PORT1) == RKG_DISP_COLOR_PORT_STANDBY,
            "port 1 standby: state %u", RkgDispColorPortState(Disp, RKG_DISP_PORT1));
     kshim_mmio_poke32(DspCtrl1, 0u);
 
     // 装表：有限范围（Q = 1、VIC 16）触发恒等表压缩与 RkgDispColorInstall
-    Disp->GammaPortOn[RKG_DISP_PORT0] = 0;
-    Disp->GammaPortLast[RKG_DISP_PORT0] = RKG_DISP_GAMMA_OFF_OK;
-    Disp->GammaPortCount[RKG_DISP_PORT0] = 0;
-    Disp->GammaCurValid[RKG_DISP_PORT0] = 0;
-    Disp->QuantCompress[RKG_DISP_PORT0] = 0;
-    Disp->GammaUser[RKG_DISP_PORT0] = 0;
+    Disp->Color.GammaPortOn[RKG_DISP_PORT0] = 0;
+    Disp->Color.GammaPortLast[RKG_DISP_PORT0] = RKG_DISP_GAMMA_OFF_OK;
+    Disp->Color.GammaPortCount[RKG_DISP_PORT0] = 0;
+    Disp->Color.GammaCurValid[RKG_DISP_PORT0] = 0;
+    Disp->InfoFrame.QuantCompress[RKG_DISP_PORT0] = 0;
+    Disp->Color.GammaUser[RKG_DISP_PORT0] = 0;
     Rc = RkgDispColorRange(Disp, RKG_DISP_PORT0, RKG_DISP_AVI_RANGE_LIMITED, 16u);
-    KCHECK(Rc == RKG_DISP_GAMMA_OK && Disp->GammaPortOn[RKG_DISP_PORT0] == 1u &&
-           Disp->GammaPortCount[RKG_DISP_PORT0] == 1u && Disp->GammaPortLast[RKG_DISP_PORT0] == RKG_DISP_GAMMA_OK &&
-           Disp->GammaCurValid[RKG_DISP_PORT0] == 1u && Disp->QuantCompress[RKG_DISP_PORT0] == 1u &&
-           Disp->QuantRangeCount[RKG_DISP_PORT0] == 1u &&
+    KCHECK(Rc == RKG_DISP_GAMMA_OK && Disp->Color.GammaPortOn[RKG_DISP_PORT0] == 1u &&
+           Disp->Color.GammaPortCount[RKG_DISP_PORT0] == 1u && Disp->Color.GammaPortLast[RKG_DISP_PORT0] == RKG_DISP_GAMMA_OK &&
+           Disp->Color.GammaCurValid[RKG_DISP_PORT0] == 1u && Disp->InfoFrame.QuantCompress[RKG_DISP_PORT0] == 1u &&
+           Disp->InfoFrame.QuantRangeCount[RKG_DISP_PORT0] == 1u &&
            (kshim_mmio_peek32(DspCtrl0) & RKG_DISP_VOP2_VP_DSP_LUT_EN) != 0u,
            "range install: rc %lu on %lu count %lu last %lu curvalid %lu compress %lu dsp_ctrl 0x%08lx", Rc,
-           Disp->GammaPortOn[RKG_DISP_PORT0], Disp->GammaPortCount[RKG_DISP_PORT0],
-           Disp->GammaPortLast[RKG_DISP_PORT0], Disp->GammaCurValid[RKG_DISP_PORT0],
-           Disp->QuantCompress[RKG_DISP_PORT0], kshim_mmio_peek32(DspCtrl0));
-    KCHECK(Disp->GammaPortFirstRead[RKG_DISP_PORT0] == 1u,
-           "gamma LUT first read sampled: %lu", Disp->GammaPortFirstRead[RKG_DISP_PORT0]);
+           Disp->Color.GammaPortOn[RKG_DISP_PORT0], Disp->Color.GammaPortCount[RKG_DISP_PORT0],
+           Disp->Color.GammaPortLast[RKG_DISP_PORT0], Disp->Color.GammaCurValid[RKG_DISP_PORT0],
+           Disp->InfoFrame.QuantCompress[RKG_DISP_PORT0], kshim_mmio_peek32(DspCtrl0));
+    KCHECK(Disp->Color.GammaPortFirstRead[RKG_DISP_PORT0] == 1u,
+           "gamma LUT first read sampled: %lu", Disp->Color.GammaPortFirstRead[RKG_DISP_PORT0]);
 
     // 小事件：STOP 关表（On = 1 → ACT_OFF），bit28 清 0，结果码 OFF_OK
     Rc = RkgDispColorEvent(Disp, RKG_DISP_GAMMA_EV_STOP, RKG_DISP_PORT0);
-    KCHECK(Rc == RKG_DISP_GAMMA_OFF_OK && Disp->GammaPortOn[RKG_DISP_PORT0] == 0u &&
-           Disp->GammaPortLast[RKG_DISP_PORT0] == RKG_DISP_GAMMA_OFF_OK &&
-           Disp->GammaPortPending[RKG_DISP_PORT0] == 0u &&
+    KCHECK(Rc == RKG_DISP_GAMMA_OFF_OK && Disp->Color.GammaPortOn[RKG_DISP_PORT0] == 0u &&
+           Disp->Color.GammaPortLast[RKG_DISP_PORT0] == RKG_DISP_GAMMA_OFF_OK &&
+           Disp->Color.GammaPortPending[RKG_DISP_PORT0] == 0u &&
            (kshim_mmio_peek32(DspCtrl0) & RKG_DISP_VOP2_VP_DSP_LUT_EN) == 0u &&
-           Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STOP] == 1u,
+           Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STOP] == 1u,
            "stop event turns table off: rc %lu on %lu last %lu pending %lu dsp_ctrl 0x%08lx count %lu", Rc,
-           Disp->GammaPortOn[RKG_DISP_PORT0], Disp->GammaPortLast[RKG_DISP_PORT0],
-           Disp->GammaPortPending[RKG_DISP_PORT0], kshim_mmio_peek32(DspCtrl0),
-           Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STOP]);
+           Disp->Color.GammaPortOn[RKG_DISP_PORT0], Disp->Color.GammaPortLast[RKG_DISP_PORT0],
+           Disp->Color.GammaPortPending[RKG_DISP_PORT0], kshim_mmio_peek32(DspCtrl0),
+           Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STOP]);
 
     // 同一事件再来一次：ALREADY_OFF 原因计数递增，寄存器不动
     {
       ULONG Mark2 = kshim_mmio_trace_count();
-      ULONG Before = Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF];
+      ULONG Before = Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF];
 
       Rc = RkgDispColorEvent(Disp, RKG_DISP_GAMMA_EV_STOP, RKG_DISP_PORT0);
       KCHECK(Rc == RKG_DISP_GAMMA_OK &&
-             Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF] == Before + 1u &&
+             Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF] == Before + 1u &&
              ExtWritesSince(Mark2) == 0u,
              "second stop event: rc %lu already_off %lu -> %lu writes %lu", Rc, Before,
-             Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF], ExtWritesSince(Mark2));
+             Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_ALREADY_OFF], ExtWritesSince(Mark2));
     }
 
     // 延后：口不在出帧（NO_CLOCK）且要装表 → 只记请求不写寄存器
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 1;
-    Disp->GammaPortOn[RKG_DISP_PORT0] = 1;
-    Disp->GammaCurValid[RKG_DISP_PORT0] = 1;
-    Disp->GammaPortPending[RKG_DISP_PORT0] = 0;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 1;
+    Disp->Color.GammaPortOn[RKG_DISP_PORT0] = 1;
+    Disp->Color.GammaCurValid[RKG_DISP_PORT0] = 1;
+    Disp->Color.GammaPortPending[RKG_DISP_PORT0] = 0;
     Mark = kshim_mmio_trace_count();
     Rc = RkgDispColorEvent(Disp, RKG_DISP_GAMMA_EV_MODESET_OK, RKG_DISP_PORT0);
-    KCHECK(Rc == RKG_DISP_GAMMA_OK && Disp->GammaPortPending[RKG_DISP_PORT0] == 1u &&
-           Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY] == EvCount0 + 1u &&
+    KCHECK(Rc == RKG_DISP_GAMMA_OK && Disp->Color.GammaPortPending[RKG_DISP_PORT0] == 1u &&
+           Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY] == EvCount0 + 1u &&
            ExtWritesSince(Mark) == 0u,
            "deferred event: rc %lu pending %lu standby count %lu -> %lu writes %lu", Rc,
-           Disp->GammaPortPending[RKG_DISP_PORT0], EvCount0,
-           Disp->GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY], ExtWritesSince(Mark));
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
+           Disp->Color.GammaPortPending[RKG_DISP_PORT0], EvCount0,
+           Disp->Color.GammaEventCount[RKG_DISP_PORT0][RKG_DISP_GAMMA_WHY_STANDBY], ExtWritesSince(Mark));
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
 
     // 换模式成功事件 POST：再次按下发点走（这里有缓存表，会装表/关表）
     Rc = RkgDispColorEvent(Disp, RKG_DISP_GAMMA_EV_MODESET_OK, RKG_DISP_PORT0);
     KCHECK(Rc == RKG_DISP_GAMMA_OK || Rc == RKG_DISP_GAMMA_OFF_OK,
-           "modeset ok event with port live: rc %lu last %lu", Rc, Disp->GammaPortLast[RKG_DISP_PORT0]);
+           "modeset ok event with port live: rc %lu last %lu", Rc, Disp->Color.GammaPortLast[RKG_DISP_PORT0]);
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -788,7 +786,7 @@ static VOID TestCtm(VOID)
   KmdCaseBegin("dispext-ctm-available-install-disable");
   if (ExtRigUp(&R)) {
     PRKG_DISP Disp = R.Disp;
-    PRKG_DISP_CTM_PORT P0 = &Disp->Ctm.Port[RKG_DISP_PORT0];
+    PRKG_DISP_CTM_PORT P0 = &Disp->Color.Ctm.Port[RKG_DISP_PORT0];
     RKG_DISP_CTM_Q16 M;
     ULONG Vp0 = RkgDispPortHw[RKG_DISP_PORT0].Vp;
     ULONG CtrlOff = RKG_DISP_VOP2_VP_BASE(Vp0) + RKG_DISP_CTM_3D_LUT_CTRL_OFF;
@@ -797,12 +795,12 @@ static VOID TestCtm(VOID)
     BOOLEAN CtmWritten = FALSE;
 
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-    InterlockedExchange(&Disp->Port0LeftOff, 0);
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+    InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp0)), 0u);
     RtlZeroMemory(g_CtmBuf, sizeof(g_CtmBuf));
-    Disp->Ctm.Enable = 1u;
+    Disp->Color.Ctm.Enable = 1u;
     RtlZeroMemory(P0, sizeof(*P0));
     P0->Va = g_CtmBuf;
     P0->Pa = 0x12340000ull;
@@ -822,10 +820,10 @@ static VOID TestCtm(VOID)
            "available: p0 %u p1 %u null %u out-of-range %u", RkgDispCtmAvailable(Disp, RKG_DISP_PORT0),
            RkgDispCtmAvailable(Disp, RKG_DISP_PORT1), RkgDispCtmAvailable(NULL, RKG_DISP_PORT0),
            RkgDispCtmAvailable(Disp, 2u));
-    Disp->Ctm.Enable = 0u;
+    Disp->Color.Ctm.Enable = 0u;
     KCHECK(RkgDispCtmAvailable(Disp, RKG_DISP_PORT0) == 0u, "available off when ColorTransform 0: %u",
            RkgDispCtmAvailable(Disp, RKG_DISP_PORT0));
-    Disp->Ctm.Enable = 1u;
+    Disp->Color.Ctm.Enable = 1u;
 
     // 装矩阵：写缓冲、MST、DSP_CTRL（bit0 开、bit2 清）、LUT DMA 控制
     RtlZeroMemory(&M, sizeof(M));
@@ -920,13 +918,13 @@ static VOID TestVrr(VOID)
     RkgDispVrrStale(Disp, 9u);                     // 越界目标：安全空操作
 
     // NoteAppliedTarget：第一个口固件时序（PhyTouched 0、Timing.Valid 1）→ 记名义时序并清过期位
-    Disp->Port0PhyTouched = 0u;
-    Disp->Port0AppliedValid = 0u;
-    Disp->Timing.Valid = 1u;
-    Disp->Timing.HTotalHsEnd = (2200u << 16) | 32u;
-    Disp->Timing.VTotalVsEnd = (1125u << 16) | 5u;
-    Disp->Timing.VactStEnd = (41u << 16) | 1080u;
-    Disp->Port0SnapClockKhz = 148500u;
+    Disp->Port0.Port0PhyTouched = 0u;
+    Disp->Port0.Port0AppliedValid = 0u;
+    Disp->Post.Timing.Valid = 1u;
+    Disp->Post.Timing.HTotalHsEnd = (2200u << 16) | 32u;
+    Disp->Post.Timing.VTotalVsEnd = (1125u << 16) | 5u;
+    Disp->Post.Timing.VactStEnd = (41u << 16) | 1080u;
+    Disp->Port0.Port0SnapClockKhz = 148500u;
     Disp->Tgt[0].VrrCapsValid = 1u;
     Disp->Tgt[0].VrrCaps.Capable = 1u;
     Disp->Tgt[0].VrrCaps.MinMilliHz = 48000u;
@@ -942,7 +940,7 @@ static VOID TestVrr(VOID)
            Disp->Vrr[0].PclkKhz, Disp->Vrr[0].Htotal, Disp->Vrr[0].VsEnd, Disp->Vrr[0].VactSt, Disp->Vrr[0].VactEnd);
 
     // 未点亮的第二口：没有生效模式 → 保持/置过期位，并记录 WarnSeen bit1
-    Disp->Port1AppliedValid = 0u;
+    Disp->Port1.Port1AppliedValid = 0u;
     Disp->Vrr[1].Stale = 0u;
     RkgDispVrrNoteAppliedTarget(Disp, 1u);
     KCHECK(Disp->Vrr[1].Stale == 1u && (Disp->Vrr[1].WarnSeen & 2u) != 0u,
@@ -961,8 +959,8 @@ static VOID TestVrr(VOID)
     Mode.VTotal = 1125u;
     Mode.HSyncPositive = 1u;
     Mode.VSyncPositive = 1u;
-    Disp->Port1Applied = Mode;
-    Disp->Port1AppliedValid = 1u;
+    Disp->Port1.Port1Applied = Mode;
+    Disp->Port1.Port1AppliedValid = 1u;
     Disp->Tgt[1].VrrCapsValid = 1u;
     Disp->Tgt[1].VrrCaps.Capable = 1u;
     Disp->Tgt[1].VrrCaps.MinMilliHz = 48000u;
@@ -975,8 +973,8 @@ static VOID TestVrr(VOID)
            Disp->Vrr[1].Vnom, Disp->Vrr[1].VtotalMax, Disp->Vrr[1].PclkKhz, Disp->Vrr[1].Htotal);
 
     // 目标 2（DP）按 DpApplied 记名义时序
-    Disp->DpApplied = Mode;
-    Disp->DpAppliedValid = TRUE;
+    Disp->DpTgt.DpApplied = Mode;
+    Disp->DpTgt.DpAppliedValid = TRUE;
     Disp->Tgt[2].VrrCapsValid = 1u;
     Disp->Tgt[2].VrrCaps.Capable = 1u;
     Disp->Tgt[2].VrrCaps.MinMilliHz = 48000u;
@@ -1019,7 +1017,7 @@ static VOID TestDp(VOID)
   KmdCaseBegin("dispext-dp-power-output-dpcd");
   if (ExtRigUp(&R)) {
     PRKG_DISP Disp = R.Disp;
-    RKG_DP *Dp = &Disp->Dp;
+    RKG_DP *Dp = &Disp->DpTgt.Dp;
     NTSTATUS St;
     UCHAR Buf[24];
     ULONG Wr;
@@ -1190,7 +1188,7 @@ static VOID TestDpAudioEnable(VOID)
   KmdCaseBegin("dispext-dp-audio-enable-cru-gates");
   if (ExtRigUp(&R)) {
     PRKG_DISP Disp = R.Disp;
-    RKG_DP *Dp = &Disp->Dp;
+    RKG_DP *Dp = &Disp->DpTgt.Dp;
     const ULONG64 DpAudPa = RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_AUD_CONFIG1;
     const ULONG64 DpRstPa = RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_SOFT_RESET_CTRL;
     const ULONG64 Cru56Pa = RKG_DISP_CRU_PHYS + 0x08E0u;
@@ -1578,9 +1576,9 @@ static VOID TestDpHdrColorimetryAndEnum(VOID)
     // （错走 HDMI 规则必无 RGB 10-bit），仅靠 HasCtaHdrStatic/CtaHdrSt2084 在 DP 规则下报出 10-bit。
     Disp->GpuDisplay = 1;
     Disp->PortMask = RKG_DISP_PORT_BIT(0) | RKG_DISP_PORT_BIT(1) | RKG_DISP_PORT_BIT(RKG_DISP_TGT_DP);
-    Disp->HdrCaps = 1;
+    Disp->Output.HdrCaps = 1;
     Disp->DeepColor = 1;
-    Disp->WireFormat = 0;
+    Disp->Output.WireFormat = 0;
     Disp->Tgt[RKG_DISP_TGT_DP].Connected = 1;
     Disp->Tgt[RKG_DISP_TGT_DP].EdidValid = 1;
     Disp->Tgt[RKG_DISP_TGT_DP].EdidLen = 256;
@@ -1628,9 +1626,9 @@ static VOID TestDpHdrColorimetryAndEnum(VOID)
     M0->Vic = 16;
     Disp->Tgt[RKG_DISP_TGT_DP].EdidModeCount = 1;
 
-    Disp->Dp.MaxLanes = 4u;
-    Disp->Dp.MaxRate = 540000u;
-    Disp->Dp.VscOk = TRUE;
+    Disp->DpTgt.Dp.MaxLanes = 4u;
+    Disp->DpTgt.Dp.MaxRate = 540000u;
+    Disp->DpTgt.Dp.VscOk = TRUE;
 
     // 1. 类型 19 QUERYCOLORIMETRYOVERRIDES：目标 2 走 DP 线路规则，RGB 应报 0x06（8-bit | 10-bit）。
     RtlZeroMemory(&QIn, sizeof(QIn));
@@ -1650,13 +1648,13 @@ static VOID TestDpHdrColorimetryAndEnum(VOID)
            (ULONG)St, RgbBits, (ULONG)QOut.FormatBitDepths.Value, QOut.StandardColorimetryFlags.ST2084);
 
     // 链路通道数为 0 时 DP 规则全部拒掉，退回 8-bit RGB 兜底（0x00000008），证明确实走了 DP 规则。
-    Disp->Dp.MaxLanes = 0u;
+    Disp->DpTgt.Dp.MaxLanes = 0u;
     RtlZeroMemory(&QOut, sizeof(QOut));
     St = RkgDxgkQueryAdapterInfo(R.Dev, &Qai);
     KCHECK(St == STATUS_SUCCESS && QOut.FormatBitDepths.Value == 0x00000008u,
            "target 2 type 19 with 0 dp lanes falls back to rgb 8-bit: status 0x%08lx fmt 0x%08lx",
            (ULONG)St, (ULONG)QOut.FormatBitDepths.Value);
-    Disp->Dp.MaxLanes = 4u;
+    Disp->DpTgt.Dp.MaxLanes = 4u;
 
     // 2. EnumVidPnCofuncModality：源 2 -> 目标 2 路径应为 CLUSTER0 报出 10 位源模式 A2B10G10R10 (31)。
     R.Dev->Iface.DxgkCbQueryVidPnInterface = DpHdrQueryVidpnIface;
@@ -1675,7 +1673,7 @@ static VOID TestDpHdrColorimetryAndEnum(VOID)
            "tgt_rgb 0x%02lx", (ULONG)St, g_DpHdrVidpn.SrcAdded, g_DpHdrVidpn.SrcFmt31, g_DpHdrVidpn.TgtRgbBits);
 
     // 关闭 HdrCaps 后目标 2 不再报出 10 位源模式。
-    Disp->HdrCaps = 0;
+    Disp->Output.HdrCaps = 0;
     g_DpHdrVidpn.SrcPoolUsed = 0;
     g_DpHdrVidpn.SrcAdded = 0;
     g_DpHdrVidpn.SrcFmt31 = 0;
@@ -1736,36 +1734,36 @@ static VOID TestHpd(VOID)
     // RkgDispHpdTestMask：NULL 回缺省；首次读注册表后缓存；清除缓存再读得到新值；键不可读回缺省
     KCHECK(RkgDispHpdTestMask(NULL) == RKG_DISP_DEF_HDMI_TEST_MASK, "testmask NULL: %lu",
            RkgDispHpdTestMask(NULL));
-    Disp->HdmiTestMask = 0;
-    Disp->HdmiTestMaskRead = 0;
+    Disp->Test.HdmiTestMask = 0;
+    Disp->Test.HdmiTestMaskRead = 0;
     KmdRegEnable(TRUE);
     KmdRegSetDword(KMD_REG_PARAMETERS, L"HdmiTestMask", 0x22u);
-    KCHECK(RkgDispHpdTestMask(Disp) == 0x22u && Disp->HdmiTestMaskRead == 1 && Disp->HdmiTestMask == 0x22 &&
-           Disp->HdmiTestBadSt == 0,
-           "testmask from registry: %lu read %lu val %ld badst %ld", RkgDispHpdTestMask(Disp), Disp->HdmiTestMaskRead,
-           Disp->HdmiTestMask, Disp->HdmiTestBadSt);
+    KCHECK(RkgDispHpdTestMask(Disp) == 0x22u && Disp->Test.HdmiTestMaskRead == 1 && Disp->Test.HdmiTestMask == 0x22 &&
+           Disp->Test.HdmiTestBadSt == 0,
+           "testmask from registry: %lu read %lu val %ld badst %ld", RkgDispHpdTestMask(Disp), Disp->Test.HdmiTestMaskRead,
+           Disp->Test.HdmiTestMask, Disp->Test.HdmiTestBadSt);
     KmdRegSetDword(KMD_REG_PARAMETERS, L"HdmiTestMask", 0x44u);
     KCHECK(RkgDispHpdTestMask(Disp) == 0x22u, "testmask cached: %lu", RkgDispHpdTestMask(Disp));
-    Disp->HdmiTestMaskRead = 0;
+    Disp->Test.HdmiTestMaskRead = 0;
     KCHECK(RkgDispHpdTestMask(Disp) == 0x44u, "testmask re-read: %lu", RkgDispHpdTestMask(Disp));
     KmdRegClear();
-    Disp->HdmiTestMaskRead = 0;
+    Disp->Test.HdmiTestMaskRead = 0;
     KCHECK(RkgDispHpdTestMask(Disp) == RKG_DISP_DEF_HDMI_TEST_MASK, "testmask unreadable -> default: %lu",
            RkgDispHpdTestMask(Disp));
 
     // 旧式子设备状态回调路径（CchgHooked = 0）
-    Disp->CchgHooked = 0u;
+    Disp->ConnChg.CchgHooked = 0u;
     g_ChildCalls = 0;
     g_ChildUid = 0xFFu;
     g_ChildConnected = FALSE;
     g_ChildStatusRet = STATUS_SUCCESS;
     Dev->Iface.DxgkCbIndicateChildStatus = ExtChildStatusCb;
-    Notifies = InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0);
+    Notifies = InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0);
     KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 1u) == TRUE && g_ChildCalls == 1u &&
            g_ChildUid == RKG_DISP_PORT0 && g_ChildConnected == TRUE &&
-           InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0) == Notifies + 1,
+           InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0) == Notifies + 1,
            "child status report(0,1): calls %lu uid %lu connected %u notifies %ld -> %ld", g_ChildCalls, g_ChildUid,
-           g_ChildConnected, Notifies, InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0));
+           g_ChildConnected, Notifies, InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0));
     KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 0u) == TRUE && g_ChildCalls == 2u &&
            g_ChildUid == RKG_DISP_PORT1 && g_ChildConnected == FALSE,
            "child status report(1,0): calls %lu uid %lu connected %u", g_ChildCalls, g_ChildUid, g_ChildConnected);
@@ -1780,30 +1778,30 @@ static VOID TestHpd(VOID)
            "null arguments rejected");
 
     // 连接变化队列路径（CchgHooked = 1）：入队 + 通知回调；同状态去重；通知关着记待报位
-    Disp->CchgHooked = 1u;
-    Disp->CchgHpdOn = 1;
+    Disp->ConnChg.CchgHooked = 1u;
+    Disp->ConnChg.CchgHpdOn = 1;
     Dev->Iface.DxgkCbIndicateConnectorChange = ExtCchgNotifyCb;
     g_CchgNotifyCalls = 0;
     g_CchgNotifyRet = STATUS_SUCCESS;
-    Notifies = InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0);
-    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 1u) == TRUE && Disp->Cchg.Count == 1u &&
+    Notifies = InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0);
+    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 1u) == TRUE && Disp->ConnChg.Cchg.Count == 1u &&
            g_CchgNotifyCalls == 1u &&
-           InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0) == Notifies + 1,
-           "cchg queued: count %lu notify %lu notifies %ld -> %ld", Disp->Cchg.Count, g_CchgNotifyCalls, Notifies,
-           InterlockedCompareExchange(&Disp->HpdNotifies, 0, 0));
-    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 1u) == TRUE && Disp->Cchg.Count == 1u &&
+           InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0) == Notifies + 1,
+           "cchg queued: count %lu notify %lu notifies %ld -> %ld", Disp->ConnChg.Cchg.Count, g_CchgNotifyCalls, Notifies,
+           InterlockedCompareExchange(&Disp->Hpd.HpdNotifies, 0, 0));
+    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 1u) == TRUE && Disp->ConnChg.Cchg.Count == 1u &&
            g_CchgNotifyCalls == 1u,
-           "cchg same state deduplicated: count %lu notify %lu", Disp->Cchg.Count, g_CchgNotifyCalls);
-    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 1u) == TRUE && Disp->Cchg.Count == 2u &&
+           "cchg same state deduplicated: count %lu notify %lu", Disp->ConnChg.Cchg.Count, g_CchgNotifyCalls);
+    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 1u) == TRUE && Disp->ConnChg.Cchg.Count == 2u &&
            g_CchgNotifyCalls == 2u,
-           "cchg second target queued: count %lu notify %lu", Disp->Cchg.Count, g_CchgNotifyCalls);
-    Disp->CchgHpdOn = 0;
-    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 0u) == TRUE && Disp->Cchg.Count == 2u &&
-           (Disp->CchgPendingMask & (1L << RKG_DISP_PORT1)) != 0,
-           "cchg pending while notifications off: count %lu pending 0x%lx", Disp->Cchg.Count, Disp->CchgPendingMask);
+           "cchg second target queued: count %lu notify %lu", Disp->ConnChg.Cchg.Count, g_CchgNotifyCalls);
+    Disp->ConnChg.CchgHpdOn = 0;
+    KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT1, 0u) == TRUE && Disp->ConnChg.Cchg.Count == 2u &&
+           (Disp->ConnChg.CchgPendingMask & (1L << RKG_DISP_PORT1)) != 0,
+           "cchg pending while notifications off: count %lu pending 0x%lx", Disp->ConnChg.Cchg.Count, Disp->ConnChg.CchgPendingMask);
     g_CchgNotifyRet = STATUS_UNSUCCESSFUL;
-    Disp->CchgHpdOn = 1;
-    Disp->CchgHpdOn = 0;                           // 通知关着时不再调回调
+    Disp->ConnChg.CchgHpdOn = 1;
+    Disp->ConnChg.CchgHpdOn = 0;                           // 通知关着时不再调回调
     KCHECK(RkgDispHpdIndicate(Dev, Disp, RKG_DISP_PORT0, 0u) == TRUE,
            "cchg pending again returns TRUE");
   }
@@ -1824,17 +1822,17 @@ static VOID TestResume(VOID)
     ULONG Wr;
 
     // 恢复前状态：第一个口接管过、扫描地址是固件地址、固件时序有效、目标 0 的链路能力已记
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
     Disp->FirstPortModeset = 1;
     Disp->PortMask = 0;                            // 不报告口：热插拔线程不启动，只管恢复本身
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-    InterlockedExchange(&Disp->Port0LeftOff, 0);
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
-    Disp->Timing.Valid = 1u;
-    Disp->Timing.HTotalHsEnd = (2200u << 16) | 32u;
-    Disp->Timing.VTotalVsEnd = (1125u << 16) | 5u;
-    Disp->Timing.VactStEnd = (41u << 16) | 1080u;
-    Disp->Port0SnapClockKhz = 148500u;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+    InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
+    Disp->Post.Timing.Valid = 1u;
+    Disp->Post.Timing.HTotalHsEnd = (2200u << 16) | 32u;
+    Disp->Post.Timing.VTotalVsEnd = (1125u << 16) | 5u;
+    Disp->Post.Timing.VactStEnd = (41u << 16) | 1080u;
+    Disp->Port0.Port0SnapClockKhz = 148500u;
     Disp->Tgt[0].VrrCapsValid = 1u;
     Disp->Tgt[0].VrrCaps.Capable = 1u;
     Disp->Tgt[0].VrrCaps.MinMilliHz = 48000u;
@@ -1842,8 +1840,8 @@ static VOID TestResume(VOID)
     Disp->Vrr[0].Stale = 1u;
     Disp->Vrr[1].Stale = 0u;
     Disp->Vrr[0].Vnom = 0u;
-    Disp->PwrComp = (ULONG)RKG_RTPM_INDEX_NONE;    // 没有报告显示组件：电源回调与域切换不参与
-    Disp->PwrAdapterDown = 0;
+    Disp->Pwr.PwrComp = (ULONG)RKG_RTPM_INDEX_NONE;    // 没有报告显示组件：电源回调与域切换不参与
+    Disp->Pwr.PwrAdapterDown = 0;
     Disp->SrcHidden[0] = 0;
     RkgVopMmuSetReady(0);
 
@@ -1855,17 +1853,17 @@ static VOID TestResume(VOID)
            ExtWritesSince(Mark));
 
     // 唤醒恢复主入口：RkgDispAdapterPowerUp 清 PwrAdapterDown，跑 ResumeRun 判定并按固件时序发布 VRR 名义时序
-    InterlockedExchange(&Disp->PwrAdapterDown, 1);
+    InterlockedExchange(&Disp->Pwr.PwrAdapterDown, 1);
     RkgDispAdapterPowerUp(Dev, "dispext-resume");
-    KCHECK(InterlockedCompareExchange(&Disp->PwrAdapterDown, 0, 0) == 0 &&
-           InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0) == 0,
+    KCHECK(InterlockedCompareExchange(&Disp->Pwr.PwrAdapterDown, 0, 0) == 0 &&
+           InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0) == 0,
            "resume done: PwrAdapterDown %ld PowerDdiInFlight %ld",
-           InterlockedCompareExchange(&Disp->PwrAdapterDown, 0, 0),
-           InterlockedCompareExchange(&Disp->PowerDdiInFlight, 0, 0));
-    KCHECK(InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0) == 1 &&
-           Disp->PortPowerOff[RKG_DISP_PORT0] == 0 && Disp->SrcHidden[0] == 1,
+           InterlockedCompareExchange(&Disp->Pwr.PwrAdapterDown, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0Disc.PowerDdiInFlight, 0, 0));
+    KCHECK(InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0) == 1 &&
+           Disp->Mon.PortPowerOff[RKG_DISP_PORT0] == 0 && Disp->SrcHidden[0] == 1,
            "resume state: Port0VpStandby %ld port0 poweroff %lu hidden %lu",
-           InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0), Disp->PortPowerOff[RKG_DISP_PORT0],
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0), Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
            Disp->SrcHidden[0]);
     KCHECK(Disp->Vrr[0].Stale == 0u && Disp->Vrr[0].Mode == RKG_VRR_MODE_NOMINAL && Disp->Vrr[0].Vnom == 1125u &&
            Disp->Vrr[0].PclkKhz == 148500u && Disp->Vrr[0].Htotal == 2200u && Disp->Vrr[0].VtotalMax > 1125u,
@@ -1877,7 +1875,7 @@ static VOID TestResume(VOID)
     KCHECK(Wr == RkgDispCalcIntMask(RKG_DISP_VOP2_INT_FS_FIELD) && (Wr & RKG_DISP_VOP2_INT_FS_FIELD) == 0u,
            "resume re-arms irq masked: VP%lu INT_EN 0x%08lx want 0x%08lx",
            RkgDispPortHw[RKG_DISP_PORT0].Vp, Wr, RkgDispCalcIntMask(RKG_DISP_VOP2_INT_FS_FIELD));
-    Disp->CursorPa = 0;
+    Disp->Pointer.CursorPa = 0;
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -2053,9 +2051,9 @@ static VOID TestDdc(VOID)
     Disp->GpuDisplay = 1u;
     Disp->FirstPortModeset = 1u;
     Disp->Port0ScdcWatch = 1u;
-    Disp->HdmiTestMaskRead = 1;
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 0;
+    Disp->Test.HdmiTestMaskRead = 1;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 0;
 
     // 1. EDID read success: cache fields, logs, I2CM init + flush
     Mark = KmdLogMark();
@@ -2064,12 +2062,12 @@ static VOID TestDdc(VOID)
            Disp->Tgt[RKG_DISP_PORT1].EdidValid == 1u && Disp->Tgt[RKG_DISP_PORT1].EdidInfoValid == 1u &&
            Disp->Tgt[RKG_DISP_PORT1].EdidSeq == 1u && Disp->Tgt[RKG_DISP_PORT1].EdidModeCount > 0u &&
            Disp->Tgt[RKG_DISP_PORT1].Edid[0] == 0x00u && Disp->Tgt[RKG_DISP_PORT1].Edid[127] == S1.Edid[127] &&
-           Disp->DdcI2cmReady[RKG_DISP_PORT1] == 1 &&
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] == 1 &&
            memcmp(Disp->Tgt[RKG_DISP_PORT1].Edid, S1.Edid, 128u) == 0,
            "ddc read edid: status 0x%08lx len %lu valid %u info %u seq %lu modes %lu ready %ld",
            (ULONG)St, Disp->Tgt[RKG_DISP_PORT1].EdidLen, Disp->Tgt[RKG_DISP_PORT1].EdidValid,
            Disp->Tgt[RKG_DISP_PORT1].EdidInfoValid, Disp->Tgt[RKG_DISP_PORT1].EdidSeq,
-           Disp->Tgt[RKG_DISP_PORT1].EdidModeCount, Disp->DdcI2cmReady[RKG_DISP_PORT1]);
+           Disp->Tgt[RKG_DISP_PORT1].EdidModeCount, Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1]);
     KCHECK(KmdLogFind(Mark, "disp.ddc: read: port 1 hdmi fdea0000") != NULL &&
            KmdLogFind(Mark, "edid checksum ok (128 bytes, 1 block(s)") != NULL &&
            KmdLogFind(Mark, "edid monitor \"Linkr 1080P60\"") != NULL &&
@@ -2112,7 +2110,7 @@ static VOID TestDdc(VOID)
            Buf[2] == S1.Scdc[0x03] && Buf[3] == S1.Scdc[0x04],
            "ddc scdc read 4: status 0x%08lx data %02x %02x %02x %02x", (ULONG)St, (ULONG)Buf[0],
            (ULONG)Buf[1], (ULONG)Buf[2], (ULONG)Buf[3]);
-    Disp->HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG;
+    Disp->Test.HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG;
     Mark = KmdLogMark();
     memset(Buf, 0, sizeof(Buf));
     St = RkgDispDdcScdcReadEx(Disp, RKG_DISP_PORT1, 0x02u, 2u, Buf, NULL);
@@ -2122,7 +2120,7 @@ static VOID TestDdc(VOID)
            "ddc scdc diag read: status 0x%08lx diag %u", (ULONG)St,
            KmdLogFind(Mark, "scdc diag: port 1 read offset 0x02 count 0x2:") != NULL);
     // diag with the flush read at the start of the transfer
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 0;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 0;
     S1.Resets = 0u;
     Mark = KmdLogMark();
     memset(Buf, 0, sizeof(Buf));
@@ -2132,7 +2130,7 @@ static VOID TestDdc(VOID)
            KmdLogFind(Mark, "after 1000 us") != NULL,
            "ddc scdc diag flush: status 0x%08lx resets %lu log %u", (ULONG)St, S1.Resets,
            KmdLogFind(Mark, "flush x1") != NULL);
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
 
     // 4. SCDC write success: register write is captured, SCDC memory updated, diag "write"
     S1.WrCount = 0u;
@@ -2143,14 +2141,14 @@ static VOID TestDdc(VOID)
            "ddc scdc write: status 0x%08lx scdc[0x20] 0x%02x writes %lu slave 0x%02x reg 0x%02x val 0x%02x",
            (ULONG)St, (ULONG)S1.Scdc[0x20], S1.WrCount, (ULONG)S1.WrSlave[0], (ULONG)S1.WrReg[0],
            (ULONG)S1.WrVal[0]);
-    Disp->HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG;
+    Disp->Test.HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG;
     Mark = KmdLogMark();
     St = RkgDispDdcScdcWriteEx(Disp, RKG_DISP_PORT1, 0x20u, 0x01u, NULL);
     KCHECK(St == STATUS_SUCCESS && S1.Scdc[0x20] == 0x01u &&
            KmdLogFind(Mark, "scdc diag: port 1 write offset 0x20 value 0x1:") != NULL,
            "ddc scdc diag write: status 0x%08lx scdc 0x%02x diag %u", (ULONG)St, (ULONG)S1.Scdc[0x20],
            KmdLogFind(Mark, "scdc diag: port 1 write offset 0x20 value 0x1:") != NULL);
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
 
     // 5. parameter rejections (Ex info fields, fail seen bitmap, fail count)
     {
@@ -2158,35 +2156,35 @@ static VOID TestDdc(VOID)
       ULONG C0;
       ULONG Seen0;
 
-      C0 = Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM];
-      Seen0 = Disp->DdcScdcFailSeen[RKG_DISP_PORT1];
+      C0 = Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM];
+      Seen0 = Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1];
       Mark = KmdLogMark();
       St = RkgDispDdcScdcWriteEx(Disp, RKG_DISP_PORT1, 0x20u, 0x100u, &Info);
       KCHECK(St == STATUS_INVALID_PARAMETER && Info.Why == RKG_DISP_DDC_FAIL_PARAM &&
              Info.Reg == 0x20u && Info.Val == 0x100u &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 1u &&
-             Disp->DdcScdcFailSeen[RKG_DISP_PORT1] == Seen0 &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 1u &&
+             Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1] == Seen0 &&
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20") == 0u,
              "ddc scdc write bad value (info): status 0x%08lx why %u reg 0x%x val 0x%x count %lu seen 0x%lx logs %lu",
              (ULONG)St, Info.Why, Info.Reg, Info.Val,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
-             Disp->DdcScdcFailSeen[RKG_DISP_PORT1], KmdLogCount(Mark, "scdc write: port 1 offset 0x20"));
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
+             Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1], KmdLogCount(Mark, "scdc write: port 1 offset 0x20"));
       Mark = KmdLogMark();
       St = RkgDispDdcScdcWrite(Disp, RKG_DISP_PORT1, 0x20u, 0x101u);
       KCHECK(St == STATUS_INVALID_PARAMETER &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 2u &&
-             (Disp->DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_PARAM)) != 0u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 2u &&
+             (Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_PARAM)) != 0u &&
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20 value 0x1 failed") == 1u,
              "ddc scdc write bad value (no info): status 0x%08lx count %lu seen 0x%lx logs %lu", (ULONG)St,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
-             Disp->DdcScdcFailSeen[RKG_DISP_PORT1], KmdLogCount(Mark, "scdc write: port 1 offset 0x20"));
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
+             Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1], KmdLogCount(Mark, "scdc write: port 1 offset 0x20"));
       Mark = KmdLogMark();
       St = RkgDispDdcScdcWriteEx(Disp, RKG_DISP_PORT1, 0x20u, 0x101u, &Info);
       KCHECK(St == STATUS_INVALID_PARAMETER &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 3u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM] == C0 + 3u &&
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20") == 0u,
              "ddc scdc failure dedup: status 0x%08lx count %lu logs %lu", (ULONG)St,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_PARAM],
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20"));
       St = RkgDispDdcScdcReadEx(Disp, RKG_DISP_PORT1, 0x01u, 0u, Buf, &Info);
       KCHECK(St == STATUS_INVALID_PARAMETER && Info.Why == RKG_DISP_DDC_FAIL_PARAM &&
@@ -2212,19 +2210,19 @@ static VOID TestDdc(VOID)
     kshim_mmio_poke32(DDC_SIM_SYSGRF_PA + 0x384u, 1u << RkgDispPortHpdLevelBit[RKG_DISP_PORT0]);
     {
       RKG_DISP_DDC_FAILINFO Info;
-      ULONG C0 = Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD];
+      ULONG C0 = Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD];
       Mark = KmdLogMark();
       St = RkgDispDdcScdcReadEx(Disp, RKG_DISP_PORT1, 0x01u, 1u, Buf, &Info);
       KCHECK(St == STATUS_DEVICE_NOT_CONNECTED && Info.Why == RKG_DISP_DDC_FAIL_HPD &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD] == C0,
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD] == C0,
              "ddc scdc hpd low (info): status 0x%08lx why %u count %lu", (ULONG)St, Info.Why,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD]);
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD]);
       St = RkgDispDdcScdcRead(Disp, RKG_DISP_PORT1, 0x01u, 1u, Buf);
       KCHECK(St == STATUS_DEVICE_NOT_CONNECTED && Info.Why == RKG_DISP_DDC_FAIL_HPD &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD] == C0 + 1u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD] == C0 + 1u &&
              KmdLogFind(Mark, "hpd is low, the sink is not connected") != NULL,
              "ddc scdc hpd low (no info): status 0x%08lx count %lu log %u", (ULONG)St,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD],
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_HPD],
              KmdLogFind(Mark, "hpd is low, the sink is not connected") != NULL);
     }
     kshim_mmio_poke32(DDC_SIM_SYSGRF_PA + 0x384u,
@@ -2242,18 +2240,18 @@ static VOID TestDdc(VOID)
            KmdLogFind(Mark, "port 0 refused") != NULL);
     Disp->FirstPortModeset = 1u;
     Disp->Port0ScdcWatch = 1u;
-    Disp->DdcI2cmReady[RKG_DISP_PORT0] = 0;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT0] = 0;
     S0.Resets = 0u;
     S0.Ops = 0u;
     Mark = KmdLogMark();
     memset(Buf, 0, sizeof(Buf));
     St = RkgDispDdcScdcRead(Disp, RKG_DISP_PORT0, 0x03u, 2u, Buf);
     KCHECK(St == STATUS_SUCCESS && Buf[0] == S0.Scdc[0x03] && Buf[1] == S0.Scdc[0x04] &&
-           Disp->DdcI2cmReady[RKG_DISP_PORT0] == 1 && S0.Resets >= 1u &&
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT0] == 1 && S0.Resets >= 1u &&
            kshim_mmio_peek32(DDC_SIM_HDMI0_PA + 0x0E0u) == 0u &&
            KmdLogFind(Mark, "i2cm init: port 0 I2CM_SM_SCL_CONFIG0 (offset 0x0e0) not written") != NULL,
            "ddc port 0 scdc read: status 0x%08lx data %02x %02x ready %ld resets %lu scl 0x%08lx log %u",
-           (ULONG)St, (ULONG)Buf[0], (ULONG)Buf[1], Disp->DdcI2cmReady[RKG_DISP_PORT0], S0.Resets,
+           (ULONG)St, (ULONG)Buf[0], (ULONG)Buf[1], Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT0], S0.Resets,
            (unsigned long)kshim_mmio_peek32(DDC_SIM_HDMI0_PA + 0x0E0u),
            KmdLogFind(Mark, "I2CM_SM_SCL_CONFIG0") != NULL);
 
@@ -2276,7 +2274,7 @@ static VOID TestDdc(VOID)
     kshim_mmio_poke32(DDC_SIM_HDMI1_PA + RKG_DISP_HDMIQP_CMU_STATUS, 0x200u);
 
     // 9. NACK retry recovery (reset + flush + delay) in EDID read; stats in post log
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 1;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;
     S1.Resets = 0u;
     S1.Ops = 0u;
     S1.FailMode = 1u;
@@ -2296,19 +2294,19 @@ static VOID TestDdc(VOID)
     S1.FailMode = 2u;
     S1.FailFrom = 1u;
     S1.FailNum = 1u;
-    Disp->HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
+    Disp->Test.HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
     Mark = KmdLogMark();
     St = RkgDispDdcReadEdid(Disp, RKG_DISP_PORT1);
     KCHECK(St == STATUS_SUCCESS && S1.Resets >= 1u && S1.Ops >= 130u &&
            KmdLogFind(Mark, "timeouts 1 nacks 0 byte retries 1 refused 0 flushes 1") != NULL,
            "ddc timeout retry with flush: status 0x%08lx resets %lu ops %lu log %u", (ULONG)St, S1.Resets, S1.Ops,
            KmdLogFind(Mark, "timeouts 1 nacks 0 byte retries 1") != NULL);
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
     S1.FailMode = 0u;
 
     // no-flush + diag path: XferStart init happens but flush is skipped
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 0;
-    Disp->HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG | RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 0;
+    Disp->Test.HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_DIAG | RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
     S1.Resets = 0u;
     S1.Ops = 0u;
     Mark = KmdLogMark();
@@ -2317,8 +2315,8 @@ static VOID TestDdc(VOID)
            KmdLogFind(Mark, "no flush (HdmiTestMask bit11)") != NULL,
            "ddc no-flush diag: status 0x%08lx resets %lu ops %lu log %u", (ULONG)St, S1.Resets, S1.Ops,
            KmdLogFind(Mark, "no flush (HdmiTestMask bit11)") != NULL);
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 1;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;
 
     // 10. permanent NACK and permanent timeout failures (Ex info, fail bitmap, counts)
     {
@@ -2329,36 +2327,36 @@ static VOID TestDdc(VOID)
       S1.FailFrom = 0u;
       S1.FailNum = 0u;
       S1.Ops = 0u;
-      C0 = Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY];
+      C0 = Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY];
       Mark = KmdLogMark();
       memset(Buf, 0, sizeof(Buf));
       St = RkgDispDdcScdcReadEx(Disp, RKG_DISP_PORT1, 0x05u, 1u, Buf, &Info);
       KCHECK(St == STATUS_IO_DEVICE_ERROR && Info.Why == RKG_DISP_DDC_FAIL_RETRY &&
              Info.Nacks == 3u && Info.Timeouts == 0u && Info.Reg == 0x05u && Info.Val == 1u &&
              Info.Reason != NULL && strstr(Info.Reason, "byte failed after retries") != NULL &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 1u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 1u &&
              S1.Ops > 3u && KmdLogCount(Mark, "scdc read: port 1 offset 0x05 count 0x1 failed") == 0u,
              "ddc permanent nack (info): status 0x%08lx why %u nacks %u timeouts %u ops %lu count %lu log %u",
              (ULONG)St, Info.Why, Info.Nacks, Info.Timeouts, S1.Ops,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
              KmdLogCount(Mark, "scdc read: port 1 offset 0x05 count 0x1 failed"));
       Mark = KmdLogMark();
       St = RkgDispDdcScdcRead(Disp, RKG_DISP_PORT1, 0x05u, 1u, Buf);
       KCHECK(St == STATUS_IO_DEVICE_ERROR &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 2u &&
-             (Disp->DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_RETRY)) != 0u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 2u &&
+             (Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_RETRY)) != 0u &&
              KmdLogCount(Mark, "scdc read: port 1 offset 0x05 count 0x1 failed") == 1u,
              "ddc permanent nack (no info): status 0x%08lx count %lu seen 0x%lx log %lu", (ULONG)St,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
-             Disp->DdcScdcFailSeen[RKG_DISP_PORT1],
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
+             Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1],
              KmdLogCount(Mark, "scdc read: port 1 offset 0x05 count 0x1 failed"));
       Mark = KmdLogMark();
       St = RkgDispDdcScdcWrite(Disp, RKG_DISP_PORT1, 0x20u, 0x77u);
       KCHECK(St == STATUS_IO_DEVICE_ERROR &&
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 3u &&
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY] == C0 + 3u &&
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20 value 0x77 failed") == 0u,
              "ddc permanent nack write dedup: status 0x%08lx count %lu logs %lu", (ULONG)St,
-             Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
+             Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_RETRY],
              KmdLogCount(Mark, "scdc write: port 1 offset 0x20 value 0x77 failed"));
       St = RkgDispDdcScdcWriteEx(Disp, RKG_DISP_PORT1, 0x20u, 0x77u, &Info);
       KCHECK(St == STATUS_IO_DEVICE_ERROR && Info.Why == RKG_DISP_DDC_FAIL_RETRY &&
@@ -2370,13 +2368,13 @@ static VOID TestDdc(VOID)
       S1.FailFrom = 0u;
       S1.FailNum = 0u;
       S1.Ops = 0u;
-      Disp->HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
+      Disp->Test.HdmiTestMask = RKG_DISP_HDMI_TEST_BIT_SCDC_NO_FLUSH;
       St = RkgDispDdcScdcReadEx(Disp, RKG_DISP_PORT1, 0x06u, 1u, Buf, &Info);
       KCHECK(St == STATUS_IO_DEVICE_ERROR && Info.Why == RKG_DISP_DDC_FAIL_RETRY &&
              Info.Timeouts == 3u && Info.Nacks == 0u && S1.Ops == 3u,
              "ddc permanent timeout: status 0x%08lx why %u timeouts %u nacks %u ops %lu", (ULONG)St, Info.Why,
              Info.Timeouts, Info.Nacks, S1.Ops);
-      Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+      Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
       S1.FailMode = 0u;
     }
 
@@ -2481,13 +2479,14 @@ static VOID TestDdc(VOID)
                       (1u << RkgDispPortHpdLevelBit[RKG_DISP_PORT1]));
 
     // 13. I2CM invalidate / link hold / release
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 1;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;
     RkgDispDdcI2cmInvalidate(Disp, RKG_DISP_PORT1);
-    KCHECK(Disp->DdcI2cmReady[RKG_DISP_PORT1] == 0, "ddc invalidate: ready %ld",
-           Disp->DdcI2cmReady[RKG_DISP_PORT1]);
+    KCHECK(Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] == 0, "ddc invalidate: ready %ld",
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1]);
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;   // set again so the next check proves LinkHold itself clears it
     RkgDispDdcLinkHold(Disp, RKG_DISP_PORT1);
-    KCHECK(Disp->DdcI2cmReady[RKG_DISP_PORT1] == 0, "ddc link hold invalidated: ready %ld",
-           Disp->DdcI2cmReady[RKG_DISP_PORT1]);
+    KCHECK(Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] == 0, "ddc link hold invalidated: ready %ld",
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1]);
     RkgDispDdcLinkRelease(Disp, RKG_DISP_PORT1);
     RkgDispDdcI2cmInvalidate(NULL, 0u);
     RkgDispDdcI2cmInvalidate(Disp, RKG_DISP_PORT1 + 2u);
@@ -2496,9 +2495,9 @@ static VOID TestDdc(VOID)
     // behaviour after hold/release proves the lock was released
     S1.Resets = 0u;
     St = RkgDispDdcScdcRead(Disp, RKG_DISP_PORT1, 0x01u, 1u, Buf);
-    KCHECK(St == STATUS_SUCCESS && Disp->DdcI2cmReady[RKG_DISP_PORT1] == 1 && S1.Resets >= 1u,
+    KCHECK(St == STATUS_SUCCESS && Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] == 1 && S1.Resets >= 1u,
            "ddc after link release: status 0x%08lx ready %ld resets %lu", (ULONG)St,
-           Disp->DdcI2cmReady[RKG_DISP_PORT1], S1.Resets);
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1], S1.Resets);
 
     // 13b. port table missing the hdmi base -> refused with NOT_READY
     {
@@ -2543,7 +2542,7 @@ static VOID TestDdc(VOID)
       S1.EdidLen = sizeof(Two);
       S1.Ictrl1 = 0x0000ABCDu;
       kshim_mmio_poke32(DDC_SIM_HDMI1_PA + 0x0F8u, S1.Ictrl1);
-      Disp->DdcI2cmReady[RKG_DISP_PORT1] = 1;
+      Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;
       Mark = KmdLogMark();
       St = RkgDispDdcReadEdid(Disp, RKG_DISP_PORT1);
       KCHECK(St == STATUS_SUCCESS && Disp->Tgt[RKG_DISP_PORT1].EdidLen == 256u &&
@@ -2575,17 +2574,17 @@ static VOID TestDdcMmapFail(VOID)
 
     Disp->GpuDisplay = 1u;
     Disp->FirstPortModeset = 1u;
-    Disp->HdmiTestMaskRead = 1;
-    Disp->HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
+    Disp->Test.HdmiTestMaskRead = 1;
+    Disp->Test.HdmiTestMask = RKG_DISP_DEF_HDMI_TEST_MASK;
     St = RkgDispDdcScdcRead(Disp, RKG_DISP_PORT1, 0x01u, 1u, Buf);
     KCHECK(St == STATUS_DEVICE_NOT_READY &&
-           Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_MMAP] == 1u &&
-           (Disp->DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_MMAP)) != 0u &&
+           Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_MMAP] == 1u &&
+           (Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1] & (1u << RKG_DISP_DDC_FAIL_MMAP)) != 0u &&
            KmdLogFind(Mark, "the hdmi or sys_grf window is not mapped") != NULL &&
            KmdLogFind(Mark, "failed: the hdmi or sys_grf window is not mapped") != NULL,
            "ddc mmap fail: status 0x%08lx mmap count %lu seen 0x%lx log %u", (ULONG)St,
-           Disp->DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_MMAP],
-           Disp->DdcScdcFailSeen[RKG_DISP_PORT1],
+           Disp->Ddc.DdcScdcFailCount[RKG_DISP_PORT1][RKG_DISP_DDC_FAIL_MMAP],
+           Disp->Ddc.DdcScdcFailSeen[RKG_DISP_PORT1],
            KmdLogFind(Mark, "window is not mapped") != NULL);
   }
   ExtRigDown(&R);
@@ -2854,7 +2853,7 @@ static VOID TestDdcci(VOID)
     g_DdcciMuxCorrupt = 0u;
 
     // 1. write success: bytes reach the sink, iomux ends at hdmi function 5, I2CM invalidated
-    Disp->DdcI2cmReady[RKG_DISP_PORT1] = 1;
+    Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] = 1;
     Data[0] = 0x51u;
     Data[1] = 0x10u;
     Data[2] = 0x20u;
@@ -2862,12 +2861,12 @@ static VOID TestDdcci(VOID)
     St = RkgDispDdcciTransmit(Disp, RKG_DISP_PORT1, RKG_DISP_DDCCI_ADDR8_WRITE, 3u, Data);
     KCHECK(St == STATUS_SUCCESS && S1.WriteLen == 3u && S1.WriteBuf[0] == 0x51u &&
            S1.WriteBuf[1] == 0x10u && S1.WriteBuf[2] == 0x20u && S1.Starts == 1u && S1.Stops == 1u &&
-           Disp->DdcI2cmReady[RKG_DISP_PORT1] == 0 &&
+           Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1] == 0 &&
            kshim_mmio_peek32(DDC_SIM_IOC_PA + 0x8074u) == 0x0FF00550u &&
            KmdLogFind(Mark, "disp.ddcci: port 1 addr 0x6e (bus address 0x37) write len 3 ok") != NULL,
            "ddcci write: status 0x%08lx len %lu bytes %02x %02x %02x starts %lu stops %lu ready %ld ioc 0x%08lx log %u",
            (ULONG)St, S1.WriteLen, (ULONG)S1.WriteBuf[0], (ULONG)S1.WriteBuf[1], (ULONG)S1.WriteBuf[2],
-           S1.Starts, S1.Stops, Disp->DdcI2cmReady[RKG_DISP_PORT1],
+           S1.Starts, S1.Stops, Disp->Ddc.DdcI2cmReady[RKG_DISP_PORT1],
            (unsigned long)kshim_mmio_peek32(DDC_SIM_IOC_PA + 0x8074u),
            KmdLogFind(Mark, "write len 3 ok") != NULL);
 
@@ -3088,7 +3087,7 @@ static VOID TestDpAuxi(VOID)
   if (ExtRigUp(&R)) {
     PGPU_DEVICE Dev = R.Dev;
     PRKG_DISP Disp = R.Disp;
-    RKG_DP *Dp = &Disp->Dp;
+    RKG_DP *Dp = &Disp->DpTgt.Dp;
     HANDLE Ctx = (HANDLE)Dev;
     DXGKARG_QUERYDPCAPS Caps;
     DXGKARG_GETDPADDRESS Addr;
@@ -3630,6 +3629,43 @@ static VOID ExtDpConnDeref(PVOID Context)
   g_ExtDpConnDerefCalls++;
 }
 
+// 假的 PHY 接口表（RKG_DP_PHY_OPS）：TestDpConn 第 4 段手搭绑定状态与用例 dispext-dpconn-phy-ops 用。三个操作各自计数，
+// Power 另记 On；都回成功，不碰 Conn。
+static ULONG g_ExtFakePhyPowerCalls;
+static BOOLEAN g_ExtFakePhyPowerOn;
+static ULONG g_ExtFakePhyRateCalls;
+static ULONG g_ExtFakePhyVoltCalls;
+
+static NTSTATUS ExtFakePhyPower(RKG_DPCONN *Conn, BOOLEAN On)
+{
+  UNREFERENCED_PARAMETER(Conn);
+  g_ExtFakePhyPowerCalls++;
+  g_ExtFakePhyPowerOn = On;
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS ExtFakePhySetRate(RKG_DPCONN *Conn, ULONG RateMbps, ULONG Lanes, ULONG Ssc)
+{
+  UNREFERENCED_PARAMETER(Conn);
+  UNREFERENCED_PARAMETER(RateMbps);
+  UNREFERENCED_PARAMETER(Lanes);
+  UNREFERENCED_PARAMETER(Ssc);
+  g_ExtFakePhyRateCalls++;
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS ExtFakePhySetVoltages(RKG_DPCONN *Conn, ULONG Lanes, const UCHAR *Swing, const UCHAR *PreEmphasis)
+{
+  UNREFERENCED_PARAMETER(Conn);
+  UNREFERENCED_PARAMETER(Lanes);
+  UNREFERENCED_PARAMETER(Swing);
+  UNREFERENCED_PARAMETER(PreEmphasis);
+  g_ExtFakePhyVoltCalls++;
+  return STATUS_SUCCESS;
+}
+
+static const RKG_DP_PHY_OPS ExtFakePhyOps = { ExtFakePhyPower, ExtFakePhySetRate, ExtFakePhySetVoltages };
+
 static VOID TestDpConn(VOID)
 {
   EXT_RIG R;
@@ -3637,7 +3673,7 @@ static VOID TestDpConn(VOID)
   KmdCaseBegin("dispext-dpconn-query-phy-unbind");
   if (ExtRigUp(&R)) {
     PRKG_DISP Disp = R.Disp;
-    RKG_DP *Dp = &Disp->Dp;
+    RKG_DP *Dp = &Disp->DpTgt.Dp;
     RKG_DPCONN Conn;
     DRIVER_OBJECT Driver;
     KEVENT Wake;
@@ -3795,6 +3831,7 @@ static VOID TestDpConn(VOID)
     Conn.Binding = TRUE;
     Conn.BindSeq = 7u;
     Dp->Conn = &Conn;
+    Dp->PhyOps = &ExtFakePhyOps;           // 与真绑定一样成对登记（RkgDpSetConnector）
     Dp->PhyOn = TRUE;
     Dp->Trained = TRUE;
     Dp->StreamOn = TRUE;
@@ -3818,11 +3855,12 @@ static VOID TestDpConn(VOID)
            "dpconn stop bound: started %u bound %u unbinding %u seq %lu abort %u unreg %lu deref %lu unbinds %lu log %u",
            Conn.Started, Conn.Bound, Conn.Unbinding, Conn.BindSeq, Conn.BindAbort, g_ExtDpConnUnregCalls,
            g_ExtDpConnDerefCalls, Conn.Unbinds, KmdLogFind(Mark, "unbound from the connector driver") != NULL);
-    KCHECK(Dp->Conn == NULL && Dp->PhyOn == FALSE && Dp->Trained == FALSE && Dp->StreamOn == FALSE &&
-           Dp->CapsValid == FALSE && Dp->EdidLen == 0u && Dp->MstKind == RKG_DP_MST_SST &&
+    KCHECK(Dp->Conn == NULL && Dp->PhyOps == NULL && Dp->PhyOn == FALSE && Dp->Trained == FALSE &&
+           Dp->StreamOn == FALSE && Dp->CapsValid == FALSE && Dp->EdidLen == 0u && Dp->MstKind == RKG_DP_MST_SST &&
            Dp->MstCleared == FALSE && Dp->VscOk == FALSE,
-           "dpconn stop clears dp connector: conn %p phy %u trained %u stream %u caps %u edid %lu mst %lu vsc %u",
-           Dp->Conn, Dp->PhyOn, Dp->Trained, Dp->StreamOn, Dp->CapsValid, Dp->EdidLen, Dp->MstKind, Dp->VscOk);
+           "dpconn stop clears dp connector: conn %p ops %p phy %u trained %u stream %u caps %u edid %lu mst %lu "
+           "vsc %u", Dp->Conn, (const VOID *)Dp->PhyOps, Dp->PhyOn, Dp->Trained, Dp->StreamOn, Dp->CapsValid,
+           Dp->EdidLen, Dp->MstKind, Dp->VscOk);
     KCHECK(KeWaitForSingleObject(&Conn.UnbindDone, Executive, KernelMode, FALSE, &ZeroTimeout) == STATUS_SUCCESS &&
            KeWaitForSingleObject(&Wake, Executive, KernelMode, FALSE, &ZeroTimeout) == STATUS_SUCCESS,
            "dpconn stop signals UnbindDone and WakeEvent");
@@ -3830,6 +3868,52 @@ static VOID TestDpConn(VOID)
     KCHECK(Conn.Unbinds == 1u && g_ExtDpConnUnregCalls == 1u && g_ExtDpConnDerefCalls == 1u,
            "dpconn stop unbound again is a no-op: unbinds %lu unreg %lu deref %lu", Conn.Unbinds,
            g_ExtDpConnUnregCalls, g_ExtDpConnDerefCalls);
+  }
+  ExtRigDown(&R);
+  KmdCaseEnd();
+
+  // PHY 接口表与连接器对象成对登记（RkgDpSetConnector），控制器（dispout_dp.c）只经 Dp->PhyOps 调组合 PHY：
+  // 登记之后关输出走假表的 Power；解绑之后两项都清，同一路走未绑定分支（只清 PhyOn，不调表）。入口取
+  // RkgDpOutputOff 在控制器未上电、PhyOn 为 TRUE 时那一支：只调 RkgDpPhyPower(Dp, FALSE)，不写寄存器。
+  KmdCaseBegin("dispext-dpconn-phy-ops");
+  if (ExtRigUp(&R)) {
+    RKG_DP *Dp = &R.Disp->DpTgt.Dp;
+    RKG_DPCONN Conn;
+    RKG_DPCONN *SavedConn = Dp->Conn;
+    const RKG_DP_PHY_OPS *SavedOps = Dp->PhyOps;
+    BOOLEAN SavedPowered = Dp->Powered;
+    BOOLEAN SavedPhyOn = Dp->PhyOn;
+
+    RtlZeroMemory(&Conn, sizeof(Conn));
+    g_ExtFakePhyPowerCalls = 0u;
+    g_ExtFakePhyPowerOn = TRUE;
+    g_ExtFakePhyRateCalls = 0u;
+    g_ExtFakePhyVoltCalls = 0u;
+    RkgDpSetConnector(Dp, &Conn, &ExtFakePhyOps);
+    KCHECK(Dp->Conn == &Conn && Dp->PhyOps == &ExtFakePhyOps,
+           "dpconn phy ops bind registers the pair: conn %p (want %p) ops %p (want %p)", (VOID *)Dp->Conn,
+           (VOID *)&Conn, (const VOID *)Dp->PhyOps, (const VOID *)&ExtFakePhyOps);
+    Dp->Powered = FALSE;
+    Dp->PhyOn = TRUE;
+    RkgDpOutputOff(Dp, FALSE);
+    KCHECK(g_ExtFakePhyPowerCalls == 1u && g_ExtFakePhyPowerOn == FALSE && Dp->PhyOn == FALSE &&
+           g_ExtFakePhyRateCalls == 0u && g_ExtFakePhyVoltCalls == 0u,
+           "dpconn phy ops output off goes through the table: power calls %lu on %u phy %u rate %lu volt %lu",
+           g_ExtFakePhyPowerCalls, g_ExtFakePhyPowerOn, Dp->PhyOn, g_ExtFakePhyRateCalls, g_ExtFakePhyVoltCalls);
+
+    RkgDpSetConnector(Dp, NULL, NULL);
+    KCHECK(Dp->Conn == NULL && Dp->PhyOps == NULL, "dpconn phy ops unbind clears the pair: conn %p ops %p",
+           (VOID *)Dp->Conn, (const VOID *)Dp->PhyOps);
+    Dp->PhyOn = TRUE;
+    RkgDpOutputOff(Dp, FALSE);
+    KCHECK(g_ExtFakePhyPowerCalls == 1u && Dp->PhyOn == FALSE,
+           "dpconn phy ops unbound output off does not call the table: power calls %lu (want 1) phy %u",
+           g_ExtFakePhyPowerCalls, Dp->PhyOn);
+
+    Dp->Conn = SavedConn;
+    Dp->PhyOps = SavedOps;
+    Dp->Powered = SavedPowered;
+    Dp->PhyOn = SavedPhyOn;
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -3843,35 +3927,35 @@ static VOID ExtResumeSimState(EXT_RIG *R)
   ULONG Vp1 = RkgDispPortHw[RKG_DISP_PORT1].Vp;
 
   Disp->GpuDisplay = 1u;
-  Disp->FwScanPa = BOARD_FW_SCAN_PA;
+  Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
   Disp->FirstPortModeset = 1u;
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
-  Disp->PortPowerOff[RKG_DISP_PORT0] = 0u;
-  Disp->PortPowerOff[RKG_DISP_PORT1] = 0u;
-  InterlockedExchange(&Disp->Port0LeftOff, 0);
-  InterlockedExchange(&Disp->Port0VpStandby, 0);
-  Disp->Port0AppliedValid = 0u;
-  Disp->Timing.Valid = 1u;
-  Disp->Timing.HTotalHsEnd = (2200u << 16) | 32u;
-  Disp->Timing.HactStEnd = (1920u << 16) | 8u;
-  Disp->Timing.VTotalVsEnd = (1125u << 16) | 5u;
-  Disp->Timing.VactStEnd = (1080u << 16) | 4u;
-  Disp->Timing.DspCtrl = 0u;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0u;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 0u;
+  InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+  InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
+  Disp->Port0.Port0AppliedValid = 0u;
+  Disp->Post.Timing.Valid = 1u;
+  Disp->Post.Timing.HTotalHsEnd = (2200u << 16) | 32u;
+  Disp->Post.Timing.HactStEnd = (1920u << 16) | 8u;
+  Disp->Post.Timing.VTotalVsEnd = (1125u << 16) | 5u;
+  Disp->Post.Timing.VactStEnd = (1080u << 16) | 4u;
+  Disp->Post.Timing.DspCtrl = 0u;
   Disp->Tgt[RKG_DISP_PORT0].Feed = 0u;
   Disp->Tgt[RKG_DISP_PORT0].Connected = 1u;
   Disp->Tgt[RKG_DISP_PORT1].Connected = 0u;
-  Disp->Port1AppliedValid = 0u;
-  RtlZeroMemory(&Disp->MainBuf[0], sizeof(Disp->MainBuf[0]));
-  InterlockedExchange(&Disp->MainBufGen[0], 0);
-  Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  Disp->Mpo = 1u;
-  Disp->PwrComp = (ULONG)RKG_RTPM_INDEX_NONE;
-  Disp->PwrAdapterDown = 0u;
+  Disp->Port1.Port1AppliedValid = 0u;
+  RtlZeroMemory(&Disp->Flip.MainBuf[0], sizeof(Disp->Flip.MainBuf[0]));
+  InterlockedExchange(&Disp->Flip.MainBufGen[0], 0);
+  Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  Disp->Plane.Mpo = 1u;
+  Disp->Pwr.PwrComp = (ULONG)RKG_RTPM_INDEX_NONE;
+  Disp->Pwr.PwrAdapterDown = 0u;
   Disp->Owner = NULL;
-  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_HTOTAL_HS_END(Vp0)), Disp->Timing.HTotalHsEnd);
-  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_HACT_ST_END(Vp0)), Disp->Timing.HactStEnd);
-  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_VTOTAL_VS_END(Vp0)), Disp->Timing.VTotalVsEnd);
-  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_VACT_ST_END(Vp0)), Disp->Timing.VactStEnd);
+  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_HTOTAL_HS_END(Vp0)), Disp->Post.Timing.HTotalHsEnd);
+  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_HACT_ST_END(Vp0)), Disp->Post.Timing.HactStEnd);
+  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_VTOTAL_VS_END(Vp0)), Disp->Post.Timing.VTotalVsEnd);
+  kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_VACT_ST_END(Vp0)), Disp->Post.Timing.VactStEnd);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp0)), 0u);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp1)), 0u);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_MST_OFF_PORT0), 0u);
@@ -3915,8 +3999,8 @@ static VOID TestResumeExt(VOID)
     RkgDispResumeSim(Dev, &Out);
     KCHECK(Out.FwScanPa == BOARD_FW_SCAN_PA && Out.Port0Wanted == 1u && Out.Port1Wanted == 0u &&
            Out.ClassBefore == RKG_DISP_RESUME_NONE &&
-           Out.TimingHTotalHsEnd == Disp->Timing.HTotalHsEnd &&
-           Out.TimingVactStEnd == Disp->Timing.VactStEnd &&
+           Out.TimingHTotalHsEnd == Disp->Post.Timing.HTotalHsEnd &&
+           Out.TimingVactStEnd == Disp->Post.Timing.VactStEnd &&
            KmdLogFind(Mark, "timing matches the applied mode, port 0 wanted 1 standby 0, port 1 wanted 0 enabled 1") != NULL,
            "resume sim timing same: class 0x%lx want0 %u want1 %u fw 0x%016llx log %u", Out.ClassBefore,
            Out.Port0Wanted, Out.Port1Wanted, (ULONGLONG)Out.FwScanPa,
@@ -3924,7 +4008,7 @@ static VOID TestResumeExt(VOID)
 
     // B. one VP timing register differs -> port 0 rewrite class
     ExtResumeSimState(&R);
-    Disp->Timing.HTotalHsEnd ^= 1u;
+    Disp->Post.Timing.HTotalHsEnd ^= 1u;
     RtlZeroMemory(&Out, sizeof(Out));
     Mark = KmdLogMark();
     RkgDispResumeSim(Dev, &Out);
@@ -3935,8 +4019,8 @@ static VOID TestResumeExt(VOID)
 
     // C. MainPa comes from the main buffer record; scan is 0 so port 0 must be rewritten and the log names main
     ExtResumeSimState(&R);
-    Disp->MainBuf[0].Pa = 0x12345000ull;
-    InterlockedExchange(&Disp->MainBufGen[0], 0);
+    Disp->Flip.MainBuf[0].Pa = 0x12345000ull;
+    InterlockedExchange(&Disp->Flip.MainBufGen[0], 0);
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_MST_OFF_PORT0), 0u);
     RtlZeroMemory(&Out, sizeof(Out));
     Mark = KmdLogMark();
@@ -3950,10 +4034,10 @@ static VOID TestResumeExt(VOID)
     ExtResumeSimState(&R);
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
     Disp->Tgt[RKG_DISP_PORT1].Connected = 1u;
-    Disp->Port1AppliedValid = 1u;
-    Disp->Port1Applied.HDisplay = 1920u;
-    Disp->Port1Applied.VDisplay = 1080u;
-    Disp->Port1Applied.ClockKhz = 148500u;
+    Disp->Port1.Port1AppliedValid = 1u;
+    Disp->Port1.Port1Applied.HDisplay = 1920u;
+    Disp->Port1.Port1Applied.VDisplay = 1080u;
+    Disp->Port1.Port1Applied.ClockKhz = 148500u;
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp1)), 0u);
     RtlZeroMemory(&Out, sizeof(Out));
     Mark = KmdLogMark();
@@ -3965,10 +4049,10 @@ static VOID TestResumeExt(VOID)
     ExtResumeSimState(&R);
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
     Disp->Tgt[RKG_DISP_PORT1].Connected = 1u;
-    Disp->Port1AppliedValid = 1u;
-    Disp->Port1Applied.HDisplay = 1920u;
-    Disp->Port1Applied.VDisplay = 1080u;
-    Disp->Port1Applied.ClockKhz = 148500u;
+    Disp->Port1.Port1AppliedValid = 1u;
+    Disp->Port1.Port1Applied.HDisplay = 1920u;
+    Disp->Port1.Port1Applied.VDisplay = 1080u;
+    Disp->Port1.Port1Applied.ClockKhz = 148500u;
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp1)), RKG_DISP_VOP2_VP_STANDBY);
     RtlZeroMemory(&Out, sizeof(Out));
     Mark = KmdLogMark();
@@ -4040,21 +4124,21 @@ static VOID TestVisibility(VOID)
 
     Disp->GpuDisplay = 1u;
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
-    Disp->FwScanPa = BOARD_FW_SCAN_PA;
+    Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
     Disp->FirstPortModeset = 1u;
-    Disp->PortPowerOff[RKG_DISP_PORT0] = 0u;
-    Disp->PortPowerOff[RKG_DISP_PORT1] = 0u;
-    InterlockedExchange(&Disp->Port0LeftOff, 0);
-    InterlockedExchange(&Disp->Port0VpStandby, 0);
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0u;
+    Disp->Mon.PortPowerOff[RKG_DISP_PORT1] = 0u;
+    InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+    InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
     Disp->Tgt[RKG_DISP_PORT0].Feed = 0u;
     Disp->Tgt[RKG_DISP_PORT1].Feed = RKG_DISP_FEED_NONE;
     Disp->Tgt[RKG_DISP_TGT_DP].Feed = RKG_DISP_FEED_NONE;
-    Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-    Disp->DpAppliedValid = 0u;
+    Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+    Disp->DpTgt.DpAppliedValid = 0u;
     Disp->SrcHidden[0] = 0;
     Disp->SrcHidden[1] = 0;
-    Disp->DeskL0[0].Valid = 1u;
-    InterlockedExchange(&Disp->DeskL0Seq[0], 0);
+    Disp->Desk.DeskL0[0].Valid = 1u;
+    InterlockedExchange(&Disp->Desk.DeskL0Seq[0], 0);
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_VP_DSP_CTRL(Vp0)), 0u);
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_CFG_DONE), 0u);
     kshim_mmio_poke32(VOP2_REG(RKG_DISP_MST_OFF_PORT0), BOARD_FLIP_AP_ADDR);
@@ -4069,15 +4153,15 @@ static VOID TestVisibility(VOID)
       kshim_mmio_poke32(VOP2_REG(Lw.Offset + RKG_DISP_WIN_YRGB_MST_OFF), BOARD_FLIP_AP_ADDR);
     }
     Disp->SrcHidden[0] = 1u;
-    Seq0 = (ULONG)InterlockedCompareExchange(&Disp->DeskL0Seq[0], 0, 0);
+    Seq0 = (ULONG)InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[0], 0, 0);
     Mark = KmdLogMark();
     RkgDispSourcesHideApply(Disp, "dispext-vis");
     KCHECK(KmdLogFind(Mark, "visibility (dispext-vis): every source set to not visible by the driver") != NULL &&
            KmdLogFind(Mark, "visibility: source 0 port 0 window 8: desktop window closed") != NULL &&
-           InterlockedCompareExchange(&Disp->DeskL0Seq[0], 0, 0) == (LONG)(Seq0 + 2u) &&
-           Disp->DeskL0[0].Valid == 0u,
-           "visibility port0 close: seq %ld (want %lu) valid %u log %u", Disp->DeskL0Seq[0], Seq0 + 2u,
-           Disp->DeskL0[0].Valid, KmdLogFind(Mark, "desktop window closed") != NULL);
+           InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[0], 0, 0) == (LONG)(Seq0 + 2u) &&
+           Disp->Desk.DeskL0[0].Valid == 0u,
+           "visibility port0 close: seq %ld (want %lu) valid %u log %u", Disp->Desk.DeskL0Seq[0], Seq0 + 2u,
+           Disp->Desk.DeskL0[0].Valid, KmdLogFind(Mark, "desktop window closed") != NULL);
     {
       RKG_DISP_LAYER_WIN Lw;
 
@@ -4088,26 +4172,26 @@ static VOID TestVisibility(VOID)
     }
 
     // already closed: action ALREADY increments the sequence twice and clears Valid, no register write
-    InterlockedExchange(&Disp->DeskL0Seq[0], 0);
-    Disp->DeskL0[0].Valid = 1u;
+    InterlockedExchange(&Disp->Desk.DeskL0Seq[0], 0);
+    Disp->Desk.DeskL0[0].Valid = 1u;
     Disp->SrcHidden[0] = 1u;
     Mark = KmdLogMark();
     RkgDispSourcesHideApply(Disp, "dispext-vis2");
-    KCHECK(InterlockedCompareExchange(&Disp->DeskL0Seq[0], 0, 0) == 2 &&
-           Disp->DeskL0[0].Valid == 0u &&
+    KCHECK(InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[0], 0, 0) == 2 &&
+           Disp->Desk.DeskL0[0].Valid == 0u &&
            KmdLogFind(Mark, "desktop window already closed") != NULL,
-           "visibility already closed: seq %ld valid %u log %u", Disp->DeskL0Seq[0],
-           Disp->DeskL0[0].Valid, KmdLogFind(Mark, "desktop window already closed") != NULL);
+           "visibility already closed: seq %ld valid %u log %u", Disp->Desk.DeskL0Seq[0],
+           Disp->Desk.DeskL0[0].Valid, KmdLogFind(Mark, "desktop window already closed") != NULL);
 
     // source already visible: the loop skips VisibilityApply (sequence untouched) and logs skip
-    InterlockedExchange(&Disp->DeskL0Seq[0], 0);
+    InterlockedExchange(&Disp->Desk.DeskL0Seq[0], 0);
     Disp->SrcHidden[0] = 0u;
     Disp->SrcHidden[1] = 0u;
     Mark = KmdLogMark();
     RkgDispSourcesHideApply(Disp, "dispext-vis3");
-    KCHECK(InterlockedCompareExchange(&Disp->DeskL0Seq[0], 0, 0) == 0 &&
+    KCHECK(InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[0], 0, 0) == 0 &&
            KmdLogFind(Mark, "source 0 was already set visible by the os") != NULL,
-           "visibility skip when visible: seq %ld log %u", Disp->DeskL0Seq[0],
+           "visibility skip when visible: seq %ld log %u", Disp->Desk.DeskL0Seq[0],
            KmdLogFind(Mark, "source 0 was already set visible") != NULL);
 
     // DP target cluster0 close path: VisDpApply clears both cluster enables and commits CFG_DONE VP0
@@ -4124,10 +4208,10 @@ static VOID TestVisibility(VOID)
       kshim_mmio_poke32(VOP2_REG(Cw[0].Off), Cw[0].Mask);
       kshim_mmio_poke32(VOP2_REG(Cw[1].Off), Cw[1].Mask);
       Disp->Tgt[RKG_DISP_TGT_DP].Feed = 0u;
-      Disp->DpAppliedValid = 1u;
-      Disp->ResetHold = 0;
-      Disp->DpFlipGate = (LONG)RKG_DP_FLIPGATE_OPEN;
-      Gate0 = InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0);
+      Disp->DpTgt.DpAppliedValid = 1u;
+      Disp->Reset.ResetHold = 0;
+      Disp->DpTgt.DpFlipGate = (LONG)RKG_DP_FLIPGATE_OPEN;
+      Gate0 = InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0);
       Disp->SrcHidden[0] = 1u;
       Disp->SrcHidden[1] = 0u;
       Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
@@ -4136,19 +4220,19 @@ static VOID TestVisibility(VOID)
       Trace0 = kshim_mmio_trace_count();
       Mark = KmdLogMark();
       RkgDispSourcesHideApply(Disp, "dispext-visdp");
-      KCHECK(InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0) == Gate0 &&
+      KCHECK(InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0) == Gate0 &&
              (kshim_mmio_peek32(VOP2_REG(Cw[0].Off)) & Cw[0].Mask) == 0u &&
              (kshim_mmio_peek32(VOP2_REG(Cw[1].Off)) & Cw[1].Mask) == 0u &&
              kshim_mmio_find_write(VOP2_REG(RKG_DISP_VOP2_CFG_DONE), RKG_DISP_CFG_DONE_VP0, Trace0) >= 0,
              "visibility dp cluster close: gate 0x%lx (was 0x%lx) c0 0x%08lx c1 0x%08lx cfgwrite %ld log %u",
-             Disp->DpFlipGate, Gate0, (unsigned long)kshim_mmio_peek32(VOP2_REG(Cw[0].Off)),
+             Disp->DpTgt.DpFlipGate, Gate0, (unsigned long)kshim_mmio_peek32(VOP2_REG(Cw[0].Off)),
              (unsigned long)kshim_mmio_peek32(VOP2_REG(Cw[1].Off)),
              kshim_mmio_find_write(VOP2_REG(RKG_DISP_VOP2_CFG_DONE), RKG_DISP_CFG_DONE_VP0, Trace0),
              KmdLogFind(Mark, "dispext-visdp") != NULL);
 
       // VisDpApply early return when the DP target is not fed or not applied: nothing written
       kshim_mmio_poke32(VOP2_REG(Cw[0].Off), Cw[0].Mask);
-      Disp->DpAppliedValid = 0u;
+      Disp->DpTgt.DpAppliedValid = 0u;
       Disp->SrcHidden[0] = 1u;
       kshim_mmio_trace_clear();
       Trace0 = kshim_mmio_trace_count();
@@ -4168,9 +4252,9 @@ static VOID TestVisibility(VOID)
 // 目标 0 出帧的四个前提：固件扫描地址可用、端口 0 没有被关过也没有进待机、本口记着名义时序。
 static VOID ExtPfnReady(EXT_RIG *R)
 {
-  R->Disp->FwScanPa = BOARD_FW_SCAN_PA;
-  R->Disp->Port0LeftOff = 0;
-  (VOID)InterlockedExchange(&R->Disp->Port0VpStandby, 0);
+  R->Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
+  R->Disp->Port0.Port0LeftOff = 0;
+  (VOID)InterlockedExchange(&R->Disp->Port0.Port0VpStandby, 0);
   R->Disp->Vrr[RKG_DISP_PORT0].PclkKhz = 148500u;
   R->Disp->Vrr[RKG_DISP_PORT0].Htotal = 2200u;
   R->Disp->Vrr[RKG_DISP_PORT0].Vnom = 1125u;
@@ -4214,8 +4298,8 @@ static VOID TestPfn(VOID)
     ExtPfnReady(&R);
     KCHECK((RkgDispReadyMask(Disp) & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0u,
            "pfn rig ready: ready mask 0x%lx (want port 0), fw scan pa 0x%llx leftoff %ld standby %ld",
-           RkgDispReadyMask(Disp), (ULONGLONG)Disp->FwScanPa, (LONG)Disp->Port0LeftOff,
-           (LONG)InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0));
+           RkgDispReadyMask(Disp), (ULONGLONG)Disp->Post.FwScanPa, (LONG)Disp->Port0.Port0LeftOff,
+           (LONG)InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0));
     {
       BOOLEAN Wl = RkgDispPfnWriteLine(Disp, RKG_DISP_PORT0, 450u);
 
@@ -4268,14 +4352,14 @@ static VOID TestPfn(VOID)
 
     // 合法一帧：目标 0 已出帧、时序齐、未 Masked → 首次创建先写 LINE_FLAG 的 NUM1，再按镜像打开行标志 1 的使能
     // （置位 IrqEnable 行标志 1 位并写 INT_EN）；MMIO 轨迹里 INT_EN 写入必须晚于 NUM1 写入。
-    Disp->IrqEnable = 0u;
+    Disp->Irq.IrqEnable = 0u;
     kshim_mmio_poke32(IntEnPa0, 0u);
-    KCHECK((Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
+    KCHECK((Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
            (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u &&
            Disp->Pfn.Masked == 0 && Disp->Pfn.Used[RKG_DISP_PORT0] == 0u &&
            (RkgDispReadyMask(Disp) & RKG_DISP_PFN_BIT(RKG_DISP_PORT0)) != 0u,
            "pfn create first precondition: irqenable 0x%02lx int_en 0x%08lx masked %ld used %lu ready 0x%lx",
-           Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0), Disp->Pfn.Masked, Disp->Pfn.Used[RKG_DISP_PORT0],
+           Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0), Disp->Pfn.Masked, Disp->Pfn.Used[RKG_DISP_PORT0],
            RkgDispReadyMask(Disp));
     Mark = kshim_mmio_trace_count();
     Ca.Time = 100000ull;
@@ -4287,13 +4371,13 @@ static VOID TestPfn(VOID)
            Disp->Pfn.Entry[0].Target == 0u && Disp->Pfn.Entry[0].NotificationID == 7u && Disp->Pfn.Entry[0].Line == 450u &&
            ExtLineFlagNum1(Vp0) == 450u &&
            (kshim_mmio_peek32(LinePa0) & RKG_PFN_LINE_FLAG_NUM1) != 0u &&
-           (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+           (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
            (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u &&
            ExtWritesAt(LinePa0, Mark) >= 1u && Num1Wr >= 0 && IntEnWr >= 0 && IntEnWr > Num1Wr,
            "pfn create target 0: status 0x%08lx, handle %p, used %lu created %ld, entry line %lu, line_flag 0x%08lx, "
            "line_flag writes %lu since create, num1 write %ld int_en write %ld, irqenable 0x%02lx, int_en 0x%08lx",
            St, Ca.hNotification, Disp->Pfn.Used[0], Disp->Pfn.Created[0], Disp->Pfn.Entry[0].Line,
-           kshim_mmio_peek32(LinePa0), ExtWritesAt(LinePa0, Mark), Num1Wr, IntEnWr, Disp->IrqEnable,
+           kshim_mmio_peek32(LinePa0), ExtWritesAt(LinePa0, Mark), Num1Wr, IntEnWr, Disp->Irq.IrqEnable,
            kshim_mmio_peek32(IntEnPa0));
 
     // 同目标同 Time：比较行相同，共用一个行标志，成功；已有通知不再重写 NUM1、不再改 INT_EN
@@ -4303,11 +4387,11 @@ static VOID TestPfn(VOID)
     KCHECK(St == STATUS_SUCCESS && Disp->Pfn.Used[0] == 2u && Disp->Pfn.Created[0] == 2 &&
            Disp->Pfn.Entry[1].Target == 0u && Disp->Pfn.Entry[1].Line == 450u && Handles[1] != Handles[0] &&
            kshim_mmio_find_write(IntEnPa0, 0, Mark) < 0 && ExtWritesAt(LinePa0, Mark) == 0u &&
-           (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+           (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
            (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u,
            "pfn create same line: status 0x%08lx, handle %p (first %p), used %lu, entry1 line %lu, int_en writes %lu, "
            "line_flag writes %lu, irqenable 0x%02lx int_en 0x%08lx", St, Ca.hNotification, Handles[0], Disp->Pfn.Used[0],
-           Disp->Pfn.Entry[1].Line, ExtWritesAt(IntEnPa0, Mark), ExtWritesAt(LinePa0, Mark), Disp->IrqEnable,
+           Disp->Pfn.Entry[1].Line, ExtWritesAt(IntEnPa0, Mark), ExtWritesAt(LinePa0, Mark), Disp->Irq.IrqEnable,
            kshim_mmio_peek32(IntEnPa0));
     // 同目标不同比较行：一行标志装不下第二种，拒绝
     Ca.NotificationID = 8;
@@ -4334,7 +4418,7 @@ static VOID TestPfn(VOID)
 
     // 目标 1 没有名义时序：登记成功但没有比较行（NOTIMING），不写寄存器；首次创建返回成功但 INT_EN 行标志 1 仍关闭
     kshim_mmio_poke32(IntEnPa1, 0u);
-    (VOID)InterlockedAnd((volatile LONG *)&Disp->IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1(RKG_DISP_PORT1));
+    (VOID)InterlockedAnd((volatile LONG *)&Disp->Irq.IrqEnable, (LONG)~(LONG)RKG_DISP_IRQ_LINE1(RKG_DISP_PORT1));
     Mark = kshim_mmio_trace_count();
     RtlZeroMemory(&Ca, sizeof(Ca));
     Ca.hAdapter = (HANDLE)R.Dev;
@@ -4346,13 +4430,13 @@ static VOID TestPfn(VOID)
            Disp->Pfn.Entry[RKG_PFN_PER_TARGET].Line == 0u &&
            (Disp->Pfn.RejectSeen[RKG_DISP_PORT1] & (1L << RKG_DISP_PFN_REJ_NOTIMING)) != 0 &&
            RkgDispPfnLineForTarget(Disp, RKG_DISP_PORT1, 148500u, 2200u, 1125u, &Line) != FALSE && Line == 450u &&
-           (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT1)) == 0u &&
+           (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT1)) == 0u &&
            (kshim_mmio_peek32(IntEnPa1) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u &&
            kshim_mmio_find_write(IntEnPa1, 0, Mark) < 0,
            "pfn create port1 without timing: status 0x%08lx, used %lu, entry line %lu, notiming seen 0x%lx, "
            "linefor false, line %lu, irqenable 0x%02lx int_en 0x%08lx int_en writes %lu", St,
            Disp->Pfn.Used[RKG_DISP_PORT1], Disp->Pfn.Entry[RKG_PFN_PER_TARGET].Line,
-           Disp->Pfn.RejectSeen[RKG_DISP_PORT1], Line, Disp->IrqEnable, kshim_mmio_peek32(IntEnPa1),
+           Disp->Pfn.RejectSeen[RKG_DISP_PORT1], Line, Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa1),
            ExtWritesAt(IntEnPa1, Mark));
     KCHECK(RkgDispPfnLineForTarget(Disp, RKG_DISP_PORT0, 148500u, 2200u, 1125u, &Line) != FALSE && Line == 450u,
            "pfn line for target 0: %lu (want 450)", Line);
@@ -4379,11 +4463,11 @@ static VOID TestPfn(VOID)
     // 再次打开使能幂等：建通知时已经置位，直接调不改镜像也不再写 INT_EN
     Mark = kshim_mmio_trace_count();
     RkgDispPfnArm(Disp, RKG_DISP_PORT0);
-    KCHECK((Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+    KCHECK((Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
            (kshim_mmio_peek32(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0)))) &
             RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u &&
            ExtWritesAt(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0))), Mark) == 0u,
-           "pfn arm: irqenable 0x%02lx, vp%lu int_en 0x%08lx writes %lu", Disp->IrqEnable,
+           "pfn arm: irqenable 0x%02lx, vp%lu int_en 0x%08lx writes %lu", Disp->Irq.IrqEnable,
            (ULONG)RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0),
            kshim_mmio_peek32(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0)))),
            ExtWritesAt(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0))), Mark));
@@ -4411,12 +4495,12 @@ static VOID TestPfn(VOID)
            Disp->Pfn.Entry[0].Line, KmdNotifyCount());
 
     // 停设备的撤使能：清镜像的三位、清 INT_EN 的行标志位、丢掉待报位；之后的建通知不再写比较行
-    Disp->IrqEnable |= RKG_DISP_IRQ_LINE1_ALL;
+    Disp->Irq.IrqEnable |= RKG_DISP_IRQ_LINE1_ALL;
     (VOID)InterlockedExchange(&Disp->Pfn.Pending, (LONG)RKG_DISP_PFN_BIT(0));
     RkgDispPfnMask(Disp);
-    KCHECK((Disp->IrqEnable & RKG_DISP_IRQ_LINE1_ALL) == 0u && Disp->Pfn.Masked != 0 && Disp->Pfn.Pending == 0 &&
+    KCHECK((Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1_ALL) == 0u && Disp->Pfn.Masked != 0 && Disp->Pfn.Pending == 0 &&
            (kshim_mmio_peek32(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0)))) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u,
-           "pfn mask: irqenable 0x%02lx masked %ld pending %ld vp0 int_en 0x%08lx", Disp->IrqEnable, Disp->Pfn.Masked,
+           "pfn mask: irqenable 0x%02lx masked %ld pending %ld vp0 int_en 0x%08lx", Disp->Irq.IrqEnable, Disp->Pfn.Masked,
            Disp->Pfn.Pending, kshim_mmio_peek32(VOP2_REG(RKG_DISP_VOP2_VP_INT_EN(RKG_DISP_VRR_TARGET_VP(RKG_DISP_PORT0)))));
 
     // 毁通知：按句柄编码查表；坏句柄与已空槽都拒绝
@@ -4460,7 +4544,7 @@ static VOID TestPfn(VOID)
       HANDLE H1 = NULL;
       HANDLE H2 = NULL;
 
-      Disp->IrqEnable = 0u;
+      Disp->Irq.IrqEnable = 0u;
       Disp->Pfn.Masked = 0;
       Disp->Pfn.FsKnown = 0;
       Disp->Pfn.FsDirty = 0;
@@ -4481,22 +4565,22 @@ static VOID TestPfn(VOID)
       IntEnWr = kshim_mmio_find_write(IntEnPa0, RKG_DISP_VOP2_INT_LINE_FLAG1, Mark);
       KCHECK(St == STATUS_SUCCESS && H1 != NULL && Disp->Pfn.Used[RKG_DISP_PORT0] == 1u &&
              Disp->Pfn.Entry[0].Line == 450u && ExtLineFlagNum1(Vp0) == 450u &&
-             (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+             (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
              (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u &&
              Num1Wr >= 0 && IntEnWr > Num1Wr,
              "pfn ready first create: status 0x%08lx handle %p used %lu line %lu line_flag %lu num1 write %ld int_en write %ld "
              "irqenable 0x%02lx int_en 0x%08lx", St, H1, Disp->Pfn.Used[RKG_DISP_PORT0], Disp->Pfn.Entry[0].Line,
-             ExtLineFlagNum1(Vp0), Num1Wr, IntEnWr, Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0));
+             ExtLineFlagNum1(Vp0), Num1Wr, IntEnWr, Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0));
 
       Mark = kshim_mmio_trace_count();
       St = RkgDispCreatePeriodicFrameNotification(&Ca);
       H2 = Ca.hNotification;
       KCHECK(St == STATUS_SUCCESS && H2 != NULL && H2 != H1 && Disp->Pfn.Used[RKG_DISP_PORT0] == 2u &&
              kshim_mmio_find_write(IntEnPa0, 0, Mark) < 0 &&
-             (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+             (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
              (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u,
              "pfn ready second same line: status 0x%08lx h1 %p h2 %p used %lu int_en writes %lu irqenable 0x%02lx int_en 0x%08lx",
-             St, H1, H2, Disp->Pfn.Used[RKG_DISP_PORT0], ExtWritesAt(IntEnPa0, Mark), Disp->IrqEnable,
+             St, H1, H2, Disp->Pfn.Used[RKG_DISP_PORT0], ExtWritesAt(IntEnPa0, Mark), Disp->Irq.IrqEnable,
              kshim_mmio_peek32(IntEnPa0));
 
       RtlZeroMemory(&Da, sizeof(Da));
@@ -4504,27 +4588,27 @@ static VOID TestPfn(VOID)
       Da.hNotification = H2;
       St = RkgDispDestroyPeriodicFrameNotification(&Da);
       KCHECK(St == STATUS_SUCCESS && Disp->Pfn.Used[RKG_DISP_PORT0] == 1u &&
-             (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
+             (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) != 0u &&
              (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) != 0u,
              "pfn destroy one of two: status 0x%08lx used %lu irqenable 0x%02lx int_en 0x%08lx", St,
-             Disp->Pfn.Used[RKG_DISP_PORT0], Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0));
+             Disp->Pfn.Used[RKG_DISP_PORT0], Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0));
 
       Mark = kshim_mmio_trace_count();
       Da.hNotification = H1;
       St = RkgDispDestroyPeriodicFrameNotification(&Da);
       KCHECK(St == STATUS_SUCCESS && Disp->Pfn.Used[RKG_DISP_PORT0] == 0u &&
-             (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
+             (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
              (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u &&
              kshim_mmio_find_write(IntEnPa0, 0u, Mark) >= 0,
              "pfn destroy last: status 0x%08lx used %lu irqenable 0x%02lx int_en 0x%08lx int_en writes %lu", St,
-             Disp->Pfn.Used[RKG_DISP_PORT0], Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
+             Disp->Pfn.Used[RKG_DISP_PORT0], Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
 
       // 口已就绪但没有有效时序（LineValid == 0）：首次创建登记成功，NUM1 与 INT_EN 行标志 1 都不写（INT_EN 仍关闭）。
       {
         uint32_t SavedPclk = Disp->Vrr[RKG_DISP_PORT0].PclkKhz;
 
         Disp->Vrr[RKG_DISP_PORT0].PclkKhz = 0u;
-        Disp->IrqEnable = 0u;
+        Disp->Irq.IrqEnable = 0u;
         kshim_mmio_poke32(LinePa0, 0u);
         kshim_mmio_poke32(IntEnPa0, 0u);
         RtlZeroMemory(&Ca, sizeof(Ca));
@@ -4537,13 +4621,13 @@ static VOID TestPfn(VOID)
         KCHECK(St == STATUS_SUCCESS && Ca.hNotification != NULL && Disp->Pfn.Used[RKG_DISP_PORT0] == 1u &&
                Disp->Pfn.Entry[0].Line == 0u &&
                (RkgDispReadyMask(Disp) & RKG_DISP_PFN_BIT(RKG_DISP_PORT0)) != 0u &&
-               (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
+               (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
                (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u &&
                kshim_mmio_find_write(IntEnPa0, 0u, Mark) < 0 &&
                kshim_mmio_find_write(LinePa0, RKG_PFN_LINE_FLAG_NUM1, Mark) < 0,
                "pfn no timing first create: status 0x%08lx used %lu entry line %lu ready 0x%lx irqenable 0x%02lx int_en 0x%08lx "
                "int_en writes %lu", St, Disp->Pfn.Used[RKG_DISP_PORT0], Disp->Pfn.Entry[0].Line, RkgDispReadyMask(Disp),
-               Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
+               Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
         Da.hNotification = Ca.hNotification;
         St = RkgDispDestroyPeriodicFrameNotification(&Da);
         KCHECK(St == STATUS_SUCCESS && Disp->Pfn.Used[RKG_DISP_PORT0] == 0u,
@@ -4553,10 +4637,10 @@ static VOID TestPfn(VOID)
 
       // 时序齐全但口未就绪（不在出帧）：首次创建登记成功，NUM1 与 INT_EN 行标志 1 都不写（INT_EN 仍关闭）。
       {
-        ULONG64 SavedScan = Disp->FwScanPa;
+        ULONG64 SavedScan = Disp->Post.FwScanPa;
 
-        Disp->FwScanPa = 0u;
-        Disp->IrqEnable = 0u;
+        Disp->Post.FwScanPa = 0u;
+        Disp->Irq.IrqEnable = 0u;
         kshim_mmio_poke32(LinePa0, 0u);
         kshim_mmio_poke32(IntEnPa0, 0u);
         RtlZeroMemory(&Ca, sizeof(Ca));
@@ -4569,22 +4653,516 @@ static VOID TestPfn(VOID)
         KCHECK(St == STATUS_SUCCESS && Ca.hNotification != NULL && Disp->Pfn.Used[RKG_DISP_PORT0] == 1u &&
                Disp->Pfn.Entry[0].Line == 450u &&
                (RkgDispReadyMask(Disp) & RKG_DISP_PFN_BIT(RKG_DISP_PORT0)) == 0u &&
-               (Disp->IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
+               (Disp->Irq.IrqEnable & RKG_DISP_IRQ_LINE1(RKG_DISP_PORT0)) == 0u &&
                (kshim_mmio_peek32(IntEnPa0) & RKG_DISP_VOP2_INT_LINE_FLAG1) == 0u &&
                kshim_mmio_find_write(IntEnPa0, 0u, Mark) < 0 &&
                kshim_mmio_find_write(LinePa0, RKG_PFN_LINE_FLAG_NUM1, Mark) < 0,
                "pfn not ready first create: status 0x%08lx used %lu entry line %lu ready 0x%lx irqenable 0x%02lx int_en 0x%08lx "
                "int_en writes %lu", St, Disp->Pfn.Used[RKG_DISP_PORT0], Disp->Pfn.Entry[0].Line, RkgDispReadyMask(Disp),
-               Disp->IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
+               Disp->Irq.IrqEnable, kshim_mmio_peek32(IntEnPa0), ExtWritesAt(IntEnPa0, Mark));
         Da.hNotification = Ca.hNotification;
         St = RkgDispDestroyPeriodicFrameNotification(&Da);
         KCHECK(St == STATUS_SUCCESS && Disp->Pfn.Used[RKG_DISP_PORT0] == 0u,
                "pfn not ready destroy: status 0x%08lx used %lu", St, Disp->Pfn.Used[RKG_DISP_PORT0]);
-        Disp->FwScanPa = SavedScan;
+        Disp->Post.FwScanPa = SavedScan;
       }
     }
   }
   ExtRigDown(&R);
+  KmdCaseEnd();
+}
+
+// ---- 17a. 第一个口输出状态的唯一写者（dispout_port0.c） ------------------------------------------------------------
+// RkgDispPort0OutSet 只写不是 RKG_DISP_PORT0_KEEP 的那一项，两项的读者（RkgDispPort0NotScanning 与就绪掩码
+// RkgDispReadyMask 的 bit0）跟着变。搭法同 TestPfn：ExtRigUp 之后 ExtPfnReady（固件扫描地址可用、两项清 0），
+// 这时就绪掩码的 bit0 为 1。
+static VOID TestPort0OutSet(VOID)
+{
+  EXT_RIG R;
+
+  KmdCaseBegin("dispext-port0-out-set");
+  if (ExtRigUp(&R)) {
+    PRKG_DISP Disp = R.Disp;
+    uint32_t Bit0 = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
+    LONG Off;
+    LONG Stb;
+
+    ExtPfnReady(&R);
+    KCHECK((RkgDispReadyMask(Disp) & Bit0) != 0u,
+           "port0 out set rig: ready mask 0x%lx has port 0 with both fields 0", RkgDispReadyMask(Disp));
+
+    RkgDispPort0OutSet(Disp, 1, RKG_DISP_PORT0_KEEP);
+    Off = InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0);
+    Stb = InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0);
+    KCHECK(Off == 1 && Stb == 0 && RkgDispPort0NotScanning(Disp) && (RkgDispReadyMask(Disp) & Bit0) == 0u,
+           "port0 out set (1, keep): leftoff %ld (want 1) standby %ld (want 0) not scanning %u ready 0x%lx",
+           Off, Stb, RkgDispPort0NotScanning(Disp), RkgDispReadyMask(Disp));
+
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 1);
+    Off = InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0);
+    Stb = InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0);
+    KCHECK(Off == 1 && Stb == 1, "port0 out set (keep, 1): leftoff %ld (want 1) standby %ld (want 1)", Off, Stb);
+
+    RkgDispPort0OutSet(Disp, 0, RKG_DISP_PORT0_KEEP);
+    Off = InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0);
+    Stb = InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0);
+    KCHECK(Off == 0 && Stb == 1 && (RkgDispReadyMask(Disp) & Bit0) == 0u,
+           "port0 out set (0, keep): leftoff %ld (want 0) standby %ld (want 1) ready 0x%lx", Off, Stb,
+           RkgDispReadyMask(Disp));
+
+    RkgDispPort0OutSet(Disp, RKG_DISP_PORT0_KEEP, 0);
+    Off = InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0);
+    Stb = InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0);
+    KCHECK(Off == 0 && Stb == 0 && (RkgDispReadyMask(Disp) & Bit0) != 0u,
+           "port0 out set (keep, 0): leftoff %ld standby %ld (want 0, 0) ready 0x%lx (want port 0 back)", Off, Stb,
+           RkgDispReadyMask(Disp));
+
+    RkgDispPort0OutSet(NULL, 1, 1);
+    KCHECK(InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0) == 0 &&
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0) == 0,
+           "port0 out set (NULL, 1, 1) does nothing: leftoff %ld standby %ld",
+           InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0));
+    RkgDispPort0OutSet(Disp, 0, 0);
+  }
+  ExtRigDown(&R);
+  KmdCaseEnd();
+}
+
+// 源文扫描：两个字段（Port0LeftOff、Port0VpStandby）在 driver\ 的源文件里只有 dispout_port0.c 写。先把注释、字符串
+// 与字符常量换成空格（换行留着，行号不变），再找整词（前后都不是标识符字符）。下面三种算"写"：
+//   (a) 词在某个 Interlocked*( 调用的第一个实参里（数到括号深度 0 的第一个 , 或 )），函数名不是
+//       InterlockedCompareExchange；
+//   (b) 函数名是 InterlockedCompareExchange，但后两个实参不是 0, 0（忽略空白）；
+//   (c) 不在 Interlocked* 的第一个实参里，词后面跳过空白是 =（后面不是 =）、++、-- 或复合赋值，或者它所在的
+//       成员访问链（a->b.c）前面是 ++ / --。
+static const char *const g_ExtP0Fields[2] = { "Port0LeftOff", "Port0VpStandby" };
+
+static BOOLEAN ExtP0IsId(char C)
+{
+  return (BOOLEAN)((C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9') || C == '_');
+}
+
+// 就地把注释、字符串与字符常量换成空格；换行保留（块注释与续行里的也保留）。
+static VOID ExtP0Strip(char *S, size_t N)
+{
+  size_t i = 0;
+
+  while (i < N) {
+    if (S[i] == '/' && i + 1 < N && S[i + 1] == '/') {
+      while (i < N && S[i] != '\n') {
+        S[i++] = ' ';
+      }
+    } else if (S[i] == '/' && i + 1 < N && S[i + 1] == '*') {
+      S[i++] = ' ';
+      S[i++] = ' ';
+      while (i < N && !(S[i] == '*' && i + 1 < N && S[i + 1] == '/')) {
+        if (S[i] != '\n') {
+          S[i] = ' ';
+        }
+        i++;
+      }
+      if (i < N) {
+        S[i++] = ' ';
+        S[i++] = ' ';
+      }
+    } else if (S[i] == '"' || S[i] == '\'') {
+      char Q = S[i];
+
+      S[i++] = ' ';
+      while (i < N && S[i] != Q && S[i] != '\n') {
+        if (S[i] == '\\' && i + 1 < N) {
+          S[i++] = ' ';
+          if (S[i] == '\n') {
+            i++;
+            continue;
+          }
+        }
+        S[i++] = ' ';
+      }
+      if (i < N && S[i] == Q) {
+        S[i++] = ' ';
+      }
+    } else {
+      i++;
+    }
+  }
+}
+
+static size_t ExtP0SkipWs(const char *S, size_t N, size_t i)
+{
+  while (i < N && (S[i] == ' ' || S[i] == '\t' || S[i] == '\r' || S[i] == '\n')) {
+    i++;
+  }
+  return i;
+}
+
+// 从开括号的下一格起把实参切成至多 3 段（括号深度 0 的逗号），回实参个数；*End 是配对的右括号位置（找不到回 N）。
+static ULONG ExtP0Args(const char *S, size_t N, size_t Open, size_t Beg[3], size_t Len[3], size_t *End)
+{
+  size_t i = Open + 1;
+  size_t Start = i;
+  ULONG Count = 0;
+  LONG Depth = 0;
+
+  while (i < N) {
+    char C = S[i];
+
+    if (C == '(' || C == '[' || C == '{') {
+      Depth++;
+    } else if ((C == ')' || C == ']' || C == '}') && Depth > 0) {
+      Depth--;
+    } else if ((C == ',' || C == ')') && Depth == 0) {
+      if (Count < 3) {
+        Beg[Count] = Start;
+        Len[Count] = i - Start;
+      }
+      Count++;
+      Start = i + 1;
+      if (C == ')') {
+        *End = i;
+        return Count;
+      }
+    }
+    i++;
+  }
+  *End = N;
+  return Count;
+}
+
+// 一段文字去掉空白之后是否正好是 "0"。
+static BOOLEAN ExtP0IsZero(const char *S, size_t Len)
+{
+  size_t i;
+  ULONG Zeros = 0;
+
+  for (i = 0; i < Len; i++) {
+    if (S[i] == '0') {
+      Zeros++;
+    } else if (S[i] != ' ' && S[i] != '\t' && S[i] != '\r' && S[i] != '\n') {
+      return FALSE;
+    }
+  }
+  return (BOOLEAN)(Zeros == 1u);
+}
+
+static BOOLEAN ExtP0HasWord(const char *S, size_t Beg, size_t Len, const char *W)
+{
+  size_t Wl = strlen(W);
+  size_t i;
+
+  for (i = Beg; i + Wl <= Beg + Len; i++) {
+    if (memcmp(S + i, W, Wl) == 0 && (i == 0 || !ExtP0IsId(S[i - 1])) && !ExtP0IsId(S[i + Wl])) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+// 词在 At 处：(c) 那几种写法。
+static BOOLEAN ExtP0AssignAt(const char *S, size_t N, size_t At, size_t Wl)
+{
+  size_t j = ExtP0SkipWs(S, N, At + Wl);
+  size_t k;
+
+  if (j < N && S[j] == '=' && !(j + 1 < N && S[j + 1] == '=')) {
+    return TRUE;
+  }
+  if (j + 1 < N && ((S[j] == '+' && S[j + 1] == '+') || (S[j] == '-' && S[j + 1] == '-'))) {
+    return TRUE;
+  }
+  if (j + 1 < N && S[j + 1] == '=' && strchr("+-*/%&|^", S[j]) != NULL) {
+    return TRUE;
+  }
+  if (j + 2 < N && S[j + 2] == '=' && ((S[j] == '<' && S[j + 1] == '<') || (S[j] == '>' && S[j + 1] == '>'))) {
+    return TRUE;
+  }
+  // 往前跳过成员访问链（a->b.c 与下标、调用括号），再看前面是不是 ++ / --。
+  k = At;
+  for (;;) {
+    while (k > 0 && (S[k - 1] == ' ' || S[k - 1] == '\t' || S[k - 1] == '\r' || S[k - 1] == '\n')) {
+      k--;
+    }
+    if (k >= 2 && S[k - 1] == '>' && S[k - 2] == '-') {
+      k -= 2;
+    } else if (k >= 1 && S[k - 1] == '.') {
+      k -= 1;
+    } else {
+      break;
+    }
+    while (k > 0 && (S[k - 1] == ' ' || S[k - 1] == '\t' || S[k - 1] == '\r' || S[k - 1] == '\n')) {
+      k--;
+    }
+    while (k > 0 && (S[k - 1] == ']' || S[k - 1] == ')')) {
+      LONG Depth = 0;
+
+      do {
+        if (S[k - 1] == ']' || S[k - 1] == ')') {
+          Depth++;
+        } else if (S[k - 1] == '[' || S[k - 1] == '(') {
+          Depth--;
+        }
+        k--;
+      } while (k > 0 && Depth > 0);
+    }
+    while (k > 0 && ExtP0IsId(S[k - 1])) {
+      k--;
+    }
+  }
+  return (BOOLEAN)(k >= 2 && ((S[k - 1] == '+' && S[k - 2] == '+') || (S[k - 1] == '-' && S[k - 2] == '-')));
+}
+
+// 扫一段已去掉注释与字符串的文字，回"写"的处数；Name 非空时每一处打一行 文件:行（Report 为 TRUE 时记 FAIL）。
+static ULONG ExtP0ScanText(const char *S, size_t N, const char *Name, BOOLEAN Report)
+{
+  ULONG Writes = 0;
+  ULONG f;
+
+  for (f = 0; f < 2u; f++) {
+    const char *W = g_ExtP0Fields[f];
+    size_t Wl = strlen(W);
+    size_t i;
+
+    for (i = 0; i + Wl <= N; i++) {
+      BOOLEAN InArg0 = FALSE;
+      BOOLEAN IsWrite = FALSE;
+      size_t p;
+
+      if (memcmp(S + i, W, Wl) != 0 || (i > 0 && ExtP0IsId(S[i - 1])) || (i + Wl < N && ExtP0IsId(S[i + Wl]))) {
+        continue;
+      }
+      // 找包住这个词的 Interlocked*( 调用：从词往前数，第一个没配对的开括号前面是不是 Interlocked 开头的名字。
+      {
+        LONG Depth = 0;
+
+        for (p = i; p > 0; p--) {
+          char C = S[p - 1];
+
+          if (C == ')' || C == ']' || C == '}') {
+            Depth++;
+          } else if (C == '[' || C == '{') {
+            if (Depth == 0) {
+              break;
+            }
+            Depth--;
+          } else if (C == '(') {
+            if (Depth > 0) {
+              Depth--;
+            } else {
+              size_t Open = p - 1;
+              size_t e = Open;
+              size_t b;
+
+              while (e > 0 && (S[e - 1] == ' ' || S[e - 1] == '\t')) {
+                e--;
+              }
+              b = e;
+              while (b > 0 && ExtP0IsId(S[b - 1])) {
+                b--;
+              }
+              if (e - b >= 11u && memcmp(S + b, "Interlocked", 11) == 0) {
+                size_t Beg[3] = { 0 };
+                size_t Len[3] = { 0 };
+                size_t End = N;
+                ULONG Argc = ExtP0Args(S, N, Open, Beg, Len, &End);
+
+                if (Argc >= 1u && i >= Beg[0] && i < Beg[0] + Len[0]) {
+                  BOOLEAN Cmp = (BOOLEAN)(e - b == 26u && memcmp(S + b, "InterlockedCompareExchange", 26) == 0);
+
+                  InArg0 = TRUE;
+                  IsWrite = Cmp ? (BOOLEAN)!(Argc == 3u && ExtP0IsZero(S + Beg[1], Len[1]) &&
+                                             ExtP0IsZero(S + Beg[2], Len[2]))
+                                : TRUE;
+                }
+              }
+              break;
+            }
+          } else if (C == ';' && Depth == 0) {
+            break;
+          }
+        }
+      }
+      if (!InArg0) {
+        IsWrite = ExtP0AssignAt(S, N, i, Wl);
+      }
+      if (IsWrite) {
+        Writes++;
+        if (Name != NULL) {
+          ULONG Line = 1;
+          size_t q;
+
+          for (q = 0; q < i; q++) {
+            if (S[q] == '\n') {
+              Line++;
+            }
+          }
+          if (Report) {
+            KCHECK(FALSE, "second writer of %s at driver\\%s:%lu (only dispout_port0.c may write it)", W, Name, Line);
+          } else {
+            printf("  note port0 writer driver\\%s:%lu %s\n", Name, Line, W);
+          }
+        }
+      }
+    }
+  }
+  return Writes;
+}
+
+static ULONG ExtP0ScanSample(const char *Text)
+{
+  size_t N = strlen(Text);
+  char *S = (char *)malloc(N + 1u);
+  ULONG Writes;
+
+  if (S == NULL) {
+    return 0xFFFFFFFFu;
+  }
+  memcpy(S, Text, N + 1u);
+  ExtP0Strip(S, N);
+  Writes = ExtP0ScanText(S, N, NULL, FALSE);
+  free(S);
+  return Writes;
+}
+
+// 读入整个文件、去掉注释与字符串后扫描；读不出回 0xFFFFFFFF。
+static ULONG ExtP0ScanFile(const char *Path, const char *Name, BOOLEAN Report)
+{
+  FILE *F = fopen(Path, "rb");
+  long Size;
+  char *S;
+  ULONG Writes;
+
+  if (F == NULL) {
+    return 0xFFFFFFFFu;
+  }
+  if (fseek(F, 0, SEEK_END) != 0 || (Size = ftell(F)) < 0 || fseek(F, 0, SEEK_SET) != 0) {
+    fclose(F);
+    return 0xFFFFFFFFu;
+  }
+  S = (char *)malloc((size_t)Size + 1u);
+  if (S == NULL || fread(S, 1, (size_t)Size, F) != (size_t)Size) {
+    free(S);
+    fclose(F);
+    return 0xFFFFFFFFu;
+  }
+  fclose(F);
+  S[Size] = '\0';
+  ExtP0Strip(S, (size_t)Size);
+  Writes = ExtP0ScanText(S, (size_t)Size, Name, Report);
+  free(S);
+  return Writes;
+}
+
+// 仓库根从 __FILE__ 推（抄自 test_inf_hardwareinfo.c 的 RepoPath）：本文件在 <仓库根>\test\kshim\ 下，砍掉最后三段
+// （test、kshim、本文件名）就是仓库根。cl 收到的源文件是绝对路径（run-kshim.ps1 用 Join-Path 拼），所以与运行目录无关；
+// run-kshim.ps1 起子进程时不设工作目录，不能靠当前目录。
+static int ExtRepoPath(char *Out, size_t OutLen, const char *Rel)
+{
+  const char *f = __FILE__;
+  const char *Sep[64];
+  int Count = 0;
+  int i;
+  size_t n;
+
+  for (i = 0; f[i]; i++) {
+    if ((f[i] == '\\' || f[i] == '/') && Count < (int)(sizeof Sep / sizeof Sep[0])) Sep[Count++] = f + i;
+  }
+  if (Count < 3) return 0;
+  n = (size_t)(Sep[Count - 3] - f);
+  if (n + strlen(Rel) + 2 > OutLen) return 0;
+  memcpy(Out, f, n);
+  Out[n] = '\\';
+  memcpy(Out + n + 1, Rel, strlen(Rel) + 1);
+  return 1;
+}
+
+static VOID TestPort0SingleWriter(VOID)
+{
+  static const char *const Zero[] = {
+    "// Disp->Port0LeftOff = 1;\n",
+    "/* Port0VpStandby = 1 */ x = 0;\n",
+    "PCSTR s = \"Port0LeftOff = 1\";\n",
+    "c = '='; v = InterlockedCompareExchange(&D->Port0LeftOff, 0, 0);\n",
+    "v = (ULONG)InterlockedCompareExchange(&D->Port0VpStandby,\n   0 ,  0 );\n",
+    "Disp->Port0LeftOffX = 1;\n",
+    "if (Disp->Port0LeftOff == 0) { }\n",
+    "volatile LONG Port0LeftOff;\n",
+    "RkgDispCalcPort0NotScanning(a, Port0LeftOff, Port0VpStandby);\n",
+  };
+  static const char *const One[] = {
+    "(VOID)InterlockedExchange(&Disp->Port0VpStandby, 1);\n",
+    "Disp->Port0LeftOff = 0;\n",
+    "v = InterlockedCompareExchange(&D->Port0LeftOff, 1, 0);\n",
+    "(VOID)InterlockedExchange((volatile LONG *)&Disp->Port0LeftOff, Lit ? 0 : 1);\n",
+    "Disp->Port0VpStandby |= 1;\n",
+    "++Disp->Port0LeftOff;\n",
+    "R->Disp->Port0VpStandby--;\n",
+  };
+  char Root[520];
+  char Path[520];
+  ULONG i;
+
+  KmdCaseBegin("dispext-port0-single-writer");
+  for (i = 0; i < RTL_NUMBER_OF(Zero); i++) {
+    ULONG W = ExtP0ScanSample(Zero[i]);
+
+    KCHECK(W == 0u, "port0 writer scanner: sample %lu of the no-write set counts 0 (found %lu)", i, W);
+  }
+  for (i = 0; i < RTL_NUMBER_OF(One); i++) {
+    ULONG W = ExtP0ScanSample(One[i]);
+
+    KCHECK(W == 1u, "port0 writer scanner: sample %lu of the one-write set counts 1 (found %lu)", i, W);
+  }
+
+  if (!ExtRepoPath(Root, sizeof(Root), "driver\\") || !ExtRepoPath(Path, sizeof(Path), "driver\\dispout.h") ||
+      _access(Path, 0) != 0) {
+    KCHECK(FALSE, "port0 writer scan: repo root from __FILE__ %s, driver\\dispout.h at %s cannot be opened", __FILE__,
+           Path);
+  } else {
+    ULONG Files = 0;
+    ULONG CFiles = 0;
+    ULONG Others = 0;
+    ULONG Own = 0xFFFFFFFFu;
+    ULONG Unread = 0;
+    ULONG Pass;
+
+    for (Pass = 0; Pass < 2u; Pass++) {
+      struct _finddata_t Fd;
+      intptr_t H;
+
+      _snprintf_s(Path, sizeof(Path), _TRUNCATE, "%s%s", Root, (Pass == 0u) ? "*.c" : "*.h");
+      H = _findfirst(Path, &Fd);
+      if (H == -1) {
+        continue;
+      }
+      do {
+        BOOLEAN IsOwn = (BOOLEAN)(_stricmp(Fd.name, "dispout_port0.c") == 0);
+        ULONG W;
+
+        _snprintf_s(Path, sizeof(Path), _TRUNCATE, "%s%s", Root, Fd.name);
+        W = ExtP0ScanFile(Path, Fd.name, (BOOLEAN)!IsOwn);
+        Files++;
+        if (Pass == 0u) {
+          CFiles++;
+        }
+        if (W == 0xFFFFFFFFu) {
+          Unread++;
+          KCHECK(FALSE, "port0 writer scan: cannot read %s", Path);
+        } else if (IsOwn) {
+          Own = W;
+        } else {
+          Others += W;
+        }
+      } while (_findnext(H, &Fd) == 0);
+      _findclose(H);
+    }
+    KCHECK(CFiles >= 100u && Own != 0xFFFFFFFFu && Unread == 0u,
+           "port0 writer scan saw the driver tree: %lu .c of %lu file(s) under %s (want >= 100 .c), dispout_port0.c %s, "
+           "%lu unreadable", CFiles, Files, Root, (Own != 0xFFFFFFFFu) ? "found" : "MISSING", Unread);
+    KCHECK(Own == 2u, "port0 writer scan: dispout_port0.c has exactly 2 writes (RkgDispPort0OutSet), found %lu", Own);
+    KCHECK(Others == 0u, "port0 writer scan: %lu write(s) of Port0LeftOff/Port0VpStandby outside dispout_port0.c",
+           Others);
+  }
   KmdCaseEnd();
 }
 
@@ -4716,13 +5294,13 @@ static VOID TestVrrState(VOID)
            Disp->Vrr[1].CurVtotal, Disp->Vrr[1].FsWriteValid);
 
     // 复位进行中（ResetHold）：翻页整笔不动
-    (VOID)InterlockedExchange(&Disp->ResetHold, 1);
+    (VOID)InterlockedExchange(&Disp->Reset.ResetHold, 1);
     P->Mode = RKG_VRR_MODE_VARIABLE;
     P->FsWriteValid = 0u;
     RkgDispVrrOnFlip(Disp, RKG_DISP_PORT0, TRUE, 0u);
     KCHECK(P->Mode == RKG_VRR_MODE_VARIABLE && P->FsWriteValid == 0u,
            "vrr flip while resetting: mode %lu fswrite valid %lu", P->Mode, P->FsWriteValid);
-    (VOID)InterlockedExchange(&Disp->ResetHold, 0);
+    (VOID)InterlockedExchange(&Disp->Reset.ResetHold, 0);
 
     // 退出与提交同一时序的两条路径：有名义时序时退出、没有时按生效模式记一次
     Disp->Vrr[1].Vnom = 1125u;
@@ -4736,9 +5314,9 @@ static VOID TestVrrState(VOID)
     Disp->Vrr[Target].Stale = 0u;
     Disp->Vrr[Target].FsWriteValid = 0u;
     Disp->Vrr[Target].WarnSeen = 0u;
-    Disp->DpAppliedValid = 0u;
-    Disp->Port1AppliedValid = 0u;
-    Disp->Port0AppliedValid = 0u;
+    Disp->DpTgt.DpAppliedValid = 0u;
+    Disp->Port1.Port1AppliedValid = 0u;
+    Disp->Port0.Port0AppliedValid = 0u;
     RkgDispVrrCommitSameTiming(Disp, Target);
     KCHECK(Disp->Vrr[Target].Stale == 1u && Disp->Vrr[Target].FsWriteValid == 0u &&
            (Disp->Vrr[Target].WarnSeen & 2u) != 0,
@@ -4965,110 +5543,110 @@ static VOID TestPBlt(VOID)
 
     // 1. 参数对象缺失：没有可写的对象，也不记计数
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, NULL, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltRejects == 0, "pblt null present: status 0x%08lx rejects %ld", St,
-           Disp->PBltRejects);
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltRejects == 0, "pblt null present: status 0x%08lx rejects %ld", St,
+           Disp->Present.PBltRejects);
 
     // 2. 布局探测没认出（Known = FALSE）：LAYOUT 那一格加一、原因串是这一条的
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, FALSE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltRejects == 1 && Disp->PBltReasons[RKG_DISP_PBLT_I_LAYOUT] == 1 &&
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltRejects == 1 && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_LAYOUT] == 1 &&
            Why == RkgDispPBltWhyName(RKG_DISP_PBLT_I_LAYOUT) && strcmp(Why, "present allocation layout") == 0,
-           "pblt unknown layout: status 0x%08lx rejects %ld layout %ld why %s", St, Disp->PBltRejects,
-           Disp->PBltReasons[RKG_DISP_PBLT_I_LAYOUT], Why);
+           "pblt unknown layout: status 0x%08lx rejects %ld layout %ld why %s", St, Disp->Present.PBltRejects,
+           Disp->Present.PBltReasons[RKG_DISP_PBLT_I_LAYOUT], Why);
 
     // 3. ColorFill：这条路线只拷 Blt。第一次与第二次都计数，原因格只记第一行的次数
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.Flags.Value = 0x2u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->PBltReasons[RKG_DISP_PBLT_I_FILL] == 1 && Disp->PBltRejects == 2 &&
+    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FILL] == 1 && Disp->Present.PBltRejects == 2 &&
            strcmp(Why, "color fill on the gpu copy route") == 0,
-           "pblt color fill: status 0x%08lx fill %ld rejects %ld why %s", St, Disp->PBltReasons[RKG_DISP_PBLT_I_FILL],
-           Disp->PBltRejects, Why);
+           "pblt color fill: status 0x%08lx fill %ld rejects %ld why %s", St, Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FILL],
+           Disp->Present.PBltRejects, Why);
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->PBltReasons[RKG_DISP_PBLT_I_FILL] == 2 && Disp->PBltRejects == 3,
-           "pblt color fill repeated: status 0x%08lx fill %ld rejects %ld", St, Disp->PBltReasons[RKG_DISP_PBLT_I_FILL],
-           Disp->PBltRejects);
+    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FILL] == 2 && Disp->Present.PBltRejects == 3,
+           "pblt color fill repeated: status 0x%08lx fill %ld rejects %ld", St, Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FILL],
+           Disp->Present.PBltRejects);
 
     // 4. Blt 以外的标志位与多趟呈现：各自一格
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.Flags.Value = 0x5u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->PBltReasons[RKG_DISP_PBLT_I_FLAGS] == 1 &&
+    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FLAGS] == 1 &&
            strcmp(Why, "present flags other than blt") == 0,
-           "pblt extra flags: status 0x%08lx flags %ld why %s", St, Disp->PBltReasons[RKG_DISP_PBLT_I_FLAGS], Why);
+           "pblt extra flags: status 0x%08lx flags %ld why %s", St, Disp->Present.PBltReasons[RKG_DISP_PBLT_I_FLAGS], Why);
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.MultipassOffset = 1u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->PBltReasons[RKG_DISP_PBLT_I_MULTIPASS] == 1 &&
+    KCHECK(St == STATUS_NOT_SUPPORTED && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_MULTIPASS] == 1 &&
            strcmp(Why, "multipass present offset") == 0,
            "pblt multipass: status 0x%08lx multipass %ld why %s", St,
-           Disp->PBltReasons[RKG_DISP_PBLT_I_MULTIPASS], Why);
+           Disp->Present.PBltReasons[RKG_DISP_PBLT_I_MULTIPASS], Why);
 
     // 5. DMA 缓冲与私有数据：空指针、未按 64 字节对齐、装不下 RKG_SUB_PRIV
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.pDmaBuffer = NULL;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltReasons[RKG_DISP_PBLT_I_DMA] == 1 &&
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_DMA] == 1 &&
            strcmp(Why, "dma buffer") == 0, "pblt null dma: status 0x%08lx dma %ld why %s", St,
-           Disp->PBltReasons[RKG_DISP_PBLT_I_DMA], Why);
+           Disp->Present.PBltReasons[RKG_DISP_PBLT_I_DMA], Why);
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.DmaBufferGpuVirtualAddress = PBLT_DMA_VA + 1u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltReasons[RKG_DISP_PBLT_I_DMA] == 2,
-           "pblt misaligned dma address: status 0x%08lx dma %ld", St, Disp->PBltReasons[RKG_DISP_PBLT_I_DMA]);
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_DMA] == 2,
+           "pblt misaligned dma address: status 0x%08lx dma %ld", St, Disp->Present.PBltReasons[RKG_DISP_PBLT_I_DMA]);
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.DmaBufferPrivateDataSize = 16u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltReasons[RKG_DISP_PBLT_I_PRIV] == 1 &&
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_PRIV] == 1 &&
            strcmp(Why, "dma private data") == 0,
-           "pblt short private data: status 0x%08lx priv %ld why %s", St, Disp->PBltReasons[RKG_DISP_PBLT_I_PRIV], Why);
+           "pblt short private data: status 0x%08lx priv %ld why %s", St, Disp->Present.PBltReasons[RKG_DISP_PBLT_I_PRIV], Why);
 
     // 6. 打开句柄认不出：RECORD
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     Probe.SrcHandle = (HANDLE)(ULONG_PTR)0x1234;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltReasons[RKG_DISP_PBLT_I_RECORD] == 1 &&
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_RECORD] == 1 &&
            strcmp(Why, "allocation record") == 0,
            "pblt foreign source handle: status 0x%08lx record %ld why %s", St,
-           Disp->PBltReasons[RKG_DISP_PBLT_I_RECORD], Why);
+           Disp->Present.PBltReasons[RKG_DISP_PBLT_I_RECORD], Why);
 
     // 7. 工作组的调用数不合格（5 不是 4 的倍数）：参数不合格，shape 那格与原因码位图都记上
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     Reg.GroupSize = 5u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->PBltReasons[RKG_DISP_PBLT_I_SHAPE] == 1 &&
-           (Disp->PBltShapeSeen & (1L << RKG_DISP_PBLT_E_GROUP)) != 0 &&
+    KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_SHAPE] == 1 &&
+           (Disp->Present.PBltShapeSeen & (1L << RKG_DISP_PBLT_E_GROUP)) != 0 &&
            strcmp(Why, "surface or rectangle check") == 0,
            "pblt bad group size: status 0x%08lx shape %ld seen 0x%lx why %s", St,
-           Disp->PBltReasons[RKG_DISP_PBLT_I_SHAPE], Disp->PBltShapeSeen, Why);
+           Disp->Present.PBltReasons[RKG_DISP_PBLT_I_SHAPE], Disp->Present.PBltShapeSeen, Why);
 
     // 8. 矩形越界：E_RECT（参数不合格）
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.SrcRect.right = 96;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_INVALID_PARAMETER && (Disp->PBltShapeSeen & (1L << RKG_DISP_PBLT_E_RECT)) != 0 &&
-           Disp->PBltShapeSeen != 0, "pblt rect outside the surface: status 0x%08lx shape seen 0x%lx", St,
-           Disp->PBltShapeSeen);
+    KCHECK(St == STATUS_INVALID_PARAMETER && (Disp->Present.PBltShapeSeen & (1L << RKG_DISP_PBLT_E_RECT)) != 0 &&
+           Disp->Present.PBltShapeSeen != 0, "pblt rect outside the surface: status 0x%08lx shape seen 0x%lx", St,
+           Disp->Present.PBltShapeSeen);
 
     // 9. 10 位源进了只有第 1 版的登记：E_CONV（能力不支持）
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 2u);
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_NOT_SUPPORTED && (Disp->PBltShapeSeen & (1L << RKG_DISP_PBLT_E_CONV)) != 0,
-           "pblt 10-bit source on a version 1 registration: status 0x%08lx shape seen 0x%lx", St, Disp->PBltShapeSeen);
+    KCHECK(St == STATUS_NOT_SUPPORTED && (Disp->Present.PBltShapeSeen & (1L << RKG_DISP_PBLT_E_CONV)) != 0,
+           "pblt 10-bit source on a version 1 registration: status 0x%08lx shape seen 0x%lx", St, Disp->Present.PBltShapeSeen);
 
     // 10. DMA 装不下一次要写的字节：这是重试约定，不算拒绝（PBltRejects 不加），一个字节都不写
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
     P.DmaSize = 64u;
-    Disp->PBltFrames = 0;
+    Disp->Present.PBltFrames = 0;
     RtlFillMemory(Priv, sizeof(Priv), 0xCC);
     RtlCopyMemory(Old, Priv, sizeof(Old));
     DmaStart = (PUCHAR)P.pDmaBuffer;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
     KCHECK(St == STATUS_GRAPHICS_INSUFFICIENT_DMA_BUFFER && (PUCHAR)P.pDmaBuffer == DmaStart &&
-           Disp->PBltFrames == 0 && Disp->PBltRejects == 12 && RtlCompareMemory(Priv, Old, sizeof(Old)) == sizeof(Old) &&
+           Disp->Present.PBltFrames == 0 && Disp->Present.PBltRejects == 12 && RtlCompareMemory(Priv, Old, sizeof(Old)) == sizeof(Old) &&
            strcmp(Why, "dma buffer") == 0,
            "pblt dma too small: status 0x%08lx advance kept %d frames %ld rejects %ld priv untouched %d why %s",
-           St, ((PUCHAR)P.pDmaBuffer == DmaStart) ? 1 : 0, Disp->PBltFrames, Disp->PBltRejects,
+           St, ((PUCHAR)P.pDmaBuffer == DmaStart) ? 1 : 0, Disp->Present.PBltFrames, Disp->Present.PBltRejects,
            (RtlCompareMemory(Priv, Old, sizeof(Old)) == sizeof(Old)) ? 1 : 0, Why);
 
     // 11. 合法一帧（8 位两族同序）：参数块在 DMA 开头、指令区紧跟其后、私有数据写成呈现记录
@@ -5088,7 +5666,7 @@ static VOID TestPBlt(VOID)
              Pa->GroupSize == 4u && Sp->Magic == RKG_SUB_PRIV_MAGIC && Sp->Version == RKG_SUB_PRIV_VERSION &&
              Sp->Flags == RKG_SUB_F_PRESENT_BLT && Sp->QueueCount == 1u && Sp->Queues[0].QueueIndex == 0u &&
              Sp->Queues[0].StreamAddr == PBLT_DMA_VA + 64u && Sp->Queues[0].StreamSize == 40u &&
-             Disp->PBltFrames == 1 && Disp->PBltOps == 1 && Disp->PBltBytes == 40 && strcmp(Why, "ok") == 0,
+             Disp->Present.PBltFrames == 1 && Disp->Present.PBltOps == 1 && Disp->Present.PBltBytes == 40 && strcmp(Why, "ok") == 0,
              "pblt copy: status 0x%08lx ops %lu bytes %lu streamva %llx template %lu rb %lu conv %lu advance %llu "
              "(want 104); params src %llx dst %llx pitch %lu/%lu %lux%lu groups %lu/%lu/%lu group %lu; priv magic 0x%lx "
              "ver %u flags 0x%x queues %lu q0 %u+%u; counters %ld/%ld/%ld why %s", St, Done.Ops, Done.Bytes,
@@ -5096,20 +5674,20 @@ static VOID TestPBlt(VOID)
              (ULONGLONG)((PUCHAR)P.pDmaBuffer - DmaStart), (ULONGLONG)Pa->SrcVa, (ULONGLONG)Pa->DstVa, Pa->SrcPitch,
              Pa->DstPitch, Pa->Width, Pa->Height, Pa->GroupCountX, Pa->GroupCountY, Pa->GroupCountZ, Pa->GroupSize,
              Sp->Magic, Sp->Version, Sp->Flags, Sp->QueueCount, Sp->Queues[0].QueueIndex, Sp->Queues[0].StreamSize,
-             Disp->PBltFrames, Disp->PBltOps, Disp->PBltBytes, Why);
+             Disp->Present.PBltFrames, Disp->Present.PBltOps, Disp->Present.PBltBytes, Why);
     }
     // 第二帧：帧级计数按帧累加，ops 与字节按子矩形累加
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
-    KCHECK(St == STATUS_SUCCESS && Disp->PBltFrames == 2 && Disp->PBltOps == 2 && Disp->PBltBytes == 80,
-           "pblt counters after two frames: status 0x%08lx %ld/%ld/%ld", St, Disp->PBltFrames, Disp->PBltOps,
-           Disp->PBltBytes);
+    KCHECK(St == STATUS_SUCCESS && Disp->Present.PBltFrames == 2 && Disp->Present.PBltOps == 2 && Disp->Present.PBltBytes == 80,
+           "pblt counters after two frames: status 0x%08lx %ld/%ld/%ld", St, Disp->Present.PBltFrames, Disp->Present.PBltOps,
+           Disp->Present.PBltBytes);
 
     // 12. 红蓝交换：源 BGRA、目的 RGBA 两族 → 用交换模板（登记里的 SwapVa/SwapSize）
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 3u);
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
     KCHECK(St == STATUS_SUCCESS && Done.Rb == 1u && Done.Conv == 0u && Done.TemplateSize == 64u &&
-           Disp->PBltFrames == 3, "pblt red-blue swap: status 0x%08lx rb %lu conv %lu template %lu frames %ld", St,
-           Done.Rb, Done.Conv, Done.TemplateSize, Disp->PBltFrames);
+           Disp->Present.PBltFrames == 3, "pblt red-blue swap: status 0x%08lx rb %lu conv %lu template %lu frames %ld", St,
+           Done.Rb, Done.Conv, Done.TemplateSize, Disp->Present.PBltFrames);
 
     // 13. 10 位转换：第 2 版登记、10 位源配 8 位目的 → 转换模板的地址按交换流之后 64 字节对齐派生
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 2u);
@@ -5117,9 +5695,9 @@ static VOID TestPBlt(VOID)
     Reg.Reserved = 128u;
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
     KCHECK(St == STATUS_SUCCESS && Done.Conv == 1u && Done.Rb == 0u && Done.TemplateSize == 128u &&
-           Done.StreamVa == PBLT_DMA_VA + 64u && Disp->PBltFrames == 4,
+           Done.StreamVa == PBLT_DMA_VA + 64u && Disp->Present.PBltFrames == 4,
            "pblt 10-bit conversion: status 0x%08lx conv %lu rb %lu template %lu streamva %llx frames %ld", St, Done.Conv,
-           Done.Rb, Done.TemplateSize, (ULONGLONG)Done.StreamVa, Disp->PBltFrames);
+           Done.Rb, Done.TemplateSize, (ULONGLONG)Done.StreamVa, Disp->Present.PBltFrames);
     // 10 位源配 10 位目的：普通模板（10 位源本身就要求第 2 版登记）
     ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 2u);
     Reg.Version = RKG_PRESENT_BLT_REG_VERSION_2;
@@ -5127,11 +5705,112 @@ static VOID TestPBlt(VOID)
     Probe.DstHandle = B.Open[2];
     St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
     KCHECK(St == STATUS_SUCCESS && Done.Conv == 0u && Done.Rb == 0u && Done.TemplateSize == 64u &&
-           Disp->PBltFrames == 5,
+           Disp->Present.PBltFrames == 5,
            "pblt 10-bit to 10-bit: status 0x%08lx conv %lu rb %lu template %lu frames %ld", St, Done.Conv, Done.Rb,
-           Done.TemplateSize, Disp->PBltFrames);
+           Done.TemplateSize, Disp->Present.PBltFrames);
   }
   ExtPBltRigDown(&B);
+  KmdCaseEnd();
+}
+
+// 队列的 CS 参数寄存器号：拒收的组合走 REGS 那一格（日志行带三个计数、DMA 一个字节不写）；合法的组合把 AddrReg、
+// ValReg 编进指令字（一个子矩形时 DMA 偏移 72 是 MOV48 地址寄存器、88 是 MOV32 值寄存器，48～55 位是寄存器号）。
+static VOID TestPBltCsRegs(VOID)
+{
+  PBLT_RIG B;
+  RKG_PRESENT_BLT_REG Reg;
+  RKG_DISP_BLT_PROBE Probe;
+  RKG_DISP_PBLT_DONE Done;
+  DXGKARG_PRESENT P;
+  PCSTR Why;
+  UCHAR Dma[1024];
+  UCHAR OldDma[1024];
+  UCHAR Priv[400];
+  NTSTATUS St;
+
+  KmdCaseBegin("dispext-pblt-cs-regs");
+  if (ExtPBltRigUp(&B)) {
+    PRKG_DISP Disp = B.Rig.Disp;
+    PGPU_DEVICE Dev = B.Rig.Dev;
+    PUCHAR DmaStart;
+    ULONG Mark;
+
+    KCHECK(Dev->Eng != NULL, "pblt cs regs: the engine context exists (Dev->Eng %p)", (PVOID)Dev->Eng);
+    if (Dev->Eng != NULL) {
+      // 1. 拒绝一支：unpreserved 3 < 4，JsParamsFromCsif 拒收 → REGS，返回 INVALID_PARAMETER，DMA 不写、不前移
+      Dev->Eng->Csif.cs_reg_count = 96u;
+      Dev->Eng->Csif.unpreserved_cs_reg_count = 3u;
+      Dev->Eng->Csif.scoreboard_slot_count = 4u;
+      ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
+      RtlFillMemory(Dma, sizeof(Dma), 0xCC);
+      RtlCopyMemory(OldDma, Dma, sizeof(OldDma));
+      RtlZeroMemory(Priv, sizeof(Priv));
+      DmaStart = (PUCHAR)P.pDmaBuffer;
+      Mark = KmdLogMark();
+      St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
+      const char *Line = KmdLogFind(Mark, "disp.pblt: reject queue cs registers: cs regs 96, unpreserved 3, "
+                                          "scoreboards 4 (queue 0)");
+      BOOLEAN Kept = (RtlCompareMemory(Dma, OldDma, sizeof(Dma)) == sizeof(Dma)) ? TRUE : FALSE;
+      KCHECK(St == STATUS_INVALID_PARAMETER && Disp->Present.PBltReasons[RKG_DISP_PBLT_I_REGS] == 1 &&
+             (PUCHAR)P.pDmaBuffer == DmaStart && Kept && Line != NULL,
+             "pblt cs regs 96/3/4: status 0x%08lx (want 0x%08lx), regs cell %ld (want 1), dma advance kept %d, dma "
+             "untouched %u, reject line %s", St, (ULONG)STATUS_INVALID_PARAMETER,
+             Disp->Present.PBltReasons[RKG_DISP_PBLT_I_REGS], ((PUCHAR)P.pDmaBuffer == DmaStart) ? 1 : 0, (UINT)Kept,
+             (KmdLogFind(Mark, "disp.pblt: reject") != NULL) ? KmdLogFind(Mark, "disp.pblt: reject") : "(none)");
+
+      // 2. 取数一支：96/4/4 → AddrReg 92、ValReg 94，按指令字核寄存器号
+      Dev->Eng->Csif.unpreserved_cs_reg_count = 4u;
+      ExtPBltFill(&B, &Reg, &Probe, &P, Dma, Priv, 0u);
+      RtlZeroMemory(Dma, sizeof(Dma));
+      RtlZeroMemory(Priv, sizeof(Priv));
+      St = RkgDispPBltPresent(Dev, &Reg, &Probe, TRUE, &P, &Done, &Why);
+      {
+        UINT64 MovAddr;
+        UINT64 MovVal;
+
+        RtlCopyMemory(&MovAddr, Dma + 72, sizeof(MovAddr));
+        RtlCopyMemory(&MovVal, Dma + 88, sizeof(MovVal));
+        KCHECK(St == STATUS_SUCCESS && Done.Ops == 1u && ((MovAddr >> 48) & 0xFFu) == 92u &&
+               ((MovVal >> 48) & 0xFFu) == 94u,
+               "pblt cs regs 96/4/4: status 0x%08lx ops %lu, MOV48 at dma+72 register %llu (want 92), MOV32 at dma+88 "
+               "register %llu (want 94)", St, Done.Ops, (ULONGLONG)((MovAddr >> 48) & 0xFFu),
+               (ULONGLONG)((MovVal >> 48) & 0xFFu));
+      }
+    }
+  }
+  ExtPBltRigDown(&B);
+  KmdCaseEnd();
+}
+
+// 显示引擎复位在整卡复位进行中时拒绝：判定输入与拒绝详情各读一次 Tdr.Active，拒绝行逐字核；不取电源引用、不拿锁，
+// 互锁放回。
+static VOID TestResetTdrActive(VOID)
+{
+  EXT_RIG R;
+  RKG_DISP_RST_RESULT Res;
+
+  KmdCaseBegin("dispext-reset-tdr-active");
+  if (ExtRigUp(&R)) {
+    PGPU_DEVICE Dev = R.Dev;
+    PRKG_DISP Disp = R.Disp;
+
+    KCHECK(Dev->Eng != NULL, "reset tdr active: the engine context exists (Dev->Eng %p)", (PVOID)Dev->Eng);
+    if (Dev->Eng != NULL) {
+      InterlockedExchange(&Dev->Eng->Tdr.Active, 1);
+      ULONG Mark = KmdLogMark();
+      BOOLEAN Ok = RkgDispEngineReset(Dev, RKG_DISP_RST_SRC_TEST, 0, &Res);
+      const char *Line = KmdLogFind(Mark, "refused: a timeout recovery is in progress (Tdr.Active 1 (a timeout "
+                                          "recovery rebuilds the display state); test, input flags 0x0)");
+      KCHECK(!Ok && Res.Code == RKG_DISP_RST_TDR_ACTIVE && Res.StepsRun == 0u && Disp->Reset.ResetActive == 0 &&
+             Line != NULL,
+             "display reset during a timeout recovery: returned %u (want 0), code %lu (want TDR_ACTIVE %u), steps run "
+             "%lu (want 0), ResetActive %ld (want 0), refusal line %s", (UINT)Ok, (ULONG)Res.Code,
+             RKG_DISP_RST_TDR_ACTIVE, (ULONG)Res.StepsRun, Disp->Reset.ResetActive,
+             (KmdLogFind(Mark, "disp.reset") != NULL) ? KmdLogFind(Mark, "disp.reset") : "(none)");
+      InterlockedExchange(&Dev->Eng->Tdr.Active, 0);
+    }
+  }
+  ExtRigDown(&R);
   KmdCaseEnd();
 }
 
@@ -5219,10 +5898,10 @@ static VOID ExtDpArmed(EXT_RIG *R)
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_VSAMPLE_CTRL, RKG_DP_VSAMPLE_STREAM_ENABLE | 1u);
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_PHYIF_CTRL, RKG_DP_PHYIF_XMIT_MASK | 1u);
   kshim_mmio_poke32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_SOFT_RESET_CTRL, RKG_DP_SOFT_RESET_CONTROLLER);
-  R->Disp->Dp.StreamOn = TRUE;
-  R->Disp->Dp.AudioOn = TRUE;
-  R->Disp->Dp.HdrSdpOn = TRUE;
-  R->Disp->Dp.PhyOn = TRUE;
+  R->Disp->DpTgt.Dp.StreamOn = TRUE;
+  R->Disp->DpTgt.Dp.AudioOn = TRUE;
+  R->Disp->DpTgt.Dp.HdrSdpOn = TRUE;
+  R->Disp->DpTgt.Dp.PhyOn = TRUE;
 }
 
 // 关输出：四个状态都为 0；先停视频端口与控制器，DpAppliedValid 与线路记录、口 2 的音频状态一起作废
@@ -5239,11 +5918,11 @@ static VOID TestDpOutputStop(VOID)
 
     ExtExtraWins();
     ExtDpArmed(&R);
-    Disp->Dp.Powered = TRUE;
-    Disp->DpAppliedValid = TRUE;
-    Disp->DpWire.Valid = 1u;
+    Disp->DpTgt.Dp.Powered = TRUE;
+    Disp->DpTgt.DpAppliedValid = TRUE;
+    Disp->Output.DpWire.Valid = 1u;
     Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 1u;
-    Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+    Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
     Disp->Tgt[RKG_DISP_TGT_DP].Feed = RKG_DISP_FEED_NONE;
     Mark = kshim_mmio_trace_count();
     KCHECK(RkgDispDpOutputStop(Disp, "unit test") != FALSE, "dp output stop refused with a live stream");
@@ -5251,16 +5930,16 @@ static VOID TestDpOutputStop(VOID)
     Rd03 = ExtReadsAt(EXT_PMU1CRU_PA + RKG_DISP_PMU1CRU_SRST_CON03_OFF, Mark);
     RdCmu = ExtReadsAt(EXT_HDMI1_PA + RKG_DISP_HDMIQP_CMU_STATUS, Mark);
     RdGrf = ExtReadsAt(EXT_HDPTXGRF1_PA + RKG_DISP_PHY_GRF_STATUS, Mark);
-    KCHECK(Disp->Dp.StreamOn == FALSE && Disp->Dp.AudioOn == FALSE && Disp->Dp.HdrSdpOn == FALSE &&
-           Disp->Dp.PhyOn == FALSE && Disp->Dp.Powered == FALSE && Disp->DpAppliedValid == 0 &&
-           Disp->DpWire.Valid == 0u && Disp->Tgt[RKG_DISP_TGT_DP].AudioOn == 0u &&
+    KCHECK(Disp->DpTgt.Dp.StreamOn == FALSE && Disp->DpTgt.Dp.AudioOn == FALSE && Disp->DpTgt.Dp.HdrSdpOn == FALSE &&
+           Disp->DpTgt.Dp.PhyOn == FALSE && Disp->DpTgt.Dp.Powered == FALSE && Disp->DpTgt.DpAppliedValid == 0 &&
+           Disp->Output.DpWire.Valid == 0u && Disp->Tgt[RKG_DISP_TGT_DP].AudioOn == 0u &&
            (kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_VSAMPLE_CTRL) & RKG_DP_VSAMPLE_STREAM_ENABLE) == 0u &&
            (kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_PHYIF_CTRL) & RKG_DP_PHYIF_XMIT_MASK) == 0u &&
            kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_SOFT_RESET_CTRL) == 0u &&
            (kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_CCTL) & RKG_DP_CCTL_FORCE_HPD) != 0u,
            "dp output stop: stream %u audio %u hdr %u phy %u powered %u applied %u wire %u tgt2audio %u; regs "
-           "vsample 0x%08lx phyif 0x%08lx softrst 0x%08lx cctl 0x%08lx", Disp->Dp.StreamOn, Disp->Dp.AudioOn,
-           Disp->Dp.HdrSdpOn, Disp->Dp.PhyOn, Disp->Dp.Powered, Disp->DpAppliedValid, Disp->DpWire.Valid,
+           "vsample 0x%08lx phyif 0x%08lx softrst 0x%08lx cctl 0x%08lx", Disp->DpTgt.Dp.StreamOn, Disp->DpTgt.Dp.AudioOn,
+           Disp->DpTgt.Dp.HdrSdpOn, Disp->DpTgt.Dp.PhyOn, Disp->DpTgt.Dp.Powered, Disp->DpTgt.DpAppliedValid, Disp->Output.DpWire.Valid,
            Disp->Tgt[RKG_DISP_TGT_DP].AudioOn, kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_VSAMPLE_CTRL),
            kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_PHYIF_CTRL),
            kshim_mmio_peek32(RKG_DISP_DP_WIN_PHYS + RKG_DP_REG_SOFT_RESET_CTRL),
@@ -5282,19 +5961,19 @@ static VOID TestDpOutputStop(VOID)
 
     // 子设备电源 D3（On = 0）：有输出时拆掉视频流，但不关控制器电源
     ExtDpArmed(&R);
-    Disp->Dp.Powered = TRUE;
-    Disp->DpAppliedValid = 1u;
-    Disp->DpWire.Valid = 1u;
+    Disp->DpTgt.Dp.Powered = TRUE;
+    Disp->DpTgt.DpAppliedValid = 1u;
+    Disp->Output.DpWire.Valid = 1u;
     Disp->Tgt[RKG_DISP_TGT_DP].Connected = 1u;
     Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 1u;
     RkgDispDpPowerRequest(R.Dev, 0u, "unit test d3");
-    KCHECK(Disp->Dp.StreamOn == FALSE && Disp->Dp.AudioOn == FALSE && Disp->Dp.HdrSdpOn == FALSE &&
-           Disp->Dp.PhyOn == FALSE && Disp->Dp.Powered == TRUE && Disp->DpAppliedValid == 0 &&
-           Disp->DpWire.Valid == 0u && Disp->Tgt[RKG_DISP_TGT_DP].AudioOn == 0u &&
+    KCHECK(Disp->DpTgt.Dp.StreamOn == FALSE && Disp->DpTgt.Dp.AudioOn == FALSE && Disp->DpTgt.Dp.HdrSdpOn == FALSE &&
+           Disp->DpTgt.Dp.PhyOn == FALSE && Disp->DpTgt.Dp.Powered == TRUE && Disp->DpTgt.DpAppliedValid == 0 &&
+           Disp->Output.DpWire.Valid == 0u && Disp->Tgt[RKG_DISP_TGT_DP].AudioOn == 0u &&
            Disp->Tgt[RKG_DISP_TGT_DP].Connected == 1u,
            "dp power d3: stream %u audio %u hdr %u phy %u powered %u applied %u wire %u tgt audio %u connected %lu",
-           Disp->Dp.StreamOn, Disp->Dp.AudioOn, Disp->Dp.HdrSdpOn, Disp->Dp.PhyOn, Disp->Dp.Powered,
-           Disp->DpAppliedValid, Disp->DpWire.Valid, Disp->Tgt[RKG_DISP_TGT_DP].AudioOn,
+           Disp->DpTgt.Dp.StreamOn, Disp->DpTgt.Dp.AudioOn, Disp->DpTgt.Dp.HdrSdpOn, Disp->DpTgt.Dp.PhyOn, Disp->DpTgt.Dp.Powered,
+           Disp->DpTgt.DpAppliedValid, Disp->Output.DpWire.Valid, Disp->Tgt[RKG_DISP_TGT_DP].AudioOn,
            Disp->Tgt[RKG_DISP_TGT_DP].Connected);
     // 再要一次 D3：没有输出，一个寄存器都不写
     Mark = kshim_mmio_trace_count();
@@ -5303,9 +5982,9 @@ static VOID TestDpOutputStop(VOID)
     // D0 恢复：目标 2 没有连接态与模式，只判前提，不动硬件
     Mark = kshim_mmio_trace_count();
     RkgDispDpPowerRequest(R.Dev, 1u, "unit test d0");
-    KCHECK(ExtWritesSince(Mark) == 0u && Disp->Dp.StreamOn == FALSE,
+    KCHECK(ExtWritesSince(Mark) == 0u && Disp->DpTgt.Dp.StreamOn == FALSE,
            "dp power d0 without a recorded mode wrote %lu register(s), stream %u", ExtWritesSince(Mark),
-           Disp->Dp.StreamOn);
+           Disp->DpTgt.Dp.StreamOn);
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -5480,9 +6159,9 @@ static VOID TestWb(VOID)
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && OutBytes == sizeof(Out) && Out.Reason == RKG_DISP_WB_BAD_OP &&
            Out.Status == STATUS_INVALID_PARAMETER && Out.Step == RKGPU_DISP_WB_STEP_GATE &&
-           (Disp->WbWhySeen & (1L << RKG_DISP_WB_BAD_OP)) != 0,
+           (Disp->Wb.WbWhySeen & (1L << RKG_DISP_WB_BAD_OP)) != 0,
            "wb bad op: status 0x%08lx out %lu, reason %lu status 0x%08lx step %lu whySeen 0x%lx", (ULONG)St, OutBytes,
-           Out.Reason, (ULONG)Out.Status, Out.Step, Disp->WbWhySeen);
+           Out.Reason, (ULONG)Out.Status, Out.Step, Disp->Wb.WbWhySeen);
     // 2. DiagPhysAccess = 0：拒绝且不碰帧缓冲
     KmdRegSetDword(KMD_REG_PARAMETERS, L"DiagPhysAccess", 0u);
     RtlZeroMemory(&In, sizeof(In));
@@ -5491,20 +6170,20 @@ static VOID TestWb(VOID)
     St = RkgEscDispWb(R.Dev, &Req, &OutBytes);
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && Out.Reason == RKG_DISP_WB_PHYS_ACCESS_OFF && Out.Status == STATUS_ACCESS_DENIED &&
-           Out.Step == RKGPU_DISP_WB_STEP_GATE && (Disp->WbWhySeen & (1L << RKG_DISP_WB_PHYS_ACCESS_OFF)) != 0,
+           Out.Step == RKGPU_DISP_WB_STEP_GATE && (Disp->Wb.WbWhySeen & (1L << RKG_DISP_WB_PHYS_ACCESS_OFF)) != 0,
            "wb phys access off: status 0x%08lx reason %lu status 0x%08lx whySeen 0x%lx", (ULONG)St, Out.Reason,
-           (ULONG)Out.Status, Disp->WbWhySeen);
+           (ULONG)Out.Status, Disp->Wb.WbWhySeen);
     // 3. 释放：有帧缓冲时清 WbVa/WbTaken/WbHaveFrame
     KmdRegSetDword(KMD_REG_PARAMETERS, L"DiagPhysAccess", 1u);
-    Disp->WbVa = (PVOID)(ULONG_PTR)0x0000000001234000ull;
-    Disp->WbTaken = 1u;
-    Disp->WbHaveFrame = 1u;
+    Disp->Wb.WbVa = (PVOID)(ULONG_PTR)0x0000000001234000ull;
+    Disp->Wb.WbTaken = 1u;
+    Disp->Wb.WbHaveFrame = 1u;
     St = RkgEscDispWb(R.Dev, &Req, &OutBytes);
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && Out.Reason == RKG_DISP_WB_OK && Out.Status == STATUS_SUCCESS &&
-           Disp->WbVa == NULL && Disp->WbTaken == 0u && Disp->WbHaveFrame == 0u,
-           "wb release: status 0x%08lx reason %lu va %p taken %lu have %lu", (ULONG)St, Out.Reason, Disp->WbVa,
-           Disp->WbTaken, Disp->WbHaveFrame);
+           Disp->Wb.WbVa == NULL && Disp->Wb.WbTaken == 0u && Disp->Wb.WbHaveFrame == 0u,
+           "wb release: status 0x%08lx reason %lu va %p taken %lu have %lu", (ULONG)St, Out.Reason, Disp->Wb.WbVa,
+           Disp->Wb.WbTaken, Disp->Wb.WbHaveFrame);
     // 4. 读：没有成功取帧 → READ_NONE；越界 → READ_RANGE
     RtlZeroMemory(&In, sizeof(In));
     In.Op = RKGPU_DISP_WB_OP_READ;
@@ -5514,15 +6193,15 @@ static VOID TestWb(VOID)
     St = RkgEscDispWb(R.Dev, &Req, &OutBytes);
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && Out.Reason == RKG_DISP_WB_READ_NONE && Out.Step == RKGPU_DISP_WB_STEP_READ &&
-           (Disp->WbWhySeen & (1L << RKG_DISP_WB_READ_NONE)) != 0,
+           (Disp->Wb.WbWhySeen & (1L << RKG_DISP_WB_READ_NONE)) != 0,
            "wb read without a frame: status 0x%08lx reason %lu step %lu whySeen 0x%lx", (ULONG)St, Out.Reason, Out.Step,
-           Disp->WbWhySeen);
+           Disp->Wb.WbWhySeen);
     In.Bytes = 0x7FFFFFF0u;
     St = RkgEscDispWb(R.Dev, &Req, &OutBytes);
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && Out.Reason == RKG_DISP_WB_READ_RANGE &&
-           (Disp->WbWhySeen & (1L << RKG_DISP_WB_READ_RANGE)) != 0,
-           "wb read out of range: status 0x%08lx reason %lu whySeen 0x%lx", (ULONG)St, Out.Reason, Disp->WbWhySeen);
+           (Disp->Wb.WbWhySeen & (1L << RKG_DISP_WB_READ_RANGE)) != 0,
+           "wb read out of range: status 0x%08lx reason %lu whySeen 0x%lx", (ULONG)St, Out.Reason, Disp->Wb.WbWhySeen);
     // 5. 取帧前提：端口没有在出帧 → PORT_OFF
     RtlZeroMemory(&In, sizeof(In));
     In.Op = RKGPU_DISP_WB_OP_CAPTURE;
@@ -5531,9 +6210,9 @@ static VOID TestWb(VOID)
     St = RkgEscDispWb(R.Dev, &Req, &OutBytes);
     Out = *(const rkgpu_esc_disp_wb_out *)(Rsp + RKGPU_ESC_ARGS_OFFSET);
     KCHECK(St == STATUS_SUCCESS && Out.Reason == RKG_DISP_WB_PORT_OFF && Out.Step == RKGPU_DISP_WB_STEP_GATE &&
-           (Disp->WbWhySeen & (1L << RKG_DISP_WB_PORT_OFF)) != 0,
+           (Disp->Wb.WbWhySeen & (1L << RKG_DISP_WB_PORT_OFF)) != 0,
            "wb capture with the port off: status 0x%08lx reason %lu step %lu whySeen 0x%lx", (ULONG)St, Out.Reason,
-           Out.Step, Disp->WbWhySeen);
+           Out.Step, Disp->Wb.WbWhySeen);
   }
   ExtRigDown(&R);
   KmdCaseEnd();
@@ -5557,36 +6236,36 @@ static VOID TestHpdThread(VOID)
     kshim_mmio_poke32(RKG_DISP_SYS_GRF_PHYS + RKG_DISP_SYS_GRF_SOC_STATUS1_OFF, Soc);
     KmdRegSetDword(KMD_REG_PARAMETERS, RKG_DISP_REG_PORT0_HOTPLUG, 1u);
     Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
-    Disp->Port0DiscStarted = 0u;
-    Disp->HpdThread = NULL;
-    Disp->HpdVa = NULL;
+    Disp->Port0Disc.Port0DiscStarted = 0u;
+    Disp->Hpd.HpdThread = NULL;
+    Disp->Hpd.HpdVa = NULL;
     RkgDispHpdStart(R.Dev);
-    KCHECK(Disp->Port0DiscStarted == 1u && Disp->Port0Hotplug == 1u && Disp->HpdThread == NULL &&
-           Disp->HpdVa == NULL && (ULONG)Disp->HpdPorts == 0u &&
-           Disp->HpdStop == 0 && Disp->Tgt[RKG_DISP_PORT0].Connected != 0u && Disp->HpdInitSocStatus1 == Soc &&
-           (Disp->CchgStopped == 0) && KeReadStateEvent(&Disp->HpdStopEvent) == 0,
+    KCHECK(Disp->Port0Disc.Port0DiscStarted == 1u && Disp->Hpd.Port0Hotplug == 1u && Disp->Hpd.HpdThread == NULL &&
+           Disp->Hpd.HpdVa == NULL && (ULONG)Disp->Hpd.HpdPorts == 0u &&
+           Disp->Hpd.HpdStop == 0 && Disp->Tgt[RKG_DISP_PORT0].Connected != 0u && Disp->Hpd.HpdInitSocStatus1 == Soc &&
+           (Disp->ConnChg.CchgStopped == 0) && KeReadStateEvent(&Disp->Hpd.HpdStopEvent) == 0,
            "hpd start: started %lu port0hotplug %lu thread %p va %p ports %ld stop %ld connected %ld soc 0x%08lx "
-           "cchgstopped %ld", Disp->Port0DiscStarted, Disp->Port0Hotplug, (PVOID)Disp->HpdThread, (PVOID)Disp->HpdVa,
-           (LONG)Disp->HpdPorts, Disp->HpdStop,
-           (LONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0), Disp->HpdInitSocStatus1,
-           Disp->CchgStopped);
+           "cchgstopped %ld", Disp->Port0Disc.Port0DiscStarted, Disp->Hpd.Port0Hotplug, (PVOID)Disp->Hpd.HpdThread, (PVOID)Disp->Hpd.HpdVa,
+           (LONG)Disp->Hpd.HpdPorts, Disp->Hpd.HpdStop,
+           (LONG)InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0), Disp->Hpd.HpdInitSocStatus1,
+           Disp->ConnChg.CchgStopped);
     // 停：没起线程也把"不再入队"与去抖状态落下
     RkgDispHpdStop(R.Dev);
-    KCHECK(Disp->CchgStopped == 1 && Disp->Port0DiscStarted == 0u && Disp->HpdStop == 1 &&
-           (ULONG)Disp->HpdPorts == 0u && Disp->HpdVa == NULL &&
-           Disp->HpdDeb.Stable == -1 && Disp->HpdDeb0.Stable == -1 && Disp->HpdInitSocStatus1 == 0u,
+    KCHECK(Disp->ConnChg.CchgStopped == 1 && Disp->Port0Disc.Port0DiscStarted == 0u && Disp->Hpd.HpdStop == 1 &&
+           (ULONG)Disp->Hpd.HpdPorts == 0u && Disp->Hpd.HpdVa == NULL &&
+           Disp->Hpd.HpdDeb.Stable == -1 && Disp->Hpd.HpdDeb0.Stable == -1 && Disp->Hpd.HpdInitSocStatus1 == 0u,
            "hpd stop: stopped %ld cchgstopped %ld hpdstop %ld ports %ld va %p stable %d/%d soc 0x%lx",
-           Disp->Port0DiscStarted, Disp->CchgStopped, Disp->HpdStop,
-           (LONG)Disp->HpdPorts, (PVOID)Disp->HpdVa, Disp->HpdDeb.Stable,
-           Disp->HpdDeb0.Stable, Disp->HpdInitSocStatus1);
+           Disp->Port0Disc.Port0DiscStarted, Disp->ConnChg.CchgStopped, Disp->Hpd.HpdStop,
+           (LONG)Disp->Hpd.HpdPorts, (PVOID)Disp->Hpd.HpdVa, Disp->Hpd.HpdDeb.Stable,
+           Disp->Hpd.HpdDeb0.Stable, Disp->Hpd.HpdInitSocStatus1);
     // Port0Hotplug = 0 且端口掩码只有第一个口：不起线程、不映射
     KmdRegSetDword(KMD_REG_PARAMETERS, RKG_DISP_REG_PORT0_HOTPLUG, 0u);
-    Disp->Port0DiscStarted = 0u;
+    Disp->Port0Disc.Port0DiscStarted = 0u;
     RkgDispHpdStart(R.Dev);
-    KCHECK(Disp->Port0Hotplug == 0u && Disp->HpdVa == NULL && Disp->HpdThread == NULL &&
-           (ULONG)Disp->HpdPorts == 0u,
-           "hpd start with port0 polling off: port0hotplug %lu va %p thread %p ports %ld", Disp->Port0Hotplug,
-           (PVOID)Disp->HpdVa, (PVOID)Disp->HpdThread, (LONG)Disp->HpdPorts);
+    KCHECK(Disp->Hpd.Port0Hotplug == 0u && Disp->Hpd.HpdVa == NULL && Disp->Hpd.HpdThread == NULL &&
+           (ULONG)Disp->Hpd.HpdPorts == 0u,
+           "hpd start with port0 polling off: port0hotplug %lu va %p thread %p ports %ld", Disp->Hpd.Port0Hotplug,
+           (PVOID)Disp->Hpd.HpdVa, (PVOID)Disp->Hpd.HpdThread, (LONG)Disp->Hpd.HpdPorts);
 
     // Parameters\EdidTestPort1：一份合法 EDID 顶掉目标 1 的缓存；坏长度只计数、不动缓存
     {
@@ -5617,54 +6296,54 @@ static VOID TestHpdThread(VOID)
              Disp->Tgt[RKG_DISP_PORT1].EdidModeCount);
       KCHECK(ExtRegBinary(RKG_DISP_REG_EDID_TEST_PORT1, Edid, 100) != FALSE,
              "edid test short registry value not accepted");
-      KCHECK(RkgDispHpdApplyEdidTest(Disp) == FALSE && Disp->EdidTestRejects >= 1 &&
+      KCHECK(RkgDispHpdApplyEdidTest(Disp) == FALSE && Disp->Test.EdidTestRejects >= 1 &&
              Disp->Tgt[RKG_DISP_PORT1].EdidLen == 128u,
              "edid test bad length: applied %u rejects %ld len %lu", (ULONG)RkgDispHpdApplyEdidTest(Disp),
-             Disp->EdidTestRejects, Disp->Tgt[RKG_DISP_PORT1].EdidLen);
+             Disp->Test.EdidTestRejects, Disp->Tgt[RKG_DISP_PORT1].EdidLen);
     }
 
     // 第一个口上电失败后的延迟断开：没有线程、没有驱动对象时只计数（不排工作项）；
     // 有驱动对象时按次分配并初始化工作项，跑完清掉待报位；有线程时只置事件唤醒它。
-    Disp->Port0PwrDiscPending = 1;
-    Disp->PowerDdiInFlight = 0;
-    Disp->HpdStop = 0;
-    Disp->HpdThread = NULL;
-    Disp->Port0DiscWorkActive = 0u;
-    Disp->Port0DiscNoWorkCount = 0u;
-    Disp->Port0DiscNoWorkSeen = 0u;
+    Disp->Port0Disc.Port0PwrDiscPending = 1;
+    Disp->Port0Disc.PowerDdiInFlight = 0;
+    Disp->Hpd.HpdStop = 0;
+    Disp->Hpd.HpdThread = NULL;
+    Disp->Port0Disc.Port0DiscWorkActive = 0u;
+    Disp->Port0Disc.Port0DiscNoWorkCount = 0u;
+    Disp->Port0Disc.Port0DiscNoWorkSeen = 0u;
     RkgDispHpdKickPort0PowerDisc(R.Dev, Disp);
-    KCHECK(Disp->Port0DiscWorkActive == 0u && Disp->Port0DiscNoWorkCount == 1u && Disp->Port0DiscNoWorkSeen == 1u &&
-           Disp->Port0PwrDiscPending == 1,
+    KCHECK(Disp->Port0Disc.Port0DiscWorkActive == 0u && Disp->Port0Disc.Port0DiscNoWorkCount == 1u && Disp->Port0Disc.Port0DiscNoWorkSeen == 1u &&
+           Disp->Port0Disc.Port0PwrDiscPending == 1,
            "ports kick without a driver object: active %lu nowork %lu seen %lu pending %ld",
-           Disp->Port0DiscWorkActive, Disp->Port0DiscNoWorkCount, Disp->Port0DiscNoWorkSeen, Disp->Port0PwrDiscPending);
+           Disp->Port0Disc.Port0DiscWorkActive, Disp->Port0Disc.Port0DiscNoWorkCount, Disp->Port0Disc.Port0DiscNoWorkSeen, Disp->Port0Disc.Port0PwrDiscPending);
     {
       static DRIVER_OBJECT FakeDrv;
       PDRIVER_OBJECT Saved = RkgDriverObject();
 
       RkgSetDriverObject(&FakeDrv);
-      Disp->Port0DiscWorkActive = 0u;
+      Disp->Port0Disc.Port0DiscWorkActive = 0u;
       RkgDispHpdKickPort0PowerDisc(R.Dev, Disp);
-      KCHECK(Disp->Port0DiscWorkActive == 1u && kshim_work_pending() >= 1u &&
-             KeReadStateEvent(&Disp->Port0DiscIdleEvent) == 0,
-             "ports kick work: active %lu pending %lu idle %ld", Disp->Port0DiscWorkActive, kshim_work_pending(),
-             KeReadStateEvent(&Disp->Port0DiscIdleEvent));
+      KCHECK(Disp->Port0Disc.Port0DiscWorkActive == 1u && kshim_work_pending() >= 1u &&
+             KeReadStateEvent(&Disp->Port0Disc.Port0DiscIdleEvent) == 0,
+             "ports kick work: active %lu pending %lu idle %ld", Disp->Port0Disc.Port0DiscWorkActive, kshim_work_pending(),
+             KeReadStateEvent(&Disp->Port0Disc.Port0DiscIdleEvent));
       Mark = kshim_mmio_trace_count();
       (VOID)kshim_work_run_all();
-      KCHECK(Disp->Port0DiscWorkActive == 0u && Disp->Port0PwrDiscPending == 0 &&
-             KeReadStateEvent(&Disp->Port0DiscIdleEvent) != 0,
-             "ports kick work ran: active %lu pending %ld idle %ld", Disp->Port0DiscWorkActive, Disp->Port0PwrDiscPending,
-             KeReadStateEvent(&Disp->Port0DiscIdleEvent));
+      KCHECK(Disp->Port0Disc.Port0DiscWorkActive == 0u && Disp->Port0Disc.Port0PwrDiscPending == 0 &&
+             KeReadStateEvent(&Disp->Port0Disc.Port0DiscIdleEvent) != 0,
+             "ports kick work ran: active %lu pending %ld idle %ld", Disp->Port0Disc.Port0DiscWorkActive, Disp->Port0Disc.Port0PwrDiscPending,
+             KeReadStateEvent(&Disp->Port0Disc.Port0DiscIdleEvent));
       // 有线程时只置事件：再置一次待报，Kick 走唤醒分支，不再排工作项
-      KeClearEvent(&Disp->Port0DiscEvent);
-      Disp->Port0PwrDiscPending = 1;
-      Disp->HpdThread = (PKTHREAD)&FakeDrv;
-      Disp->Port0DiscNoWorkCount = 0u;
+      KeClearEvent(&Disp->Port0Disc.Port0DiscEvent);
+      Disp->Port0Disc.Port0PwrDiscPending = 1;
+      Disp->Hpd.HpdThread = (PKTHREAD)&FakeDrv;
+      Disp->Port0Disc.Port0DiscNoWorkCount = 0u;
       RkgDispHpdKickPort0PowerDisc(R.Dev, Disp);
-      KCHECK(KeReadStateEvent(&Disp->Port0DiscEvent) != 0 && kshim_work_pending() == 0u &&
-             Disp->Port0DiscNoWorkCount == 0u,
+      KCHECK(KeReadStateEvent(&Disp->Port0Disc.Port0DiscEvent) != 0 && kshim_work_pending() == 0u &&
+             Disp->Port0Disc.Port0DiscNoWorkCount == 0u,
              "ports kick with a thread: event %ld work pending %lu nowork %lu",
-             KeReadStateEvent(&Disp->Port0DiscEvent), kshim_work_pending(), Disp->Port0DiscNoWorkCount);
-      Disp->HpdThread = NULL;
+             KeReadStateEvent(&Disp->Port0Disc.Port0DiscEvent), kshim_work_pending(), Disp->Port0Disc.Port0DiscNoWorkCount);
+      Disp->Hpd.HpdThread = NULL;
       RkgSetDriverObject(Saved);
     }
     KCHECK(kshim_mmio_trace_count() == Mark, "ports kick work wrote %lu register(s) while reporting through callbacks",
@@ -5701,8 +6380,12 @@ int main(int argc, char **argv)
   TestResumeExt();
   TestVisibility();
   TestPfn();
+  TestPort0OutSet();
+  TestPort0SingleWriter();
   TestVrrState();
   TestPBlt();
+  TestPBltCsRegs();
+  TestResetTdrActive();
   TestDpOutputStop();
   TestDpClock();
   TestHdptxPhy();

@@ -2,13 +2,13 @@
 id: D11-SM5-HULL
 title: 外壳着色器的阶段
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_hs.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_hs.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_priv.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_priv.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTestHarness.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTestHarness.c
   - mesa:src/gallium/auxiliary/nir/tgsi_to_nir.c
 ---
 # 外壳着色器的阶段
@@ -91,7 +91,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/ShaderTGSI_hs.c` | 本模块的全部翻译：声明、阶段折叠、实例分配、隐式直通、细分因子与补丁常量、带下标的输出写、编号输入与控制点读取；`hs_emit_tes_properties`（翻译末尾按外壳自己的声明发 `TES_PRIM_MODE` / `TES_SPACING` / `TES_POINT_MODE` / `TES_VERTEX_ORDER_CW`，外壳与域各发一份）；外壳与域的翻译状态（`Shader_xlate.hs`） |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_hs.c` | 本模块的全部翻译：声明、阶段折叠、实例分配、隐式直通、细分因子与补丁常量、带下标的输出写、编号输入与控制点读取；`hs_emit_tes_properties`（翻译末尾按外壳自己的声明发 `TES_PRIM_MODE` / `TES_SPACING` / `TES_POINT_MODE` / `TES_VERTEX_ORDER_CW`，外壳与域各发一份）；外壳与域的翻译状态（`Shader_xlate.hs`） |
 | 同目录 `ShaderTGSI.c` | 程序类型放行 hs_5.0；SM5 分派按程序类型把外壳的声明与阶段交给 `ShaderTGSI_hs.c`；每条指令进翻译前的阶段打开、翻完之后的带下标输出写展开；`DCL_INPUT`、`DCL_INPUT_SIV`、`DCL_OUTPUT`、`DCL_OUTPUT_SIV`、`DCL_INDEX_RANGE` 的外壳分支；输出目的操作数的写掩码换算与带下标分支；编号输入与控制点读取的源分派；翻译收尾 |
 | 同目录 `ShaderTGSI_priv.h` | 本模块的入口声明与"是不是外壳阶段操作码"的判断；相对下标源操作数的入口 |
 | 同目录 `ShaderParse.c`、`ShaderParse.h` | 113～116、147～154 的表项；控制点数、域、划分方式与输出拓扑的位域；最大细分因子与阶段实例数的尾部 DWORD；`dcl_indexrange` 的输出寄存器与个数 |

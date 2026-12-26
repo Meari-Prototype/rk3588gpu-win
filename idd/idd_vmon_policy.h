@@ -728,9 +728,11 @@ struct VmonNotify
 
 // ---- 0xE03 DISP_STATE 的请求与回包 ----------------------------------------------------------------------------------
 // 布局与码值取自 driver/rk3588gpu_wddm.h：第 1 节的信封 rkgpu_esc_hdr（32 字节）、第 2 节码表的 DISP_STATE 一行
-// （0xE03，入参 0、出参 200 字节）、第 16 节的 rkgpu_disp_state（ConnectedMask 在 16、ConnectedSeq 在 20）。这里只抄
-// 用到的常量与前 24 字节，避免用户态驱动 include 内核头。下面七个常量由 tools/check-abi.ps1 逐个与共享头比较，
-// 改名或改写法（static constexpr uint32_t 名 = 字面值;）时同步改那个脚本。
+// （0xE03，入参 0、出参 200 字节）、第 16 节的 rkgpu_disp_state（ConnectedMask 在 16、ConnectedSeq 在 20）。契约头
+// driver/rk3588gpu_wddm.h 有 4,567 行，这里只用到信封与 rkgpu_disp_state 的前 24 字节，不整份引入，只抄用到的常量与
+// 这两段布局。下面七个常量与 EscHeader、DispStatePrefix 的 13 个字段偏移都由 tools/check-abi.ps1 与契约头核对：
+// 常量按写法 static constexpr uint32_t 名 = 字面值; 读出，字段按出现次序与类型（只认 uint32_t、int32_t、uint64_t
+// 标量）在 pack(8) 下算偏移。改名、改写法或增删字段时同步改那个脚本的对照表；字段换位或改宽会让那个脚本失败。
 static constexpr uint32_t kEscDispState = 0xE03;
 static constexpr uint32_t kEscMagic = 0x32474B52u;    // 'R','K','G','2'（小端）
 static constexpr uint32_t kEscAbi = 5;                // 驱动同时受理 4，新请求按 5 发

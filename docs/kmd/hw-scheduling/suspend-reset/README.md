@@ -7,10 +7,17 @@ paths:
   - driver/hwq.h
   - driver/group.c
   - driver/submit.c
+  - driver/hwq_exec.c
+  - driver/engreset.c
   - driver/ddi.c
+  - driver/ddi_tdr.c
+  - driver/feature.c
   - driver/render.h
   - driver/rk3588gpu.h
   - test/hosttest_sched.c
+  - test/sched/hosttest_sched.h
+  - test/sched/test_hwqsub.c
+  - test/sched/test_reset.c
   - test/run-sched.ps1
   - test/hosttest_core.c
 ---
@@ -38,9 +45,9 @@ paths:
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
 | 上下文的挂起与恢复 | `KMD-HWS-SUSP-CTX` | 两个 DDI 的入口与句柄解析、四种现场与返回值、发 CSG 请求、ack 与超时、完成中断及其句柄、恢复意图 | `driver/hwq.c` 的 `RkgDxgkSuspendContext`、`RkgDxgkResumeContext`、`RkgHwGroupFromContext`、`RkgHwqReportSuspendCompleted`；`driver/group.c` 的 `RkgGroupSuspendContext`、`RkgGroupResumeContext`、`RkgCsgSuspendRequestLocked`、`RkgSchedSuspendPollLocked`、`RkgCsgSuspendPlanLocked`；`driver/hwq_calc.c` 的 `RkgHwqSuspendPlan`、`RkgHwqSuspendActionName`、`RkgHwqSuspendReportPlan`、`RkgHwqSuspendReportName` |
-| 引擎复位与恢复 | `KMD-HWS-SUSP-ENG` | 两个 DDI 的入口与节点核对、硬件队列的栅栏现场与阻塞项、复位核心的调用、受害组的硬件上下文作废、恢复的五档判定与固件 ping、TDR 载荷的读取 | `driver/hwq.c` 的 `RkgDxgkResetHwEngine`、`RkgDxgkResumeHwEngine`、`RkgHwqHwEngineNodeOk`、`RkgHwqResumeHwFailed`、`RkgHwqNoteRefused`；`driver/submit.c` 的 `RkgHwqResetHwEngineFences`、`RkgHwqHangRowFill`；`driver/hwq_calc.c` 的 `RkgHwqResetCtxPlan`、`RkgHwqHangPlan`、`RkgHwqHangKindName`、`RkgHwqHangSigStep`、`RkgHwqResumePlan`、`RkgHwqResumeReasonName`、`RkgHwqTdrPlan`；`driver/ddi.c` 的 `RkgErRunReset`、`RkgDxgkCollectDbgInfo2` |
+| 引擎复位与恢复 | `KMD-HWS-SUSP-ENG` | 两个 DDI 的入口与节点核对、硬件队列的栅栏现场与阻塞项、复位核心的调用、受害组的硬件上下文作废、恢复的五档判定与固件 ping、TDR 载荷的读取 | `driver/hwq.c` 的 `RkgDxgkResetHwEngine`、`RkgDxgkResumeHwEngine`、`RkgHwqHwEngineNodeOk`、`RkgHwqResumeHwFailed`、`RkgHwqNoteRefused`；`driver/hwq_exec.c` 的 `RkgHwqResetHwEngineFences`、`RkgHwqHangRowFill`；`driver/hwq_calc.c` 的 `RkgHwqResetCtxPlan`、`RkgHwqHangPlan`、`RkgHwqHangKindName`、`RkgHwqHangSigStep`、`RkgHwqResumePlan`、`RkgHwqResumeReasonName`、`RkgHwqTdrPlan`；`driver/engreset.c` 的 `RkgEngineResetRun`；`driver/ddi_tdr.c` 的 `RkgDxgkCollectDbgInfo2` |
 
-`RkgErRunReset` 约 290 行，是复用[单引擎复位](../../recovery/engine-reset/README.md)的 KMD-RCV-ENG-RUN 微模块的核心；本模块的代码量只算自己的部分，不含这段核心。
+`RkgEngineResetRun`（`driver/engreset.c`）约 340 行，是复用[单引擎复位](../../recovery/engine-reset/README.md)的 KMD-RCV-ENG-RUN 微模块的核心；本模块的代码量只算自己的部分，不含这段核心。
 
 ## 四种现场与返回值
 
@@ -95,11 +102,16 @@ paths:
 | `driver/hwq_calc.c` | 四种现场定动作的纯函数与动作名；完成中断的句柄判定；`HwSch` 注册值的换算（`RkgHwSchRegMap`）；作废判定、恢复判定与原因名、TDR 类型与载荷判定 |
 | `driver/hwq.h` | `RKG_HWQ_SUSP_*`、`RKG_HWQ_SUSP_PLAN`、`RKG_HWQ_SUSP_RPT_*`、`RKG_HWSCH_REG_*`、`RKG_HWSCH_MAP_*`、`RKG_HWQ_RESET_*`、`RKG_HWQ_HANG_*`（栅栏现场的分类与报告）、`RKG_HWQ_RESUME_*`、`RKG_HWQ_TDR_*`、`RKG_HWQ_TD_*` 与四个 DDI 的原型、计数槽位 8～11；`RKG_HWQ` 的被拒记录 `RefusedValue`、`RefusedFenceCpuVa`、`RefusedCount` |
 | `driver/group.c` | 发请求与恢复、调度线程的 ack 与超时处理、绑定扫描跳过被系统挂起的组、受害组终止时记下硬件上下文句柄、超时的收尾判定 |
-| `driver/submit.c` | 调度线程每轮调用 ack 处理、等 ack 时缩短等待、不向等 ack 的组推入、中途抢占跳过这些组；`ResetHwEngine` 的栅栏现场表（`RkgHwqResetHwEngineFences`）；硬件队列作业的在手计数（收下时加一、释放时减一） |
-| `driver/ddi.c` | `RkgHwSchReadSwitch` 读开关、一次性开关写回 0（`RkgHwSchWriteBackZero`）；`HwSch` 换算后为 1 时挂四个 DDI；单引擎复位核心 `RkgErRunReset`（两个入口共用，快照补硬件调度的未完成项）；`CollectDbgInfo2` 读 TDR 载荷 |
+| `driver/submit.c` | 调度线程每轮调用 ack 处理、等 ack 时缩短等待、不向等 ack 的组推入、中途抢占跳过这些组；硬件队列作业的在手计数（释放时减一） |
+| `driver/hwq_exec.c` | `ResetHwEngine` 的栅栏现场表（`RkgHwqResetHwEngineFences`）；硬件队列作业的在手计数（收下时加一） |
+| `driver/feature.c` | `RkgHwSchReadSwitch` 读开关、一次性开关写回 0（`RkgHwSchWriteBackZero`） |
+| `driver/engreset.c` | 单引擎复位核心 `RkgEngineResetRun`（两个入口共用，快照补硬件调度的未完成项） |
+| `driver/ddi.c`、`driver/ddi_tdr.c` | `ddi.c` 在 `HwSch` 换算后为 1 时挂四个 DDI；`ddi_tdr.c` 的 `CollectDbgInfo2` 读 TDR 载荷 |
 | `driver/render.h` | 组上的六个挂起字段与硬件上下文句柄；受害组快照与复位核心的原型；`RKG_QUEUE` 的 `HwqLastDone` 与 `HwqHeld` |
 | `driver/rk3588gpu.h` | 硬件调度 DDI 计数槽 |
-| `test/hosttest_sched.c` | `KMD-HWS-SUSP-ENG stuck hw queue`：栅栏现场的三档分类（开发板实测的被拒呈现提交）、判定顺序、无组队列不判、栅栏现场指纹；由 `test/run-sched.ps1` 编译运行 |
+| `test/hosttest_sched.c`、`test/sched/hosttest_sched.h` | `hosttest_sched` 骨架与共用头；由 `test/run-sched.ps1` 编译运行 |
+| `test/sched/test_hwqsub.c` | `KMD-HWS-SUSP-ENG stuck hw queue`：栅栏现场的三档分类（开发板实测的被拒呈现提交）、判定顺序、无组队列不判、栅栏现场指纹（另含 `inject report and hw engine self reset`、`stale system submit drop`） |
+| `test/sched/test_reset.c` | `invalidate terminated groups on ResetHwEngine`、`suspend completions and hw queue page faults in the engine reset window` |
 | `test/hosttest_core.c` | KMD-HWS-SUSP：四种现场、离槽带冻结作业、两个标志同时为 1、动作名、两个 DDI 的名字与计数槽；KMD-HWS-SUSP：作废的两档、恢复的五档与判定顺序、TDR 类型与载荷判定；H52：完成中断的句柄判定（开发板实测的两个句柄）、`HwSch` 注册值的换算与写回；H58：复位窗口里收尾路径的簿记判定（Tdr.Active = 1、State RESETTING、组 4113 在槽 5 ACTIVE 用 stage 2，组 4112 离槽用 stage 4，Faulted = 1） |
 
 ## 日志行
@@ -163,7 +175,7 @@ paths:
 ## 依赖
 
 - 依赖：[槽位调度与优先级](../../scheduling/slot-scheduling/README.md)的绑槽、解绑、`SchedLock` 与 CSG ack 等待。
-- 依赖：[单引擎复位](../../recovery/engine-reset/README.md)的核心 `RkgErRunReset` 与 100 ms ping。
+- 依赖：[单引擎复位](../../recovery/engine-reset/README.md)的核心 `RkgEngineResetRun`（`driver/engreset.c`）与 100 ms ping。
 - 依赖：[硬件上下文与硬件队列](../hw-queues/README.md)的 `RKG_HWCTX` 与组上的硬件上下文句柄。
 - 被依赖：[故障与恢复](../../recovery/README.md)的引擎复位路径在硬件调度下经本模块作废上下文。
 

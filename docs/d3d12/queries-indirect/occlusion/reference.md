@@ -35,7 +35,7 @@
 | `d3d12_cmd_query_close` | `d3d12_cmd_list_close`，在结束通道与兑现待清之后、全局屏障之前 | 结束各组的共用段与未结束的查询（没有被覆盖过的记零项）并汇集 |
 | `d3d12_cmd_query_gather` | 关闭时与遮挡堆的 `pfnResolveQueryData` 之前 | 把待汇集的段求和写进各堆的缓冲 |
 
-命令列表一方交出两张表与命令池的入口：`d3d12_cmd_list_query_tables`（`d3d12_cmd_list.c`）、`d3d12_cmd_list_pool`（同文件）、`d3d12_cmd_list_pass_rw`（同文件，取通道状态以判断通道是否开着）。
+命令列表一方交出两张表与命令池的入口：`d3d12_cmd_list_query_tables`（`d3d12_cmd_list_state.c`）、`d3d12_cmd_list_pool`（同文件）、`d3d12_cmd_list_pass_rw`（同文件，取通道状态以判断通道是否开着）。
 
 ## 命令池的查询槽
 

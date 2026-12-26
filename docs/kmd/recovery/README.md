@@ -12,10 +12,10 @@ GPU 的故障按影响范围分三级处理：任务组、引擎、整卡。检�
 | 级别 | 什么时候 | 驱动做什么 | 之后 | 代码 |
 |---|---|---|---|---|
 | 任务组 | 队列超过作业超时没有进展 | 杀掉该组，正在执行与待发的作业带错完成 | fence 继续退役，设备继续用 | `RkgSchedCheckTimeoutsLocked`（`driver/submit.c`）、`RkgGroupKillLocked`（`driver/group.c`） |
-| 任务组 | 用户地址空间页错误 | 关该 AS、杀该 VM 在槽的组、上报 `DMA_PAGE_FAULTED` 或 `HWQUEUE_PAGE_FAULTED` | 出错的 AS 关闭，该 VM 的其余组继续；AS 下次激活时清故障位并重新启用 | `RkgVmHandleFaults`（`driver/vm.c`）、`RkgSchedReportFaults`（`driver/submit.c`） |
+| 任务组 | 用户地址空间页错误 | 关该 AS、杀该 VM 在槽的组、上报 `DMA_PAGE_FAULTED` 或 `HWQUEUE_PAGE_FAULTED` | 出错的 AS 关闭，该 VM 的其余组继续；AS 下次激活时清故障位并重新启用 | `RkgSchedHandleMmuFaults`（`driver/group.c`，读现场、关 AS 在 `driver/vm.c` 的 `RkgVmFaultsTake`）、`RkgSchedReportFaults`（`driver/submit.c`） |
 | 引擎 | 固件无应答、命令超时、命令流不可恢复、AS0 页错误 | 只置 `Faulted`，停止推环与上报完成 | 等 TDR | `RkgResetRequest`（`driver/reset.c`） |
-| 引擎 | 单个节点超时，开关 `EngineReset` 非 0 | 只终止有未完成包的任务组，固件不重载 | 没出错的进程与组继续用 | `RkgDxgkResetEngine`、`RkgErRunReset`（`driver/ddi.c`） |
-| 整卡 | VidSch 判超时，或引擎判死后升级 | 两个 DDI 做复位 ①～⑧ | 全部上下文失效，设备句柄作废 | `RkgDxgkResetFromTimeout`、`RkgDxgkRestartFromTimeout`（`driver/ddi.c`） |
+| 引擎 | 单个节点超时，开关 `EngineReset` 非 0 | 只终止有未完成包的任务组，固件不重载 | 没出错的进程与组继续用 | `RkgDxgkResetEngine`（`driver/ddi_tdr.c`）、`RkgEngineResetRun`（`driver/engreset.c`） |
+| 整卡 | VidSch 判超时，或引擎判死后升级 | 两个 DDI 做复位 ①～⑧ | 全部上下文失效，设备句柄作废 | `RkgDxgkResetFromTimeout`、`RkgDxgkRestartFromTimeout`（`driver/ddi_tdr.c`） |
 
 - 组级与引擎级的分界是能否指出具体责任方：作业超时和用户页错误只影响有关的组；判死表示固件或命令流整体不可信，此后所有组一起等复位（`RkgResetRequest`、`RkgSchedCheckTimeoutsLocked`）。
 - 单引擎复位在开关 `EngineReset` 非 0 时生效：只终止有未完成包的任务组，其余组与设备继续用；开关写 0 时回 `STATUS_UNSUCCESSFUL`，系统升级成整卡复位，见[单引擎复位](engine-reset/README.md)。
@@ -42,7 +42,7 @@ GPU 的故障按影响范围分三级处理：任务组、引擎、整卡。检�
 | 13 | 同一入口末尾补报 `DMA_COMPLETED` 到 `LastSubmittedFenceId`，清退役表，作废保留的分页包与等待中的抢占（`RkgRetireTdrRestart`）。 | TDR 线程 | [TDR 复位与重启 › 重启阶段](tdr/design.md) |
 | 14 | 原在槽与不在槽的组都是 DEAD；旧设备句柄失效，用户态重开设备。 | 驱动与用户态 | [TDR 复位与重启 › 上下文与 fence](tdr/design.md) |
 
-页错误另有一条分支：它不改 `Faulted`，因此设备继续可用；它只影响出错的 AS 和该 VM 在槽的组。处理顺序、锁与 IRQL 规则见[页错误处理 › 处理顺序](page-faults/design.md#1.%20处理顺序)。AS0 的故障没有可归属的进程，转成原因 6，回到判死路径（`RkgVmHandleFaults`）。
+页错误另有一条分支：它不改 `Faulted`，因此设备继续可用；它只影响出错的 AS 和该 VM 在槽的组。处理顺序、锁与 IRQL 规则见[页错误处理 › 处理顺序](page-faults/design.md#1.%20处理顺序)。AS0 的故障没有可归属的进程，转成原因 6，回到判死路径（`driver/vm.c` 的 `RkgVmFaultsTake`）。
 
 ## 共用的数据
 
@@ -58,7 +58,7 @@ GPU 的故障按影响范围分三级处理：任务组、引擎、整卡。检�
 | `Eng->RetireList` | 提交路径、调度线程 | TDR 补报、单引擎复位清表 | 未完成 fence 的退役表 |
 | 组的 `State`、`Timedout`、`Innocent`、`FatalQueues` | 杀组与复位 ②③ | 调度线程、`GROUP_GET_STATE` | 组终态与主因、连带判定 |
 | `GPU_DEVICE.DbgInfoStage`、`Eng->DbgInfoBusy` | StartDevice 分配 | `CollectDbgInfo` | 自旋锁下写非分页内存的中转区 |
-| `RKG_FAULT_INFO` | `RkgVmHandleFaults` | `RkgSchedReportFaults` | 页错误现场与肇事 fence |
+| `RKG_FAULT_INFO` | `RkgVmFaultsTake`（`RkgSchedHandleMmuFaults` 调，肇事 fence 由 `RkgHwqFaultPlanFor` 回填） | `RkgSchedReportFaults` | 页错误现场与肇事 fence |
 
 ## 共用的规则
 

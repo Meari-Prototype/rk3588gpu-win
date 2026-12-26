@@ -2,7 +2,7 @@
 
 上级：[图形 PSO 组装](README.md)。步骤与理由见 [design.md](design.md)。
 
-三个入口与计算管线状态共用，声明在 mesa 的 `src/panfrost/d3d12/d3d12_pipeline.h`，分路与计算路径在 `d3d12_pipeline.c`，图形路径在 `d3d12_pipeline_gfx.c`。两个入口的图形部分由 `d3d12_pipeline_gfx.h` 声明，按区填表在 `d3d12_pipeline_area.c`。
+三个入口与计算管线状态共用，声明在 mesa 的 `src/panfrost/d3d12/d3d12_pipeline.h`，分路与计算路径在 `d3d12_pipeline.c`，图形路径在 `d3d12_pipeline_gfx.c`（校验与格式/采样判定已拆到 `d3d12_pipeline_gfx_check.c`）。两个入口的图形部分由 `d3d12_pipeline_gfx.h` 声明，按区填表在 `d3d12_pipeline_area.c`。
 
 ## 对照 DDI
 
@@ -139,6 +139,7 @@
 pfnCreatePipelineState: pipeline state <地址> created: graphics vs_6_0 (0x<程序版本>) <字节数> bytes, <ps_6_0 (0x<程序版本>) <字节数> bytes 或 no pixel shader>, gs=<32 位十六进制 或 none>, position table vs in=<条数> out=<条数> ps in=<条数> out=<条数> linked=<条数> unwritten=<条数>, blend logic=<0 或 1>/<运算> a2c=<0 或 1> independent=<0 或 1> dual=<0 或 1> rt0-blend=<0 或 1> mask=0x<掩码>, raster fill=<填充>/cull=0x<剔除> front=<cw 或 ccw> bias=<常数>/<限幅>/<斜率> line=<方式> forced-samples=<采样数>, depth test=<0 或 1> write=<0 或 1> compare=<比较函数> bounds=<0 或 1> stencil test=<0 或 1> front=<比较函数>/mask 0x<写掩码> back=<比较函数>/mask 0x<写掩码>, uav vertex=<0 或 1> sw-variant=<0 或 1> fragment=<0 或 1>, fragment depth=<0 或 1> stencil=<0 或 1> coverage=<0 或 1> per-sample=<0 或 1> early-depth=<0 或 1>, render targets <个数>: <格式… 或 none>, depth <格式 或 none>, samples <采样数>/<质量> mask 0x<掩码>, topology <点/线/三角形…>, strip cut <值>, vertex input <绑定数> bindings <属性数> attributes <除数项数> divisors zero-filled=<条数>, shared <顶点段>/<片元段> bytes, push <双字数> dwords, translate <微秒> us, compile <微秒> us
 ```
 
+- 出现条件：本进程前 8 个图形管线状态写关键行；之后详细开关打开时写详细行（级别 `V`，文字不变），关闭时只计数。累计到 16、32、64……个时写一行计数行 `pfnCreatePipelineState:graphics pso x<次数> so far, only the first 8 are written as key lines (the verbose switch writes each one)`，汇总里的 `pfnCreatePipelineState:graphics pso x<次数>` 给总数（`d3d12_log_first_n`，见[日志的参考](../../loading/logging/reference.md)）。原因：游戏一局建几百个图形管线状态，文明 6 一局 288 行占满 1 MiB 日志的四分之一。视图实例化的逐视图行不随建成行降级，每个对象都写。
 - 顶点与像素段的字节数是着色器对象的代码副本字节数，不是编译结果的二进制字节数。没有像素着色器时写 `no pixel shader`。几何段只写程序散列，不写字节数。
 - `gs=` 写几何着色器对象的 `ShaderCodeHash`（32 位小写十六进制），没有几何段时写 `none`；它与拒绝行里的 `geometry shader hash` 是同一份。
 - `so=` 一段排在 `tess=` 之后，写源阶段（`vs`、`gs`、`ds` 或 `none`）、流输出表的项数、四个步长、送光栅化的流号（不光栅化写 `none`）与带流输出的对象所在的句柄（`vs`、`gs`、`ds` 或 `none`）。没有流输出时写 `so=none items=0 strides=0,0,0,0 rasterized=none carrier=none`。`carrier` 供上板确认运行时把"有流输出而没有几何着色器"的程序放在哪个句柄，见[流输出的平台规则](../../gs-tess-so/stream-output/platform.md)。

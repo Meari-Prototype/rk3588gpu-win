@@ -248,7 +248,7 @@ Vulkan 运行时用驱动的 `hash_state` 回调（`panvk_vX_shader.c` 的 `panv
 
 - `spirv_to_nir` 把 Vulkan 的 `Location n` 记成 `VERT_ATTRIB_GENERIC0 + n`（`VERT_ATTRIB_GENERIC0` 为 15）[参考: src/compiler/spirv/vtn_variables.c:1694]。
 - Mesa 的 `gl_vert_attrib` 按 OpenGL 只列 16 个通用属性：`VERT_ATTRIB_GENERIC15`（30）之后只有 `VERT_ATTRIB_EDGEFLAG`（31）与 `VERT_ATTRIB_MAX`（32）[参考: src/compiler/shader_enums.h:218-238]。位置 16～31 换算后是 31～46，落在这两项及其之后，但含义仍是第 16～31 个通用属性。
-- 驱动只按差值取属性号：`panvk_shader.h` 的 `panvk_vs_input_attrib` 返回 `location - VERT_ATTRIB_GENERIC0`。编译时 `panvk_vX_shader.c` 的 `compile_shader_variants` 把它写进输入变量的 `driver_location`，并断言 `panvk_vs_input_location_valid`（位置不小于 `VERT_ATTRIB_GENERIC0`，属性号小于 `MAX_VS_ATTRIBS`）。上限由 API 的有效用法保证，越界只出现在驱动自身的错误里，因此用断言，不返回错误。
+- 驱动只按差值取属性号：`panvk_shader.h` 的 `panvk_vs_input_attrib` 返回 `location - VERT_ATTRIB_GENERIC0`。编译时 `panvk_vX_shader_variants.c` 的 `compile_shader_variants` 把它写进输入变量的 `driver_location`，并断言 `panvk_vs_input_location_valid`（位置不小于 `VERT_ATTRIB_GENERIC0`，属性号小于 `MAX_VS_ATTRIBS`）。上限由 API 的有效用法保证，越界只出现在驱动自身的错误里，因此用断言，不返回错误。
 - 读到的属性掩码由 `panvk_vs_attribs_mask` 取：`inputs_read` 右移 `VERT_ATTRIB_GENERIC0` 后取低 `MAX_VS_ATTRIBS` 位。不用 `VERT_BIT_GENERIC_ALL`，它只含 16 个通用属性。`nir_shader_info` 的 `inputs_read` 是 64 位，位置 31 对应第 46 位，装得下。
 - radv 的做法相同：按 `location - VERT_ATTRIB_GENERIC0` 取属性号 [参考: src/amd/vulkan/radv_shader_info.c:49-50、src/amd/vulkan/nir/radv_nir_lower_vs_inputs.c:32]，位置表的长度取 `MAX2(VERT_ATTRIB_MAX, VERT_ATTRIB_GENERIC0 + MAX_VERTEX_ATTRIBS)` [参考: src/amd/vulkan/radv_constants.h:142]。anv 把 64 位的 `inputs_read` 右移 `VERT_ATTRIB_GENERIC0` 得到元素掩码 [参考: src/intel/vulkan/genX_shader.c:231-232]。
 
@@ -352,7 +352,7 @@ kmod 层的对象（kmod 设备、VM、BO）由 kmod 自己分配，建对象的
 
 1. PanVK 给 kmod 的分配器 `panvk_kmod_zalloc` 在分配失败时把 `errno` 置成 `-ENOMEM`。
 2. 建对象的调用方用 `panvk_error`、`panvk_errorf`、`panvk_kmod_error`、`panvk_kmod_errorf` 取错误码。这四个宏先看 `errno`：是 `-ENOMEM` 就返回 `VK_ERROR_OUT_OF_HOST_MEMORY` 并把 `errno` 清零，否则返回调用方给的错误码。见 `panvk_macros.h` 的 `panvk_catch_indirect_alloc_failure`。
-3. 失败点与取错误码之间的日志不得改 `errno`。写日志要调 C 运行库的输出函数，标准错误不可写时它们会改 `errno`。因此 kmod 的三处分配失败日志（`pan_wddm_kmod.c` 的 `wddm_log_host_alloc_failure`）与显存分配失败的诊断行（`panvk_priv_bo.c` 的 `panvk_report_alloc_failure`）在写完后恢复 `errno`；`panvk_physical_device.c` 的 `create_kmod_dev` 先取错误码再写日志，并在建 kmod 设备之前把 `errno` 清零。
+3. 失败点与取错误码之间的日志不得改 `errno`。写日志要调 C 运行库的输出函数，标准错误不可写时它们会改 `errno`。因此 kmod 的三处分配失败日志（`pan_wddm_kmod_util.c` 的 `pan_wddm_log_host_alloc_failure`）与显存分配失败的诊断行（`panvk_priv_bo.c` 的 `panvk_report_alloc_failure`）在写完后恢复 `errno`；`panvk_physical_device.c` 的 `create_kmod_dev` 先取错误码再写日志，并在建 kmod 设备之前把 `errno` 清零。
 
 ### 内核驱动返回失败
 
@@ -366,7 +366,7 @@ kmod 层的对象（kmod 设备、VM、BO）由 kmod 自己分配，建对象的
 
 发信号与等待初始化命令流这两步返回的是 `VkResult`，按 `panvk_create_step_result` 处理：`VK_ERROR_OUT_OF_HOST_MEMORY`、`VK_ERROR_OUT_OF_DEVICE_MEMORY`、`VK_ERROR_DEVICE_LOST` 原样返回，其余换成 `VK_ERROR_INITIALIZATION_FAILED`。
 
-建队列的各步都用这两张表，不各自改写错误码，见 `csf/panvk_vX_gpu_queue.c` 的 `init_tiler`、`create_group`、`init_subqueue`。
+建队列的各步都用这两张表，不各自改写错误码，见 `csf/panvk_vX_gpu_queue.c` 的 `init_tiler`、`init_subqueue` 与 `csf/panvk_vX_gpu_queue_wddm.c` 的 `create_group`（含 WDDM 钩子）。
 
 ### 各步的返回值
 

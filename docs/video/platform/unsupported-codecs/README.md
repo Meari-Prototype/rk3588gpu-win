@@ -21,7 +21,7 @@ H.263、AVS2 解码与 H.264 的 4:2:2 输出是硬件有、本驱动没做，�
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/gallium/frontends/d3d10umd/VideoCaps.h` | D3D11 的 profile 计划不列这些格式与 profile |
+| `mesa/src/rockchip/vcore/VideoCaps.h` | D3D11 的 profile 计划不列这些格式与 profile |
 | `mesa/src/panfrost/d3d12/d3d12_video_caps.c` | D3D12 的能力查询不报这些格式与 profile |
 
 ## 验证

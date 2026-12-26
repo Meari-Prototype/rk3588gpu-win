@@ -2,7 +2,7 @@
 id: D11-CS-DISP
 title: 调度与间接调度
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Compute.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Compute.cpp
   - mesa:src/gallium/frontends/d3d10umd/Query.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
@@ -97,7 +97,7 @@ panfrost 的 `PIPE_QUERY_PIPELINE_STATISTICS` 只填 IA、VS、GS、C、PS，不
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/Compute.cpp` | `ComputeScanBlock`（取线程组大小）、`Dispatch`、`DispatchIndirect`、`CsSetShader` 里记 `bound_cs` |
+| `mesa/src/mesa-26.0.8/src/gallium/frontends/d3d10umd/d3d11/Compute.cpp` | `ComputeScanBlock`（取线程组大小）、`Dispatch`、`DispatchIndirect`、`CsSetShader` 里记 `bound_cs` |
 | 同目录 `Query.cpp` | 11.0 查询类型的翻译、`QueryBegin` / `QueryEnd` 的 CS 基线、`QueryGetData` 写 `CSInvocations` |
 | 同目录 `State.h` | `Shader::cs_block`、`Device::bound_cs`、`Device::cs_invocations`、`Query::cs_invocations*` |
 | 同目录 `Shader.cpp` | `DestroyShader` 删到绑着的计算着色器时清 `bound_cs` |

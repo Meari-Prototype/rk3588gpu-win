@@ -1063,7 +1063,7 @@ VpCapsProtect(VP_D3D11 *V)
 /* caps_formats：四种视频格式的 CheckFormatSupport 位（DECODER_OUTPUT 只 NV12 与 P010 有；读数逐条打印）。
    P010 是 HEVC Main10、VP9 profile 2 与 10 位 AV1 的解码输出。-expect-video off 时一个解码 profile 都不报，
    P010、YUY2、AYUV 都应没有 DECODER_OUTPUT；NV12 的这一位由 D3D11 运行时按必需位置上，只打印不判
-   （期望与判定在 vdecprobe.c 的 VpCapsFormatsWant、VpCapsFormatsOk）。 */
+   （期望与判定在 vdecprobe_judge.h 的 VpCapsFormatsWant、VpCapsFormatsOk）。 */
 static void
 VpCapsFormats(VP_D3D11 *V)
 {

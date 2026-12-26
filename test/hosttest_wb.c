@@ -1,6 +1,6 @@
 // hosttest_wb.c：画面回读纯函数的主机自测骨架——出图尺寸、x 缩放因子、寄存器写值、校准结论与尾段核对。
 //   用例在 test/disp/test_wb.c（与 hosttest_disp 共用同一份），本文件只提供检查骨架、分节小计与 main，使这一组
-//   在不重编 hosttest_disp 时也能单独运行。被测实现是 driver\dispout_calc.c 里的一节，纯函数不碰硬件。
+//   在不重编 hosttest_disp 时也能单独运行。被测实现是 driver\dispout_wb_calc.c，纯函数不碰硬件。
 // 输入取开发板实测的 Pixio 3840×2160 与 Linkr 1920×1080 两种时序，另有厂商规则的宽度与丢行边界值。
 // 用法：hosttest_wb.exe；标准输出逐条 ok/FAIL，每节小计，最后一行 "RESULT: PASS" 或 "RESULT: FAIL (n)"；
 //   退出码 = 失败条数。

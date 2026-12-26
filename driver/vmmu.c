@@ -17,7 +17,9 @@
 #include "video_rcb_calc.h" // SRAM 行缓冲的两个窗口与按页写入影子的计算（video_calc.h 的影子页表）
 #include "render.h"     // RKG_PROCESS / RKG_VM、RkgEng、表页缓存的分配与释放
 #include "wddmif.h"     // RKG_POP_*、GpuLog、GpuBarrier
-#include "vidshadhold.h" // 扣留链的纯逻辑（Dev->Vid.VidShadHeldList 的项；主机单测同一份）
+#include "vidshadhold.h" // 扣留链的纯逻辑（Dev->Vid->VidShadHeldList 的项；主机单测同一份）
+#include "vmmu.h"       // RkgVidShadHook / RkgVidShadRelease 的原型（唯一一份；定义方 vmmu.c、登记方 device.c（RKG_PG_HOOKS.VidShadSync）、
+                        //   ddi.c 与主机单测同样包含；paging.c 经表调钩子）
 
 C_ASSERT(RKG_VID_HELD_ENG_ALL == RKG_VID_SHAD_ENG_ALL);
 C_ASSERT(RKG_VID_ENGINE_VDEC0 == 0 && RKG_VID_ENGINE_AV1 == 1);
@@ -53,22 +55,22 @@ typedef struct _RKG_VID_SHAD_VM {
   ULONG                   LogReadFail;   // 读表失败的原因行已写过
   ULONG                   LogPageFail;   // 页表页分配失败的原因行已写过
   ULONG                   LogPageHigh;   // 页表页 ≥ 4 GiB、编不进 VSI 目录项的原因行已写过
-  struct _RKG_VID_SHAD_VM *AllNext;      // Dev->Vid.VidShadAll 链（PagingLock）：本设备挂在进程上的全部影子
+  struct _RKG_VID_SHAD_VM *AllNext;      // Dev->Vid->VidShadAll 链（PagingLock）：本设备挂在进程上的全部影子
 } RKG_VID_SHAD_VM;
 
-// 设备级链 Dev->Vid.VidShadAll 的挂与摘（持 PagingLock）。发布时挂上；还页或交给扣留项时摘下（之后进程的页表更新
+// 设备级链 Dev->Vid->VidShadAll 的挂与摘（持 PagingLock）。发布时挂上；还页或交给扣留项时摘下（之后进程的页表更新
 //   不再同步它）。不带进程的 COPY 记录按这条链对全部进程清空影子。
 static VOID
 RkgVidShadAllLink (_Inout_ RKG_VID_SHAD_VM *X)
 {
-  X->AllNext = (RKG_VID_SHAD_VM *)X->Dev->Vid.VidShadAll;
-  X->Dev->Vid.VidShadAll = X;
+  X->AllNext = (RKG_VID_SHAD_VM *)X->Dev->Vid->VidShadAll;
+  X->Dev->Vid->VidShadAll = X;
 }
 
 static VOID
 RkgVidShadAllUnlink (_Inout_ RKG_VID_SHAD_VM *X)
 {
-  RKG_VID_SHAD_VM **Pp = (RKG_VID_SHAD_VM **)&X->Dev->Vid.VidShadAll;
+  RKG_VID_SHAD_VM **Pp = (RKG_VID_SHAD_VM **)&X->Dev->Vid->VidShadAll;
 
   while (*Pp != NULL) {
     if (*Pp == X) {
@@ -221,12 +223,12 @@ RkgVidShadLogPageHigh (_In_ RKG_VID_SHAD_VM *X, _In_ ULONG Level, _In_ const RKG
   if (Res->PageHigh == 0u) {
     return;
   }
-  X->Dev->Vid.ShadPageHigh += Res->PageHigh;
+  X->Dev->Vid->ShadPageHigh += Res->PageHigh;
   if (X->LogPageHigh == 0u) {
     X->LogPageHigh = 1u;
     GpuLog('E', "vdec: %s table of process %p (pid %p): page table page pa %llx needed for gpu va %llx (level %u) is "
            "at or above 4 GiB and cannot be encoded in a VSI directory entry; that page is not written (n=%u, dir %llx)",
-           RkgVidShadWord(X), X->P, X->P->Pid, Res->PageHighPa, Res->PageHighVa, Level, X->Dev->Vid.ShadPageHigh,
+           RkgVidShadWord(X), X->P, X->P->Pid, Res->PageHighPa, Res->PageHighVa, Level, X->Dev->Vid->ShadPageHigh,
            X->S.DirPa);
   }
 }
@@ -315,7 +317,7 @@ RkgVidShadCreateOne (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_PROCESS P, _In_ uint32_t
   //   发布之前、PagingLock 之内：窗口的页表项此后不再变（同步与清除都不碰这一段），发布出去的目录一次就是完整的。
   //   页表页可能已被同步建好，也可能由这里第一次建立（RkgVidShadPut 按需分配）。两个窗口要都写完才置 SramMapped：
   //   部分映射时作业可能换到缺页的地址，提交时只看这一位
-  if (Vsi == FALSE && Dev->Vid.RcbOn != 0u) {
+  if (Vsi == FALSE && Dev->Vid->RcbOn != 0u) {
     RcbTry = TRUE;
     RcbWant = (uint32_t)((RkgVidRcbWinVdec0.Size + RkgVidRcbWinVdec1.Size) >> RKG_VID_SHAD_PAGE_SHIFT);
     RcbPages = RkgVidRcbShadMap(&X->S, &RkgVidRcbWinVdec0, &RcbRes);
@@ -340,14 +342,14 @@ RkgVidShadCreateOne (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_PROCESS P, _In_ uint32_t
   }
   RkgVidShadAllLink(X);
   RkgLockRelease(&Dev->PagingLock);
-  Dev->Vid.ShadCreate++;
-  Dev->Vid.ShadWalk += Res.Walked;
-  Dev->Vid.ShadSync += Res.Pages + Res.Cleared;
+  Dev->Vid->ShadCreate++;
+  Dev->Vid->ShadWalk += Res.Walked;
+  Dev->Vid->ShadSync += Res.Pages + Res.Cleared;
   if (Res.NoRoot != 0u) {
-    Dev->Vid.ShadNoRoot++;
+    Dev->Vid->ShadNoRoot++;
     GpuLog('W', "vdec: %s table for pid %p (process %p): root page table unknown (no SetRootPageTable and no lvl-3 "
            "UPDATE seen yet), first fill skipped (dir %llx); later page table updates fill it (n=%u)", RkgVidShadWord(X),
-           P->Pid, P, DirPa, Dev->Vid.ShadNoRoot);
+           P->Pid, P, DirPa, Dev->Vid->ShadNoRoot);
   } else if (Vsi != FALSE) {
     GpuLog('I', "vdec: av1 shadow table for pid %p: pta %llx, dir %llx, %u page tables, %u pages filled (%u pages walked, "
            "%u read failures)", P->Pid, P->VidShadVsiPta, DirPa, X->S.PtCount, Res.Pages, Res.Walked, Res.ReadFail);
@@ -366,31 +368,31 @@ RkgVidShadCreateOne (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_PROCESS P, _In_ uint32_t
              RkgVidRcbWinVdec1.Iova, RkgVidRcbWinVdec1.Pa,
              (ULONG)(RkgVidRcbWinVdec1.Size >> RKG_VID_SHAD_PAGE_SHIFT), DirPa);
     } else {
-      Dev->Vid.RcbMapFail++;
+      Dev->Vid->RcbMapFail++;
       GpuLog('W', "vdec: shadow table for pid %p (process %p): SRAM row buffer windows (%s iova %llx -> pa %llx, %s iova "
              "%llx -> pa %llx) could not all be mapped: %u of %u pages written, page table allocation failed at gpu va "
              "%llx, status 0x%08x; the jobs of this process do not use the SRAM row buffer (n=%u, dir %llx)", P->Pid, P,
              RkgVidRcbWinVdec0.Name, RkgVidRcbWinVdec0.Iova, RkgVidRcbWinVdec0.Pa, RkgVidRcbWinVdec1.Name,
              RkgVidRcbWinVdec1.Iova, RkgVidRcbWinVdec1.Pa, RcbPages, RcbWant, RcbRes.PageFailVa,
-             (ULONG)RcbRes.PageFailSt, Dev->Vid.RcbMapFail, DirPa);
+             (ULONG)RcbRes.PageFailSt, Dev->Vid->RcbMapFail, DirPa);
     }
   }
   if (Res.ReadFail != 0u) {
-    Dev->Vid.ShadReadFail += Res.ReadFail;
+    Dev->Vid->ShadReadFail += Res.ReadFail;
     if (X->LogReadFail == 0u) {
       X->LogReadFail = 1u;
       GpuLog('E', "vdec: %s table for pid %p: reading GPU page table pa %llx failed while filling; that range is "
-             "treated as unmapped (n=%u, dir %llx)", RkgVidShadWord(X), P->Pid, Res.ReadFailPa, Dev->Vid.ShadReadFail,
+             "treated as unmapped (n=%u, dir %llx)", RkgVidShadWord(X), P->Pid, Res.ReadFailPa, Dev->Vid->ShadReadFail,
              DirPa);
     }
   }
   if (Res.PageFail != 0u) {
-    Dev->Vid.ShadPageFail += Res.PageFail;
+    Dev->Vid->ShadPageFail += Res.PageFail;
     if (X->LogPageFail == 0u) {
       X->LogPageFail = 1u;
       GpuLog('E', "vdec: %s table for pid %p: page table allocation failed at va %llx, status 0x%08x while filling; "
              "that page is not written (n=%u, dir %llx)", RkgVidShadWord(X), P->Pid, Res.PageFailVa,
-             (ULONG)Res.PageFailSt, Dev->Vid.ShadPageFail, DirPa);
+             (ULONG)Res.PageFailSt, Dev->Vid->ShadPageFail, DirPa);
     }
   }
   RkgVidShadLogPageHigh(X, 0ul, &Res);
@@ -503,7 +505,7 @@ static ULONG
 RkgVidShadZapEng (_Inout_ RKG_VID_SHAD_ZAP_CTX *C, _In_ PGPU_DEVICE Dev, _In_ const RKG_VID_SHAD_ZAP_ENG *Z,
                   _In_ ULONG64 Key, _Out_ ULONG *Verdict)
 {
-  RKG_VID_JOB_ENG *E = &Dev->Vid.Eng[Z->Eng];
+  RKG_VID_JOB_ENG *E = &Dev->Vid->Eng[Z->Eng];
   volatile UCHAR  *Win;
   KIRQL            Irql;
   ULONG            Writes = 0ul;
@@ -569,7 +571,7 @@ static VOID
 RkgVidShadZapVsi (_Inout_ RKG_VID_SHAD_ZAP_CTX *C)
 {
   PGPU_DEVICE        Dev = C->X->Dev;
-  RKG_VID_JOB_ENG   *E = &Dev->Vid.Eng[RKG_VID_ENGINE_AV1];
+  RKG_VID_JOB_ENG   *E = &Dev->Vid->Eng[RKG_VID_ENGINE_AV1];
   RKG_VID_SEQ_STEP   T[RKG_VID_VSI_FLUSH_STEPS];
   volatile UCHAR    *Win;
   KIRQL              Irql;
@@ -647,13 +649,13 @@ RkgVidShadZapFinish (_Inout_ RKG_VID_SHAD_ZAP_CTX *C)
   } else {
     RkgVidShadZapBatch(C);
   }
-  Dev->Vid.ShadZapIova += C->Cleared;
-  Dev->Vid.ShadZapLines += C->Lines;
-  Dev->Vid.ShadZapBatch += C->Batches;
+  Dev->Vid->ShadZapIova += C->Cleared;
+  Dev->Vid->ShadZapLines += C->Lines;
+  Dev->Vid->ShadZapBatch += C->Batches;
   for (V = 0ul; V < (ULONG)RKG_VID_SHAD_ZAP_TOTAL; V++) {
-    Dev->Vid.ShadZapPick[V] += C->Pick[V];
-    if (C->Pick[V] != 0ul && (Dev->Vid.ShadZapShown & (1ul << V)) == 0ul) {
-      Dev->Vid.ShadZapShown |= (1ul << V);
+    Dev->Vid->ShadZapPick[V] += C->Pick[V];
+    if (C->Pick[V] != 0ul && (Dev->Vid->ShadZapShown & (1ul << V)) == 0ul) {
+      Dev->Vid->ShadZapShown |= (1ul << V);
       New = 1ul;
     }
   }
@@ -661,9 +663,9 @@ RkgVidShadZapFinish (_Inout_ RKG_VID_SHAD_ZAP_CTX *C)
     GpuLog('I', "vdec: %s table of process %p (pid %p): cleared %u iova(s) of the TLB on %u engine(s), %u register "
            "write(s) in %u batch(es) (dir %llx); zap %u, idle %u, other job %u, unit off %u, no window %u",
            RkgVidShadWord(X), X->P, X->P->Pid, C->Cleared, C->Engines, C->Lines, C->Batches, X->S.DirPa,
-           Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_YES], Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_IDLE],
-           Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_OTHER], Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_OFF],
-           Dev->Vid.ShadZapPick[RKG_VID_SHAD_ZAP_NOWIN]);
+           Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_YES], Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_IDLE],
+           Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_OTHER], Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_OFF],
+           Dev->Vid->ShadZapPick[RKG_VID_SHAD_ZAP_NOWIN]);
   }
 }
 
@@ -689,13 +691,13 @@ RkgVidShadHookOne (_In_ RKG_VID_SHAD_VM *X, _In_opt_ PPHYSICAL_MEMORY_RANGE Ram,
     Cleared = RkgVidShadClearAll(&X->S, &Res);
     GpuBarrier();
     RkgVidShadZapFinish(&Zap);
-    X->Dev->Vid.ShadClear += Cleared;
-    X->Dev->Vid.ShadCopyClear++;
-    GpuLog((X->Dev->Vid.ShadCopyClear <= RKG_VID_SHAD_LOG_FIRST) ? 'W' : 'D',
+    X->Dev->Vid->ShadClear += Cleared;
+    X->Dev->Vid->ShadCopyClear++;
+    GpuLog((X->Dev->Vid->ShadCopyClear <= RKG_VID_SHAD_LOG_FIRST) ? 'W' : 'D',
            "vdec: %s table of process %p (pid %p): COPY_PAGE_TABLE_ENTRIES %u entries from source table %p to "
            "target table %p (no process, level 0, no VA): cleared %u entries below 4 GiB, the target table cannot be "
            "located by process or slot; later leaf writes fill the shadow again (n=%u cleared, clear %u, dir %llx)",
-           RkgVidShadWord(X), X->P, X->P->Pid, Count, Src, Dst, Cleared, X->Dev->Vid.ShadClear, X->Dev->Vid.ShadCopyClear,
+           RkgVidShadWord(X), X->P, X->P->Pid, Count, Src, Dst, Cleared, X->Dev->Vid->ShadClear, X->Dev->Vid->ShadCopyClear,
            X->S.DirPa);
     return;
   }
@@ -716,47 +718,47 @@ RkgVidShadHookOne (_In_ RKG_VID_SHAD_VM *X, _In_opt_ PPHYSICAL_MEMORY_RANGE Ram,
   GpuBarrier();                                      // dsb sy：表页是写合并映射，写完 dsb 即可见（不做 DC 清理）
   RkgVidShadZapFinish(&Zap);                         // 剩下的一批（或 VSI 的整表一次）：表项已经可见
   if (Res.Cleared != 0u) {
-    X->Dev->Vid.ShadClear += Res.Cleared;
+    X->Dev->Vid->ShadClear += Res.Cleared;
   }
   if (Upper) {
-    X->Dev->Vid.ShadWalk += Res.Walked;
+    X->Dev->Vid->ShadWalk += Res.Walked;
   } else {
-    X->Dev->Vid.ShadSync += Res.Pages + Res.Cleared;
+    X->Dev->Vid->ShadSync += Res.Pages + Res.Cleared;
   }
   if (Res.Mismatch != 0u) {
-    X->Dev->Vid.ShadMismatch++;
+    X->Dev->Vid->ShadMismatch++;
     if (X->LogMismatch == 0u) {
       X->LogMismatch = 1u;
       GpuLog('W', "vdec: %s sync skipped: process %p (pid %p): first PTE va %llx and start index %u disagree (level "
              "%u, %u entries): the shadow is not written (n=%u, dir %llx)", RkgVidShadWord(X), X->P, X->P->Pid, FirstVa,
-             StartIndex, Level, Count, X->Dev->Vid.ShadMismatch, X->S.DirPa);
+             StartIndex, Level, Count, X->Dev->Vid->ShadMismatch, X->S.DirPa);
     }
     return;
   }
   if (Res.ReadFail != 0u) {
-    X->Dev->Vid.ShadReadFail += Res.ReadFail;
+    X->Dev->Vid->ShadReadFail += Res.ReadFail;
     if (X->LogReadFail == 0u) {
       X->LogReadFail = 1u;
       GpuLog('E', "vdec: %s table of process %p (pid %p): reading GPU page table pa %llx failed (level %u, va %llx); "
              "that range is treated as unmapped (n=%u, dir %llx)", RkgVidShadWord(X), X->P, X->P->Pid, Res.ReadFailPa,
-             Level, FirstVa, X->Dev->Vid.ShadReadFail, X->S.DirPa);
+             Level, FirstVa, X->Dev->Vid->ShadReadFail, X->S.DirPa);
     }
   }
   if (Res.PageFail != 0u) {
-    X->Dev->Vid.ShadPageFail += Res.PageFail;
+    X->Dev->Vid->ShadPageFail += Res.PageFail;
     if (X->LogPageFail == 0u) {
       X->LogPageFail = 1u;
       GpuLog('E', "vdec: %s table of process %p (pid %p): page table allocation failed at va %llx, status 0x%08x "
              "(level %u): that page is not written (n=%u, dir %llx)", RkgVidShadWord(X), X->P, X->P->Pid, Res.PageFailVa,
-             (ULONG)Res.PageFailSt, Level, X->Dev->Vid.ShadPageFail, X->S.DirPa);
+             (ULONG)Res.PageFailSt, Level, X->Dev->Vid->ShadPageFail, X->S.DirPa);
     }
   }
   RkgVidShadLogPageHigh(X, Level, &Res);
   if (Res.Clipped != 0u) {
-    X->Dev->Vid.ShadClipped++;
-    GpuLog((X->Dev->Vid.ShadClipped <= RKG_VID_SHAD_LOG_FIRST) ? 'W' : 'D',
+    X->Dev->Vid->ShadClipped++;
+    GpuLog((X->Dev->Vid->ShadClipped <= RKG_VID_SHAD_LOG_FIRST) ? 'W' : 'D',
            "vdec: %s sync: process %p: range va %llx +%u entries clipped at 0xFFE00000 or 4 GiB (n=%u)", RkgVidShadWord(X),
-           X->P, FirstVa, Count, X->Dev->Vid.ShadClipped);
+           X->P, FirstVa, Count, X->Dev->Vid->ShadClipped);
   }
   if (Upper) {
     GpuLog('D', "vdec: %s rewalk: process %p level %u va %llx +%u: %u pages written, %u cleared, %u pages walked, "
@@ -765,7 +767,7 @@ RkgVidShadHookOne (_In_ RKG_VID_SHAD_VM *X, _In_opt_ PPHYSICAL_MEMORY_RANGE Ram,
   }
 }
 
-// 分页执行路径的钩子（PASSIVE，在 RkgPgExecUpdate / RkgPgExecCopy 里调用；两处的原型写在 paging.c）。
+// 分页执行路径的钩子（PASSIVE，在 RkgPgExecUpdate / RkgPgExecCopy 里调用；原型在 vmmu.h）。
 //   对进程存在的每一份影子各做一次（第 2 版在前、VSI 在后，次序由 RkgVidShadSetPlan 给出）：两份是同一份 GPU
 //   页表的影子，同一条记录都要同步；只有一份时行为与那一份单独存在时相同。上级同步的物理内存表只取一次，两份共用。
 //   进程还没有任何影子时一条记录都不碰：建在第一个视频上下文，此时该进程不可能有视频作业。
@@ -788,7 +790,7 @@ RkgVidShadHook (_In_ PGPU_DEVICE Dev, _In_opt_ PRKG_PROCESS P, _In_ UINT32 Op, _
     if (Op == RKG_POP_COPY_PAGE_TABLE_ENTRIES && Dev != NULL) {
       RKG_VID_SHAD_VM *X;
 
-      for (X = (RKG_VID_SHAD_VM *)Dev->Vid.VidShadAll; X != NULL; X = X->AllNext) {
+      for (X = (RKG_VID_SHAD_VM *)Dev->Vid->VidShadAll; X != NULL; X = X->AllNext) {
         RkgVidShadHookOne(X, NULL, Op, FirstVa, Count, Level, Tab, StartIndex, Src, Dst);
       }
     }
@@ -829,7 +831,7 @@ static uint32_t
 RkgVidShadFreeObj (_Inout_ RKG_VID_SHAD_VM *X)
 {
   // 交给扣留项时已经摘下；还没摘的（进程销毁时当场还）在这里摘。调用者持 PagingLock，或这一份已经不在链上
-  if (X->AllNext != NULL || (RKG_VID_SHAD_VM *)X->Dev->Vid.VidShadAll == X) {
+  if (X->AllNext != NULL || (RKG_VID_SHAD_VM *)X->Dev->Vid->VidShadAll == X) {
     RkgVidShadAllUnlink(X);
   }
   RKG_VID_SHAD_REL_PLAN Plan;
@@ -880,13 +882,13 @@ RkgVidShadHoldPut (PGPU_DEVICE Dev, PVOID Rec, ULONG EngIx, ULONG Fmt, ULONG64 V
   H->Pid = Pid;
   H->VmSeq = VmSeq;
   H->Fence = Fence;
-  KeAcquireSpinLock(&Dev->Vid.VidShadHeldLock, &Irql);
-  RkgVidHeldPush((RKG_VID_SHAD_HELD **)&Dev->Vid.VidShadHeldList, H);
-  N = InterlockedIncrement(&Dev->Vid.VidShadHold);
-  InterlockedExchange(&Dev->Vid.VidShadHoldPid, (LONG)Pid);
-  InterlockedExchange(&Dev->Vid.VidShadHoldFence, (LONG)Fence);
-  KeReleaseSpinLock(&Dev->Vid.VidShadHeldLock, Irql);
-  (VOID)InterlockedIncrement(&Dev->Vid.VidShadHoldCount);
+  KeAcquireSpinLock(&Dev->Vid->VidShadHeldLock, &Irql);
+  RkgVidHeldPush((RKG_VID_SHAD_HELD **)&Dev->Vid->VidShadHeldList, H);
+  N = InterlockedIncrement(&Dev->Vid->VidShadHold);
+  InterlockedExchange(&Dev->Vid->VidShadHoldPid, (LONG)Pid);
+  InterlockedExchange(&Dev->Vid->VidShadHoldFence, (LONG)Fence);
+  KeReleaseSpinLock(&Dev->Vid->VidShadHeldLock, Irql);
+  (VOID)InterlockedIncrement(&Dev->Vid->VidShadHoldCount);
   return N;
 }
 
@@ -896,9 +898,9 @@ RkgVidShadHeldOn (PGPU_DEVICE Dev, ULONG EngIx)
   KIRQL   Irql;
   BOOLEAN Found;
 
-  KeAcquireSpinLock(&Dev->Vid.VidShadHeldLock, &Irql);
-  Found = (RkgVidHeldCountOn((const RKG_VID_SHAD_HELD *)Dev->Vid.VidShadHeldList, EngIx) != 0u) ? TRUE : FALSE;
-  KeReleaseSpinLock(&Dev->Vid.VidShadHeldLock, Irql);
+  KeAcquireSpinLock(&Dev->Vid->VidShadHeldLock, &Irql);
+  Found = (RkgVidHeldCountOn((const RKG_VID_SHAD_HELD *)Dev->Vid->VidShadHeldList, EngIx) != 0u) ? TRUE : FALSE;
+  KeReleaseSpinLock(&Dev->Vid->VidShadHeldLock, Irql);
   return Found;
 }
 
@@ -913,10 +915,10 @@ RkgVidShadReleaseHeldEng (PGPU_DEVICE Dev, ULONG EngIx)
   KIRQL              Irql;
   uint32_t           Taken = 0u;
 
-  KeAcquireSpinLock(&Dev->Vid.VidShadHeldLock, &Irql);
-  Mine = RkgVidHeldTake((RKG_VID_SHAD_HELD **)&Dev->Vid.VidShadHeldList, (uint32_t)EngIx, &Taken);
-  InterlockedExchangeAdd(&Dev->Vid.VidShadHold, -(LONG)Taken);
-  KeReleaseSpinLock(&Dev->Vid.VidShadHeldLock, Irql);
+  KeAcquireSpinLock(&Dev->Vid->VidShadHeldLock, &Irql);
+  Mine = RkgVidHeldTake((RKG_VID_SHAD_HELD **)&Dev->Vid->VidShadHeldList, (uint32_t)EngIx, &Taken);
+  InterlockedExchangeAdd(&Dev->Vid->VidShadHold, -(LONG)Taken);
+  KeReleaseSpinLock(&Dev->Vid->VidShadHeldLock, Irql);
   while (Mine != NULL) {
     H = Mine;
     Mine = H->Next;
@@ -925,9 +927,9 @@ RkgVidShadReleaseHeldEng (PGPU_DEVICE Dev, ULONG EngIx)
       ULONG64          DirPa = X->S.DirPa;
       uint32_t         Freed = RkgVidShadFreeObj(X);
 
-      Dev->Vid.ShadRelease++;
+      Dev->Vid->ShadRelease++;
       GpuLog('I', "vdec: the held shadow table is returned after the reset: pid %p, engine %lu, fence %u, dir %llx, %u page "
-             "table(s) (n=%lu)", (PVOID)(ULONG_PTR)H->Pid, H->EngIx, H->Fence, DirPa, Freed, Dev->Vid.ShadRelease);
+             "table(s) (n=%lu)", (PVOID)(ULONG_PTR)H->Pid, H->EngIx, H->Fence, DirPa, Freed, Dev->Vid->ShadRelease);
     } else if (H->Kept != 0u) {
       GpuLog('D', "vdec: the shadow page table hold of pid %p on engine %lu (fence %u) is dropped: another engine sharing "
              "that table still holds it and returns it after that engine stops", (PVOID)(ULONG_PTR)H->Pid, H->EngIx,
@@ -949,9 +951,9 @@ RkgVidShadHandOver (_In_ RKG_VID_SHAD_VM *X, _In_ ULONG64 VmSeq)
   KIRQL       Irql;
   uint32_t    N;
 
-  KeAcquireSpinLock(&Dev->Vid.VidShadHeldLock, &Irql);
-  N = RkgVidHeldHandOver((RKG_VID_SHAD_HELD *)Dev->Vid.VidShadHeldList, RkgVidShadFmtOf(X), (uint64_t)VmSeq, X);
-  KeReleaseSpinLock(&Dev->Vid.VidShadHeldLock, Irql);
+  KeAcquireSpinLock(&Dev->Vid->VidShadHeldLock, &Irql);
+  N = RkgVidHeldHandOver((RKG_VID_SHAD_HELD *)Dev->Vid->VidShadHeldList, RkgVidShadFmtOf(X), (uint64_t)VmSeq, X);
+  KeReleaseSpinLock(&Dev->Vid->VidShadHeldLock, Irql);
   return N;
 }
 
@@ -969,30 +971,30 @@ RkgVidShadReleaseOne (_Inout_ RKG_VID_SHAD_VM *X)
 
   Freed = RkgVidShadFreeObj(X);
   X = NULL;
-  Dev->Vid.ShadRelease++;
+  Dev->Vid->ShadRelease++;
   if (Vsi != FALSE) {
     GpuLog('I', "vdec: av1 shadow table for pid %p released: pta %llx, dir %llx, %u page tables and the PTA page "
            "returned (n=%u, synced %u pages, walked %u, cleared %u, %u read failures, %u allocation failures)", P->Pid,
-           PtaPa, DirPa, Freed, Dev->Vid.ShadRelease, Dev->Vid.ShadSync, Dev->Vid.ShadWalk, Dev->Vid.ShadClear,
-           Dev->Vid.ShadReadFail, Dev->Vid.ShadPageFail);
+           PtaPa, DirPa, Freed, Dev->Vid->ShadRelease, Dev->Vid->ShadSync, Dev->Vid->ShadWalk, Dev->Vid->ShadClear,
+           Dev->Vid->ShadReadFail, Dev->Vid->ShadPageFail);
     P->VidShadVsi = NULL;
     P->VidShadVsiPta = 0ull;
   } else {
     GpuLog('I', "vdec: shadow table for pid %p released: dir %llx, %u page tables returned (n=%u, synced %u pages, walked "
-           "%u, cleared %u, %u read failures, %u allocation failures)", P->Pid, DirPa, Freed, Dev->Vid.ShadRelease,
-           Dev->Vid.ShadSync, Dev->Vid.ShadWalk, Dev->Vid.ShadClear, Dev->Vid.ShadReadFail, Dev->Vid.ShadPageFail);
+           "%u, cleared %u, %u read failures, %u allocation failures)", P->Pid, DirPa, Freed, Dev->Vid->ShadRelease,
+           Dev->Vid->ShadSync, Dev->Vid->ShadWalk, Dev->Vid->ShadClear, Dev->Vid->ShadReadFail, Dev->Vid->ShadPageFail);
     P->VidShad = NULL;
     P->VidShadPa = 0ull;
   }
 }
 
 // 进程销毁时交出或释放它的影子页表：按 RkgVidShadSetPlan 的次序逐份处理（第 2 版在前、VSI 在后），没有的那一份跳过。
-//   每一份各自判断：被用它访存的某个引擎扣留（vdec.c 的清队列清掉了该进程正在执行的作业；第 2 版看 vdec0、编码核 0、
-//   vdec1 与编码核 1，VSI 看 AV1；按进程 VM 的 RKG_VM.Seq 认，不按进程号）→ 交给全部这样的扣留项，不还页，写一行 W，等这些
-//   引擎都复位或下电之后由最后一个的 RkgVidShadReleaseHeldEng 还；没被扣留 → 按 RkgVidShadRelPlan 的步骤还页。
-//   由 paging.c 的 RkgDxgkDestroyProcess 在清掉本进程的视频作业之后、RkgVmProcessDestroy 之前调用，调用者持 PagingLock：
+//   每一份各自判断：被用它访存的某个引擎扣留（vid_reset.c 的清队列（RkgVidJobPurge）清掉了该进程正在执行的作业；
+//   第 2 版看 vdec0、编码核 0、vdec1 与编码核 1，VSI 看 AV1；按进程 VM 的 RKG_VM.Seq 认，不按进程号）→ 交给全部这样的
+//   扣留项，不还页，写一行 W，等这些引擎都复位或下电之后由最后一个的 RkgVidShadReleaseHeldEng 还；没被扣留 → 按 RkgVidShadRelPlan 的步骤还页。
+//   由 ddi.c 的 RkgDxgkDestroyProcess 在清掉本进程的视频作业之后、RkgVmProcessDestroy 之前调用，调用者持 PagingLock：
 //   已经进了钩子的分页记录先跑完，之后不会再有记录往已还给表页缓存的页里写（那张页可能已分给别的进程的 KMD
-//   叶表）。两份声明（本文件与 paging.c）必须同步改。
+//   叶表）。原型在 vmmu.h（定义处与 ddi.c 都包含它，签名不一致时编译报错）。
 _IRQL_requires_(PASSIVE_LEVEL)
 VOID
 RkgVidShadRelease (_In_opt_ PRKG_PROCESS P)

@@ -14,6 +14,7 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
 ---
 # panfrost 的外壳与域阶段
 

@@ -9,7 +9,7 @@
 运行方法：`pwsh -File mesa\build.ps1 -Arch x64 -Test -BuildDir mesa\build\x64` 会连同其他单测一起运行；单独运行用
 
 ```
-mesa\build\x64\src\panfrost\vulkan\panvk_clip_cull_test.exe
+mesa\build\x64\src\panfrost\vulkan\tests\panvk_clip_cull_test.exe
 ```
 
 结果：末行 `RESULT pass (0 failure(s))`，退出码 0。全量 x64 测试的末行是 `Ok: 66 / Fail: 0 / Skipped: 1`，本组与其余 10 个 panvk 专项单测一起运行，结果为 `Ok: 11 / Fail: 0`。

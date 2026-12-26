@@ -4,6 +4,7 @@ title: OPM 如实回答
 paths:
   - driver/qiname.h
   - driver/ddi.c
+  - driver/ddi_misc.c
   - test/hosttest_core.c
 ---
 # OPM 如实回答
@@ -12,7 +13,7 @@ paths:
 
 ## 职责
 
-- 回答接口查询：在 2.7～3.1 档，OPM 四个版本与名表里其余没有实现的接口一律返回 `STATUS_NOT_SUPPORTED`；名表里由本驱动交出的接口是例外：I2C 两版、被动散热与显示诊断接口（`{962639F3-…}`，交出第 1 版，归 [显示诊断接口](../../../kmd/diagnostics/display-diag/README.md)）。3.2 档另对 WDDM 特性接口 GUID 交出特性接口，那一条归 [接口版本升级与特性接口](../../../kmd/lifecycle/ddi-upgrade/README.md)，不在本模块；其余 GUID 仍然返回 `STATUS_NOT_SUPPORTED`。`RkgDxgkQueryInterface`（`driver/ddi.c`）在 3.2 档先判特性接口的 GUID。
+- 回答接口查询：在 2.7～3.1 档，OPM 四个版本与名表里其余没有实现的接口一律返回 `STATUS_NOT_SUPPORTED`；名表里由本驱动交出的接口是例外：I2C 两版、被动散热与显示诊断接口（`{962639F3-…}`，交出第 1 版，归 [显示诊断接口](../../../kmd/diagnostics/display-diag/README.md)）。3.2 档另对 WDDM 特性接口 GUID 交出特性接口，那一条归 [接口版本升级与特性接口](../../../kmd/lifecycle/ddi-upgrade/README.md)，不在本模块；其余 GUID 仍然返回 `STATUS_NOT_SUPPORTED`。`RkgDxgkQueryInterface`（`driver/ddi_misc.c`）在 3.2 档先判特性接口的 GUID。
 - 日志写名字与原因：每次接口查询一行 `I`，GUID 后写接口名，返回 `STATUS_NOT_SUPPORTED` 时末尾写原因。名表在 `driver/qiname.h`，`RkgQiLookup` 按 GUID 查名字、原因与类别。
 - 能力汇总行：查询 OPM 第 1 版（`{BF4672DE-…}`）并返回 `STATUS_NOT_SUPPORTED` 后紧接一行 `protected content: …`。系统每次添加设备只查询一次 OPM 第 1 版。因此，开发板实测每次添加设备有一行。
 - 模拟复制保护：`DxgkDdiSetTargetAnalogCopyProtection` 不挂接，板上没有模拟输出 `[SDK: km/dispmprt.h:2926]`。`DriverEntry` 的初始化表没有这一项（`driver/ddi.c`）。
@@ -36,7 +37,7 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/qiname.h` | 接口名表：17 个 GUID 的名字、原因与类别；header-only 纯函数，主机单测直接包含 |
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 本体（返回不支持）与 `RkgLogQueryInterface`（日志与能力汇总行） |
+| `driver/ddi_misc.c`、`driver/ddi.c` | `RkgDxgkQueryInterface` 本体（返回不支持，`ddi_misc.c`）与 `RkgLogQueryInterface`（日志与能力汇总行，`ddi.c`） |
 | `test/hosttest_core.c` | H42 组：开发板 22 条接口查询的 GUID 文本逐条查名表 |
 
 ## 依赖

@@ -17,7 +17,7 @@
 
 ## ControlInterrupt 的行为
 
-只实做 `CRTC_VSYNC`。接口由 `driver/ddi.c` 的桩转到实做。
+只实做 `CRTC_VSYNC`。接口由 `driver/ddi_disp.c` 的桩转到实做。
 
 | 条件 | 返回值 | 副作用 |
 |---|---|---|
@@ -25,7 +25,7 @@
 | `CRTC_VSYNC`，关 | `STATUS_SUCCESS` | 清镜像里的全局位、两个口都写屏蔽值；状态本来就关时不记日志 |
 | 其它中断类型 | `STATUS_NOT_IMPLEMENTED` | 不访问硬件 |
 | 没有上下文或没有 VOP2 映射 | `STATUS_NOT_IMPLEMENTED` | 不访问硬件 |
-| 没有上下文，经 `ddi.c` 的桩 | `STATUS_NOT_IMPLEMENTED` | 限频记一行 'W' |
+| 没有上下文，经 `ddi_disp.c` 的桩 | `STATUS_NOT_IMPLEMENTED` | 限频记一行 'W' |
 
 - 系统开、关垂直同步中断的时机见[中断的开关](../../../external/dxgkrnl/flip-vsync.md#中断的开关)。开发板上一次
   开机里开关行成对出现。

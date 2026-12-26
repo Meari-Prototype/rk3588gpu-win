@@ -12,7 +12,7 @@
 |---|---|---|---|
 | `poly.tess_params` | 8 字节 | `poly_tess_params` 的 GPU 地址：poly heap、补丁坐标、外壳输出缓冲、计数、索引缓冲、统计地址与补丁信息 | 直接绘制由驱动在命令缓冲内存里填好参数后写这个字段；间接绘制由 setup 内核填的那一份同一地址字段 |
 
-字段定义见 `panvk_shader.h` 的 `struct panvk_graphics_sysvals` [参考: src/panfrost/vulkan/panvk_shader.h:178-188]。直接绘制时，`cmd_tess_upload_direct_params` 在写完参数缓冲之后把地址写进 `state.gfx.sysvals.poly.tess_params`；随后 `prepare_tess` 按这个值打包两阶段的推常量 [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c:892；src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:745-790]。
+字段定义见 `panvk_shader.h` 的 `struct panvk_graphics_sysvals` [参考: src/panfrost/vulkan/panvk_shader.h:178-188]。直接绘制时，`cmd_tess_upload_direct_params` 在写完参数缓冲之后把地址写进 `state.gfx.sysvals.poly.tess_params`；随后 `prepare_tess` 按这个值打包两阶段的推常量 [参考: src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c；src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c:745-790]。
 
 ## 2. `*_poly` 内部指令的对应
 
@@ -28,7 +28,7 @@
 
 ## 3. `poly_tess_params` 的填法
 
-结构见 `src/poly/tessellator.h`：34 个 4 字节字，字段按字排 [参考: src/poly/tessellator.h:104-105]。驱动在 `panvk_cmd_tess_params.h` 的 `panvk_tess_fill_direct_params` 里按直接绘制的数量计算字段与四块缓冲的尺寸（尺寸核对、划分、绕向与静态字段的算式与 gallium 驱动共用 `src/panfrost/lib/pan_tess_draw.h`；Vulkan 自己只加补丁控制点数为 0、没有外壳着色器两条拒绝，划分未指定取偶分数），`csf/panvk_vX_cmd_gs.c` 的 `cmd_tess_upload_direct_params` 再分配内存并填地址 [参考: src/panfrost/vulkan/panvk_cmd_tess_params.h:165-259；src/panfrost/vulkan/csf/panvk_vX_cmd_gs.c:804-912]。填法按 Asahi 的 Vulkan 驱动（`src/asahi/vulkan/hk_cmd_draw.c` 的 `hk_upload_tess_params`）[参考: src/asahi/vulkan/hk_cmd_draw.c:1244-1322]。
+结构见 `src/poly/tessellator.h`：34 个 4 字节字，字段按字排 [参考: src/poly/tessellator.h:104-105]。驱动在 `panvk_cmd_tess_params.h` 的 `panvk_tess_fill_direct_params` 里按直接绘制的数量计算字段与四块缓冲的尺寸（尺寸核对、划分、绕向与静态字段的算式与 gallium 驱动共用 `src/panfrost/lib/pan_tess_draw.h`；Vulkan 自己只加补丁控制点数为 0、没有外壳着色器两条拒绝，划分未指定取偶分数），`csf/panvk_vX_cmd_tess.c` 的 `cmd_tess_upload_direct_params` 再分配内存并填地址 [参考: src/panfrost/vulkan/panvk_cmd_tess_params.h:165-259；src/panfrost/vulkan/csf/panvk_vX_cmd_tess.c]。填法按 Asahi 的 Vulkan 驱动（`src/asahi/vulkan/hk_cmd_draw.c` 的 `hk_upload_tess_params`）[参考: src/asahi/vulkan/hk_cmd_draw.c:1244-1322]。
 
 | 字段 | 直接绘制的取值 |
 |---|---|

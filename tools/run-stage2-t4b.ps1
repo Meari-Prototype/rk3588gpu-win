@@ -419,7 +419,7 @@ $ClWowLoader = 'C:\Windows\SysWOW64\OpenCL.dll'                     # x86 加载
 $ClRegValues = @('OpenCLDriverName', 'OpenCLDriverNameWow')         # Gpu_Software_AddReg 的两个值，REG_MULTI_SZ
 $DispInstanceId = 'ACPI\RKCP3006\1'                                 # S2 / R1：HDMI 显示设备（Display 类 display-only 骨架）
 # 判显示路径的三处材料（与驱动同源）
-$BootMarker = 'RKGPUDISPLAY'                                        # = driver\dispout.h:40 RKG_DISP_BOOT_MARKER
+$BootMarker = 'RKGPUDISPLAY'                                        # = driver\dispout.h 的 RKG_DISP_BOOT_MARKER
 $CtlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control'                  # 本次开机的 SystemStartOptions 在这里
 $GpuParamsKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\rk3588gpu\Parameters'
 $DispSvcKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\rk3588disp'
@@ -1898,7 +1898,7 @@ function Get-WindowPresentVerdict([string[]]$Lines, [string[]]$UmdLines, [string
     $miss += 'no UMD path=gdi_readback'
     $raw += $(if ($gdiL[0] -match 'path=\S+') { $Matches[0] } else { Short $gdiL[0].Trim() 120 })
   }
-  $note = "exit $ExitCode, UMD gpu_copy_present_cb x$($gpuL.Count), gdi_readback x$($gdiL.Count), last RESULT: $(if ($resL.Count) { Short $resL[0] 110 } else { '(none)' }), screen px: $(if ($pxL.Count) { Short ($pxL[0].Trim()) 130 } else { 'none' })"
+  $note = "exit $ExitCode, UMD gpu_copy_present_cb x$($gpuL.Count), gdi_readback x$($gdiL.Count), last RESULT: $(if ($resL.Count) { Short $resL[0] 110 } else { '(none)' }), screen px: $(if ($pxL.Count) { Short ($pxL[0].Trim()) 200 } else { 'none' })"
   if ($miss.Count) { $note += "; missing: $($miss -join ', '); got: $($raw -join ' || ')" }
   return [pscustomobject]@{
     Name = 'V12 d3d11probe -window in session 1 (want: exit 0 + RESULT fail=0 + UMD path=gpu_copy_present_cb, no path=gdi_readback)'
@@ -2505,7 +2505,8 @@ function Get-VideoRoundArgs([string]$Script, [string]$Package, [string]$GpuRoot,
 }
 # 视频轮的判定：退出码 0、没有超时、标准输出最后一个非空行以 "RESULT: PASS" 开头。vid-regress 的退出码是失败步数，
 # 末行另写 FAIL / STOPPED 的原因，两者都要看：只看退出码会把被结束的子进程或不完整的输出当成通过。
-# 说明写退出码、最后一行与各 "[FAIL] <步名> — <说明>" 行的步名（步名本身可能带空格，截到 " — " 为止）。
+# 说明写退出码、最后一行与各 "[FAIL] <步名> - <说明>" 行的步名（步名本身可能带空格，截到第一个 " - " 为止；
+# 以前的包写破折号 " — "，两种都认。步名里的参数是 " -reject" 一类，减号后面不是空格，不会截错）。
 function Get-VideoRoundVerdict([int]$ExitCode, [string[]]$Lines, [bool]$TimedOut, [int]$TimeoutSec) {
   $last = ''
   foreach ($l in $Lines) { if ("$l".Trim()) { $last = "$l".Trim() } }
@@ -2513,8 +2514,8 @@ function Get-VideoRoundVerdict([int]$ExitCode, [string[]]$Lines, [bool]$TimedOut
   foreach ($l in $Lines) {
     if ("$l" -match '^\s*\[FAIL\]\s+(.*)$') {
       $n = $Matches[1]
-      $i = $n.IndexOf(' — ')
-      if ($i -ge 0) { $n = $n.Substring(0, $i) }
+      $sep = [regex]::Match($n, ' (?:-|—) ')
+      if ($sep.Success) { $n = $n.Substring(0, $sep.Index) }
       $n = $n.Trim()
       if ($n -and -not $steps.Contains($n)) { $steps.Add($n) }
     }

@@ -11,6 +11,8 @@ paths:
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_rules_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 命令队列
 
@@ -39,6 +41,8 @@ paths:
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_rules_test.c` | 纯函数的单测（`D12-QUE-QUEUE`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_test.c` | 前端队列对象的单测（`D12-QUE-QUEUE (object)`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c` | 经后端表建拆队列的用例（`D12-PVK-DEV`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_queue.h` | 内部接口的"队列"一节（子头，只经伞头 `panvk_d3d12.h` 包含）：`panvk_d3d12_internal_queue_create`、`panvk_d3d12_internal_queue_destroy`、`panvk_d3d12_internal_queue_submit` |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `device_lost`、`queue_create`、`queue_destroy`、`queue_submit`、`timestamp_info` |
 
 ## 本目录的文件
 

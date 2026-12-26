@@ -3,7 +3,7 @@ id: D11-OPT-VPRT
 title: 任意阶段写视口与渲染目标下标
 paths:
   - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
   - mesa:src/gallium/drivers/panfrost/pan_shader.c
   - mesa:src/gallium/drivers/panfrost/pan_gs.h
@@ -12,8 +12,9 @@ paths:
   - mesa:src/gallium/drivers/panfrost/pan_csf.c
   - mesa:src/gallium/drivers/panfrost/pan_csf_layers.h
   - mesa:src/gallium/drivers/panfrost/pan_ir_fbd.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp
   - mesa:src/gallium/frontends/d3d10umd/Adapter.cpp
 ---
 # 任意阶段写视口与渲染目标下标
@@ -45,7 +46,7 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 | 文件 | 内容 |
 |---|---|
 | `src/gallium/frontends/d3d10umd/ShaderTGSI.c` | 两个系统值名字到 TGSI 语义的换算、`DCL_OUTPUT_SIV` 的落点 |
-| `src/gallium/frontends/d3d10umd/ShaderSM5_test.c` | 顶点与域（带与不带 DDI 签名）写两个下标的用例 |
+| `src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c` | 顶点与域（带与不带 DDI 签名）写两个下标的用例 |
 | `src/gallium/drivers/panfrost/pan_screen.c` | `vs_layer_viewport`、`tes_layer_viewport` 的报出条件 |
 | `src/gallium/drivers/panfrost/pan_shader.c` | 视口号按号取值（多视口） |
 | `src/gallium/drivers/panfrost/pan_gs.h` | 内部直通几何着色器补搬两个输出 |
@@ -54,8 +55,8 @@ mesa 源码路径相对 `mesa/src/mesa-26.0.8/`。
 | `src/gallium/drivers/panfrost/pan_csf.c` | tiler OOM 异常处理程序、备用 FBD 表与分层描述符回收 |
 | `src/gallium/drivers/panfrost/pan_csf_layers.h` | 分层片元任务与逐 tiler 描述符回收的 CS 循环 |
 | `src/gallium/drivers/panfrost/pan_ir_fbd.h` | 备用 FBD 的分层指针与 OOM 表填充 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy.h` | 类型 152 的应答与运行时判据 |
-| `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp` | 应答与判据的逐值核对 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicy.h` | 类型 152 的应答与运行时判据 |
+| `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp` | 应答与判据的逐值核对 |
 | `src/gallium/frontends/d3d10umd/Adapter.cpp` | 类型 152 应答的调用点 |
 
 ## 测试

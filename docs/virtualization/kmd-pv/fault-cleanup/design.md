@@ -23,7 +23,7 @@
 
 1. 分类。`RkgPvFaultAttr` 读进程标志的分类与"记录取到了没有"两个输入：分类没有 `VirtualMachineProcess` 位（0 或 2，含工作者进程自己）返回 0；有这一位但记录判不出返回 1；返回 2 表示有记录。引擎复位用 `RkgPvErCulpritAttr`，`Innocent` 为 1 的无辜组直接返回 0。
 2. 取数。`RkgProcessVmAttr` 先按 `RkgProcessVmRecord` 取 GUID 与安全位；判不出时把 `Attr` 置 1 就返回。判出时拷 GUID、拷 `VmNameChars` 与 `VmName` 到快照，再把工作者进程对象交给调用方。写日志时 `RkgProcessVmAttrFormat` 把快照转成后缀文字（`driver/vmpolicy.h` 的纯函数 `RkgPvAttrText`）；没有名字时写 `(none)`。
-3. 计数。页错误在 `driver/vm.c` 的 `RkgVmHandleFaults`（AsLock 下）自增 `VmFaults`；作业超时与引擎复位在 `driver/submit.c` / `driver/group.c` 的写日志处自增 `VmTimeouts`；自增后的值写进快照。
+3. 计数。页错误在 `driver/vm.c` 的 `RkgVmFaultsTake`（AsLock 下）自增 `VmFaults`；作业超时与引擎复位在 `driver/submit.c` / `driver/group.c` 的写日志处自增 `VmTimeouts`；自增后的值写进快照。
 4. 写行。五处日志行各只有一条 `GpuLog`，格式串在固定位置留一个 `%s` 接后缀：分类 0 为空串，行与不加归属时逐字相同；分类 1 为 `, vm unknown`；分类 2 为 `, vm <GUID> (<进程名>)`，页错误、作业超时与引擎复位肇事行再带计数。主机单测（`VRT-KPV-FAULT attr-text`）把五处的行按分类 0、1、2 三种形态各展开一次，三种形态逐字相同。
 
 进程名在存进进程对象时就已处理过结尾 NUL：系统给的 `ProcessNameLength` 含 NUL（开发板实测：`\Device\HarddiskVolume3\Windows\System32\csrss.exe` 是 50 个字符，系统报 51），`RkgPvNameCharsFrom` 先按 `RKG_PV_NAME_CHARS` 截到 64 个字符，再看截断后的最后一个字符是不是 NUL，是就去掉。`UNICODE_STRING.Length` 不计 NUL；把 NUL 计入 Length 会让 `%wZ` 把 NUL 写进日志行，`GpuLog` 的 `RtlStringCbLengthA` 量到 NUL 就停，名字后的字段全部丢失。建设备、建上下文、Escape 拒绝、页错误、作业超时、整机超时恢复与建进程观测行都从这份存下的名字取值。

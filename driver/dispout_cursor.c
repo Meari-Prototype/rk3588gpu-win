@@ -24,6 +24,7 @@
 // CFG_DONE 都不会提交另一方写到一半的组（RkgDispVop2CommitSync）。
 #include "wddmif.h"                                  // RkgDiagCountDdi 与 RKG_DDI_SETPOINTER*（两个 DDI 照旧计次数）
 #include "dispout.h"
+#include "vopmmu.h"                                  // RKG_VOPMMU_CURSOR_BASE、RkgVopMmuReady 与 RkgVopMmuSelfAlloc / RkgVopMmuSelfFree：光标缓冲的固定 IOVA
 
 #define RKG_DISP_CURSOR_LOG_FIRST  16u     // 指针 DDI 的日志：前 16 次逐条，之后每 256 次一条（同 ddi.c 的 RkgObs）
 
@@ -49,7 +50,7 @@ RkgDispCursorClear (_In_ PVOID Va, _In_ ULONG Len)
 static ULONG
 RkgDispCursorMapped (_In_ PRKG_DISP Disp)
 {
-  return (Disp->CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) ? 1u : 0u;
+  return (Disp->Pointer.CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) ? 1u : 0u;
 }
 
 // 第 Slot 个 16 KiB 槽的扫描地址。未就绪时是物理地址，就绪后是自管区的 IOVA（VOP2 分页开着，寄存器要写 IOVA）。
@@ -59,7 +60,7 @@ RkgDispCursorSlotPa (_In_ PRKG_DISP Disp, _In_ ULONG Slot)
 {
   uint64_t Addr = 0;
 
-  if (RkgDispCalcCursorSlotAddr(Disp->CursorPa, Slot, RkgDispCursorMapped(Disp), &Addr) == 0u) {
+  if (RkgDispCalcCursorSlotAddr(Disp->Pointer.CursorPa, Slot, RkgDispCursorMapped(Disp), &Addr) == 0u) {
     return 0;
   }
   return Addr;
@@ -90,22 +91,22 @@ RkgDispCursorPickSlot (_In_ PRKG_DISP Disp)
   BOOLEAN Busy;
 
   for (S = RKG_DISP_CURSOR_SLOT_A; S < RKG_DISP_CURSOR_SLOTS; S++) {
-    Busy = (S == Disp->CursorSrc[0].Slot || S == Disp->CursorSrc[1].Slot) ? TRUE : FALSE;
+    Busy = (S == Disp->Pointer.CursorSrc[0].Slot || S == Disp->Pointer.CursorSrc[1].Slot) ? TRUE : FALSE;
     for (P = 0; P < RKG_DISP_PORT_COUNT && !Busy; P++) {
-      Busy = (Disp->CursorPort[P].WinOn != 0 && Disp->CursorPort[P].Slot == S) ? TRUE : FALSE;
+      Busy = (Disp->Pointer.CursorPort[P].WinOn != 0 && Disp->Pointer.CursorPort[P].Slot == S) ? TRUE : FALSE;
     }
     if (!Busy) {
       return S;
     }
   }
-  return RkgDispCalcCursorFreeSlot(Disp->CursorSrc[0].Slot, Disp->CursorSrc[1].Slot);
+  return RkgDispCalcCursorFreeSlot(Disp->Pointer.CursorSrc[0].Slot, Disp->Pointer.CursorSrc[1].Slot);
 }
 
 // 一个口的光标图层绑着没有。
 static ULONG
 RkgDispCursorBound (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  return Disp->CursorLayer[Port].Bound;
+  return Disp->Pointer.CursorLayer[Port].Bound;
 }
 
 // 一个口的光标图层可不可用（收不收接着这个口的源的形状）：有光标缓冲、上一次绑定没有被拒。第二个口的图层随桌面窗口
@@ -114,7 +115,7 @@ RkgDispCursorBound (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 static ULONG
 RkgDispCursorUsable (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  return (Disp->CursorPa != 0 && Disp->CursorLayer[Port].Failed == 0) ? 1u : 0u;
+  return (Disp->Pointer.CursorPa != 0 && Disp->Pointer.CursorLayer[Port].Failed == 0) ? 1u : 0u;
 }
 
 // 为目标 2（DP）提供画面的源。目标 2 没有光标图层：源同时接着它时（复制）形状整个不收，系统对这个源画软件光标，DP 屏上
@@ -137,11 +138,11 @@ RkgDispCursorGeom (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_opt_ const PRKG_DIS
   uint32_t Pitch = 0;
   LONG64   Win;
 
-  if (Disp->DeskGeomValid[Port] != 0u) {
-    *Geom = Disp->DeskGeom[Port];
+  if (Disp->Desk.DeskGeomValid[Port] != 0u) {
+    *Geom = Disp->Desk.DeskGeom[Port];
     return TRUE;
   }
-  Win = InterlockedCompareExchange64((Port == RKG_DISP_PORT0) ? &Disp->Port0Win : &Disp->Port1Win, 0, 0);
+  Win = InterlockedCompareExchange64((Port == RKG_DISP_PORT0) ? &Disp->Port0.Port0Win : &Disp->Port1.Port1Win, 0, 0);
   if (RkgDispCalcPort0WinUnpack((uint64_t)Win, &W, &H, &Pitch) == 0u && Src != NULL) {
     W = Src->Mode.Width;
     H = Src->Mode.Height;
@@ -173,11 +174,11 @@ RkgDispCursorWant (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ RKG_DISP_CURSO
 
   RtlZeroMemory(Place, sizeof(*Place));
   if (Port == RKG_DISP_PORT0) {
-    Disp->Cursor.Visible = 0;
+    Disp->Pointer.Cursor.Visible = 0;
   }
   if (Feed < RKG_DISP_SRC_COUNT) {
     Src = &Disp->Src[Feed];
-    Cs = &Disp->CursorSrc[Feed];
+    Cs = &Disp->Pointer.CursorSrc[Feed];
     Res = RkgDispCalcCursorPorts(Feed, Disp->Tgt[RKG_DISP_PORT0].Feed, Disp->Tgt[RKG_DISP_PORT1].Feed,
                                  RkgDispCursorDpFeed(Disp), RkgDispCursorUsable(Disp, RKG_DISP_PORT0),
                                  RkgDispCursorUsable(Disp, RKG_DISP_PORT1), Src->Mode.Rotation, &Ports);
@@ -197,9 +198,9 @@ RkgDispCursorWant (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ RKG_DISP_CURSO
     return FALSE;
   }
   if (Port == RKG_DISP_PORT0) {
-    Disp->Cursor.Visible = 1;
-    Disp->Cursor.X = Place->DstX;
-    Disp->Cursor.Y = Place->DstY;
+    Disp->Pointer.Cursor.Visible = 1;
+    Disp->Pointer.Cursor.X = Place->DstX;
+    Disp->Pointer.Cursor.Y = Place->DstY;
   }
   return TRUE;
 }
@@ -214,21 +215,21 @@ RkgDispCursorWhyLog (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Why)
   RKG_DISP_WIN_GEOM    Geom;
   ULONG                Feed = Disp->Tgt[Port].Feed;
 
-  if (Why >= RKG_DISP_CWIN_REASONS || ++Disp->CursorWinRej[Port][Why] != 1u) {
+  if (Why >= RKG_DISP_CWIN_REASONS || ++Disp->Pointer.CursorWinRej[Port][Why] != 1u) {
     return;
   }
   Src = (Feed < RKG_DISP_SRC_COUNT) ? &Disp->Src[Feed] : NULL;
-  Cs = (Feed < RKG_DISP_SRC_COUNT) ? &Disp->CursorSrc[Feed] : NULL;
+  Cs = (Feed < RKG_DISP_SRC_COUNT) ? &Disp->Pointer.CursorSrc[Feed] : NULL;
   switch (Why) {
     case RKG_DISP_CWIN_UNBOUND:
       GpuLog('I', RKG_DISP_LOG_CURSOR " port %lu cursor window stays off: %s (layer bound %lu, bind rejected %lu) "
              "(reason logged once, later ones counted)", Port, RkgDispCalcCursorWinName(Why),
-             RkgDispCursorBound(Disp, Port), Disp->CursorLayer[Port].Failed);
+             RkgDispCursorBound(Disp, Port), Disp->Pointer.CursorLayer[Port].Failed);
       break;
     case RKG_DISP_CWIN_NOSHAPE:
       GpuLog('I', RKG_DISP_LOG_CURSOR " port %lu cursor window stays off: %s (source %lu, slot %lu, last declined shape "
              "source %lu, 255 = none) (reason logged once, later ones counted)", Port, RkgDispCalcCursorWinName(Why),
-             Feed, (Cs != NULL) ? Cs->Slot : 0u, Disp->CursorDeclSrc);
+             Feed, (Cs != NULL) ? Cs->Slot : 0u, Disp->Pointer.CursorDeclSrc);
       break;
     case RKG_DISP_CWIN_INVSRC:
       GpuLog('I', RKG_DISP_LOG_CURSOR " port %lu cursor window stays off: %s (target %lu feed %lu) (reason logged once, "
@@ -271,7 +272,7 @@ RkgDispCursorWhyLog (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Why)
 static uint32_t
 RkgDispCursorWinOff (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR What)
 {
-  PRKG_DISP_CURSOR_PORT Cp = &Disp->CursorPort[Port];
+  PRKG_DISP_CURSOR_PORT Cp = &Disp->Pointer.CursorPort[Port];
   RKG_DISP_WIN_WRITE    W[RKG_DISP_LAYER_WRITES];
   uint32_t              N;
 
@@ -294,7 +295,7 @@ RkgDispCursorWinOff (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR What)
 static uint32_t
 RkgDispCursorApply (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN Wait)
 {
-  PRKG_DISP_CURSOR_PORT Cp = &Disp->CursorPort[Port];
+  PRKG_DISP_CURSOR_PORT Cp = &Disp->Pointer.CursorPort[Port];
   RKG_DISP_CURSOR_PLACE Place;
   RKG_DISP_WIN_WRITE    W[RKG_DISP_LAYER_WRITES];
   uint32_t              Window = RkgDispCalcCursorWindowOf(Port);
@@ -306,7 +307,7 @@ RkgDispCursorApply (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN Wait)
     RkgDispCursorWhyLog(Disp, Port, Why);
     return RkgDispCursorWinOff(Disp, Port, RkgDispCalcCursorWinName(Why));
   }
-  Slot = Disp->CursorSrc[Disp->Tgt[Port].Feed].Slot;   // 门禁判定通过：为本口提供画面的源号有效、形状已装
+  Slot = Disp->Pointer.CursorSrc[Disp->Tgt[Port].Feed].Slot;   // 门禁判定通过：为本口提供画面的源号有效、形状已装
   if (Cp->WinOn != 0 && Cp->Slot == Slot && RtlEqualMemory(&Place, &Cp->Place, sizeof(Place))) {
     return 0;
   }
@@ -318,7 +319,7 @@ RkgDispCursorApply (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOLEAN Wait)
       // 换槽那一笔没确认生效（Wait 时提交位 100 ms 内没自清）：记录保持旧槽、旧放置与旧开关，不记成已生效。
       // 旧槽可能还在被扫，选新形状的槽时照样避开它（RkgDispCursorPickSlot）；下一次位置或形状调用看到槽不同，
       // 按当前状态整组重写。
-      if (++Disp->CursorSlotTimeout[Port] == 1u) {
+      if (++Disp->Pointer.CursorSlotTimeout[Port] == 1u) {
         GpuLog('W', RKG_DISP_LOG_CURSOR " port %lu cursor slot switch %lu -> %lu not confirmed: cfg_done did not clear "
                "within the poll budget, the record stays on slot %lu (window %s) and the next call writes again "
                "(reason logged once, later ones counted)", Port, Cp->Slot, Slot, Cp->Slot, (Cp->WinOn != 0) ? "on" : "off");
@@ -351,24 +352,24 @@ RkgDispCursorMayWrite (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR Action)
   if (RkgDispPwrWindowBlocked(Disp, RKG_DISP_PWR_SKIP_CURSOR)) {
     return FALSE;                             // Cluster 域关着（PwrPdOff）：窗口块不读写，按"口关着"处置（原因行由它写一次）
   }
-  if (RkgDispCalcPowerEvent(RKG_DISP_PWR_EV_CURSOR, Port, Disp->PortPowerOff[RKG_DISP_PORT0],
-                            Disp->PortPowerOff[RKG_DISP_PORT1]) == RKG_DISP_PWR_ACT_SKIP) {
-    if (++Disp->CursorSkipped == 1u) {
+  if (RkgDispCalcPowerEvent(RKG_DISP_PWR_EV_CURSOR, Port, Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
+                            Disp->Mon.PortPowerOff[RKG_DISP_PORT1]) == RKG_DISP_PWR_ACT_SKIP) {
+    if (++Disp->Mon.CursorSkipped == 1u) {
       GpuLog('I', RKG_DISP_LOG_CURSOR " %s skipped on port %lu: the port is powered off (PortPowerOff[0] %lu, PortPowerOff[1] "
              "%lu), no cursor register written (CFG_DONE never clears while the port is off); window %s, source %lu "
-             "(reason logged once, later skips counted)", Action, Port, Disp->PortPowerOff[RKG_DISP_PORT0],
-             Disp->PortPowerOff[RKG_DISP_PORT1], (Disp->CursorPort[Port].WinOn != 0) ? "on" : "off", Disp->Tgt[Port].Feed);
+             "(reason logged once, later skips counted)", Action, Port, Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
+             Disp->Mon.PortPowerOff[RKG_DISP_PORT1], (Disp->Pointer.CursorPort[Port].WinOn != 0) ? "on" : "off", Disp->Tgt[Port].Feed);
     }
     return FALSE;
   }
   if (Port == RKG_DISP_PORT0 && RkgDispPort0NotScanning(Disp)) {
-    if (++Disp->CursorSkipped == 1u) {
+    if (++Disp->Mon.CursorSkipped == 1u) {
       GpuLog('I', RKG_DISP_LOG_CURSOR " %s skipped on port 0: port 0 is not scanning (Port0LeftOff %ld, "
              "Port0VpStandby %ld), no cursor register written (CFG_DONE never clears while vp2 is in standby or off); "
              "window %s, source %lu (reason logged once, later skips counted)", Action,
-             InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-             InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0),
-             (Disp->CursorPort[Port].WinOn != 0) ? "on" : "off", Disp->Tgt[Port].Feed);
+             InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+             InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0),
+             (Disp->Pointer.CursorPort[Port].WinOn != 0) ? "on" : "off", Disp->Tgt[Port].Feed);
     }
     return FALSE;
   }
@@ -383,16 +384,16 @@ RkgDispCursorPort0BindIfNeeded (_Inout_ PRKG_DISP Disp)
   if (Disp == NULL) {
     return;
   }
-  if (RkgDispCalcPort0CursorLateBind(Disp->HwCursor, Disp->CursorPa,
-                                     Disp->CursorLayer[RKG_DISP_PORT0].Bound,
-                                     Disp->CursorLayer[RKG_DISP_PORT0].Failed,
+  if (RkgDispCalcPort0CursorLateBind(Disp->HwCursor, Disp->Pointer.CursorPa,
+                                     Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound,
+                                     Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed,
                                      RkgDispPort0NotScanning(Disp) ? 1u : 0u) == 0u) {
     return;
   }
   if (RkgDispCursorLayerBind(Disp, RKG_DISP_PORT0)) {
     RkgDispCursorPortClosed(Disp, RKG_DISP_PORT0);
     GpuLog('I', RKG_DISP_LOG_CURSOR " cursor layer on: esmart3 bound to port 0 after light-up (buffer %s 0x%016llx)",
-           (RkgDispCursorMapped(Disp) != 0u) ? "iova" : "pa", (ULONGLONG)Disp->CursorPa);
+           (RkgDispCursorMapped(Disp) != 0u) ? "iova" : "pa", (ULONGLONG)Disp->Pointer.CursorPa);
   }
 }
 
@@ -410,11 +411,11 @@ RkgDispCursorAfterPowerOn (_Inout_ PRKG_DISP Disp)
   }
   RkgDispCursorPort0BindIfNeeded(Disp);
   // 关闭期间窗口的标志不可信：形状换过槽而窗口没重写。清 0 让下面的写入不看"没变就不写"那条捷径，按当前状态重写一遍。
-  Disp->CursorPort[RKG_DISP_PORT0].WinOn = 0;
+  Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn = 0;
   N = RkgDispCursorApply(Disp, RKG_DISP_PORT0, FALSE);
   GpuLog('I', RKG_DISP_LOG_CURSOR " power on: port 0 cursor window written back from the current shape and position (%lu "
          "write(s), window %s, skipped writes while a display was off: %lu)", (ULONG)N,
-         (Disp->CursorPort[RKG_DISP_PORT0].WinOn != 0) ? "on" : "off", (ULONG)Disp->CursorSkipped);
+         (Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn != 0) ? "on" : "off", (ULONG)Disp->Mon.CursorSkipped);
 }
 
 // 一个口的光标图层刚绑上之后，按为本口提供画面的源当前的形状与位置把窗口写一遍（第二个口随桌面窗口重绑时调）。
@@ -427,13 +428,13 @@ RkgDispCursorPortRefresh (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  RtlZeroMemory(&Disp->CursorPort[Port], sizeof(Disp->CursorPort[Port]));
+  RtlZeroMemory(&Disp->Pointer.CursorPort[Port], sizeof(Disp->Pointer.CursorPort[Port]));
   if (RkgDispCursorMayWrite(Disp, Port, "cursor layer bind")) {
     N = RkgDispCursorApply(Disp, Port, FALSE);
   }
   GpuLog('I', RKG_DISP_LOG_CURSOR " port %lu cursor layer bound: window written from the current shape and position of "
          "source %lu (%lu write(s), window %s)", Port, Disp->Tgt[Port].Feed, (ULONG)N,
-         (Disp->CursorPort[Port].WinOn != 0) ? "on" : "off");
+         (Disp->Pointer.CursorPort[Port].WinOn != 0) ? "on" : "off");
 }
 
 // 第一个口换模式与关停在进待机之前关本口的光标窗口：参考停用 CRTC 时先停用其上的全部平面
@@ -460,13 +461,13 @@ RkgDispCursorPortOn (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ PCSTR What)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT || Disp->HwCursor == 0 || RkgDispCursorBound(Disp, Port) == 0) {
     return;
   }
-  Disp->CursorPort[Port].WinOn = 0;
+  Disp->Pointer.CursorPort[Port].WinOn = 0;
   if (RkgDispCursorMayWrite(Disp, Port, What)) {
     N = RkgDispCursorApply(Disp, Port, FALSE);
   }
   GpuLog('I', RKG_DISP_LOG_CURSOR " port %lu cursor window written again after %s from the current shape and position of "
          "source %lu (%lu write(s), window %s)", Port, What, Disp->Tgt[Port].Feed, (ULONG)N,
-         (Disp->CursorPort[Port].WinOn != 0) ? "on" : "off");
+         (Disp->Pointer.CursorPort[Port].WinOn != 0) ? "on" : "off");
 }
 
 // 源可见性变了之后把这个源接着的每个口的光标窗口按当前状态写一遍：不可见时关（门禁判定回"隐藏"），重新可见时按形状与位置
@@ -476,7 +477,7 @@ RkgDispCursorSourceRefresh (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
 {
   ULONG Port;
 
-  if (Disp == NULL || Disp->CursorPa == 0) {
+  if (Disp == NULL || Disp->Pointer.CursorPa == 0) {
     return;
   }
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
@@ -499,9 +500,9 @@ RkgDispCursorStereoYield (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
   if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT) {
     return;
   }
-  Cs = &Disp->CursorSrc[Source];
-  Disp->CursorStereoYielded[Source] = 1;
-  Disp->CursorDeclSrc = Source;
+  Cs = &Disp->Pointer.CursorSrc[Source];
+  Disp->Pointer.CursorStereoYielded[Source] = 1;
+  Disp->Pointer.CursorDeclSrc = Source;
   Cs->ShapeOk = 0;
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
     if (Disp->Tgt[Port].Feed == Source && RkgDispCursorMayWrite(Disp, Port, "stereo yield")) {
@@ -517,7 +518,7 @@ RkgDispCursorPortClosed (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return;
   }
-  RtlZeroMemory(&Disp->CursorPort[Port], sizeof(Disp->CursorPort[Port]));
+  RtlZeroMemory(&Disp->Pointer.CursorPort[Port], sizeof(Disp->Pointer.CursorPort[Port]));
 }
 
 // 不收某个形状：计一次，同一原因只写第一次，写出源、标志、尺寸与判定用到的各个取值。
@@ -527,7 +528,7 @@ RkgDispCursorReject (_Inout_ PRKG_DISP Disp, _In_ uint32_t Reason, _In_ const DX
 {
   ULONG Src = (S->VidPnSourceId < RKG_DISP_SRC_COUNT) ? (ULONG)S->VidPnSourceId : 0u;
 
-  if (Reason >= RKG_DISP_CSHAPE_REASONS || ++Disp->CursorRej[Reason] != 1u) {
+  if (Reason >= RKG_DISP_CSHAPE_REASONS || ++Disp->Pointer.CursorRej[Reason] != 1u) {
     return;
   }
   GpuLog('W', RKG_DISP_LOG_CURSOR " SetPointerShape declined: source %lu flags 0x%lx %lux%lu pitch %lu hot (%lu,%lu): %s "
@@ -538,7 +539,7 @@ RkgDispCursorReject (_Inout_ PRKG_DISP Disp, _In_ uint32_t Reason, _In_ const DX
          (ULONG)S->VidPnSourceId, (ULONG)S->Flags.Value, (ULONG)S->Width, (ULONG)S->Height, (ULONG)S->Pitch,
          (ULONG)S->XHot, (ULONG)S->YHot, RkgDispCalcCursorShapeName(Reason), (ULONG)Disp->Tgt[RKG_DISP_PORT0].Feed,
          RkgDispCursorUsable(Disp, RKG_DISP_PORT0), (ULONG)Disp->Tgt[RKG_DISP_PORT1].Feed,
-         RkgDispCursorUsable(Disp, RKG_DISP_PORT1), Disp->CursorLayer[RKG_DISP_PORT1].Bound, RkgDispCursorDpFeed(Disp),
+         RkgDispCursorUsable(Disp, RKG_DISP_PORT1), Disp->Pointer.CursorLayer[RKG_DISP_PORT1].Bound, RkgDispCursorDpFeed(Disp),
          Disp->Src[Src].Mode.Rotation, (ULONG)Xor);
 }
 
@@ -561,7 +562,7 @@ RkgDispCursorStart (PGPU_DEVICE Dev)
     RkgDispMpoPoolEnable(Disp, RKG_DISP_PORT0);
     return;                                  // 开关为 0：不扣段、不建缓冲
   }
-  if (Disp->CursorLayer[RKG_DISP_PORT0].Bound != 0) {
+  if (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound != 0) {
     return;                                  // 已经绑着（同一次启动里再调）
   }
   if (RkgVopMmuReady() == 0u) {
@@ -581,21 +582,21 @@ RkgDispCursorStart (PGPU_DEVICE Dev)
   Pa = (uint64_t)RKG_VOPMMU_CURSOR_BASE;
   Mapped = 1;
   RkgDispCursorClear(Va, RKG_DISP_CURSOR_BUF_LEN);
-  Disp->CursorPa = Pa;
-  Disp->CursorVa = Va;
-  Disp->CursorLen = RKG_DISP_CURSOR_BUF_LEN;
-  Disp->Cursor.Width = RKG_DISP_CURSOR_SIZE;
-  Disp->Cursor.Height = RKG_DISP_CURSOR_SIZE;
-  Disp->Cursor.Pitch = RKG_DISP_CURSOR_PITCH;
-  Disp->Cursor.Format = 2;                   // ARGB（RKG_DISP_CURSOR 的约定：1 = 单色，2 = ARGB）
-  Disp->Cursor.Visible = 0;                  // 形状还没装：全透明
-  RtlZeroMemory(Disp->CursorSrc, sizeof(Disp->CursorSrc));     // 两个源都还没有形状（槽 0）
-  RtlZeroMemory(Disp->CursorPort, sizeof(Disp->CursorPort));
-  Disp->CursorDeclSrc = RKG_DISP_FEED_NONE;
-  Disp->CursorLayer[RKG_DISP_PORT0].Failed = 0;
-  Disp->CursorLayer[RKG_DISP_PORT0].LastWhy = NULL;
-  Disp->CursorLayer[RKG_DISP_PORT1].Failed = 0;
-  Disp->CursorLayer[RKG_DISP_PORT1].LastWhy = NULL;
+  Disp->Pointer.CursorPa = Pa;
+  Disp->Pointer.CursorVa = Va;
+  Disp->Pointer.CursorLen = RKG_DISP_CURSOR_BUF_LEN;
+  Disp->Pointer.Cursor.Width = RKG_DISP_CURSOR_SIZE;
+  Disp->Pointer.Cursor.Height = RKG_DISP_CURSOR_SIZE;
+  Disp->Pointer.Cursor.Pitch = RKG_DISP_CURSOR_PITCH;
+  Disp->Pointer.Cursor.Format = 2;                   // ARGB（RKG_DISP_CURSOR 的约定：1 = 单色，2 = ARGB）
+  Disp->Pointer.Cursor.Visible = 0;                  // 形状还没装：全透明
+  RtlZeroMemory(Disp->Pointer.CursorSrc, sizeof(Disp->Pointer.CursorSrc));     // 两个源都还没有形状（槽 0）
+  RtlZeroMemory(Disp->Pointer.CursorPort, sizeof(Disp->Pointer.CursorPort));
+  Disp->Pointer.CursorDeclSrc = RKG_DISP_FEED_NONE;
+  Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed = 0;
+  Disp->Pointer.CursorLayer[RKG_DISP_PORT0].LastWhy = NULL;
+  Disp->Pointer.CursorLayer[RKG_DISP_PORT1].Failed = 0;
+  Disp->Pointer.CursorLayer[RKG_DISP_PORT1].LastWhy = NULL;
   if (RkgDispCursorLayerBind(Disp, RKG_DISP_PORT0)) {
     // 绑定把窗口留在关着的状态（扫描地址指全透明的槽 0）；形状与位置到了按当前状态开。
     GpuLog('I', RKG_DISP_LOG_CURSOR " cursor layer on: esmart3 bound to port 0, buffer %s 0x%016llx len 0x%lx (cleared to "
@@ -603,21 +604,21 @@ RkgDispCursorStart (PGPU_DEVICE Dev)
            "(esmart1) each time its desktop window is bound",
            (Mapped != 0) ? "iova mapped by the vop page table" : "pa in the scanout segment tail",
            (ULONGLONG)Pa, (ULONG)RKG_DISP_CURSOR_BUF_LEN);
-  } else if (Disp->CursorLayer[RKG_DISP_PORT0].Failed == 0) {
+  } else if (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed == 0) {
     // 推迟：第一个口还没出帧。缓冲（就绪时连同它的 IOVA 映射）留着，CursorPa 不动，点亮后补绑直接用它。
     GpuLog('I', RKG_DISP_LOG_CURSOR " cursor layer deferred on port 0: port 0 is not scanning yet (PortPowerOff %lu, "
            "Port0LeftOff %ld, Port0VpStandby %ld), buffer %s 0x%016llx len 0x%lx reserved and cleared; esmart3 binds when "
            "port 0 lights up",
-           Disp->PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0),
-           InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0), (Mapped != 0) ? "iova" : "pa", (ULONGLONG)Pa,
+           Disp->Mon.PortPowerOff[RKG_DISP_PORT0], InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0),
+           InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0), (Mapped != 0) ? "iova" : "pa", (ULONGLONG)Pa,
            (ULONG)RKG_DISP_CURSOR_BUF_LEN);
   } else {
     if (Mapped != 0) {
       // 绑定被拒：这一块已经映射进页表，用不上就放掉（下一次启动重新取），不留一块没有扫描方的缓冲。
       RkgVopMmuSelfFree((uint64_t)RKG_VOPMMU_CURSOR_BASE);
-      Disp->CursorPa = 0;
-      Disp->CursorVa = NULL;
-      Disp->CursorLen = 0;
+      Disp->Pointer.CursorPa = 0;
+      Disp->Pointer.CursorVa = NULL;
+      Disp->Pointer.CursorLen = 0;
     }
     GpuLog('W', RKG_DISP_LOG_CURSOR " cursor layer not bound (reason in the disp.vop2 lines above); buffer %s 0x%016llx "
            "is %s, the system keeps the software cursor", (Mapped != 0) ? "iova" : "pa", (ULONGLONG)Pa,
@@ -644,41 +645,41 @@ RkgDispCursorStop (PRKG_DISP Disp)
     RkgDispMpoPoolDisable(Disp, RKG_DISP_PORT0);
     return;
   }
-  if (Disp->CursorLayer[RKG_DISP_PORT0].Bound == 0 && Disp->CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 0) {
-    if (Disp->CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) {
+  if (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0 && Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Ctrl1Saved == 0) {
+    if (Disp->Pointer.CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) {
       // 推迟绑定之后第一个口一直没出帧：图层从没绑过、没有窗口扫这块，映射照样放掉，下一次启动才能重新取这段 IOVA。
       RkgVopMmuSelfFree((uint64_t)RKG_VOPMMU_CURSOR_BASE);
-      Disp->CursorPa = 0;
-      Disp->CursorVa = NULL;
-      Disp->CursorLen = 0;
+      Disp->Pointer.CursorPa = 0;
+      Disp->Pointer.CursorVa = NULL;
+      Disp->Pointer.CursorLen = 0;
       GpuLog('I', RKG_DISP_LOG_CURSOR " cursor layer was never bound (port 0 did not light up); buffer iova 0x%08x "
              "unmapped and released", (ULONG)RKG_VOPMMU_CURSOR_BASE);
     }
     return;
   }
   for (I = 0; I < RKG_DISP_CWIN_REASONS; I++) {
-    Rej[I] = Disp->CursorWinRej[RKG_DISP_PORT0][I] + Disp->CursorWinRej[RKG_DISP_PORT1][I];
+    Rej[I] = Disp->Pointer.CursorWinRej[RKG_DISP_PORT0][I] + Disp->Pointer.CursorWinRej[RKG_DISP_PORT1][I];
     Total += Rej[I];
   }
   GpuLog('I', RKG_DISP_LOG_CURSOR " pointer counts: shape %lu (taken %lu; declined: flags %lu, size %lu, pitch %lu, pixels "
          "%lu, xor %lu, unbound %lu, source %lu, rotation %lu), position %lu (%lu with register writes), window stays off "
          "on either port %lu (no shape %lu, hidden %lu, no usable layer on a port of the source %lu, rotated %lu, off "
          "screen %lu, unbound %lu, no source %lu)",
-         Disp->CursorShapeCalls, Disp->CursorShapeTaken, Disp->CursorRej[RKG_DISP_CSHAPE_REJ_FLAGS],
-         Disp->CursorRej[RKG_DISP_CSHAPE_REJ_SIZE], Disp->CursorRej[RKG_DISP_CSHAPE_REJ_PITCH],
-         Disp->CursorRej[RKG_DISP_CSHAPE_REJ_PIXELS], Disp->CursorRej[RKG_DISP_CSHAPE_REJ_XOR],
-         Disp->CursorRej[RKG_DISP_CSHAPE_REJ_UNBOUND], Disp->CursorRej[RKG_DISP_CSHAPE_REJ_SOURCE],
-         Disp->CursorRej[RKG_DISP_CSHAPE_REJ_ROTATION], Disp->CursorPosCalls, Disp->CursorPosWrites, Total,
+         Disp->Pointer.CursorShapeCalls, Disp->Pointer.CursorShapeTaken, Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_FLAGS],
+         Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_SIZE], Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_PITCH],
+         Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_PIXELS], Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_XOR],
+         Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_UNBOUND], Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_SOURCE],
+         Disp->Pointer.CursorRej[RKG_DISP_CSHAPE_REJ_ROTATION], Disp->Pointer.CursorPosCalls, Disp->Pointer.CursorPosWrites, Total,
          Rej[RKG_DISP_CWIN_NOSHAPE], Rej[RKG_DISP_CWIN_HIDDEN], Rej[RKG_DISP_CWIN_NOPORT], Rej[RKG_DISP_CWIN_ROTATED],
          Rej[RKG_DISP_CWIN_OFFSCREEN], Rej[RKG_DISP_CWIN_UNBOUND], Rej[RKG_DISP_CWIN_INVSRC]);
   RkgDispCursorLayerUnbind(Disp, RKG_DISP_PORT0);
-  RtlZeroMemory(Disp->CursorSrc, sizeof(Disp->CursorSrc));   // 形状作废：下一次启动重新清缓冲
-  if (Disp->CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) {
+  RtlZeroMemory(Disp->Pointer.CursorSrc, sizeof(Disp->Pointer.CursorSrc));   // 形状作废：下一次启动重新清缓冲
+  if (Disp->Pointer.CursorPa == (ULONG64)RKG_VOPMMU_CURSOR_BASE) {
     // 就绪时的缓冲是自管区的一块：窗口已经关了，改指哑页并把页与系统映射还掉。
     RkgVopMmuSelfFree((uint64_t)RKG_VOPMMU_CURSOR_BASE);
-    Disp->CursorPa = 0;
-    Disp->CursorVa = NULL;
-    Disp->CursorLen = 0;
+    Disp->Pointer.CursorPa = 0;
+    Disp->Pointer.CursorVa = NULL;
+    Disp->Pointer.CursorLen = 0;
   }
   GpuLog('I', RKG_DISP_LOG_CURSOR " cursor layer off: esmart3 unbound from port 0 (window closed, mixer alpha and read ids "
          "written back; the write back that follows restores the layer order from the snapshot)");
@@ -714,17 +715,17 @@ RkgDispCursorAfterRestore (PRKG_DISP Disp, uint32_t Kind, BOOLEAN Committed)
            : ((Kind == RKG_DISP_RESTORE_KIND_RETRY) ? "retry" : "stop"),
            (Kind == RKG_DISP_RESTORE_KIND_STOP) ? "overlay window closed by the write back, no re-enable"
            : (!Committed ? "restore commit not confirmed, no re-enable"
-              : ((Disp->MpoOverlayOn[RKG_DISP_PORT0][0] != 0) ? "overlay window was enabled by the pool"
-                 : "overlay stays off: the switch is 0 or the pool declined it")), (ULONG)Disp->Mpo);
+              : ((Disp->Plane.MpoOverlayOn[RKG_DISP_PORT0][0] != 0) ? "overlay window was enabled by the pool"
+                 : "overlay stays off: the switch is 0 or the pool declined it")), (ULONG)Disp->Plane.Mpo);
     return;
   }
   Where = (Kind == RKG_DISP_RESTORE_KIND_COMMIT_FAIL) ? "commit-fail"
           : ((Kind == RKG_DISP_RESTORE_KIND_RETRY) ? "retry" : "stop");
-  Was = Disp->CursorLayer[RKG_DISP_PORT0].Bound;
-  Act = RkgDispCalcCursorAfterRestore(Kind, Was, Disp->Cursor.Visible, Committed ? 1u : 0u);
+  Was = Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound;
+  Act = RkgDispCalcCursorAfterRestore(Kind, Was, Disp->Pointer.Cursor.Visible, Committed ? 1u : 0u);
   RkgDispCursorLayerForget(Disp, RKG_DISP_PORT0);
   GpuLog('I', RKG_DISP_LOG_CURSOR " after the port 0 write back (%s): layer was bound %lu, visible %lu -> %s", Where, Was,
-         Disp->Cursor.Visible,
+         Disp->Pointer.Cursor.Visible,
          (Act == RKG_DISP_CURSOR_AFTER_OPEN) ? "rebind and open the window at the current shape and position"
          : ((Act == RKG_DISP_CURSOR_AFTER_CLOSED) ? "rebind, window stays closed"
             : ((Act == RKG_DISP_CURSOR_AFTER_DROP) ? "no rebind (restore commit not confirmed)"
@@ -732,7 +733,7 @@ RkgDispCursorAfterRestore (PRKG_DISP Disp, uint32_t Kind, BOOLEAN Committed)
                   : "no rebind (layer not bound)"))));
   if (Act == RKG_DISP_CURSOR_AFTER_DROP) {
     // 写回已把光标窗口关掉；记为不可用之后形状 DDI 返回失败，系统画软件光标。读通道号的撤回值留给停止设备的撤回。
-    Disp->CursorLayer[RKG_DISP_PORT0].Failed = 1;
+    Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Failed = 1;
     GpuLog('W', RKG_DISP_LOG_CURSOR " cursor stays unbound after the port 0 write back (%s): restore commit not confirmed "
            "(cfg_done did not self clear, see the disp.mode restore line); no rebind, esmart3 keeps the snapshot values the "
            "write back put in, pointer shapes are declined and the system draws the pointer in software", Where);
@@ -741,7 +742,7 @@ RkgDispCursorAfterRestore (PRKG_DISP Disp, uint32_t Kind, BOOLEAN Committed)
   if (Act == RKG_DISP_CURSOR_AFTER_NONE) {
     if (Kind != RKG_DISP_RESTORE_KIND_STOP && Committed) {
       RkgDispCursorPort0BindIfNeeded(Disp);
-      if (Disp->CursorLayer[RKG_DISP_PORT0].Bound != 0) {
+      if (Disp->Pointer.CursorLayer[RKG_DISP_PORT0].Bound != 0) {
         RkgDispCursorPortRefresh(Disp, RKG_DISP_PORT0);
       }
     }
@@ -791,9 +792,9 @@ RkgDispSetPointerPosition (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTE
   }
   Source = (ULONG)pSetPointerPosition->VidPnSourceId;
   RkgLockAcquire(&Disp->Lock);
-  Nth = ++Disp->CursorPosCalls;
+  Nth = ++Disp->Pointer.CursorPosCalls;
   if (Source < RkgDispSourceCount(Disp)) {
-    Cs = &Disp->CursorSrc[Source];
+    Cs = &Disp->Pointer.CursorSrc[Source];
     Cs->ReqVisible = pSetPointerPosition->Flags.Visible ? 1u : 0u;
     if (Cs->ReqVisible != 0) {
       Cs->ReqX = pSetPointerPosition->X;       // Visible 为 0 时 X、Y 不用 [SDK: d3dkmddi.h]
@@ -805,7 +806,7 @@ RkgDispSetPointerPosition (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTE
       }
     }
     if (N != 0u) {
-      Disp->CursorPosWrites++;
+      Disp->Pointer.CursorPosWrites++;
     }
   }
   if (Nth <= RKG_DISP_CURSOR_LOG_FIRST || (Nth % 256u) == 0u) {
@@ -814,13 +815,13 @@ RkgDispSetPointerPosition (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTE
            Source, (LONG)pSetPointerPosition->X, (LONG)pSetPointerPosition->Y,
            (ULONG)pSetPointerPosition->Flags.Visible,
            (Source < RkgDispSourceCount(Disp)) ? "" : " (source id out of range, ignored)",
-           Disp->Tgt[RKG_DISP_PORT0].Feed, Disp->CursorPort[RKG_DISP_PORT0].WinOn ? "on" : "off",
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstX, (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstY,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstW, (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstH,
-           Disp->CursorPort[RKG_DISP_PORT0].Slot, Disp->Tgt[RKG_DISP_PORT1].Feed,
-           Disp->CursorPort[RKG_DISP_PORT1].WinOn ? "on" : "off", (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstX,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstY, (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstW,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstH, Disp->CursorPort[RKG_DISP_PORT1].Slot, (ULONG)N);
+           Disp->Tgt[RKG_DISP_PORT0].Feed, Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn ? "on" : "off",
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstX, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstY,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstW, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstH,
+           Disp->Pointer.CursorPort[RKG_DISP_PORT0].Slot, Disp->Tgt[RKG_DISP_PORT1].Feed,
+           Disp->Pointer.CursorPort[RKG_DISP_PORT1].WinOn ? "on" : "off", (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstX,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstY, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstW,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstH, Disp->Pointer.CursorPort[RKG_DISP_PORT1].Slot, (ULONG)N);
   }
   RkgLockRelease(&Disp->Lock);
   return STATUS_SUCCESS;
@@ -876,11 +877,11 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
     return STATUS_UNSUCCESSFUL;
   }
   RkgLockAcquire(&Disp->Lock);
-  Nth = ++Disp->CursorShapeCalls;
+  Nth = ++Disp->Pointer.CursorShapeCalls;
   // 立体源期间硬件光标让出：入口一处拒掉形状并返回失败，系统改画软件光标。若这个源已有硬件形状，把它作废并关掉
   // 它接着的口的窗口，避免与软件光标同时出现。第一次写出对象、字段与取值；离开立体后的第一次形状入口写恢复行。
   if (Source < RkgDispSourceCount(Disp) && Disp->Src[Source].Stereo != 0) {
-    if (++Disp->CursorStereoRejects[Source] == 1u) {
+    if (++Disp->Pointer.CursorStereoRejects[Source] == 1u) {
       GpuLog('W', RKG_DISP_LOG_CURSOR " SetPointerShape declined: source %lu flags 0x%lx %lux%lu pitch %lu hot (%lu,%lu): "
              "Src[%lu].Stereo = 1, target mask 0x%lx; hardware cursor yields while this stereo source is active; "
              "STATUS_UNSUCCESSFUL, the system draws this pointer in software (reason logged once, later ones counted)",
@@ -891,17 +892,17 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
     RkgLockRelease(&Disp->Lock);
     return STATUS_UNSUCCESSFUL;
   }
-  if (Source < RkgDispSourceCount(Disp) && Disp->CursorStereoYielded[Source] != 0) {
-    Disp->CursorStereoYielded[Source] = 0;
+  if (Source < RkgDispSourceCount(Disp) && Disp->Pointer.CursorStereoYielded[Source] != 0) {
+    Disp->Pointer.CursorStereoYielded[Source] = 0;
     GpuLog('I', RKG_DISP_LOG_CURSOR " shape: source %lu Src[%lu].Stereo = 0 after stereo yield: hardware cursor shapes "
            "are usable again", Source, Source);
   }
   if (Source >= RkgDispSourceCount(Disp)) {
     Reason = RKG_DISP_CSHAPE_REJ_SOURCE;
-  } else if (Disp->CursorVa == NULL) {
+  } else if (Disp->Pointer.CursorVa == NULL) {
     Reason = RKG_DISP_CSHAPE_REJ_UNBOUND;
   } else {
-    Cs = &Disp->CursorSrc[Source];
+    Cs = &Disp->Pointer.CursorSrc[Source];
     Reason = RkgDispCalcCursorPorts(Source, Disp->Tgt[RKG_DISP_PORT0].Feed, Disp->Tgt[RKG_DISP_PORT1].Feed,
                                     RkgDispCursorDpFeed(Disp), RkgDispCursorUsable(Disp, RKG_DISP_PORT0),
                                     RkgDispCursorUsable(Disp, RKG_DISP_PORT1), Disp->Src[Source].Mode.Rotation, &Ports);
@@ -914,7 +915,7 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
   Slot = RkgDispCursorPickSlot(Disp);
   if (Reason == RKG_DISP_CSHAPE_OK) {
     // 逐行转换后用对齐的 32 位 volatile 写进写合并的缓冲（同 RkgDispCursorClear）；这个槽 VOP2 现在不扫。
-    Dst = (volatile ULONG *)((PUCHAR)Disp->CursorVa + (SIZE_T)Slot * RKG_DISP_CURSOR_SLOT_LEN);
+    Dst = (volatile ULONG *)((PUCHAR)Disp->Pointer.CursorVa + (SIZE_T)Slot * RKG_DISP_CURSOR_SLOT_LEN);
     for (Row = 0; Row < RKG_DISP_CURSOR_SIZE; Row++) {
       Xor += RkgDispCalcCursorShapeRow(Kind, S->Width, S->Height, S->Pitch, (const uint8_t *)S->pPixels, Row, Line);
       for (X = 0; X < RKG_DISP_CURSOR_SIZE; X++) {
@@ -930,7 +931,7 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
     RkgDispCursorReject(Disp, Reason, S, Xor);
     if (Cs != NULL) {
       // 只在确有源号的被拒时更新：越界的被拒不清、不写，上一次真实被拒源号的诊断值不被覆盖。
-      Disp->CursorDeclSrc = Source;
+      Disp->Pointer.CursorDeclSrc = Source;
       // 这个源改画软件光标：它已装的形状作废、它接着的口的窗口关掉，免得和软件光标同时出现。形状与窗口按源各记一份，
       // 别的源的不动——指针回到那个源之后系统多半只调位置、不再重发形状。槽号留着：窗口关掉之前它还在被扫。
       Cs->ShapeOk = 0;
@@ -951,13 +952,13 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
   Cs->Format = (Kind == RKG_DISP_CPTR_MONOCHROME) ? 1u : 2u;
   Cs->HotX = S->XHot;
   Cs->HotY = S->YHot;
-  Disp->CursorShapeTaken++;
+  Disp->Pointer.CursorShapeTaken++;
   if ((Ports & 0x1u) != 0u) {
-    Disp->Cursor.Width = S->Width;             // 第一个口正在显示的形状（诊断用的一份）
-    Disp->Cursor.Height = S->Height;
-    Disp->Cursor.Format = Cs->Format;
-    Disp->Cursor.HotX = S->XHot;
-    Disp->Cursor.HotY = S->YHot;
+    Disp->Pointer.Cursor.Width = S->Width;             // 第一个口正在显示的形状（诊断用的一份）
+    Disp->Pointer.Cursor.Height = S->Height;
+    Disp->Pointer.Cursor.Format = Cs->Format;
+    Disp->Pointer.Cursor.HotX = S->XHot;
+    Disp->Pointer.Cursor.HotY = S->YHot;
   }
   // 口关着时不写寄存器（每笔 CFG_DONE 都会等满轮询预算）。形状本身照记：唤醒或图层绑上之后按它补写窗口。
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
@@ -970,11 +971,11 @@ RkgDispSetPointerShape (IN_CONST_HANDLE hAdapter, IN_CONST_PDXGKARG_SETPOINTERSH
            "0x%08lx (premultiplied argb), ports 0x%lx: port 0 window %s at (%lu,%lu) %lux%lu, port 1 window %s at "
            "(%lu,%lu) %lux%lu, %lu write(s)", Nth, Source, (ULONG)S->Flags.Value, (ULONG)S->Width, (ULONG)S->Height,
            (ULONG)S->Pitch, (ULONG)S->XHot, (ULONG)S->YHot, Slot, (ULONG)RkgDispCursorSlotPa(Disp, Slot), (ULONG)Ports,
-           Disp->CursorPort[RKG_DISP_PORT0].WinOn ? "on" : "off", (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstX,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstY, (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstW,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT0].Place.DstH, Disp->CursorPort[RKG_DISP_PORT1].WinOn ? "on" : "off",
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstX, (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstY,
-           (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstW, (ULONG)Disp->CursorPort[RKG_DISP_PORT1].Place.DstH, (ULONG)N);
+           Disp->Pointer.CursorPort[RKG_DISP_PORT0].WinOn ? "on" : "off", (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstX,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstY, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstW,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT0].Place.DstH, Disp->Pointer.CursorPort[RKG_DISP_PORT1].WinOn ? "on" : "off",
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstX, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstY,
+           (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstW, (ULONG)Disp->Pointer.CursorPort[RKG_DISP_PORT1].Place.DstH, (ULONG)N);
   }
   RkgLockRelease(&Disp->Lock);
   return STATUS_SUCCESS;

@@ -34,7 +34,7 @@
 
 ## 视频节点的时钟校准
 
-D3D12 的时间戳频率与时钟校准由运行时经内核取，DDI 没有取时间戳频率或校准值的入口 [SDK: um/d3d12umddi.h:18339-18350]。用户态调 `D3DKMTQueryClockCalibration` 时，内核的 `RkgDxgkCalibrateGpuClock` 对视频节点返回 `STATUS_NOT_SUPPORTED`：视频单元没有按节点的时钟计数器，频率与节点 0 相同，按节点标定没有单独的意义（`driver/ddi.c` 的 `RkgDxgkCalibrateGpuClock`）。原因行只写第一次，之后只计数，原文见[视频引擎节点的参考](../../engine/nodes/reference.md)的"`CalibrateGpuClock`"：
+D3D12 的时间戳频率与时钟校准由运行时经内核取，DDI 没有取时间戳频率或校准值的入口 [SDK: um/d3d12umddi.h:18339-18350]。用户态调 `D3DKMTQueryClockCalibration` 时，内核的 `RkgDxgkCalibrateGpuClock` 对视频节点返回 `STATUS_NOT_SUPPORTED`：视频单元没有按节点的时钟计数器，频率与节点 0 相同，按节点标定没有单独的意义（`driver/ddi_misc.c` 的 `RkgDxgkCalibrateGpuClock`）。原因行只写第一次，之后只计数，原文见[视频引擎节点的参考](../../engine/nodes/reference.md)的"`CalibrateGpuClock`"：
 
 ```
 W ddi: CalibrateGpuClock on device <设备>: node 1 engine 0 -> 0xc00000bb (STATUS_NOT_SUPPORTED): the video unit has no per-node clock counter, its frequency is the GPU one; the same reason is only counted after this (n=1)

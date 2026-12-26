@@ -67,7 +67,7 @@
 | `RkgVmSuspendAllAs` | 引擎挂起 | 硬件门独占、AS 锁 |
 | `RkgVmDropAs` | 放 AS（VM 最后一个引用，或进程销毁时没有组在槽上） | 硬件门共享、AS 锁 |
 | `RkgVmProcessDestroy` | 进程销毁而组仍在槽上 | 硬件门共享、AS 锁 |
-| `RkgVmHandleFaults` | 用户 AS 页错误 | 硬件门共享、AS 锁（调度线程） |
+| `RkgVmFaultsTake` | 用户 AS 页错误（`group.c` 的 `RkgSchedHandleMmuFaults` 调） | 硬件门共享、AS 锁（调度线程） |
 
 ### AS 命令的等待
 
@@ -148,7 +148,7 @@
 
 ## KMD-MEM-VM-FAULT 页错误
 
-- DPC 只把 MMU 的故障位记进 `PendingMmu`。调度线程取出后调 `RkgVmHandleFaults`。
+- DPC 只把 MMU 的故障位记进 `PendingMmu`。调度线程取出后调 `driver/group.c` 的 `RkgSchedHandleMmuFaults`：处置次序（现场扫描、读现场、归属行、杀组、放引用）在那里，本文件只提供读现场、关 AS 与写归属、扫描行的分段入口（`driver/vmfault.h`），不调 `group.c`、`submit.c`。下面各条写的是这些分段入口。
 - 函数只认 bit0～15（各 AS 的页错误）；bit16～31 是各 AS 的命令完成（`REQ_COMPLETE`），不是故障 [参考: ext-src/linux-mainline-panthor/drivers/gpu/drm/panthor/panthor_mmu.c:655-659 panthor_mmu_fault_mask()]。CSF GPU 的总线错误由 `GPU_FAULTSTATUS` 报告，不在 MMU 中断里。
 - 引擎已停或硬件不可用时直接返回，不读 AS 寄存器。
 - 持 AS 锁读 `AS_FAULTSTATUS`、`AS_FAULTADDRESS` 并记 'E'。

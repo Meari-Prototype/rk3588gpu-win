@@ -157,8 +157,8 @@ bit13:12、`DSP_IF_POL` 的 bit10:8 等）变了不算。比对的实现在 `dri
 
 出参在 `rkgpu_disp_state`（200 字节）与其余追加块之后追加这一块：起点 1120 字节、长 156 字节，整份出参 1276 字节。块表与追加规则见[诊断 Escape › reference.md](../../../kmd/diagnostics/diag-escapes/reference.md#0xE03%20末尾追加的九块)：缓冲容得下整块才写，只给 1120 字节或更少的调用方收到的字节与没有这一块时逐字节相同。
 
-- 结构是 `driver/dispout.h` 末尾的 `RKG_DISP_DP_STATE`，块头是 `Size` 与 `Version`（1），与其他追加块相同。
-- 填充在 `driver/escape.c` 的 `RkgEscDispFillDp`：只搬 `RKG_DP`、`RKG_DPCONN`、`Tgt[2]` 与 `RKG_DISP.DpStats` 的记录，不读寄存器、不发 AUX、不等待，因此不看适配器在不在 D0，也不受这次 Escape 的 `Flags` 影响。
+- 结构是 `driver/dispout_diagout.h` 的 `RKG_DISP_DP_STATE`，块头是 `Size` 与 `Version`（1），与其他追加块相同。
+- 填充在 `driver/dispout_diag.c` 的 `RkgDispDpStateFill`（`driver/escape.c` 的块表转调）：只搬 `RKG_DP`、`RKG_DPCONN`、`Tgt[2]` 与 `RKG_DISP.DpTgt.DpStats` 的记录，不读寄存器、不发 AUX、不等待，因此不看适配器在不在 D0，也不受这次 Escape 的 `Flags` 影响。
 - `0xFFFFFFFF` 只表示"读不到"：快照的八项在没有显示上下文、或热插拔线程还没有取过一次连接器快照时写它；接上、断开两个计数只在没有显示上下文时写它，有上下文时按 `DpStats` 的实际值写——没有处置就没有计数，0 是真实值。其余字段按实际值写；`FailStage` 为 0 表示还没有记录过失败（阶段号从 1 起）。
 
 | 偏移 | 字段 | 含义 |

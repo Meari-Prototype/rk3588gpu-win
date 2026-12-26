@@ -11,12 +11,13 @@
   # D3D11 一步在会话 0 运行、不出画面；D3D9 一步在控制台会话里运行，转会话的计划任务起一个控制台窗口，探针结束时消失。
   Visible = 'static'
   Screen  = 'A console window (dark background, light title bar, no text) appears once for the D3D9 step and closes when the probe ends; the probe draws nothing.'
-  # 改动到模块的对应：同目录 README.md“代码位置”里旧格式专有的几个文件（mesa 树），加上探针的旧格式两组。
+  # 改动到模块的对应：同目录 README.md“代码位置”里旧格式专有的几个文件（mesa 树，含公共层旧格式结束帧的 vcore_decode_legacy.cpp），加上探针的旧格式两组。
   Paths   = @(
     'src/rockchip/vcore/VideoLegacyState.h'
     'src/rockchip/vcore/VideoNativeState.h'
     'src/rockchip/vcore/VideoCaps.h'
-    'src/gallium/frontends/d3d10umd/VideoNativeNir.h'
+    'src/rockchip/vcore/vcore_decode_legacy.cpp'
+    'src/gallium/frontends/d3d10umd/video/VideoNativeNir.h'
     'mesa/tests/vdecprobe/vdecprobe_mpeg_d3d.h'
     'mesa/tests/vdecprobe/vdecprobe_d3d11_vp8.h'
   )

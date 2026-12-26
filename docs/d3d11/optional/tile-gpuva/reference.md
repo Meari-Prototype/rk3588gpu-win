@@ -15,7 +15,7 @@ pan_kmod_vm_update_va(struct pan_kmod_vm *vm,
 
 ## 前端入口
 
-`pfnUpdateTileMappings` 由 `src/gallium/frontends/d3d10umd/Tiled.cpp` 的 `TiledUpdateTileMappings` 实现。它把 DDI 结构逐字段拷进 `TileMapping.h` 的中性结构，调 `UpdateTileMappings` 写映射表，再对每条块级结果调 `ResourceTileAddressSegments` 取地址段，最后调下面这个入口：
+`pfnUpdateTileMappings` 由 `src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp` 的 `TiledUpdateTileMappings` 实现。它把 DDI 结构逐字段拷进 `TileMapping.h` 的中性结构，调 `UpdateTileMappings` 写映射表，再对每条块级结果调 `ResourceTileAddressSegments` 取地址段，最后调下面这个入口：
 
 ```c
 struct panfrost_tile_va_op {
@@ -159,8 +159,8 @@ NTSTATUS (*update_gpu_virtual_address)(
 
 | 内容 | 位置 |
 |---|---|
-| `pfnUpdateTileMappings` 的前端入口、映射表与块到地址段 | `src/gallium/frontends/d3d10umd/Tiled.cpp` 的 `TiledUpdateTileMappings`、`TileMapping.h` 的 `UpdateTileMappings`、`ResourceTileAddressSegments` |
-| `pfnCopyTileMappings` 的前端入口 | `src/gallium/frontends/d3d10umd/Tiled.cpp` 的 `TiledCopyTileMappings`、`TileMapping.h` 的 `CopyTileMappings` |
+| `pfnUpdateTileMappings` 的前端入口、映射表与块到地址段 | `src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp` 的 `TiledUpdateTileMappings`、`TileMapping.h` 的 `UpdateTileMappings`、`ResourceTileAddressSegments` |
+| `pfnCopyTileMappings` 的前端入口 | `src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp` 的 `TiledCopyTileMappings`、`TileMapping.h` 的 `CopyTileMappings` |
 | `pfnCopyTiles`、`pfnUpdateTiles` | 同文件的 `TiledCopyTiles`、`TiledUpdateTiles`（不改页表，经 CPU 按 64 KiB 块拷贝） |
 | `pfnTiledResourceBarrier` | 同文件的 `TiledResourceBarrier`、`TileMapping.h` 的 `PlanTileBarrier` |
 | 平铺池的让出与收回 | 同文件的 `TiledPoolOffer`、`TiledPoolReclaim`、`TiledPoolAllocationCount`；`DxgiFns.cpp` 的 `_OfferResources`、`ReclaimResourcesCommon` |

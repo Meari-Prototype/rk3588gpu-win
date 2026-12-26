@@ -3,7 +3,10 @@ id: VID-MMU-PF
 title: 视频页错误
 paths:
   - driver/video_calc.h
+  - driver/video_rst_calc.h
+  - driver/video_life_calc.h
   - driver/vdec.c
+  - driver/vid_reset.c
   - driver/vmmu.c
   - driver/video_hw.c
   - driver/video.h
@@ -33,8 +36,9 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 故障解码与归属判定 | `driver/video_calc.h`，纯函数 |
-| 上报与复位 | `driver/vdec.c`、`driver/vmmu.c` |
+| 故障解码与归属判定 | `driver/video_rst_calc.h`、`driver/video_life_calc.h`（经伞头 `driver/video_calc.h` 包含），纯函数 |
+| 故障判定（DPC） | `driver/vdec.c` 的 `vidJobDpcRun` |
+| 现场、上报、读回诊断与复位 | `driver/vid_reset.c` 的 `vidPfScene`、`vidPfReport`、`vidPfWalk`、`vidPfWalkVsi`、`vidRecoverRun`；`driver/vmmu.c` |
 | 待处理位的传递 | `driver/video_hw.c` 的 `RkgVidIsr`、`RkgVidDpc` |
 | 计数器与归属字段 | `driver/video.h` 的 `GPU_VIDEO` |
 

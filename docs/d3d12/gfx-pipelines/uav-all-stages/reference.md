@@ -10,7 +10,7 @@
 
 | 结构 | 头文件 | 谁填 |
 |---|---|---|
-| `struct panvk_d3d12_gfx_shader_info` | `src/panfrost/vulkan/panvk_d3d12.h` | `panvk_d3d12_internal_gfx_shader_compile`（`panvk_d3d12_gfx_shader.c`） |
+| `struct panvk_d3d12_gfx_shader_info` | `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_shader.h`） | `panvk_d3d12_internal_gfx_shader_compile`（`panvk_d3d12_gfx_shader.c`） |
 | `struct d3d12_device_gfx_shader_info` | `d3d12_device.h` | `d3d12_panvk_gfx_shader_compile`（`d3d12_shader_panvk.c`）复制上者 |
 | `struct d3d12_pipeline_gfx_info` | `d3d12_pipeline_gfx.h` | `d3d12_pipeline_gfx_create`（`d3d12_pipeline_gfx.c`）复制上者 |
 | 建成行 | `d3d12_pipeline_gfx.c` | 同上，按下面"建成行"的格式 |

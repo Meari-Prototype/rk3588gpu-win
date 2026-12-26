@@ -1,7 +1,7 @@
 # session1.ps1：板上脚本经一次性 Interactive 计划任务在会话 1 运行时用的令牌（计划任务的 principal）。
 #   tools\board\ 下的脚本各自单独复制上开发板（包根、C:\rock5t\tmp\ 下的工作目录），找不到本文件时也要能运行，
 #   所以不点源本文件：每份脚本在 "# >>> session1-principal" 与 "# <<< session1-principal" 两行之间嵌一份下面那段的
-#   原文。tools\test\test-tools.ps1 的 "session 1 principal" 几项核对各份副本与本文件逐字相同，并报出
+#   原文。tools\test\cases\tools\11-session1-t490.ps1 的 "session 1 principal" 几项核对各份副本与本文件逐字相同，并报出
 #   tools\board\ 下不经 New-Session1Principal、又没写 -RunLevel 的计划任务 principal。
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Meari

@@ -6,6 +6,7 @@ paths:
   - LICENSES/LicenseRef-Arm-Mali-CSF-Firmware.txt
   - tools/build.ps1
   - THIRD-PARTY-NOTICES.md
+  - THIRD-PARTY-NOTICES.en.md
 ---
 # 固件文件
 

@@ -2,7 +2,7 @@
 
 上级：[图形 PSO 组装](README.md)。入口、字段对照、拒绝表与日志行见 [reference.md](reference.md)。
 
-本模块管图形管线状态。三个设备核心表项由计算与图形两条路径共用：`pfnCalcPrivatePipelineStateSize`、`pfnCreatePipelineState` 与 `pfnDestroyPipelineState`。分路的判断在 `d3d12_pipeline.c` 的 `pipeline_route`，图形路径的实现在 `d3d12_pipeline_gfx.c`。口径是 0099 版。
+本模块管图形管线状态。三个设备核心表项由计算与图形两条路径共用：`pfnCalcPrivatePipelineStateSize`、`pfnCreatePipelineState` 与 `pfnDestroyPipelineState`。分路的判断在 `d3d12_pipeline.c` 的 `pipeline_route`，图形路径的实现在 `d3d12_pipeline_gfx.c`（校验与格式/采样判定已拆到 `d3d12_pipeline_gfx_check.c`，共用私有内联在 `d3d12_pipeline_gfx_priv.h`）。口径是 0099 版。
 
 ## 三个入口的分路
 

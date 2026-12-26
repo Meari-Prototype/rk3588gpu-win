@@ -13,7 +13,7 @@
 3. 桌面窗口（`DSP-SCAN-PORT0-DESK`）：接管之后按开关把桌面图层从 ESMART2 换到 CLUSTER2，停机前换回。
 4. 固件帧缓冲（`DSP-SCAN-PORT0-FW`）：目标 0 离开拓扑时把扫描地址换回接管时读到的固件帧缓冲。
 
-四者共用两个量：`Disp->FwScanPa`（接管读回的地址，0 表示没接管）与 `Disp->DeskWin[0]`（第一个口当前的桌面窗口）。
+四者共用两个量：`Disp->Post.FwScanPa`（接管读回的地址，0 表示没接管）与 `Disp->Desk.DeskWin[0]`（第一个口当前的桌面窗口）。
 
 ## DSP-SCAN-PORT0-TAKE 接管与交还
 
@@ -28,7 +28,7 @@ StartDevice 建显示上下文时接管，设备停止、移除或启动失败�
 1. `RkgDispCreate` 建显示上下文，映射 VOP2 主窗。
 2. 映射成功后调 `RkgDispStart`。
 3. `RkgDispStart` 读 ESMART2 的 MST 与 VP2 的 `DSP_CTRL`。
-4. 再读 VP2 的四个时序寄存器，存进 `Disp->Timing`。
+4. 再读 VP2 的四个时序寄存器，存进 `Disp->Post.Timing`。
 5. MST 可用时记进 `FwScanPa`，同时作为源 0 的扫描地址初值。
 
 接管的三个前置条件：
@@ -296,14 +296,14 @@ Commit 发现目标 0 由某个源变为没有源时，把第一个口的扫描�
 
 | 字段 | 内容 | 归属与访问 |
 |---|---|---|
-| `Disp->FwScanPa` | 接管时读到的扫描地址；0 表示没接管 | 只由 `RkgDispStart` 写，`RkgDispStop` 与 `RkgDispCounts` 读 |
+| `Disp->Post.FwScanPa` | 接管时读到的扫描地址；0 表示没接管 | 只由 `RkgDispStart` 写，`RkgDispStop` 与 `RkgDispCounts` 读 |
 | `Disp->Src[0].ScanPa` | 源 0 当前的扫描地址 | 接管、交还、翻页的 ISR 都写，只用 `InterlockedExchange64` |
 | `Disp->Src[0].PendingPa` | 已交给翻页、等垂直同步确认的地址 | 翻页写，ISR 清 |
-| `Disp->Timing` | 四个时序寄存器原文与 `DSP_CTRL` | `RkgDispStart` 写，VidPn 每次枚举读 |
+| `Disp->Post.Timing` | 四个时序寄存器原文与 `DSP_CTRL` | `RkgDispStart` 写，VidPn 每次枚举读 |
 | `Dev->Leaked` | 1 = 有内存故意不还 | 交还失败时置位，设备释放路径据此保留 |
-| `Disp->Port0AppliedPitch` | 第一个口换模式成功时写给 ESMART2 的行距（字节），`Port0AppliedValid` 非 0 时才有意义 | Commit 换模式成功后写，目标 0 离开拓扑时读（只在 `Port0Win` 不知道时用来判断），都在 `Disp->Lock` 里 |
-| `Disp->Port0Win` | 端口 0 当前桌面窗口的几何：宽、高、行距合成一个 64 位量，0 = 不知道（桌面换到 CLUSTER2 后记 CLUSTER2 的窗口） | 取快照、换模式第 6 步与按快照原样写回时写；翻页与目标 0 离开拓扑时读。只用 `Interlocked*` 整体读写 |
-| `Disp->DeskWin[Port]` | 每口"当前桌面窗口"：翻页写点与中断读回按它取 MST 偏移 | 建立上下文时定初值；第一个口由换窗执行函数在提交确认之后改（正向到 CLUSTER2、停机换回 ESMART2），端口 0 不出帧时写进影子寄存器即改（接管只移记录、停机换回）；换模式失败的写回、10 秒重写回与唤醒写回把记录移回 ESMART2 |
+| `Disp->Port0.Port0AppliedPitch` | 第一个口换模式成功时写给 ESMART2 的行距（字节），`Port0AppliedValid` 非 0 时才有意义 | Commit 换模式成功后写，目标 0 离开拓扑时读（只在 `Port0Win` 不知道时用来判断），都在 `Disp->Lock` 里 |
+| `Disp->Port0.Port0Win` | 端口 0 当前桌面窗口的几何：宽、高、行距合成一个 64 位量，0 = 不知道（桌面换到 CLUSTER2 后记 CLUSTER2 的窗口） | 取快照、换模式第 6 步与按快照原样写回时写；翻页与目标 0 离开拓扑时读。只用 `Interlocked*` 整体读写 |
+| `Disp->Desk.DeskWin[Port]` | 每口"当前桌面窗口"：翻页写点与中断读回按它取 MST 偏移 | 建立上下文时定初值；第一个口由换窗执行函数在提交确认之后改（正向到 CLUSTER2、停机换回 ESMART2），端口 0 不出帧时写进影子寄存器即改（接管只移记录、停机换回）；换模式失败的写回、10 秒重写回与唤醒写回把记录移回 ESMART2 |
 | `Disp->DeskSw*` | 第一个口换窗的次数（分方向）、最近一次的结果码与原因名 | 换窗执行函数写（PASSIVE），0xE03 尾块读 |
 
 ## 依赖

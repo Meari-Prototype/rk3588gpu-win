@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-单测是 `src/panfrost/vulkan/tests/panvk_cmat_lower_test.c`，登记在 `src/panfrost/vulkan/meson.build`，套件 `['panfrost', 'panvk']`，只喂纯计算，只在 x64 host 运行。通过时末行：
+单测是 `src/panfrost/vulkan/tests/panvk_cmat_lower_test.c`，登记在 `src/panfrost/vulkan/tests/meson.build`，套件 `['panfrost', 'panvk']`，只喂纯计算，只在 x64 host 运行。通过时末行：
 
 ```
 panvk_cmat_lower: all checks passed
@@ -16,7 +16,7 @@ panvk_cmat_lower: all checks passed
 meson test -C <构建目录> --suite panvk panvk_cmat_lower
 ```
 
-或直接运行 `<构建目录>\src\panfrost\vulkan\panvk_cmat_lower_test.exe`。
+或直接运行 `<构建目录>\src\panfrost\vulkan\tests\panvk_cmat_lower_test.exe`。
 
 六项检查：一、布局自洽；二、NIR 结构；三、端到端编译；四、开发板用例的执行；五、fp16 累加矩阵的位宽；六、32 位打包指针与 f16 累加矩阵（ncnn 的取法，跨距单位）。
 

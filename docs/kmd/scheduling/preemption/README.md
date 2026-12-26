@@ -3,6 +3,8 @@ id: KMD-SCH-PRMT
 title: 抢占
 paths:
   - driver/ddi.c
+  - driver/ddi_submit.c
+  - driver/ddi_misc.c
   - driver/submit.c
   - driver/group.c
   - driver/preemptplan.h
@@ -40,7 +42,7 @@ Windows 发抢占请求时，驱动让出节点：切下没完成的提交，挂
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkPreemptCommand`；`RkgDxgkCancelCommand` 桩；DDI 包装与挂表。 |
+| `driver/ddi.c`、`driver/ddi_submit.c`、`driver/ddi_misc.c` | `RkgDxgkPreemptCommand`（`ddi_submit.c`）；`RkgDxgkCancelCommand` 桩（`ddi_misc.c`）；DDI 包装与挂表（`ddi.c`）。 |
 | `driver/submit.c` | `RkgSchedPreemptRequest`、`RkgSchedPreemptTake`、保留项认领、分页包认领、抢占计数。 |
 | `driver/group.c` | 挂起请求记录（`RkgCsgSuspendRequestLocked`、`RkgSchedSuspendPollLocked`）、`RkgGroupHeldBlocked`、RESUME 时的恢复、终止时丢弃保留项。 |
 | `driver/preemptplan.h` | 抢占的应答时机的纯判定。 |

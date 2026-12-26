@@ -28,7 +28,10 @@
  * MPEG-2 项（mf_mpeg2 与 d9_mf_mpeg2）见本文件尾段与 vdecprobe_mpeg2es.h：系统的 MPEG-2 解码器
  * （Msmpeg2vdec.dll，解 MPEG-1 与 MPEG-2，支持 D3D9 与 D3D11 的 DXVA）经设备管理器解内置码流，
  * 同一解码器的软件实例（CODECAPI_AVDecVideoAcceleration_MPEG2 = 0）作参照，逐帧比 PSNR，
- * 前后读 0xE08 判 LegDone。这一项与 -expect-h264 无关，开关关着时照常运行。
+ * 前后读 0xE08 判 LegDone。这一项与 -expect-h264 无关，开关关着时照常运行。系统先枚举到商店的
+ * MPEG-2 视频扩展（msmpeg2vdec_store.dll，只走 D3D11）时，它不接 Direct3D 9 设备管理器：d9_mf_mpeg2 的
+ * MFT_MESSAGE_SET_D3D_MANAGER 回 0x80004002（E_NOINTERFACE），记 SKIP，回归按缺前提放过
+ * （tools/board/vid-regress.ps1 的 AllowMissing）。
  *
  * 本文件是 vdecprobe.c 的一部分：在 Test/Info/Skip、VP_D3D11、VP_KMT、VpD3d11Open、VpUnbuilt、
  * KmtCountersRead、VpCountersWait、k_vdv_segments 与 initguid.h 之后被包含。
@@ -779,10 +782,18 @@ static const GUID kMfIidCodecApi = { 0x901db4c7u, 0x31ceu, 0x41a2u,
   { 0x85u, 0xdcu, 0x8fu, 0xa0u, 0xbfu, 0x41u, 0xb8u, 0xdau } };
 
 /* CODECAPI_AVDecVideoAcceleration_MPEG2 的值照 SDK 的 codecapi.h（C 模式下该头的宏依赖 ks.h 一套
-   DEFINE_GUIDEX 宏，与探针的包含序不合，按值写；VT_BOOL 的 VARIANT_FALSE = 0 是关）。 */
+   DEFINE_GUIDEX 宏，与探针的包含序不合，按值写）。值的类型是 UINT32（codecapi.h 的
+   "AVDecVideoAcceleration_MPEG2 (UINT32)"），ICodecAPI::SetValue 交 VT_UI4，0 是关、1 是开；交 VT_BOOL 时
+   解码器回 E_INVALIDARG（有 MPEG-2 许可的 Windows 11 专业版 26300 上实测 0x80070057）。写法照
+   vdecvecgen.c 的 ApiSetU32。 */
 static const GUID kMfMpeg2CodecAccel = { 0xf7db8a2eu, 0x4f48u, 0x4ee8u,
   { 0xaeu, 0x31u, 0x8bu, 0x6eu, 0xbeu, 0x55u, 0x8au, 0xe2u } };
 
+/* 激活一份实例并马上 DetachObject：同一激活对象第二次 ActivateObject 回的是第一次建的同一个实例，直到
+   ShutdownObject 或 DetachObject 为止 [参考: ext-src/ms-sdk-api-mf/sdk-api-src/content/mfobjects/
+   nf-mfobjects-imfactivate-activateobject.md 的 Remarks]。不脱开时软件参照（MfMpeg2Item 的第二次激活）拿到的
+   就是已经收了设备管理器、解过一遍的硬件实例，比的是硬件对硬件。脱开后实例只由调用方持有，Release 即销毁
+   （同步 MFT 不要求 Shutdown）。DetachObject 失败只写一行 INFO：调用方另按两次的指针是否相同判。 */
 static HRESULT
 MfMpeg2ActivateDec (IMFActivate *Act, IMFTransform **Dec, const char **Why)
 {
@@ -795,6 +806,11 @@ MfMpeg2ActivateDec (IMFActivate *Act, IMFTransform **Dec, const char **Why)
     *Why = "ActivateObject of the MPEG-2 decoder MFT failed (the machine has no MPEG-2 decode license, or the "
            "decoder cannot be created)";
     return FAILED (hr) ? hr : E_FAIL;
+  }
+  hr = Act->lpVtbl->DetachObject (Act);
+  if (FAILED (hr)) {
+    Info ("mpeg2: IMFActivate::DetachObject failed hr=0x%08lx (a second ActivateObject returns the same instance)",
+          (unsigned long)hr);
   }
   *Dec = dec;
   return S_OK;
@@ -824,8 +840,9 @@ MfMpeg2ForceSoftware (IMFTransform *Dec, const char **Why)
     *Why = "the MPEG-2 decoder MFT does not expose ICodecAPI; the software reference cannot be forced";
     return E_NOINTERFACE;
   }
-  v.vt = VT_BOOL;
-  v.boolVal = VARIANT_FALSE;
+  memset (&v, 0, sizeof (v));
+  v.vt = VT_UI4;
+  v.ulVal = 0u;
   hr = codec->lpVtbl->SetValue (codec, &kMfMpeg2CodecAccel, &v);
   codec->lpVtbl->Release (codec);
   if (FAILED (hr)) {
@@ -1156,11 +1173,19 @@ MfMpeg2Item (const MF_MPEG2_API *Api, APP *A, const VP_KMT *K, const char *Name)
     Api->Unbuilt (Api->Ctx, Name, S_OK, Why);
     goto Done;
   }
-  /* 软件参照：同一激活再建一份实例，系统内存读法。参照一侧建不起来或解不出是系统一侧，记 SKIP。 */
+  /* 软件参照：同一激活再建一份实例（MfMpeg2ActivateDec 已把上一份脱开），系统内存读法。参照一侧建不起来或
+     解不出是系统一侧，记 SKIP；回来的仍是硬件实例（DetachObject 没有生效）时比的是硬件对硬件，同样记 SKIP。 */
   hr = MfMpeg2ActivateDec (Acts[0], &Sdec, &decWhy);
   if (FAILED (hr)) {
     snprintf (Why, sizeof (Why), "%s (hr=0x%08lx)", decWhy, (unsigned long)hr);
     Skip (Name, Why);
+    goto Done;
+  }
+  if (Sdec == Hdec) {
+    Sdec->lpVtbl->Release (Sdec);
+    Sdec = NULL;
+    Skip (Name, "the second ActivateObject returned the hardware instance again; the software reference would not be "
+          "an independent decoder");
     goto Done;
   }
   hr = MfMpeg2ForceSoftware (Sdec, &decWhy);

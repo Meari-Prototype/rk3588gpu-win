@@ -9,8 +9,8 @@
 | 检查 | 命令 | 通过的条件 |
 |---|---|---|
 | 平铺套件 | `meson test -C <构建目录> --suite d3d12-tile` | 全部 `OK`（六项；构建目录没有 PanVK 开发库时没有着色器降级一项，五项） |
-| 直接运行本模块的单测 | `& "<构建目录>\src\panfrost\d3d12\d3d12_cmd_tile_copy_test.exe"` | 末行 `d3d12_cmd_tile_copy_test: PASS (0 checks failed)` |
-| 直接运行规则头的单测 | `& "<构建目录>\src\panfrost\d3d12\d3d12_tile_rules_test.exe"` | 末行 `d3d12_tile_rules_test: PASS (0 checks failed)` |
+| 直接运行本模块的单测 | `& "<构建目录>\src\panfrost\d3d12\tests\d3d12_cmd_tile_copy_test.exe"` | 末行 `d3d12_cmd_tile_copy_test: PASS (0 checks failed)` |
+| 直接运行规则头的单测 | `& "<构建目录>\src\panfrost\d3d12\tests\d3d12_tile_rules_test.exe"` | 末行 `d3d12_tile_rules_test: PASS (0 checks failed)` |
 | 探针 | `mesa\tests\build-tests.ps1 -Arch x64 -Only d3d12probe -Src <mesa 源目录>`，再运行 `mesa\tests\out\x64\d3d12probe.exe -tile -warp` | 末行 `RESULT pass=17 fail=0 exit=0` |
 
 meson 里的测试名是 `D12-TILE-COPY (copy tiles)`，在 `d3d12` 与 `d3d12-tile` 两个套件里。

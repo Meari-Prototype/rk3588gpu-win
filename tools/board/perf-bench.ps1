@@ -912,7 +912,7 @@ if ($DryRun) {
 trap {
   $where = $_.InvocationInfo.PositionMessage -replace '\s*\r?\n\s*', ' '
   Say ''
-  Say "  [FAIL] aborted — $($_.Exception.Message) at $where"
+  Say "  [FAIL] aborted - $($_.Exception.Message) at $where"
   if ($script:CsvWriter) { try { $script:CsvWriter.Dispose() } catch { } }
   # 先清标志再关：trap 里的 exit 仍会走下面主体的 finally，标志已清就不再关第二次。
   if ($script:StableOn) {
@@ -1035,7 +1035,7 @@ try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
       $why = "program not found: $exe"
       $script:FailCount++
-      Say "  [FAIL] $name — $why"
+      Say "  [FAIL] $name - $why"
       Note $why
       foreach ($n in $order) {
         $script:CsvWriter.WriteLine((Format-PerfRow @($name, $n, '', '', '', '', '', '', '', 'fail', '', '', '', '', '', '', $why)))
@@ -1123,7 +1123,10 @@ try {
     # 组前、组后的节点频率不等于最大频率时写明：此时读数不是在上限档取得，比对按结束频率判 incomparable。
     $clk = Get-PerfClockNote $s0.FrequencyMhz $s1.FrequencyMhz $(if ([string]$s1.MaxFrequencyMhz -ne '') { $s1.MaxFrequencyMhz } else { $s0.MaxFrequencyMhz })
     if ($clk) { $freq += ", $clk" }
-    $line = "  [$tag] $name — $($text -join '; '), $freq"
+    # 组名与读数之间（以及本脚本其余 [PASS]/[FAIL] 行）的分隔符是 ASCII 的 " - "：运行器的步骤脚本按控制台代码页转写
+    # 本脚本的输出，破折号（UTF-8 三字节）在单字节 OEM 代码页上读成 ΓÇö，在 936 一类双字节代码页上往返有损（变成 "??"
+    # 并吞掉其后的空格），判据按字面匹配就会失败。
+    $line = "  [$tag] $name - $($text -join '; '), $freq"
     if ($verdict.Ok) { Say $line } else { Say "$line ($($verdict.Reason))" }
   }
 } finally {
@@ -1143,17 +1146,17 @@ $beforeKinds = @($(if ($kBefore) { $kBefore.Kinds } else { @() }))
 $kp = Get-KlogReadPlan $kBeforeLen (Get-FileLength $KernelLog) (Get-FileLength "$KernelLog.1")
 if (-not $kp.Ok) {
   $script:KlogFails++
-  Say "  [FAIL] klog — $($kp.Reason): $KernelLog"
+  Say "  [FAIL] klog - $($kp.Reason): $KernelLog"
 } else {
   $seg = @(foreach ($pt in $kp.Parts) { (Read-LogFrom $(if ($pt.Old) { "$KernelLog.1" } else { $KernelLog }) $pt.From).Lines })
   Write-LineFile (Join-Path $WorkDir 'klog-segment.txt') $seg
   $faults = Find-KlogFaults $seg
-  if ($faults.Timeout) { $script:KlogFails++; Say "  [FAIL] klog timeout recovery — $($faults.Timeout)" }
-  if ($faults.PageFault) { $script:KlogFails++; Say "  [FAIL] klog page fault — $($faults.PageFault)" }
+  if ($faults.Timeout) { $script:KlogFails++; Say "  [FAIL] klog timeout recovery - $($faults.Timeout)" }
+  if ($faults.PageFault) { $script:KlogFails++; Say "  [FAIL] klog page fault - $($faults.PageFault)" }
   $segKinds = @(Get-EKinds $seg)
   $newKinds = @($segKinds | Where-Object { $beforeKinds -notcontains $_ })
-  if ($newKinds.Count) { $script:KlogFails++; Say "  [FAIL] klog E lines — new kinds: $($newKinds -join ' | ')" }
-  if ($script:KlogFails -eq 0) { Say "  [PASS] klog — $($kp.Note); $($seg.Count) new line(s), no timeout recovery, no page fault, no new E kind" }
+  if ($newKinds.Count) { $script:KlogFails++; Say "  [FAIL] klog E lines - new kinds: $($newKinds -join ' | ')" }
+  if ($script:KlogFails -eq 0) { Say "  [PASS] klog - $($kp.Note); $($seg.Count) new line(s), no timeout recovery, no page fault, no new E kind" }
 }
 
 if ($script:Notes.Count -gt 0) {

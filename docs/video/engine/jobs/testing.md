@@ -5,10 +5,10 @@
 | 组名 | 覆盖内容 | 命令 |
 |---|---|---|
 | `VID-ENG-JOB decresult` | 解码作业结果读回与 Escape `0xE0B`（`driver/rk3588gpu_wddm.h`、`driver/video_calc.h`）：四个解码单元（1、2、4、5）的 3088 字节提交接受且不写环、3096 字节提交接受且写环、3092 字节拒绝且原因名写明长度，RGA3（单元 7）仅接受 3088 字节；完成、失败、超时、页错误四种判定及开发板实测状态字（VDPU381 `0x00000107` / `0x00000023`、VDPU121 `0x00001001` 等）写环与按序号读回；16 项写满后第 17 项覆盖最旧项；跨上下文查询未命中；`0xE0B` 定位链与 56 字节出参门槛；出错状态字归成码流错误位（开发板实测的取反帧 `0x107` 与全 0 状态字不置位，缓冲空、整帧出错等各位）与写入结果项的条件（完成、失败、超时带，页错误、软件超时与没有读数的单元不带） | `pwsh -NoProfile -File test\run-core.ps1` |
-| `VID-ENG-JOB preempt` | 抢占请求与队列推进的判定 `RkgVidPreemptPlan`（`driver/video_calc.h`）：九行逐值表（没有请求；有请求而有作业在执行；有请求、在等复位、还有 3 个未开始；有请求、空闲、3 个未开始；有请求、空闲、队列空；在等复位而没有未开始的作业；页错误作业留在队首又在等复位；没有请求时不挡启动；摘下数原样传出）；按开发板次序的场景：作业 2295 在执行时收到抢占栅栏号 7 → 2295 结束 → 应答（最后完成 2295），2296、2297 摘下 → 系统以新栅栏号 2298、2299 重提交 → 依次完成。改前的次序（应答之后仍然启动）在同一模型里报出被撤回的 2296（`0x8F8`），与开发板蓝屏参数相同；改后每个栅栏号只上报一次、单调递增 | `pwsh -NoProfile -File test\run-core.ps1` |
+| `VID-ENG-JOB preempt` | 抢占请求与队列推进的判定 `RkgVidPreemptPlan`（`driver/video_rst_calc.h`）：九行逐值表（没有请求；有请求而有作业在执行；有请求、在等复位、还有 3 个未开始；有请求、空闲、3 个未开始；有请求、空闲、队列空；在等复位而没有未开始的作业；页错误作业留在队首又在等复位；没有请求时不挡启动；摘下数原样传出）；按开发板次序的场景：作业 2295 在执行时收到抢占栅栏号 7 → 2295 结束 → 应答（最后完成 2295），2296、2297 摘下 → 系统以新栅栏号 2298、2299 重提交 → 依次完成。改前的次序（应答之后仍然启动）在同一模型里报出被撤回的 2296（`0x8F8`），与开发板蓝屏参数相同；改后每个栅栏号只上报一次、单调递增 | `pwsh -NoProfile -File test\run-core.ps1` |
 | `VID-ENG-JOB` | 启动序列第二段的逐笔对照（固定的 8 笔、用户条目、屏障、启动位；这一段一笔都不落在 IOMMU 的窗口 `0x700`～`0x77F`）；状态判定的纯函数：完成、错误位、超时、页错误各一例，另加十三种边界（含"`0x380` 一位都没置、只有 IOMMU 报页错误"）；解码核出错状态字 `0x384`～`0x39C` 的拆分（全 0、全 1、第 4 片出错的一例、字段之外的位）；启动前的五道判定各一例；清队列与正在写寄存器的启动的判定（没有启动、启动属于别的进程、启动在本次范围里，另加整队清与计数为 2）；失败作业写表补写的行文（开发板实测作业的 164 条写表、空写表、三条的小表、384 条的最宽写表，缓冲不够与越界的行号） | `pwsh -NoProfile -File test\run-core.ps1` |
 
-六条纯函数在 `driver/video_calc.h`：`RkgVidJobSteps` / `RkgVidJobStep`（启动序列第二段逐笔生成）、`RkgVidJobJudge`（状态判定；这三个与补写都以引擎的作业描述为参数，vdec0、AV1、编码核 0 的用例各按自己的描述调用同一份函数）、`RkgVidDecErrDecode`（出错状态字的拆分，见[接口](reference.md)第 9 节）、`RkgVidJobStartCheck`（启动前的五道判定）、`RkgVidPurgeStartPlan`（清队列要不要等正在写寄存器的启动）、`RkgVidJobDumpLines` / `RkgVidJobDumpLine`（失败作业的写表补写，见[接口](reference.md)第 7 节）。启动序列第一段（切换页目录 `RkgVidMmuSwitchRun`）的用例在 `VID-MMU-RKMMU` 组，见[瑞芯微 IOMMU 第 2 版的测试](../../iommu/rk-iommu/testing.md)。
+六条纯函数在 `driver/video_job_calc.h`：`RkgVidJobSteps` / `RkgVidJobStep`（启动序列第二段逐笔生成）、`RkgVidJobJudge`（状态判定；这三个与补写都以引擎的作业描述为参数，vdec0、AV1、编码核 0 的用例各按自己的描述调用同一份函数）、`RkgVidDecErrDecode`（出错状态字的拆分，见[接口](reference.md)第 9 节）、`RkgVidJobStartCheck`（启动前的五道判定）、`RkgVidPurgeStartPlan`（清队列要不要等正在写寄存器的启动）、`RkgVidJobDumpLines` / `RkgVidJobDumpLine`（失败作业的写表补写，见[接口](reference.md)第 7 节）。启动序列第一段（切换页目录 `RkgVidMmuSwitchRun`）的用例在 `VID-MMU-RKMMU` 组，见[瑞芯微 IOMMU 第 2 版的测试](../../iommu/rk-iommu/testing.md)。
 
 - 清队列的判定用开发板实测的一对进程号：进程 `0x26E0` 销毁时进程 `0x2678` 的作业正在写寄存器，判"不等"；两者相同时判"等它写完"；计数为 0 时不论进程号都判"直接清"；整队清（下电、上电、复位）在计数非 0 时一律判"等"；计数为 2（不应出现）时判"等"。
 - 写表补写的输入是开发板实测作业的 164 条写表（取自同一段内核日志的逐笔行 `step 9/174`～`step 172/174`）：第 1、2 行与末行逐字对照板上的逐笔行（第 1 笔 `[0x12c]` 的写值按现行的 `0x01000062`，板上那一次是 `0x00000060`；末行 `[0x548]`～`[0x554]`、`barrier`、`[0x128] <- 0x00000001`）；22 行逐行拆回，与 `RkgVidJobStep` 的 174 笔逐笔相同、步号前后相接；每行都不含探针用来找行的 ` done (`、` failed (`、` start: pid `、` timed out`；最长一行加时间前缀与 `vdec: job <N> ` 放得进 512 字节的日志行。最宽的写表（384 条、窗口偏移 `0x100fc`、写值 `0xffffffff`）50 行都不截断；缓冲不够时给空串，不给截断的行。
@@ -16,7 +16,7 @@
 - 故障优先于状态位：`0x380` = 0 加组 0 的 `INT_STATUS` = 1 判成页错误（`DoneAlso` 为 0）；`0x380` = `0x00000002`（只有中断原状态位）加 `INT_STATUS` = 2 也判成页错误。这两例是"只判 `0x380`"的写法会遗漏的情形：IOMMU 报页错误而解码核一位都没置。
 - 启动前的五道判定各一例：可以启动、视频没在运行、标为失效、等复位、队列为空、进程没有影子目录，另加"顺序固定"（第一条先于其余）。
 
-写寄存器、队列、上报与清队列在 `driver/vdec.c`，那一段不上主机（要内核对象与真实寄存器），判据是开发板测试与视频探针的 `-empty` 一组。清队列的三条不变量也只能在板上验：等"启动写完"的引用计数、只补报队首起连续的那一段、正在执行的队首被清掉时扣住影子页表（第 6～8 条与第 11 条的板上用例覆盖）。
+写寄存器、队列与上报在 `driver/vdec.c`、清队列在 `driver/vid_reset.c`，那一段不上主机（要内核对象与真实寄存器），判据是开发板测试与视频探针的 `-empty` 一组。清队列的三条不变量也只能在板上验：等"启动写完"的引用计数、只补报队首起连续的那一段、正在执行的队首被清掉时扣住影子页表（第 6～8 条与第 11 条的板上用例覆盖）。
 
 状态判定按 `0x380` 的读数判，用例按下列输入：
 
@@ -84,7 +84,7 @@
 | `unit-kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_video` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `next-done` | 切片 | `VID-ENG-JOB:next-done` | — |
 
-- `code` 只写 [README.md](README.md)"代码位置"表里本模块新建的 `driver/vdec.c`：提交分流、校验后的入队、启动作业、完成判定、抢占应答与清队列都在这里。同一个文件里还有[超时与单引擎复位](../engine-reset/README.md)（`VID-ENG-RST`）的复位执行与[多核调度](../multicore/README.md)（`VID-ENG-MCORE`）的分派，它们改动这个文件时本模块的读数同样变旧。启动序列与状态判定的纯函数在 `driver/video_calc.h`，那是各视频模块共用的纯计算头；分流点与上报器在 `driver/ddi.c`、DPC 的一行调用在 `driver/hw.c`、ISR 与下电链在 `driver/video_hw.c`、队列与计数的结构在 `driver/video.h`，这些文件都由多个模块共用，不写进来。
+- `code` 只写 [README.md](README.md)"代码位置"表里本模块新建的 `driver/vdec.c`：提交分流、校验后的入队、启动作业、完成判定、抢占应答与清队列都在这里。同一个文件里还有[超时与单引擎复位](../engine-reset/README.md)（`VID-ENG-RST`）的复位执行与[多核调度](../multicore/README.md)（`VID-ENG-MCORE`）的分派，它们改动这个文件时本模块的读数同样变旧。启动序列与状态判定的纯函数在 `driver/video_job_calc.h`（经各视频模块共用的 `driver/video_calc.h` 包含）；分流点与上报器在 `driver/ddi.c`、DPC 的调用点（`RkgVidDpcAll`）、ISR 与下电链在 `driver/video_hw.c`、队列与计数的结构在 `driver/video.h`，这些文件都由多个模块共用，不写进来。
 - `unit` 运行整份核心主机自测，"单元测试"一节的 `VID-ENG-JOB`、`VID-ENG-JOB decresult`、`VID-ENG-JOB preempt` 三组是其中三节；别的节失败时这一项同样不通过。本机实跑一次约 42 秒，末行 `SELFTEST-CORE: PASS`。
-- `unit-kshim` 只运行 `test/kshim/test_kmd_video.c`：在 kshim 上经真实的 `SubmitCommandVirtual` 运行 `vdec.c` 的入队、两核分派与清队列，缺省开 AddressSanitizer。本机实跑一次约 43 秒，末行 `SELFTEST-KSHIM: PASS (47 ok, 0 warnings)`。
+- `unit-kshim` 只运行 `test/kshim/test_kmd_video.c`：在 kshim 上经真实的 `SubmitCommandVirtual` 运行 `vdec.c` 的入队、`vid_mcore.c` 的两核分派与 `vid_reset.c` 的清队列，缺省开 AddressSanitizer。本机实跑一次约 43 秒，末行 `SELFTEST-KSHIM: PASS (47 ok, 0 warnings)`。
 - `next-done` 判"开发板测试"第 14 条（失败作业之后的完成行）：不写开关、不重启，按缺省状态验证；`VideoDecodeH264` 为开（测试板装包时补写 1），前提由切片的 `Preflight` 读这一项判；离屏、没有可见画面、不需要有人在场。第 1～13 条在判据文件里没有切片，本表不判。

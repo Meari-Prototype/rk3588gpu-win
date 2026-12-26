@@ -5,8 +5,10 @@ paths:
   - driver/dispout_ddc.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_mode_k.h
   - driver/escape.c
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_disp.h
   - test/hosttest_disp.c
   - test/run-disp.ps1
 ---
@@ -25,7 +27,7 @@ paths:
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
 | 逐字节读三个状态字节 | `DSP-PROT-SINK-DDC` | 入口检查、映射、时钟守卫、HPD、DDC 锁、I2CM 按需初始化、软复位之后的吸收传输、按序读三处寄存器、收尾与失败行 | `driver/dispout_ddc.c` 的 `RkgDispDdcHdcpRead`、`RkgDispDdcHdcpWhy`；共用的传输架子 `RkgDispDdcXferStart`、`RkgDispDdcXferStop`、`RkgDispDdcInit`、`RkgDispDdcFlush`、`RkgDispDdcRecover`、`RkgDispDdcReadByte` |
-| 解码与结果码 | `DSP-PROT-SINK-DEC` | Bksv 的 1 的个数、HDCP 1.x 与 2.2 判定、中继器位，按读数与失败原因归八个结果码 | `driver/dispout_calc.c` 的 `RkgDispCalcHdcpKsvOnes`、`RkgDispCalcHdcp14`、`RkgDispCalcHdcpRepeater`、`RkgDispCalcHdcpKsvFifoReady`、`RkgDispCalcHdcp22`、`RkgDispCalcHdcpResult`、`RkgDispCalcHdcpResultName`；`driver/dispout.h` 的 `RKG_DISP_HDCP_PROBE` 与 `RKG_DISP_HDCP_*` |
+| 解码与结果码 | `DSP-PROT-SINK-DEC` | Bksv 的 1 的个数、HDCP 1.x 与 2.2 判定、中继器位，按读数与失败原因归八个结果码 | `driver/dispout_calc.c` 的 `RkgDispCalcHdcpKsvOnes`、`RkgDispCalcHdcp14`、`RkgDispCalcHdcpRepeater`、`RkgDispCalcHdcpKsvFifoReady`、`RkgDispCalcHdcp22`、`RkgDispCalcHdcpResult`、`RkgDispCalcHdcpResultName`；`driver/dispout_mode_k.h` 的 `RKG_DISP_HDCP_PROBE` 与 `driver/dispout_calc.h` 的 `RKG_DISP_HDCP_*` |
 | 诊断 Escape 与出参 | `DSP-PROT-SINK-ESC` | `0xE05` 的入参与出参、查询体、端口号拒绝与没有显示上下文的结果 | `driver/dispout_ddc.c` 的 `RkgDispHdcpQuery`；`driver/escape.c` 的 `RkgEscDispHdcp`；`driver/rk3588gpu_wddm.h` 的 `rkgpu_esc_hdcp_in`、`rkgpu_disp_hdcp` |
 
 ## 边界
@@ -40,7 +42,7 @@ paths:
 ## 代码位置
 
 - 读：`driver/dispout_ddc.c` 的 `RkgDispDdcHdcpRead`，复用同文件按从机地址的传输架子（`RkgDispDdcXferStart`、`RkgDispDdcXferStop`，与读 EDID、SCDC 读写共用）。
-- 解码与结果码：`driver/dispout_calc.c` 末尾的 `RkgDispCalcHdcp*` 纯函数；结构与码表在 `driver/dispout.h` 的 `RKG_DISP_HDCP_PROBE` 与 `RKG_DISP_HDCP_*`。
+- 解码与结果码：`driver/dispout_calc.c` 末尾的 `RkgDispCalcHdcp*` 纯函数；结构在 `driver/dispout_mode_k.h` 的 `RKG_DISP_HDCP_PROBE`（只经 `driver/dispout.h` 包含），码表 `RKG_DISP_HDCP_*` 在 `driver/dispout_calc.h`。
 - 查询体与 Escape：`driver/dispout_ddc.c` 的 `RkgDispHdcpQuery`，`driver/escape.c` 的 `RkgEscDispHdcp`；出参与入参在 `driver/rk3588gpu_wddm.h` 的 `rkgpu_disp_hdcp`、`rkgpu_esc_hdcp_in`。
 - 主机单测：`test/hosttest_disp.c` 的 HDCP 解码一组（`test/run-disp.ps1`），不用上板；单测覆盖与开发板步骤见 [testing.md](testing.md)。
 

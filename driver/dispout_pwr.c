@@ -49,12 +49,12 @@ static ULONG
 RkgDispPwrPortLit (PRKG_DISP Disp, ULONG Port)
 {
   if (Port == RKG_DISP_PORT1) {
-    return Disp->Port1AppliedValid;
+    return Disp->Port1.Port1AppliedValid;
   }
   if (Disp->FirstPortModeset != 0u) {
-    return Disp->Port0AppliedValid;
+    return Disp->Port0.Port0AppliedValid;
   }
-  return (Disp->Port0SnapClockKhz != 0u) ? 1u : 0u;
+  return (Disp->Port0.Port0SnapClockKhz != 0u) ? 1u : 0u;
 }
 
 // 从 Disp 的现有状态取 RkgDispPwrAllOff 的入参：两个口的连接态、点亮记录与 PortPowerOff，目标 2 的已应用模式，
@@ -69,10 +69,10 @@ RkgDispPwrOffIn (PRKG_DISP Disp, RKG_DISP_PD_OFF_IN *In)
   for (K = 0u; K < RKG_DISP_PORT_COUNT; K++) {
     In->Port[K].Connected = (Disp->Tgt[K].Connected != 0u) ? 1u : 0u;
     In->Port[K].Lit = RkgDispPwrPortLit(Disp, K);
-    In->Port[K].Off = (Disp->PortPowerOff[K] != 0u) ? 1u : 0u;
+    In->Port[K].Off = (Disp->Mon.PortPowerOff[K] != 0u) ? 1u : 0u;
   }
-  In->Tgt2Lit = (Disp->DpAppliedValid != FALSE) ? 1u : 0u;
-  In->ResetHold = (InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) ? 1u : 0u;
+  In->Tgt2Lit = (Disp->DpTgt.DpAppliedValid != FALSE) ? 1u : 0u;
+  In->ResetHold = (InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) ? 1u : 0u;
   RkgLockRelease(&Disp->Lock);
 }
 
@@ -94,16 +94,16 @@ static VOID
 RkgDispPwrCallIdle (PGPU_DEVICE Dev, PRKG_DISP Disp, PCSTR Why, PCSTR State)
 {
   if (Dev->Iface.DxgkCbSetPowerComponentIdle != NULL && Dev->DxgkDeviceHandle != NULL) {
-    Dev->Iface.DxgkCbSetPowerComponentIdle(Dev->DxgkDeviceHandle, (UINT)Disp->PwrComp);
-    InterlockedIncrement(&Disp->PwrIdleCount);
+    Dev->Iface.DxgkCbSetPowerComponentIdle(Dev->DxgkDeviceHandle, (UINT)Disp->Pwr.PwrComp);
+    InterlockedIncrement(&Disp->Pwr.PwrIdleCount);
     GpuLog('I', "disp.pwr: display controller idle (%s; %s, component 0x%lx): the active reference is released", State, Why,
-           Disp->PwrComp);
+           Disp->Pwr.PwrComp);
   } else {
     // 系统没有给这个回调（不应发生）：引用只记在软件里，写一行说明，免得下次配对找不到出口
     GpuLog('E', "disp.pwr: display controller idle (%s; %s): the DxgkCbSetPowerComponentIdle callback is %s (device handle "
            "%p), component 0x%lx: the reference is cleared in software only", State, Why,
            (Dev->Iface.DxgkCbSetPowerComponentIdle != NULL) ? "present" : "not present", Dev->DxgkDeviceHandle,
-           Disp->PwrComp);
+           Disp->Pwr.PwrComp);
   }
 }
 
@@ -112,13 +112,13 @@ static VOID
 RkgDispPwrCallActive (PGPU_DEVICE Dev, PRKG_DISP Disp, PCSTR Why)
 {
   if (Dev->Iface.DxgkCbSetPowerComponentActive != NULL && Dev->DxgkDeviceHandle != NULL) {
-    Dev->Iface.DxgkCbSetPowerComponentActive(Dev->DxgkDeviceHandle, (UINT)Disp->PwrComp);
-    InterlockedIncrement(&Disp->PwrActiveCount);
+    Dev->Iface.DxgkCbSetPowerComponentActive(Dev->DxgkDeviceHandle, (UINT)Disp->Pwr.PwrComp);
+    InterlockedIncrement(&Disp->Pwr.PwrActiveCount);
   } else {
     GpuLog('E', "disp.pwr: active (%s): the DxgkCbSetPowerComponentActive callback is %s (device handle %p), component "
            "0x%lx: the reference is recorded without the callback", Why,
            (Dev->Iface.DxgkCbSetPowerComponentActive != NULL) ? "present" : "not present", Dev->DxgkDeviceHandle,
-           Disp->PwrComp);
+           Disp->Pwr.PwrComp);
   }
 }
 
@@ -132,13 +132,13 @@ RkgDispPwrWaitF0 (PRKG_DISP Disp, PCSTR Why)
 
   T0 = KeQueryInterruptTime();
   Wait.QuadPart = -(LONGLONG)(RKG_DISP_PWR_F0_WAIT_MS * 10000u);
-  St = KeWaitForSingleObject(&Disp->PwrF0Event, Executive, KernelMode, FALSE, &Wait);
+  St = KeWaitForSingleObject(&Disp->Pwr.PwrF0Event, Executive, KernelMode, FALSE, &Wait);
   // 只有 STATUS_SUCCESS 算等到：STATUS_TIMEOUT 的 NT_SUCCESS() 为真（同 RkgLockAcquireTimeout 的注释）
   if (St != STATUS_SUCCESS) {
-    InterlockedIncrement(&Disp->PwrWaitTimeouts);
+    InterlockedIncrement(&Disp->Pwr.PwrWaitTimeouts);
     GpuLog('E', "disp.pwr: active (%s): the display component is not in F0 after %lu ms (PwrFApplied F%ld, component 0x%lx): "
            "the light-up continues and the window bind refuses while the window power domains are off", Why,
-           (ULONG)RKG_DISP_PWR_F0_WAIT_MS, InterlockedCompareExchange(&Disp->PwrFApplied, 0, 0), Disp->PwrComp);
+           (ULONG)RKG_DISP_PWR_F0_WAIT_MS, InterlockedCompareExchange(&Disp->Pwr.PwrFApplied, 0, 0), Disp->Pwr.PwrComp);
     return;
   }
   GpuLog('I', "disp.pwr: active (%s) waited %lu ms", Why, (ULONG)RkgDispCalcQpcAgeMs(T0, KeQueryInterruptTime()));
@@ -154,7 +154,7 @@ RkgDispPwrRelease (_In_opt_ PGPU_DEVICE Dev, _In_ PCSTR Why)
   CHAR               State[160];
   BOOLEAN            Put = FALSE;
 
-  if (Disp == NULL || Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp == NULL || Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     return;                                   // 没有报告显示组件（DisplayRtpm 不是 1）：一条回调都不调
   }
   RkgDispPwrOffIn(Disp, &In);
@@ -165,22 +165,22 @@ RkgDispPwrRelease (_In_opt_ PGPU_DEVICE Dev, _In_ PCSTR Why)
                            RkgDispPwrPortText(&In.Port[RKG_DISP_PORT0]),
                            RkgDispPwrPortText(&In.Port[RKG_DISP_PORT1]),
                            (In.Tgt2Lit != 0u) ? "lit" : "off");
-  RkgLockAcquire(&Disp->PwrLock);
-  if (InterlockedCompareExchange(&Disp->PwrStarted, 0, 0) == 0 ||
-      InterlockedCompareExchange(&Disp->PwrStopped, 0, 0) != 0) {
-    RkgLockRelease(&Disp->PwrLock);
+  RkgLockAcquire(&Disp->Pwr.PwrLock);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStarted, 0, 0) == 0 ||
+      InterlockedCompareExchange(&Disp->Pwr.PwrStopped, 0, 0) != 0) {
+    RkgLockRelease(&Disp->Pwr.PwrLock);
     return;                                   // 还没 STARTED 或已 STOPPED：不调任何运行时电源回调
   }
-  if (InterlockedCompareExchange(&Disp->PwrHeld, 0, 1) == 1) {
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 1) == 1) {
     Put = TRUE;                               // 这一次配对：此后 PwrHeld 为 0，别的线程看到的是已放
   }
   if (!Put) {
-    RkgLockRelease(&Disp->PwrLock);
+    RkgLockRelease(&Disp->Pwr.PwrLock);
     return;                                   // 没有持有引用：已经配对过，不重复调 Idle
   }
   // Idle 在 PwrLock 里调：与 Ensure 的 Active、Control 的 STOPPED 按同一把锁配对
   RkgDispPwrCallIdle(Dev, Disp, (Why != NULL) ? Why : "release", State);
-  RkgLockRelease(&Disp->PwrLock);
+  RkgLockRelease(&Disp->Pwr.PwrLock);
 }
 
 // 点亮之前取引用并等"在 F0"。组件没报告、还没 STARTED、已 STOPPED 或已经持有引用时直接返回（后者组件已在 F0）；
@@ -206,51 +206,51 @@ RkgDispPwrEnsureCtx (_In_opt_ PGPU_DEVICE Dev, _In_ PCSTR Why, _In_ ULONG Ctx)
   KIRQL         Irql;
 
   Why = (Why != NULL) ? Why : "ensure";
-  if (Disp == NULL || Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp == NULL || Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     // 没有报告显示组件（DisplayRtpm 不是 1）：一条回调都不调，也不动电源域（关停时不关域，PwrPdOff 恒为 0）
     return RkgDispCalcPwrEnsureDecide(0u, 0u, 0u, 0u, Ctx, 0u);
   }
   (VOID)RkgDispPwrWorkEnsure(Disp);           // PASSIVE：系统下发 F1 之前先把工作项分配好
   if (Ctx == RKG_DISP_PWR_CTX_POWER_IRP) {
     NoWait.QuadPart = 0;
-    if (!RkgLockAcquireTimeout(&Disp->PwrLock, &NoWait)) {
+    if (!RkgLockAcquireTimeout(&Disp->Pwr.PwrLock, &NoWait)) {
       GpuLog('I', "disp.pwr: active (%s): PwrLock is held by another thread in the adapter power irp (it may be waiting "
              "in DxgkCbSetPowerComponentActive for this D0): the light-up is queued to the work item without sampling "
-             "PwrHeld (component 0x%lx)", Why, Disp->PwrComp);
+             "PwrHeld (component 0x%lx)", Why, Disp->Pwr.PwrComp);
       return RKG_DISP_PWR_ENSURE_DEFER;
     }
   } else {
-    RkgLockAcquire(&Disp->PwrLock);
+    RkgLockAcquire(&Disp->Pwr.PwrLock);
   }
   // PwrAdapterDown 的取样与 PwrUpInActive 的置位在 PwrWorkLock 的同一段里：适配器 D3 在这把锁里置 PwrAdapterDown，
   // 此后再读 PwrUpInActive，读到的 0 就表示例程此后不会再进 Active（它会读到 PwrAdapterDown 为 1、判 DROP）。
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  Decide = RkgDispCalcPwrEnsureDecide(1u, (InterlockedCompareExchange(&Disp->PwrStarted, 0, 0) != 0) ? 1u : 0u,
-                                      (InterlockedCompareExchange(&Disp->PwrStopped, 0, 0) != 0) ? 1u : 0u,
-                                      (InterlockedCompareExchange(&Disp->PwrHeld, 0, 0) != 0) ? 1u : 0u, Ctx,
-                                      (InterlockedCompareExchange(&Disp->PwrAdapterDown, 0, 0) != 0) ? 1u : 0u);
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  Decide = RkgDispCalcPwrEnsureDecide(1u, (InterlockedCompareExchange(&Disp->Pwr.PwrStarted, 0, 0) != 0) ? 1u : 0u,
+                                      (InterlockedCompareExchange(&Disp->Pwr.PwrStopped, 0, 0) != 0) ? 1u : 0u,
+                                      (InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0) != 0) ? 1u : 0u, Ctx,
+                                      (InterlockedCompareExchange(&Disp->Pwr.PwrAdapterDown, 0, 0) != 0) ? 1u : 0u);
   if (Decide == RKG_DISP_PWR_ENSURE_TAKE && Ctx == RKG_DISP_PWR_CTX_UP_WORK) {
-    InterlockedExchange(&Disp->PwrUpInActive, 1);
+    InterlockedExchange(&Disp->Pwr.PwrUpInActive, 1);
   }
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Decide == RKG_DISP_PWR_ENSURE_TAKE) {
-    InterlockedExchange(&Disp->PwrHeld, 1);   // 先记再调：回调可能同步引发系统的 F 状态请求，配对以这里为准
+    InterlockedExchange(&Disp->Pwr.PwrHeld, 1);   // 先记再调：回调可能同步引发系统的 F 状态请求，配对以这里为准
     // Active 在 PwrLock 里调：只允许 PASSIVE，且与 Release 的 Idle、Control 的 STOPPED 按同一把锁配对
     RkgDispPwrCallActive(Dev, Disp, Why);
     if (Ctx == RKG_DISP_PWR_CTX_UP_WORK) {
       // Active 返回时适配器可能已进 D3（D3 在例程停在 Active 里时按上限放行，见 RkgDispPwrAdapterDown）：清位与再读
       // PwrAdapterDown 在同一段里，为 1 时判 DROP，不等 F0、不写寄存器。引用留着（PwrHeld 1），下一次回 D0 的电源 IRP
       // 判 HELD、在 IRP 里直接点亮。
-      KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-      InterlockedExchange(&Disp->PwrUpInActive, 0);
-      DownAfterActive = (InterlockedCompareExchange(&Disp->PwrAdapterDown, 0, 0) != 0) ? TRUE : FALSE;
-      KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+      KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+      InterlockedExchange(&Disp->Pwr.PwrUpInActive, 0);
+      DownAfterActive = (InterlockedCompareExchange(&Disp->Pwr.PwrAdapterDown, 0, 0) != 0) ? TRUE : FALSE;
+      KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
       if (DownAfterActive) {
         Decide = RKG_DISP_PWR_ENSURE_DROP;
       }
     }
   }
-  RkgLockRelease(&Disp->PwrLock);
+  RkgLockRelease(&Disp->Pwr.PwrLock);
   if (Decide == RKG_DISP_PWR_ENSURE_TAKE) {
     RkgDispPwrWaitF0(Disp, Why);
   } else if (Decide == RKG_DISP_PWR_ENSURE_DEFER) {
@@ -258,14 +258,14 @@ RkgDispPwrEnsureCtx (_In_opt_ PGPU_DEVICE Dev, _In_ PCSTR Why, _In_ ULONG Ctx)
     GpuLog('I', "disp.pwr: active (%s): not called in the %s (PwrHeld 0, PwrPdOff %ld, component 0x%lx): the light-up "
            "that needs F0 is queued to a work item that takes the reference after the irp returns", Why,
            (Ctx == RKG_DISP_PWR_CTX_FSTATE) ? "F state ddi" : "adapter power irp",
-           InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0), Disp->PwrComp);
+           InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0), Disp->Pwr.PwrComp);
   } else if (Decide == RKG_DISP_PWR_ENSURE_DROP && DownAfterActive) {
     GpuLog('I', "disp.pwr: active (%s) returned after the adapter left D0 (PwrAdapterDown 1, PwrHeld 1, component 0x%lx): "
-           "nothing is written, the reference is kept and the next power D0 lights up in the irp", Why, Disp->PwrComp);
+           "nothing is written, the reference is kept and the next power D0 lights up in the irp", Why, Disp->Pwr.PwrComp);
   } else if (Decide == RKG_DISP_PWR_ENSURE_DROP) {
     GpuLog('I', "disp.pwr: active (%s): not called, the adapter left D0 before the deferred light-up ran "
            "(PwrAdapterDown 1, PwrHeld %ld, component 0x%lx): nothing is written, the next D0 queues the light-up again",
-           Why, InterlockedCompareExchange(&Disp->PwrHeld, 0, 0), Disp->PwrComp);
+           Why, InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0), Disp->Pwr.PwrComp);
   }
   if (Decide == RKG_DISP_PWR_ENSURE_SKIP || Decide == RKG_DISP_PWR_ENSURE_HELD || Decide == RKG_DISP_PWR_ENSURE_TAKE) {
     // 本线程接着点亮：F0 已经把域打开时这里只读一个标志；没等到 F0（超时）或组件根本没进 F1 时在这里打开
@@ -299,12 +299,12 @@ RkgDispPwrControl (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG Which)
            (Which == RKG_RTPM_CTL_STARTED) ? "started" : "stopped", Dev);
     return;
   }
-  if (Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     // 没有报告显示组件：只记状态，不调任何回调（系统不会为一个没报告的组件下发 F 状态）
-    InterlockedExchange(&Disp->PwrStarted, (Which == RKG_RTPM_CTL_STARTED) ? 1 : 0);
-    InterlockedExchange(&Disp->PwrStopped, (Which == RKG_RTPM_CTL_STARTED) ? 0 : 1);
+    InterlockedExchange(&Disp->Pwr.PwrStarted, (Which == RKG_RTPM_CTL_STARTED) ? 1 : 0);
+    InterlockedExchange(&Disp->Pwr.PwrStopped, (Which == RKG_RTPM_CTL_STARTED) ? 0 : 1);
     GpuLog('I', "disp.pwr: control %s (DisplayRtpm %lu, display component index 0x%lx: not reported, no power runtime "
-           "callback is called)", (Which == RKG_RTPM_CTL_STARTED) ? "started" : "stopped", Disp->Rtpm, Disp->PwrComp);
+           "callback is called)", (Which == RKG_RTPM_CTL_STARTED) ? "started" : "stopped", Disp->Pwr.Rtpm, Disp->Pwr.PwrComp);
     return;
   }
   Irql = KeGetCurrentIrql();
@@ -313,12 +313,12 @@ RkgDispPwrControl (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG Which)
 
     if (Irql != PASSIVE_LEVEL) {
       // Active 的 IRQL 上限是 PASSIVE，这里拿不了 PwrLock 也调不了 Active：只记状态，引用由下一次点亮路径取
-      InterlockedExchange(&Disp->PwrStopping, 0);
-      InterlockedExchange(&Disp->PwrStopped, 0);
-      InterlockedExchange(&Disp->PwrStarted, 1);
+      InterlockedExchange(&Disp->Pwr.PwrStopping, 0);
+      InterlockedExchange(&Disp->Pwr.PwrStopped, 0);
+      InterlockedExchange(&Disp->Pwr.PwrStarted, 1);
       GpuLog('W', "disp.pwr: control started at IRQL %u (object display controller, PwrStarted 1, PwrStopped 0, PwrHeld %ld, "
              "component 0x%lx): the active reference is taken by the next light-up path (DxgkCbSetPowerComponentActive needs "
-             "PASSIVE_LEVEL)", (ULONG)Irql, InterlockedCompareExchange(&Disp->PwrHeld, 0, 0), Disp->PwrComp);
+             "PASSIVE_LEVEL)", (ULONG)Irql, InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0), Disp->Pwr.PwrComp);
       return;
     }
     RkgDispPwrOffIn(Disp, &In);             // 借一次 Disp->Lock：PwrLock 之前取样
@@ -328,42 +328,42 @@ RkgDispPwrControl (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG Which)
                              (In.Tgt2Lit != 0u) ? "lit" : "off");
     // F 状态切换的工作项在这里预先分配（PASSIVE，系统下发第一条 F 状态请求之前）
     (VOID)RkgDispPwrWorkEnsure(Disp);
-    RkgLockAcquire(&Disp->PwrLock);
-    InterlockedExchange(&Disp->PwrStopped, 0);
-    InterlockedExchange(&Disp->PwrStarted, 1);
+    RkgLockAcquire(&Disp->Pwr.PwrLock);
+    InterlockedExchange(&Disp->Pwr.PwrStopped, 0);
+    InterlockedExchange(&Disp->Pwr.PwrStarted, 1);
     // "停止中"在排队那把锁里放开：请求侧的"排工作项还是当场完成"看的就是它，两边在同一段临界区里，清 0 之后到达的
     // 请求才排得进工作项。不在这里清"已排队"与"再排"：停设备没等到的那一份工作项可能仍在队列里或仍在执行，清了会让
     // 请求给同一个工作项再排一次；这两个标志由例程收尾负责清。
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    InterlockedExchange(&Disp->PwrStopping, 0);
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
-    if (InterlockedCompareExchange(&Disp->PwrHeld, 0, 0) == 0) {
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    InterlockedExchange(&Disp->Pwr.PwrStopping, 0);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0) == 0) {
       // 先取后放：组件登记时的初始引用数没有文档，两种初始状态下都成立
-      InterlockedExchange(&Disp->PwrHeld, 1);
+      InterlockedExchange(&Disp->Pwr.PwrHeld, 1);
       Take = TRUE;
       RkgDispPwrCallActive(Dev, Disp, "power management started");
     }
-    if (RkgDispPwrAllOff(&In) != 0u && InterlockedCompareExchange(&Disp->PwrHeld, 0, 1) == 1) {
+    if (RkgDispPwrAllOff(&In) != 0u && InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 1) == 1) {
       // 全部输出都关：在同一把锁里放掉，组件回到系统一侧的空闲引用数
       Put = TRUE;
       RkgDispPwrCallIdle(Dev, Disp, "power management started, every output is off", State);
     }
-    RkgLockRelease(&Disp->PwrLock);
+    RkgLockRelease(&Disp->Pwr.PwrLock);
     GpuLog('I', "disp.pwr: control started (DisplayRtpm %lu, display component index 0x%lx, active reference %s, idle %s)",
-           Disp->Rtpm, Disp->PwrComp, Take ? "taken" : "already held", Put ? "paired in the same call" : "not called");
+           Disp->Pwr.Rtpm, Disp->Pwr.PwrComp, Take ? "taken" : "already held", Put ? "paired in the same call" : "not called");
     return;
   }
 
   // STOPPED：此后不再调任何运行时电源回调，所以 PASSIVE 上在这一支里当场配对
   if (Irql != PASSIVE_LEVEL) {
     // 拿不了 KMUTEX：只记"已停"，不配对也不调回调。PwrHeld 若仍为 1 就留在那里，下一次 STARTED 按它决定取不取引用
-    InterlockedExchange(&Disp->PwrStopping, 1);
-    InterlockedExchange(&Disp->PwrStopped, 1);
-    InterlockedExchange(&Disp->PwrStarted, 0);
+    InterlockedExchange(&Disp->Pwr.PwrStopping, 1);
+    InterlockedExchange(&Disp->Pwr.PwrStopped, 1);
+    InterlockedExchange(&Disp->Pwr.PwrStarted, 0);
     GpuLog('W', "disp.pwr: control stopped at IRQL %u (object display controller, PwrStopped 1, PwrStarted 0, PwrHeld %ld, "
            "component 0x%lx): a KMUTEX cannot be taken above PASSIVE_LEVEL, so the active reference is not paired and no "
-           "runtime power callback is called after this", (ULONG)Irql, InterlockedCompareExchange(&Disp->PwrHeld, 0, 0),
-           Disp->PwrComp);
+           "runtime power callback is called after this", (ULONG)Irql, InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0),
+           Disp->Pwr.PwrComp);
     return;
   }
   RkgDispPwrOffIn(Disp, &In);               // 借一次 Disp->Lock：PwrLock 之前取样
@@ -371,17 +371,17 @@ RkgDispPwrControl (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG Which)
                            RkgDispPwrPortText(&In.Port[RKG_DISP_PORT0]),
                            RkgDispPwrPortText(&In.Port[RKG_DISP_PORT1]),
                            (In.Tgt2Lit != 0u) ? "lit" : "off");
-  RkgLockAcquire(&Disp->PwrLock);
-  Put = (InterlockedCompareExchange(&Disp->PwrHeld, 0, 1) == 1) ? TRUE : FALSE;
+  RkgLockAcquire(&Disp->Pwr.PwrLock);
+  Put = (InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 1) == 1) ? TRUE : FALSE;
   if (Put) {
     RkgDispPwrCallIdle(Dev, Disp, "power management stopped", State);
   }
-  InterlockedExchange(&Disp->PwrStopping, 1);
-  InterlockedExchange(&Disp->PwrStopped, 1);
-  InterlockedExchange(&Disp->PwrStarted, 0);
-  RkgLockRelease(&Disp->PwrLock);
+  InterlockedExchange(&Disp->Pwr.PwrStopping, 1);
+  InterlockedExchange(&Disp->Pwr.PwrStopped, 1);
+  InterlockedExchange(&Disp->Pwr.PwrStarted, 0);
+  RkgLockRelease(&Disp->Pwr.PwrLock);
   GpuLog('I', "disp.pwr: control stopped (display component index 0x%lx, the active reference %s): no runtime power callback "
-         "is called after this", Disp->PwrComp, Put ? "is paired here" : "was not held");
+         "is called after this", Disp->Pwr.PwrComp, Put ? "is paired here" : "was not held");
 }
 
 // ---- 适配器回 D0 时推迟的点亮（工作项，PASSIVE） ----------------------------------------------------------------
@@ -409,15 +409,15 @@ RkgDispPwrUpRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WORKI
   }
   for (;;) {
     RkgDispAdapterPowerUpLate(Dev);
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    Again = (InterlockedExchange(&Disp->PwrUpAgain, 0) != 0 &&
-             InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) == 0) ? TRUE : FALSE;
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    Again = (InterlockedExchange(&Disp->Pwr.PwrUpAgain, 0) != 0 &&
+             InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) == 0) ? TRUE : FALSE;
     if (!Again) {
-      Work = Disp->PwrUpWork;
-      Disp->PwrUpWork = NULL;
-      InterlockedExchange(&Disp->PwrUpQueued, 0);  // 最后一步：此后不再访问 Disp
+      Work = Disp->Pwr.PwrUpWork;
+      Disp->Pwr.PwrUpWork = NULL;
+      InterlockedExchange(&Disp->Pwr.PwrUpQueued, 0);  // 最后一步：此后不再访问 Disp
     }
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     if (!Again) {
       break;
     }
@@ -456,18 +456,18 @@ RkgDispPwrUpQueue (_In_ PGPU_DEVICE Dev)
   } else {
     NoDrv = TRUE;
   }
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) != 0) {
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) != 0) {
     Stopping = TRUE;
-  } else if (InterlockedCompareExchange(&Disp->PwrUpQueued, 0, 0) != 0) {
-    InterlockedExchange(&Disp->PwrUpAgain, 1);   // 例程收尾时再走一遍
+  } else if (InterlockedCompareExchange(&Disp->Pwr.PwrUpQueued, 0, 0) != 0) {
+    InterlockedExchange(&Disp->Pwr.PwrUpAgain, 1);   // 例程收尾时再走一遍
     Merged = TRUE;
   } else if (Work != NULL) {
-    Disp->PwrUpWork = Work;
-    InterlockedExchange(&Disp->PwrUpQueued, 1);  // 先记再排：例程收尾不会在记之前把它清成 0
+    Disp->Pwr.PwrUpWork = Work;
+    InterlockedExchange(&Disp->Pwr.PwrUpQueued, 1);  // 先记再排：例程收尾不会在记之前把它清成 0
     Queue = TRUE;
   }
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Queue) {
     IoQueueWorkItemEx(Work, RkgDispPwrUpRoutine, DelayedWorkQueue, Dev);
     return TRUE;
@@ -525,20 +525,20 @@ RkgDispPwrAdapterDown (_In_opt_ PGPU_DEVICE Dev)
   // 画面回读的取帧缓冲在进休眠时放掉：D3 之后 VOP2 的页表与写合并映射不保证还在，下一次取帧重新取。没有报告显示
   // 组件时也要放（缓冲与组件无关）。
   RkgDispWbRelease(Disp);
-  if (Disp == NULL || Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp == NULL || Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     return;                                   // 没有报告显示组件：不会有推迟的点亮
   }
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  InterlockedExchange(&Disp->PwrAdapterDown, 1);
-  InterlockedExchange(&Disp->PwrUpAgain, 0);  // 排着的"再走一遍"作废：下一次 D0 重新排
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  InterlockedExchange(&Disp->Pwr.PwrAdapterDown, 1);
+  InterlockedExchange(&Disp->Pwr.PwrUpAgain, 0);  // 排着的"再走一遍"作废：下一次 D0 重新排
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   T0 = KeQueryInterruptTime();
   Last = T0;
   for (;;) {
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    Up = InterlockedCompareExchange(&Disp->PwrUpQueued, 0, 0);
-    InActive = InterlockedCompareExchange(&Disp->PwrUpInActive, 0, 0);
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    Up = InterlockedCompareExchange(&Disp->Pwr.PwrUpQueued, 0, 0);
+    InActive = InterlockedCompareExchange(&Disp->Pwr.PwrUpInActive, 0, 0);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     Now = KeQueryInterruptTime();
     Ms = (ULONG)RkgDispCalcQpcAgeMs(T0, Now);
     if (Up == 0) {
@@ -553,7 +553,7 @@ RkgDispPwrAdapterDown (_In_opt_ PGPU_DEVICE Dev)
         GpuLog('W', "disp.pwr: power D3: the deferred power D0 light-up has been in DxgkCbSetPowerComponentActive for "
                "%lu ms (PwrUpQueued 1, PwrUpInActive 1, PwrHeld %ld, waited %lu ms in total): nothing is written yet, "
                "the D3 continues without it; when active returns it finds PwrAdapterDown 1 and writes nothing",
-               (ULONG)(InActive100ns / 10000u), InterlockedCompareExchange(&Disp->PwrHeld, 0, 0), Ms);
+               (ULONG)(InActive100ns / 10000u), InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0), Ms);
         return;
       }
     } else if (!Warned && Ms >= RKG_DISP_PWR_UP_WAIT_MS) {
@@ -561,7 +561,7 @@ RkgDispPwrAdapterDown (_In_opt_ PGPU_DEVICE Dev)
       GpuLog('W', "disp.pwr: power D3: the deferred power D0 light-up is still running outside "
              "DxgkCbSetPowerComponentActive after %lu ms (PwrUpQueued 1, PwrUpInActive 0, PwrHeld %ld, PwrPdOff %ld): it "
              "may be writing display registers, the D3 waits until it exits", Ms,
-             InterlockedCompareExchange(&Disp->PwrHeld, 0, 0), InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0));
+             InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0), InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0));
     }
     Last = Now;
     GpuSleepMs(1);
@@ -574,7 +574,7 @@ RkgDispPwrAdapterUp (_In_opt_ PGPU_DEVICE Dev)
   PRKG_DISP Disp = (Dev != NULL) ? Dev->Disp : NULL;
 
   if (Disp != NULL) {
-    InterlockedExchange(&Disp->PwrAdapterDown, 0);
+    InterlockedExchange(&Disp->Pwr.PwrAdapterDown, 0);
   }
 }
 
@@ -595,37 +595,37 @@ RkgDispPwrStopDevice (_In_opt_ PGPU_DEVICE Dev)
   if (Disp == NULL) {
     return;
   }
-  if (Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     return;                                   // 没有报告显示组件（DisplayRtpm 不是 1）：不动回调，也不写计数行
   }
   // 先停 F 状态的工作项：在排队那把锁里置"停止中"并清"再排"，此后请求侧排不进新项（请求在锁内看到"停止中"就当场
   // 完成）。再每 1 ms 读一次"已排队"等例程退出。
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  InterlockedExchange(&Disp->PwrStopping, 1);
-  InterlockedExchange(&Disp->PwrRequeue, 0);
-  InterlockedExchange(&Disp->PwrUpAgain, 0);
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  InterlockedExchange(&Disp->Pwr.PwrStopping, 1);
+  InterlockedExchange(&Disp->Pwr.PwrRequeue, 0);
+  InterlockedExchange(&Disp->Pwr.PwrUpAgain, 0);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   // 回 D0 推迟的点亮先等完：它要写显示寄存器、取放引用，拆除之后不能再跑。此后不再排新的（排队一侧在锁内看"停止中"）。
   // 它可能正在等 F0（停止中的 F 状态请求当场完成，等待以 2 s 为限），所以不设上限：在锁内读到 0 才继续，过了
   // RKG_DISP_PWR_UP_WAIT_MS 仍没退出时写一行 W 再接着等，不在例程仍可能使用 Disp 时拆除。
   for (Round = 0ul;; Round++) {
     LONG Up;
 
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    Up = InterlockedCompareExchange(&Disp->PwrUpQueued, 0, 0);
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    Up = InterlockedCompareExchange(&Disp->Pwr.PwrUpQueued, 0, 0);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     if (Up == 0) {
       break;
     }
     if (Round == RKG_DISP_PWR_UP_WAIT_MS) {
       GpuLog('W', "disp.pwr: stop device: the deferred power D0 light-up is still running after %lu ms (PwrUpQueued 1, "
              "PwrHeld %ld): the stop waits until it exits", (ULONG)RKG_DISP_PWR_UP_WAIT_MS,
-             InterlockedCompareExchange(&Disp->PwrHeld, 0, 0));
+             InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 0));
     }
     GpuSleepMs(1);
   }
   for (Round = 0ul; Round < RKG_DISP_PWR_WAIT_ROUNDS; Round++) {
-    if (InterlockedCompareExchange(&Disp->PwrQueued, 0, 0) == 0) {
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrQueued, 0, 0) == 0) {
       break;
     }
     GpuSleepMs(1);
@@ -636,59 +636,59 @@ RkgDispPwrStopDevice (_In_opt_ PGPU_DEVICE Dev)
   // 一次，例程仍没退出就保留整个上下文（RkgDispDestroy）。
   Work = NULL;
   Kept = FALSE;
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  if (InterlockedCompareExchange(&Disp->PwrQueued, 0, 0) == 0) {
-    Work = Disp->PwrWork;
-    Disp->PwrWork = NULL;
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrQueued, 0, 0) == 0) {
+    Work = Disp->Pwr.PwrWork;
+    Disp->Pwr.PwrWork = NULL;
   } else {
-    Kept = (Disp->PwrWork != NULL) ? TRUE : FALSE;
+    Kept = (Disp->Pwr.PwrWork != NULL) ? TRUE : FALSE;
   }
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Work != NULL) {
     IoUninitializeWorkItem(Work);             // 例程已经退出，此后没有执行体再用它
     ExFreePoolWithTag(Work, RKG_DISP_POOL_TAG);
   } else if (Kept) {
     GpuLog('W', "disp.pwr: the F state work item is still queued after %lu ms; it is not freed, the context teardown "
            "checks it again (PwrQueued %ld, PwrStopping 1)", (ULONG)RKG_DISP_PWR_WAIT_ROUNDS,
-           InterlockedCompareExchange(&Disp->PwrQueued, 0, 0));
+           InterlockedCompareExchange(&Disp->Pwr.PwrQueued, 0, 0));
   }
   // 设备停止时 Cluster 域关着（最后一个口关停时随帧关掉的）：停止路径随后要写回窗口块，先打开。全部状态位归零才清
   // PwrPdOff（RkgDispPwrDomainsOn）；某一位超时则 PwrPdOff 置 1，停止路径里查它的窗口路径（叠加窗口、光标、颜色表）
   // 继续跳过。理由：域没开起来时放行，后面的写回会落在关着的域上。
-  if (InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) != 0) {
     RkgLockAcquire(&Disp->Lock);
     (VOID)RkgDispPwrDomainsOn(Disp, "stop device");
     RkgLockRelease(&Disp->Lock);
   }
   // 组件停在 F1 时（系统先发 STOPPED，再走停止路径）把记录改回 F0、置事件：系统已不再等切换，不调完成回调；下一次
   // 启动不从 F1 的记录开始。F1 不写寄存器，这一步也不写。
-  if (InterlockedCompareExchange(&Disp->PwrFApplied, 0, 0) == (LONG)RKG_VID_RTPM_F1) {
-    InterlockedExchange(&Disp->PwrFApplied, (LONG)RKG_VID_RTPM_F0);
-    KeSetEvent(&Disp->PwrF0Event, IO_NO_INCREMENT, FALSE);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrFApplied, 0, 0) == (LONG)RKG_RTPM_F1) {
+    InterlockedExchange(&Disp->Pwr.PwrFApplied, (LONG)RKG_RTPM_F0);
+    KeSetEvent(&Disp->Pwr.PwrF0Event, IO_NO_INCREMENT, FALSE);
     GpuLog('I', "disp.pwr: the device stops while the display component is in F1: the F state record is set back to F0 "
-           "(PwrPdOff %ld, SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx)", InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0),
+           "(PwrPdOff %ld, SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx)", InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0),
            (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL),
            (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_STATUS0));
   }
-  if (InterlockedCompareExchange(&Disp->PwrStopped, 0, 0) == 0) {
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStopped, 0, 0) == 0) {
     RkgDispPwrOffIn(Disp, &In);               // 借一次 Disp->Lock：PwrLock 之前取样
     (VOID)RtlStringCbPrintfA(State, sizeof(State), "port 0 %s, port 1 %s, target 2 %s",
                              RkgDispPwrPortText(&In.Port[RKG_DISP_PORT0]),
                              RkgDispPwrPortText(&In.Port[RKG_DISP_PORT1]),
                              (In.Tgt2Lit != 0u) ? "lit" : "off");
-    RkgLockAcquire(&Disp->PwrLock);
+    RkgLockAcquire(&Disp->Pwr.PwrLock);
     // Idle 在 PwrLock 里调：与 Ensure 的 Active 按同一把锁配对，放锁之后不会插进一次新的取引用
-    if (InterlockedCompareExchange(&Disp->PwrStarted, 0, 0) != 0 &&
-        InterlockedCompareExchange(&Disp->PwrStopped, 0, 0) == 0 &&
-        InterlockedCompareExchange(&Disp->PwrHeld, 0, 1) == 1) {
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrStarted, 0, 0) != 0 &&
+        InterlockedCompareExchange(&Disp->Pwr.PwrStopped, 0, 0) == 0 &&
+        InterlockedCompareExchange(&Disp->Pwr.PwrHeld, 0, 1) == 1) {
       RkgDispPwrCallIdle(Dev, Disp, "stop device", State);
     }
-    RkgLockRelease(&Disp->PwrLock);
+    RkgLockRelease(&Disp->Pwr.PwrLock);
   }
   GpuLog('I', "disp pwr counts: active %ld, idle %ld, f1 %ld, f0 %ld, wait timeouts %ld, poll timeouts %ld",
-         InterlockedCompareExchange(&Disp->PwrActiveCount, 0, 0), InterlockedCompareExchange(&Disp->PwrIdleCount, 0, 0),
-         InterlockedCompareExchange(&Disp->PwrF1Count, 0, 0), InterlockedCompareExchange(&Disp->PwrF0Count, 0, 0),
-         InterlockedCompareExchange(&Disp->PwrWaitTimeouts, 0, 0), InterlockedCompareExchange(&Disp->PwrPollTimeouts, 0, 0));
+         InterlockedCompareExchange(&Disp->Pwr.PwrActiveCount, 0, 0), InterlockedCompareExchange(&Disp->Pwr.PwrIdleCount, 0, 0),
+         InterlockedCompareExchange(&Disp->Pwr.PwrF1Count, 0, 0), InterlockedCompareExchange(&Disp->Pwr.PwrF0Count, 0, 0),
+         InterlockedCompareExchange(&Disp->Pwr.PwrWaitTimeouts, 0, 0), InterlockedCompareExchange(&Disp->Pwr.PwrPollTimeouts, 0, 0));
 }
 
 BOOLEAN
@@ -699,13 +699,13 @@ RkgDispPwrWorkRelease (_Inout_ PRKG_DISP Disp)
   KIRQL        Irql;
 
   // 与停设备同一个判据：例程把清"已排队"放在最后一步，锁内读到 0 时它已经不再使用 Disp 与工作项。
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  Idle = (InterlockedCompareExchange(&Disp->PwrQueued, 0, 0) == 0) ? TRUE : FALSE;
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  Idle = (InterlockedCompareExchange(&Disp->Pwr.PwrQueued, 0, 0) == 0) ? TRUE : FALSE;
   if (Idle) {
-    Work = Disp->PwrWork;
-    Disp->PwrWork = NULL;
+    Work = Disp->Pwr.PwrWork;
+    Disp->Pwr.PwrWork = NULL;
   }
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Work != NULL) {
     IoUninitializeWorkItem(Work);                 // 停设备等不到而留下的那一份：例程此刻已经退出
     ExFreePoolWithTag(Work, RKG_DISP_POOL_TAG);
@@ -729,8 +729,8 @@ RkgDispPwrWorkRelease (_Inout_ PRKG_DISP Disp)
 //   * F1：只核对、只记录。读回四个状态位，已关就记 F1；没关时写一行 I（同一原因只写第一次），不写寄存器：此时全部
 //     端口已在待机，没有帧起点，写了也不生效。
 //   * F0：做一遍"开"，再记 F0、置"在 F0"事件。
-// Disp->PwrPdOff = 1 期间（写关电位之前置，开电全部完成后清）窗口块的读写路径都跳过（RkgDispPwrWindowBlocked）。
-// Disp->PwrPdReq 是本驱动写过关电位、还没有重新打开的域（SYS_PD_CTRL 的位），开电之前按它等关电落定。
+// Disp->Pwr.PwrPdOff = 1 期间（写关电位之前置，开电全部完成后清）窗口块的读写路径都跳过（RkgDispPwrWindowBlocked）。
+// Disp->Pwr.PwrPdReq 是本驱动写过关电位、还没有重新打开的域（SYS_PD_CTRL 的位），开电之前按它等关电落定。
 // 工作项持 Disp->Lock 执行（翻页、光标、颜色表与诊断读窗口都在这把锁下或经中断同步），不取 PwrLock：
 // Active 只允许在 PASSIVE 调，持 PwrLock 的线程可能在回调里同步等到一次 F 状态请求，工作项再取它就会互相等待。
 // 轮询超时时切换仍完成（不完成会让系统等一个永远不来的回调）。
@@ -811,9 +811,9 @@ RkgDispPwrPdOn (_Inout_ PRKG_DISP Disp)
   ULONG             Last = 0ul;
   ULONG             Timeouts = 0ul;
 
-  Req = (uint32_t)InterlockedCompareExchange(&Disp->PwrPdReq, 0, 0) & RKG_DISP_PD_CLUSTER_MASK;
+  Req = (uint32_t)InterlockedCompareExchange(&Disp->Pwr.PwrPdReq, 0, 0) & RKG_DISP_PD_CLUSTER_MASK;
   if (Req != 0u && !RkgDispPwrPdPoll(Disp, Req << RKG_DISP_PD_STATUS_BASE, 1u, &Polls, &Last) &&
-      !InterlockedBitTestAndSet(&Disp->PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_WAIT_OFF)) {
+      !InterlockedBitTestAndSet(&Disp->Pwr.PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_WAIT_OFF)) {
     GpuLog('W', "disp.pwr: power on: the power down written for domains 0x%02lx did not take effect within %lu us "
            "(SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx, %lu poll(s)): the domains are written on anyway (this reason is "
            "logged once)", (ULONG)Req, (ULONG)RKG_DISP_PD_POLL_US,
@@ -823,9 +823,9 @@ RkgDispPwrPdOn (_Inout_ PRKG_DISP Disp)
   for (I = 0u; I < N; I++) {
     RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL, W[I].Value);
     if (!RkgDispPwrPdPoll(Disp, W[I].StatusBit, 0u, &Polls, &Last)) {
-      InterlockedIncrement(&Disp->PwrPollTimeouts);
+      InterlockedIncrement(&Disp->Pwr.PwrPollTimeouts);
       Timeouts++;
-      if (!InterlockedBitTestAndSet(&Disp->PwrOnTimeoutSeen, (LONG)W[I].Domain)) {
+      if (!InterlockedBitTestAndSet(&Disp->Pwr.PwrOnTimeoutSeen, (LONG)W[I].Domain)) {
         GpuLog('E', "disp.pwr: %s: SYS_STATUS0 bit 0x%08lx did not become 0 after %lu poll(s) (SYS_PD_CTRL 0x%08lx, "
                "SYS_STATUS0 0x%08lx, written 0x%08lx): the next domain is written anyway (logged once per domain, "
                "later timeouts are counted)", RkgDispPwrDomainName(W[I].Domain), W[I].StatusBit, Polls,
@@ -834,8 +834,8 @@ RkgDispPwrPdOn (_Inout_ PRKG_DISP Disp)
     }
   }
   KeStallExecutionProcessor(RKG_DISP_PD_ON_DELAY_US);   // PD_ESMART 上电的延迟
-  InterlockedExchange(&Disp->PwrPdReq, 0);
-  InterlockedExchange(&Disp->PwrPdOff, (Timeouts == 0ul) ? 0 : 1);
+  InterlockedExchange(&Disp->Pwr.PwrPdReq, 0);
+  InterlockedExchange(&Disp->Pwr.PwrPdOff, (Timeouts == 0ul) ? 0 : 1);
   return Timeouts;
 }
 
@@ -864,11 +864,11 @@ RkgDispPwrDomainsOn (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
 static VOID
 RkgDispPwrLightUpOn (_In_opt_ PRKG_DISP Disp, _In_ PCSTR Why)
 {
-  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) == 0) {
+  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) == 0) {
     return;
   }
   RkgLockAcquire(&Disp->Lock);
-  if (InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) != 0) {
     (VOID)RkgDispPwrDomainsOn(Disp, Why);
   }
   RkgLockRelease(&Disp->Lock);
@@ -878,7 +878,8 @@ RkgDispPwrLightUpOn (_In_opt_ PRKG_DISP Disp, _In_ PCSTR Why)
 VOID
 RkgDispPwrPortOnLocked (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
 {
-  if (Disp != NULL && Disp->Vop2 != NULL && InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) != 0) {
+  RkgLockAssertHeldUnless(Disp == NULL, &Disp->Lock);
+  if (Disp != NULL && Disp->Vop2 != NULL && InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) != 0) {
     (VOID)RkgDispPwrDomainsOn(Disp, Why);
   }
 }
@@ -944,7 +945,7 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
   }
   RtlZeroMemory(&In, sizeof(In));
   RtlZeroMemory(&S, sizeof(S));
-  In.Reported = (Disp->PwrComp != (ULONG)RKG_RTPM_INDEX_NONE) ? 1u : 0u;
+  In.Reported = (Disp->Pwr.PwrComp != (ULONG)RKG_RTPM_INDEX_NONE) ? 1u : 0u;
   if (In.Reported == 0u) {
     return;                                   // DisplayRtpm 不是 1：不读也不写电源域，与没有本功能时相同
   }
@@ -969,7 +970,7 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
   In.ClusterWinOn = RkgDispPwrClusterWinOn(Disp, In.Status);
   (VOID)RkgDispCalcPwrPdOffPlan(&In, &Plan);
   if (Plan.Action == RKG_DISP_PDOFF_NO_FRAME || Plan.Action == RKG_DISP_PDOFF_OTHER_LIVE) {
-    if (!InterlockedBitTestAndSet(&Disp->PwrPdOffSeen, (LONG)Plan.Action)) {
+    if (!InterlockedBitTestAndSet(&Disp->Pwr.PwrPdOffSeen, (LONG)Plan.Action)) {
       GpuLog('I', "disp.pwr: port %lu power off: no cluster power domain is switched off before the standby: %s "
              "(SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx, vp%lu outputting %lu, another port outputting %lu; this reason "
              "is logged once)", Port, RkgDispCalcPwrPdOffName(Plan.Action), (ULONG)In.PdCtrl, (ULONG)In.Status, Vp,
@@ -982,7 +983,7 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
     if (Plan.Why[K] == RKG_DISP_PDOFF_WRITE || Plan.Why[K] == RKG_DISP_PDOFF_ALREADY) {
       continue;
     }
-    if (Plan.Why[K] < 8u && !InterlockedBitTestAndSet(&Disp->PwrPdDomSeen, (LONG)(Plan.Why[K] * 4u + K))) {
+    if (Plan.Why[K] < 8u && !InterlockedBitTestAndSet(&Disp->Pwr.PwrPdDomSeen, (LONG)(Plan.Why[K] * 4u + K))) {
       GpuLog('I', "disp.pwr: port %lu power off: %s is left on: %s (window attached to vp%lu, this port is vp%lu; "
              "SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx, OVL_PORT_SEL last written 0x%08lx, cluster windows enabled "
              "0x%lx; this reason is logged once for this domain)", Port, RkgDispPwrDomainName(K),
@@ -992,14 +993,14 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
   }
   if (Plan.Action != RKG_DISP_PDOFF_WRITE) {
     if (Plan.Action == RKG_DISP_PDOFF_ALREADY) {
-      InterlockedExchange(&Disp->PwrPdOff, 1);
+      InterlockedExchange(&Disp->Pwr.PwrPdOff, 1);
     } else if ((In.Status & RKG_DISP_PD_CLUSTER_STAT) != 0u) {
-      InterlockedExchange(&Disp->PwrPdOff, 1);   // 已有域关着（以前留下的）：窗口块照样不读写
+      InterlockedExchange(&Disp->Pwr.PwrPdOff, 1);   // 已有域关着（以前留下的）：窗口块照样不读写
     }
     return;
   }
-  PrevOff = InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0);
-  PrevReq = InterlockedCompareExchange(&Disp->PwrPdReq, 0, 0);
+  PrevOff = InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0);
+  PrevReq = InterlockedCompareExchange(&Disp->Pwr.PwrPdReq, 0, 0);
   Start = KeQueryInterruptTime();
   W.Off = RKG_DISP_VOP2_SYS_PD_CTRL;
   W.Mask = RKG_DISP_LAYER_ANY;
@@ -1008,8 +1009,8 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
     switch (Plan.Steps[I]) {
       case RKG_DISP_PDOFF_STEP_WRITE:
         // 从这一刻起窗口块不读写：关电在本口下一个帧起点生效
-        InterlockedExchange(&Disp->PwrPdOff, 1);
-        InterlockedOr(&Disp->PwrPdReq, (LONG)Plan.OffMask);
+        InterlockedExchange(&Disp->Pwr.PwrPdOff, 1);
+        InterlockedOr(&Disp->Pwr.PwrPdReq, (LONG)Plan.OffMask);
         break;
       case RKG_DISP_PDOFF_STEP_CFGDONE:
         // 写 SYS_PD_CTRL 与本口 CFG_DONE 经中断同步同一段发出（与翻页串行）；生效由下一步的状态位判
@@ -1023,9 +1024,9 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
     }
   }
   if (!Sent) {
-    InterlockedExchange(&Disp->PwrPdOff, PrevOff);
-    InterlockedExchange(&Disp->PwrPdReq, PrevReq);
-    if (!InterlockedBitTestAndSet(&Disp->PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_SETTLE_FAIL)) {
+    InterlockedExchange(&Disp->Pwr.PwrPdOff, PrevOff);
+    InterlockedExchange(&Disp->Pwr.PwrPdReq, PrevReq);
+    if (!InterlockedBitTestAndSet(&Disp->Pwr.PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_SETTLE_FAIL)) {
       GpuLog('W', "disp.pwr: port %lu power off: the power down 0x%08lx (domains 0x%02lx) with the port cfg_done could not "
              "be sent (vop2 mapped %lu, bad writes %lu): not polled, the domains are treated as on (PwrPdOff %ld; this "
              "reason is logged once)", Port, Plan.Value, (ULONG)Plan.OffMask, (Disp->Vop2 != NULL) ? 1ul : 0ul,
@@ -1040,8 +1041,8 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
            (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL), Vp, Last, Polls);
     return;
   }
-  InterlockedIncrement(&Disp->PwrPollTimeouts);
-  if (!InterlockedBitTestAndSet(&Disp->PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_OFF_TIMEOUT)) {
+  InterlockedIncrement(&Disp->Pwr.PwrPollTimeouts);
+  if (!InterlockedBitTestAndSet(&Disp->Pwr.PwrPdOffSeen, (LONG)RKG_DISP_PWR_SEEN_OFF_TIMEOUT)) {
     GpuLog('W', "disp.pwr: port %lu power off: cluster power domains 0x%02lx did not switch off within %lu us after the "
            "port cfg_done of vp%lu (SYS_PD_CTRL 0x%08lx, written 0x%08lx, SYS_STATUS0 0x%08lx, want 0x%04lx, %lu poll(s), "
            "OVL_PORT_SEL last written 0x%08lx): the request is left as written and the standby is written; the next "
@@ -1052,11 +1053,11 @@ RkgDispPwrPdOffBeforeStandby (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ BOOL
   }
 }
 
-// 按系统请求的 F 状态做一次切换。调用方持 Disp->Lock、已收到 STARTED、未 STOPPED；Disp->PwrFState 是这次的目标。
+// 按系统请求的 F 状态做一次切换。调用方持 Disp->Lock、已收到 STARTED、未 STOPPED；Disp->Pwr.PwrFState 是这次的目标。
 static VOID
 RkgDispPwrSwitch (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ ULONG FState)
 {
-  LONG     Old = InterlockedCompareExchange(&Disp->PwrFApplied, 0, 0);
+  LONG     Old = InterlockedCompareExchange(&Disp->Pwr.PwrFApplied, 0, 0);
   ULONG64  Start = KeQueryInterruptTime();
   ULONG    Ctrl;
   ULONG    Status;
@@ -1064,33 +1065,33 @@ RkgDispPwrSwitch (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ ULONG FStat
   uint32_t Verdict;
 
   UNREFERENCED_PARAMETER(Dev);
-  if (FState == RKG_VID_RTPM_F1) {
+  if (FState == RKG_RTPM_F1) {
     // 只核对、只记录：全部端口已在待机，没有帧起点，写关电位也不会生效。事件保持清：下一次点亮取引用之后等 F0 的完成。
     Ctrl = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL);
     Status = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_STATUS0);
     Verdict = RkgDispCalcPwrF1Verdict((uint32_t)Status);
-    KeClearEvent(&Disp->PwrF0Event);
-    InterlockedExchange(&Disp->PwrFState, (LONG)RKG_VID_RTPM_F1);
-    InterlockedExchange(&Disp->PwrFApplied, (LONG)RKG_VID_RTPM_F1);
-    InterlockedIncrement(&Disp->PwrF1Count);
+    KeClearEvent(&Disp->Pwr.PwrF0Event);
+    InterlockedExchange(&Disp->Pwr.PwrFState, (LONG)RKG_RTPM_F1);
+    InterlockedExchange(&Disp->Pwr.PwrFApplied, (LONG)RKG_RTPM_F1);
+    InterlockedIncrement(&Disp->Pwr.PwrF1Count);
     if (Verdict == RKG_DISP_PWRF1_OFF) {
       GpuLog('I', "disp.pwr: F%ld -> F%lu done: %s (switched off with the last port before its standby; SYS_PD_CTRL "
              "0x%08lx, SYS_STATUS0 0x%08lx), nothing is written", Old, FState, RkgDispCalcPwrF1VerdictName(Verdict),
              Ctrl, Status);
-    } else if (Verdict < 32u && !InterlockedBitTestAndSet(&Disp->PwrF1OnSeen, (LONG)Verdict)) {
+    } else if (Verdict < 32u && !InterlockedBitTestAndSet(&Disp->Pwr.PwrF1OnSeen, (LONG)Verdict)) {
       GpuLog('I', "disp.pwr: F%ld -> F%lu done: %s (SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx, PwrPdOff %ld): nothing is "
              "written, a power down only takes effect on a frame start of an outputting video port and every port is "
              "in standby (this reason is logged once)", Old, FState, RkgDispCalcPwrF1VerdictName(Verdict), Ctrl,
-             Status, InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0));
+             Status, InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0));
     }
     return;
   }
   // F0：不看读回，五个域一律写 0 再记 F0。没有到位的位已各写一行 E，PwrPdOff 置 1，点亮之前再开一次。
   Timeouts = RkgDispPwrPdOn(Disp);
-  InterlockedExchange(&Disp->PwrFState, (LONG)RKG_VID_RTPM_F0);
-  InterlockedExchange(&Disp->PwrFApplied, (LONG)RKG_VID_RTPM_F0);
-  InterlockedIncrement(&Disp->PwrF0Count);
-  KeSetEvent(&Disp->PwrF0Event, IO_NO_INCREMENT, FALSE);
+  InterlockedExchange(&Disp->Pwr.PwrFState, (LONG)RKG_RTPM_F0);
+  InterlockedExchange(&Disp->Pwr.PwrFApplied, (LONG)RKG_RTPM_F0);
+  InterlockedIncrement(&Disp->Pwr.PwrF0Count);
+  KeSetEvent(&Disp->Pwr.PwrF0Event, IO_NO_INCREMENT, FALSE);
   GpuLog('I', "disp.pwr: F%ld -> F%lu done in %lu us (SYS_PD_CTRL 0x%08lx, SYS_STATUS0 0x%08lx, %lu poll timeout(s))",
          Old, FState, (ULONG)((KeQueryInterruptTime() - Start) / 10u),
          (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL),
@@ -1116,15 +1117,15 @@ RkgDispPwrCompleteOne (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp)
   LONG N;
 
   for (;;) {
-    N = InterlockedCompareExchange(&Disp->PwrPending, 0, 0);
+    N = InterlockedCompareExchange(&Disp->Pwr.PwrPending, 0, 0);
     if (N <= 0) {
       return FALSE;
     }
-    if (InterlockedCompareExchange(&Disp->PwrPending, N - 1, N) == N) {
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrPending, N - 1, N) == N) {
       break;
     }
   }
-  RkgDispPwrComplete(Dev, Disp->PwrComp);
+  RkgDispPwrComplete(Dev, Disp->Pwr.PwrComp);
   return TRUE;
 }
 
@@ -1138,21 +1139,21 @@ RkgDispPwrWorkRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
   PGPU_DEVICE Dev = (PGPU_DEVICE)Context;
   PRKG_DISP  Disp = (Dev != NULL) ? Dev->Disp : NULL;
   PIO_WORKITEM Work = NULL;
-  ULONG      Target = (ULONG)RKG_VID_RTPM_F0;
+  ULONG      Target = (ULONG)RKG_RTPM_F0;
   BOOLEAN    Queue = FALSE;
   BOOLEAN    Ran = FALSE;
   KIRQL      Irql;
 
   UNREFERENCED_PARAMETER(IoObject);
   UNREFERENCED_PARAMETER(IoWorkItem);
-  if (Disp == NULL || Disp->PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
+  if (Disp == NULL || Disp->Pwr.PwrComp == (ULONG)RKG_RTPM_INDEX_NONE) {
     return;                                       // 没有报告组件：没有请求可完成
   }
-  if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) == 0) {
-    Target = (ULONG)InterlockedCompareExchange(&Disp->PwrFState, 0, 0);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) == 0) {
+    Target = (ULONG)InterlockedCompareExchange(&Disp->Pwr.PwrFState, 0, 0);
     RkgLockAcquire(&Disp->Lock);
-    if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) == 0) {
-      RkgDispPwrSwitch(Dev, Disp, (Target == RKG_VID_RTPM_F1) ? RKG_VID_RTPM_F1 : RKG_VID_RTPM_F0);
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) == 0) {
+      RkgDispPwrSwitch(Dev, Disp, (Target == RKG_RTPM_F1) ? RKG_RTPM_F1 : RKG_RTPM_F0);
       Ran = TRUE;
     }
     RkgLockRelease(&Disp->Lock);
@@ -1160,7 +1161,7 @@ RkgDispPwrWorkRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
   if (!Ran) {
     GpuLog('W', "disp.pwr: F%lu: the device is stopping, the transition completes without touching the hardware "
            "(PwrStopping %ld, SYS_PD_CTRL 0x%08lx)", Target,
-           InterlockedCompareExchange(&Disp->PwrStopping, 0, 0),
+           InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0),
            (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_SYS_PD_CTRL));
   }
   (VOID)RkgDispPwrCompleteOne(Dev, Disp);         // 这一笔（或别的哪一笔，计数相同）恰好一次完成回调
@@ -1169,11 +1170,11 @@ RkgDispPwrWorkRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
   for (;;) {
     Queue = FALSE;
     Work = NULL;
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) != 0) {
-      InterlockedExchange(&Disp->PwrRequeue, 0);
-      if (InterlockedCompareExchange(&Disp->PwrPending, 0, 0) != 0) {
-        KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) != 0) {
+      InterlockedExchange(&Disp->Pwr.PwrRequeue, 0);
+      if (InterlockedCompareExchange(&Disp->Pwr.PwrPending, 0, 0) != 0) {
+        KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
         // 排队期间合并进来的请求不会再排一次：余下的每一笔在这里各补一次完成回调，系统不会等一个不来的回调。
         for (;;) {
           if (!RkgDispPwrCompleteOne(Dev, Disp)) {
@@ -1183,20 +1184,20 @@ RkgDispPwrWorkRoutine (_In_ PVOID IoObject, _In_opt_ PVOID Context, _In_ PIO_WOR
         continue;                               // 余下的都完成了：回锁内再判一次
       }
       // 余下的请求为 0，且此后到达的请求看到"停止中"会自己完成：清"已排队"之后例程不再使用工作项。
-      InterlockedExchange(&Disp->PwrQueued, 0);
-      KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+      InterlockedExchange(&Disp->Pwr.PwrQueued, 0);
+      KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
       break;
     }
     // 不在停止中：收尾时又排进来的请求就再排一次，没有就清"已排队"。两件事与判断在同一段临界区里。
-    if (Disp->PwrWork != NULL && InterlockedCompareExchange(&Disp->PwrRequeue, 0, 0) != 0) {
-      InterlockedExchange(&Disp->PwrRequeue, 0);
-      InterlockedExchange(&Disp->PwrQueued, 1);   // 保持 1：下面在锁外排给同一个工作项
-      Work = Disp->PwrWork;
+    if (Disp->Pwr.PwrWork != NULL && InterlockedCompareExchange(&Disp->Pwr.PwrRequeue, 0, 0) != 0) {
+      InterlockedExchange(&Disp->Pwr.PwrRequeue, 0);
+      InterlockedExchange(&Disp->Pwr.PwrQueued, 1);   // 保持 1：下面在锁外排给同一个工作项
+      Work = Disp->Pwr.PwrWork;
       Queue = TRUE;
     } else {
-      InterlockedExchange(&Disp->PwrQueued, 0);
+      InterlockedExchange(&Disp->Pwr.PwrQueued, 0);
     }
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     break;
   }
   if (Queue) {
@@ -1218,15 +1219,15 @@ RkgDispPwrWorkEnsure (_Inout_ PRKG_DISP Disp)
   PVOID          Prev;
   KIRQL          Irql;
 
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  Work = Disp->PwrWork;
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  Work = Disp->Pwr.PwrWork;
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Work != NULL) {
     return Work;
   }
   Drv = RkgDriverObject();
   if (Drv == NULL) {
-    if (InterlockedIncrement(&Disp->PwrWorkFail) == 1) {
+    if (InterlockedIncrement(&Disp->Pwr.PwrWorkFail) == 1) {
       GpuLog('W', "disp.pwr: no driver object registered by DriverEntry (RkgDriverObject() = NULL): no F state work "
              "item, the system requests complete without touching the hardware (the same reason is only counted after "
              "this)");
@@ -1236,20 +1237,20 @@ RkgDispPwrWorkEnsure (_Inout_ PRKG_DISP Disp)
   Work = (PIO_WORKITEM)ExAllocatePool2(POOL_FLAG_NON_PAGED, IoSizeofWorkItem(), RKG_DISP_POOL_TAG);
   if (Work != NULL) {
     IoInitializeWorkItem(Drv, Work);
-    KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-    Prev = Disp->PwrWork;
+    KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+    Prev = Disp->Pwr.PwrWork;
     if (Prev == NULL) {
-      Disp->PwrWork = Work;
+      Disp->Pwr.PwrWork = Work;
       Prev = Work;
     }
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     if (Prev != Work) {
       IoUninitializeWorkItem(Work);             // 另一次调用先装上了：这一份没有人用，当场释放
       ExFreePoolWithTag(Work, RKG_DISP_POOL_TAG);
     }
     return (PIO_WORKITEM)Prev;
   }
-  if (InterlockedIncrement(&Disp->PwrWorkFail) == 1) {
+  if (InterlockedIncrement(&Disp->Pwr.PwrWorkFail) == 1) {
     GpuLog('W', "disp.pwr: the F state work item could not be allocated (driver object %p): the system requests complete "
            "without touching the hardware (the same reason is only counted after this)", (PVOID)Drv);
   }
@@ -1263,33 +1264,33 @@ RkgDispPwrFState (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG FState)
 {
   PRKG_DISP    Disp = (Dev != NULL) ? Dev->Disp : NULL;
   PIO_WORKITEM Work = NULL;
-  ULONG        K = (Dev != NULL) ? Dev->Vid.RtpmDispComp : (ULONG)RKG_RTPM_INDEX_NONE;
+  ULONG        K = (Dev != NULL) ? Dev->RtpmHub.DispComp : (ULONG)RKG_RTPM_INDEX_NONE;
   BOOLEAN      Queue = FALSE;
   KIRQL        Irql;
 
-  if (Disp == NULL || K == (ULONG)RKG_RTPM_INDEX_NONE || Disp->PwrComp == RKG_RTPM_INDEX_NONE) {
+  if (Disp == NULL || K == (ULONG)RKG_RTPM_INDEX_NONE || Disp->Pwr.PwrComp == RKG_RTPM_INDEX_NONE) {
     // 系统不应请求一个没报告的组件；真到了这里仍完成一次，免得电源框架等一个永远不来的回调
     GpuLog('W', "disp.pwr: F%lu requested on device %p, but the display component is not reported (index 0x%lx): "
            "the request completes without touching the hardware", FState, Dev, K);
     RkgDispPwrComplete(Dev, K);
     return;
   }
-  if (FState != RKG_VID_RTPM_F1 && FState != RKG_VID_RTPM_F0) {
+  if (FState != RKG_RTPM_F1 && FState != RKG_RTPM_F0) {
     GpuLog('W', "disp.pwr: F%lu requested on component 0x%lx, but the display component has only F0 and F1: the request "
-           "completes without touching the hardware", FState, Disp->PwrComp);
+           "completes without touching the hardware", FState, Disp->Pwr.PwrComp);
     RkgDispPwrComplete(Dev, K);
     return;
   }
-  InterlockedExchange(&Disp->PwrFState, (LONG)FState);
-  if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) != 0) {
+  InterlockedExchange(&Disp->Pwr.PwrFState, (LONG)FState);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) != 0) {
     GpuLog('W', "disp.pwr: F%lu requested while the device is stopping (PwrStopping %ld): the request completes without "
-           "touching the hardware", FState, InterlockedCompareExchange(&Disp->PwrStopping, 0, 0));
+           "touching the hardware", FState, InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0));
     RkgDispPwrComplete(Dev, K);
     return;
   }
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  Work = Disp->PwrWork;
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  Work = Disp->Pwr.PwrWork;
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Work == NULL) {
     if (KeGetCurrentIrql() != PASSIVE_LEVEL) {
       // 工作项还没分配而这次请求不在 PASSIVE：启动与 STARTED 两条路径在 PASSIVE 预分配工作项，请求路径上不分配池块，
@@ -1307,24 +1308,24 @@ RkgDispPwrFState (_In_opt_ PGPU_DEVICE Dev, _In_ ULONG FState)
   }
   // 这一笔从现在起等一次完成回调。计数与"排队还是再排"在同一段临界区里定下：收尾同时发生时它已经被算进去，不会出现
   // 请求读到"已排队"、例程随即清 0 又读到"再排"为 0 就返回，留下这一笔无人排、无人完成。排放在锁外，指针在锁内取。
-  KeAcquireSpinLock(&Disp->PwrWorkLock, &Irql);
-  InterlockedIncrement(&Disp->PwrPending);
-  if (InterlockedCompareExchange(&Disp->PwrStopping, 0, 0) != 0) {
+  KeAcquireSpinLock(&Disp->Pwr.PwrWorkLock, &Irql);
+  InterlockedIncrement(&Disp->Pwr.PwrPending);
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0) != 0) {
     // "停止中"已经置起：不再排工作项，取走自己这一笔当场完成（不写寄存器）。余下的由工作项的收尾各补一次。
-    KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+    KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
     (VOID)RkgDispPwrCompleteOne(Dev, Disp);
     GpuLog('W', "disp.pwr: F%lu requested while the device is stopping (PwrStopping %ld): the request completes without "
-           "touching the hardware", FState, InterlockedCompareExchange(&Disp->PwrStopping, 0, 0));
+           "touching the hardware", FState, InterlockedCompareExchange(&Disp->Pwr.PwrStopping, 0, 0));
     return;
   }
-  if (InterlockedCompareExchange(&Disp->PwrQueued, 0, 0) == 0) {
-    InterlockedExchange(&Disp->PwrQueued, 1);     // 先记再排：收尾不会在记之前把它清成 0
-    Work = Disp->PwrWork;
+  if (InterlockedCompareExchange(&Disp->Pwr.PwrQueued, 0, 0) == 0) {
+    InterlockedExchange(&Disp->Pwr.PwrQueued, 1);     // 先记再排：收尾不会在记之前把它清成 0
+    Work = Disp->Pwr.PwrWork;
     Queue = TRUE;
   } else {
-    InterlockedExchange(&Disp->PwrRequeue, 1);    // 正在排队或执行的那一次收尾时再排
+    InterlockedExchange(&Disp->Pwr.PwrRequeue, 1);    // 正在排队或执行的那一次收尾时再排
   }
-  KeReleaseSpinLock(&Disp->PwrWorkLock, Irql);
+  KeReleaseSpinLock(&Disp->Pwr.PwrWorkLock, Irql);
   if (Queue) {
     IoQueueWorkItemEx(Work, RkgDispPwrWorkRoutine, DelayedWorkQueue, Dev);
   }
@@ -1353,13 +1354,13 @@ RkgDispPwrWindowBlocked (_In_ PRKG_DISP Disp, _In_ ULONG What)
 {
   ULONG Bit;
 
-  if (Disp == NULL || InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) == 0) {
+  if (Disp == NULL || InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) == 0) {
     return FALSE;
   }
-  InterlockedIncrement(&Disp->PwrWinSkips);
+  InterlockedIncrement(&Disp->Pwr.PwrWinSkips);
   Bit = RkgDispPwrSkipBit(What);
   // 只在 PASSIVE 写原因行并把这一类记成已写过：DIRQL 的 GpuLog 会被丢弃，那一次不占位，下一次 PASSIVE 的跳过再写。
-  if (KeGetCurrentIrql() == PASSIVE_LEVEL && !InterlockedBitTestAndSet64(&Disp->PwrWinSkipSeen, (LONG64)Bit)) {
+  if (KeGetCurrentIrql() == PASSIVE_LEVEL && !InterlockedBitTestAndSet64(&Disp->Pwr.PwrWinSkipSeen, (LONG64)Bit)) {
     GpuLog('I', "disp.pwr: window block access skipped (%s): the cluster power domains are off or switching "
            "(SYS_PD_CTRL 0x%08lx, PwrPdOff 1); the caller keeps its records only (reason logged once per path, "
            "later skips counted)",
@@ -1380,7 +1381,7 @@ RkgDispPwrEsmartDown (_In_ PRKG_DISP Disp, _In_ ULONG Window, _In_z_ PCSTR Where
 {
   uint32_t Status;
 
-  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) == 0) {
+  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) == 0) {
     return FALSE;
   }
   if (Window != RKG_DISP_WIN_ESMART1 && Window != RKG_DISP_WIN_ESMART2 && Window != RKG_DISP_WIN_ESMART3) {
@@ -1390,9 +1391,9 @@ RkgDispPwrEsmartDown (_In_ PRKG_DISP Disp, _In_ ULONG Window, _In_z_ PCSTR Where
   if ((Status & (1ul << RKG_DISP_VOP2_ESMART_PD_STATUS_BIT)) == 0u) {
     return FALSE;                             // bit15 = 0：这个域已上电，仍然访问
   }
-  InterlockedIncrement(&Disp->PwrWinSkips);
+  InterlockedIncrement(&Disp->Pwr.PwrWinSkips);
   if (KeGetCurrentIrql() == PASSIVE_LEVEL &&
-      !InterlockedBitTestAndSet64(&Disp->PwrWinSkipSeen, (LONG64)RkgDispPwrSkipBit(RKG_DISP_PWR_SKIP_ESMART))) {
+      !InterlockedBitTestAndSet64(&Disp->Pwr.PwrWinSkipSeen, (LONG64)RkgDispPwrSkipBit(RKG_DISP_PWR_SKIP_ESMART))) {
     GpuLog('E', "disp.pwr: window block access skipped (%s): window %lu (%s) is in PD_ESMART, which is off "
            "(SYS_STATUS0 0x%08lx bit15, SYS_PD_CTRL 0x%08lx, PwrPdOff 1); the ESMART1-3 registers are neither read nor "
            "written (reason logged once, later skips counted)", (Where != NULL) ? Where : "unknown", Window,
@@ -1412,7 +1413,7 @@ RkgDispPwrClusterDown (_In_ PRKG_DISP Disp, _In_ ULONG Window, _In_z_ PCSTR Wher
   uint32_t Status;
   uint32_t Power;
 
-  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->PwrPdOff, 0, 0) == 0) {
+  if (Disp == NULL || Disp->Vop2 == NULL || InterlockedCompareExchange(&Disp->Pwr.PwrPdOff, 0, 0) == 0) {
     return FALSE;
   }
   if (RkgDispCalcMpoWinIsCluster((uint32_t)Window) == 0u) {
@@ -1423,9 +1424,9 @@ RkgDispPwrClusterDown (_In_ PRKG_DISP Disp, _In_ ULONG Window, _In_z_ PCSTR Wher
   if (Power == RKG_DISP_MPO_CL_PD_OK) {
     return FALSE;
   }
-  InterlockedIncrement(&Disp->PwrWinSkips);
+  InterlockedIncrement(&Disp->Pwr.PwrWinSkips);
   if (KeGetCurrentIrql() == PASSIVE_LEVEL &&
-      !InterlockedBitTestAndSet64(&Disp->PwrWinSkipSeen, (LONG64)RkgDispPwrSkipBit(RKG_DISP_PWR_SKIP_STOP))) {
+      !InterlockedBitTestAndSet64(&Disp->Pwr.PwrWinSkipSeen, (LONG64)RkgDispPwrSkipBit(RKG_DISP_PWR_SKIP_STOP))) {
     GpuLog('I', "disp.pwr: window block access skipped (stop and write back, %s): window %lu (%s) is in a power domain "
            "that is off (%s; SYS_STATUS0 0x%08lx, SYS_PD_CTRL 0x%08lx, PwrPdOff 1); the window does not scan, its "
            "registers are neither read nor written and it counts as closed (reason logged once, later skips counted)",

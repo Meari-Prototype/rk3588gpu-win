@@ -2,11 +2,11 @@
 id: VID-D9V-VP
 title: DXVA2 视频处理与 DXVA-HD
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoProcess.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoProcess.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoCaps_test.cpp
 ---
 # DXVA2 视频处理与 DXVA-HD
 
@@ -26,10 +26,10 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `mesa/src/gallium/frontends/d3d10umd/D3D9VideoProcess.cpp` | DXVA2 的 6 个入口与 DXVA-HD 的 7 个入口、设备的建立与拆除、绘制 |
-| `mesa/src/gallium/frontends/d3d10umd/D3D9VideoState.h` | 入参核对、DXVA2 与 DXVA-HD 状态到绘制参数的换算、拒绝原因短词 |
-| `mesa/src/gallium/frontends/d3d10umd/D3D9VideoCaps.h` | 设备 GUID、输出与子流格式、操作位、ProcAmp 与滤镜范围 |
-| `mesa/src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp`、`D3D9VideoCaps_test.cpp` | 主机单测 |
+| `mesa/src/gallium/frontends/d3d10umd/video/D3D9VideoProcess.cpp` | DXVA2 的 6 个入口与 DXVA-HD 的 7 个入口、设备的建立与拆除、绘制 |
+| `mesa/src/gallium/frontends/d3d10umd/video/D3D9VideoState.h` | 入参核对、DXVA2 与 DXVA-HD 状态到绘制参数的换算、拒绝原因短词 |
+| `mesa/src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.h` | 设备 GUID、输出与子流格式、操作位、ProcAmp 与滤镜范围 |
+| `mesa/src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp`、`D3D9VideoCaps_test.cpp` | 主机单测 |
 
 ## 验证
 

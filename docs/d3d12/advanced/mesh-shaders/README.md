@@ -11,9 +11,13 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_gfx_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_bind.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_compile_device.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_root.c
@@ -30,6 +34,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_cmd_query.c
   - mesa:src/panfrost/d3d12/d3d12_query_rules.h
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa/tests/d3d12probe/d3d12probe_mesh.h
   - mesa/tests/d3d12probe/d3d12probe_mesh_dxil.h
@@ -85,9 +90,9 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_link.c`、`.h` | 网格到像素的链接、每图元像素输入的位图与寄存器直连对位 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_gfx_shader.c` | 两段编译、`NO_TASK_SHADER`、掩码 `0xdf`、每图元标注 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_bind.c` | 描述符集与推送常量的阶段掩码接受 `0x1f` 与 `0xdf` |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`、`panvk_d3d12_device.c` | 内部设备的四项网格特性与 `VK_EXT_mesh_shader` |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_device.h`、`panvk_d3d12_api_shader.h`、`panvk_d3d12_api_draw.h`）、`panvk_d3d12_device.c` | 内部设备的四项网格特性与 `VK_EXT_mesh_shader` |
 | mesa 的 `src/panfrost/d3d12/d3d12_pipeline.c` | 管线状态的路由 |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`.h` | 网格管线的检查、翻译、编译、建成、销毁与摘要 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c`、`d3d12_pipeline_gfx.h` | 网格管线的检查（`d3d12_pipeline_gfx_check.c`）、翻译、编译、建成、销毁与摘要 |
 | mesa 的 `src/panfrost/d3d12/d3d12_compile_device.c` | 编译设备的网格管线一条：收下并交出 0 个阶段的键 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c` | `DispatchMesh`、绘制准备、七段绑定、根参数入口的选择 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_root.c`、`.h` | 根参数上传的网格掩码入口 `d3d12_root_apply_graphics_mesh` |
@@ -96,7 +101,7 @@ paths:
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_istat.c` | 改状态的网格间接绘制：按条调用 `vkCmdDrawMeshTasksIndirectEXT` |
 | mesa 的 `src/panfrost/d3d12/d3d12_indirect_rules.h`、`d3d12_cmd_indirect.c`、`d3d12_cmd_istat.c`、`d3d12_cmd_signature.c` | `DISPATCH_MESH` 的校验、签名分类与两支录制 |
 | mesa 的 `src/panfrost/d3d12/d3d12_query_heap.c`、`d3d12_cmd_query.c`、`d3d12_query_rules.h` | `PIPELINE_STATISTICS1` 的两个池、位与偏移、开始与结束、解析 |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`d3d12_caps_rules.h` | 五项能力位与原因行 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`src/panfrost/d3d12/d3d12_caps_options.c`、`d3d12_caps_rules.h` | 五项能力位与原因行（1006 的 `MeshShaderTier` 在 `d3d12_caps_options.c`，开关与回答辅助在 `d3d12_caps.c`） |
 | mesa 的 `mesa/tests/d3d12probe/d3d12probe_mesh.h`、`d3d12probe_mesh_dxil.h`、`hlsl/mesh_*.hlsl` | `-mesh` 的 12 项、DXIL 容器与源 |
 
 

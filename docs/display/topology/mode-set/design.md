@@ -88,7 +88,7 @@
 
 ### 触发条件
 
-`CommitVidPn` 比较目标 1 选中的模式与 `RKG_DISP.Port1Applied`，不同才调 `RkgDispPort1SetMode`。
+`CommitVidPn` 比较目标 1 选中的模式与 `RKG_DISP.Port1.Port1Applied`，不同才调 `RkgDispPort1SetMode`。
 
 ### 流程
 
@@ -220,7 +220,7 @@ disp.mode: port 0 commit: <宽>x<高> clk <kHz> khz is already the active timing
 3. 提交失败时，本次已换到请求模式的口换回提交前的模式。第一个口排在最后，实际只有"第一个口失败、第二个口已换过"这一种：第二个口经换模式入口换回提交前的 `Port1Applied`（不再试别的提交前模式，换不回时按 1080p60 重做）；这次提交把第二个口的输出关掉了（目标 1 离开拓扑）时按提交前的模式重新点亮；提交前第二个口没有自己的输出时关掉这一次点亮的输出、保留连接态。
 4. 源的提交模式、可见、目标位图、主路径目标、主路径目标模式的刷新率（DescribeAllocation 报它）、两条路径实际执行的缩放，以及每个目标由哪个源提供像素（`Feed`），退回提交前；这一份在记账的那把锁里先取下（`RKG_DISP_COMMIT_PREV`）。`CommitSeq` 不回退，编号只增不减；提交前送来的扫描地址（`ScanSeq`、`PendingSeq` 等于提交前的号）改记成新号，第二个口回到提交前的模式时据此补绑。
 5. 口的生效模式（`Port0Applied`、`Port1Applied`）与窗口记录（`Port0Win`、`Port1Win`）跟着硬件走：回到提交前的模式时就是提交前的值；没回到时记的是硬件真正停着的模式，下一次提交同一模式时会重新换。
-6. 记下请求的模式没有生效的口（`RKG_DISP.CommitFailMask`，纯函数 `RkgDispCalcCommitFailMask`：换回之后结果是 `REFUSED`、`BACK`、`LOST` 的口），写一行 `W`（两个口各自的结果、这个位图、记录已退回、返回码），`CommitVidPn` 返回 `STATUS_GRAPHICS_VIDPN_MODALITY_NOT_SUPPORTED`（`0xC01E0306`）。
+6. 记下请求的模式没有生效的口（`RKG_DISP.Recover.CommitFailMask`，纯函数 `RkgDispCalcCommitFailMask`：换回之后结果是 `REFUSED`、`BACK`、`LOST` 的口），写一行 `W`（两个口各自的结果、这个位图、记录已退回、返回码），`CommitVidPn` 返回 `STATUS_GRAPHICS_VIDPN_MODALITY_NOT_SUPPORTED`（`0xC01E0306`）。
 7. 给本次提交涉及的口排恢复，见下面“提交失败之后的恢复”。
 
 系统走 `DxgkDdiSetTimingsFromVidPn` 时（缺省），入口返回成功，结果按路径报（[时序提交 › 提交的复用](../set-timings/design.md#提交的复用)）。提交本体失败时每条路径报什么由纯函数 `RkgDispCalcSetTimingPathOk` 定，判定次序：
@@ -277,13 +277,13 @@ dxgkrnl 对一个源的提交失败只重试一次：先撤掉这个源的全部
 2. Commit 判失败时，纯函数 `RkgDispCalcRecoverArm` 定哪些口排恢复：本次提交涉及的口（新拓扑里由本次提交的源提供像素的目标），去掉热插拔线程不采的口（`HpdPorts` 里没有，例如 `Port0Hotplug` = 0）与已挂起的口。排上的口记下请求与这一次失败的时刻；第二次失败重新记时刻。线程不采的口写一行 `W`，系统那边的目标留在拓扑之外，直到再套用一次拓扑。
 3. 热插拔线程每一拍（250 ms）对有请求的口调纯函数 `RkgDispCalcRecoverStart`，判定次序：距最后一次失败不满 `RKG_DISP_RECOVER_DELAY_MS`（1 s）时等；目标有源号并且源可见（系统已把它放回拓扑）时撤掉请求；口已按拔掉报着时撤掉请求；其余（目标没有源号，或它的源仍不可见，口接着）开始恢复。开发板实测：按 `DxgkDdiCommitVidPn` 提交时第一次失败之后 72 ms 收到 0 条路径的提交、214 ms 第二次失败；按 `DxgkDdiSetTimingsFromVidPn` 提交时驱动返回之后 15 ms 内两次不可见都已送到。1 s 盖得住两种情形。
 4. 开始恢复时，这个口按拔掉读 `RKG_DISP_RECOVER_UNPLUG_MS`（5 s，20 拍），之后回到真实电平。去抖、报告断开与连接走真拔线的同一条路：第一个口拔掉要 8 个采样、接上要 2 个采样，系统看到 3.5 s 的断开；断开期间第一个口仍然出图，不写寄存器（[热插拔](../../monitors/hotplug/design.md)）。第二个口报出断开时关输出，接回时只读 EDID、报告连接，系统随后按保存的配置提交并点亮。从第一次失败到系统重新提交约 6.5～7 s。
-5. 开始恢复时置这个口的“重新套用”位（`RKG_DISP.RecoverReapply`）。之后第一次给这个口的目标模式的提交用掉这一位（纯函数 `RkgDispCalcRecoverSwitch`）：测试开关对这一次不起作用，这个口的 KEEP 位（bit2、bit3）置位时除外，见上文测试开关一段；它与换回提交前的模式一样不是用户请求的模式。0 条路径的提交不给模式，不用掉这一位。
-6. 那一次提交也失败时，这个口从那一次起“恢复挂起”（`RKG_DISP.RecoverHold`，`RkgDispCalcRecoverArm` 的 `GiveUp`）：写一行 `W`，并清掉它可能还留着的请求。挂起期间这个口的提交失败不再排恢复，只计数（每次挂起只写第一行）。解除只有两条，都表示系统重新要这个口、条件可能已经变了：
+5. 开始恢复时置这个口的“重新套用”位（`RKG_DISP.Recover.RecoverReapply`）。之后第一次给这个口的目标模式的提交用掉这一位（纯函数 `RkgDispCalcRecoverSwitch`）：测试开关对这一次不起作用，这个口的 KEEP 位（bit2、bit3）置位时除外，见上文测试开关一段；它与换回提交前的模式一样不是用户请求的模式。0 条路径的提交不给模式，不用掉这一位。
+6. 那一次提交也失败时，这个口从那一次起“恢复挂起”（`RKG_DISP.Recover.RecoverHold`，`RkgDispCalcRecoverArm` 的 `GiveUp`）：写一行 `W`，并清掉它可能还留着的请求。挂起期间这个口的提交失败不再排恢复，只计数（每次挂起只写第一行）。解除只有两条，都表示系统重新要这个口、条件可能已经变了：
    - 一次成功的提交给这个口套上了模式（`ModeMask`，`RkgDispCommitClearHold` 的 `Put`）。系统回退到只用另一个目标的那次成功提交不含这个口，挂起留着。
    - 这个口真的拔掉一次。第一个口的判断是 `RkgDispHpdChangePort0` 的按低不是恢复造成的；第二个口是那一拍 `FakeLeft1` 为 0。恢复自己造成的拔掉不算。
 
    解除时写一行 `I`，写出解除原因与挂起期间的失败数。两个条件都由 `RkgDispCalcRecoverHold` 算，挂起位与失败计数只经 `Interlocked` 读写。
-7. 第二个口换模式全部失败（请求的模式、提交前的模式与 1080p60 都点不亮）时，`RkgDispPort1SetMode` 关输出、清 `Tgt[1].Connected`，并登记一次待报断开（`RKG_DISP.Port1DiscPending` 与登记时刻）。系统要收到断开才会把目标 1 移出拓扑；而换模式入口在提交的调用栈里，不同步上报，理由与第一个口上电失败的延迟上报相同（[显示器电源 › 第一个口唤醒失败之后的状态](../../monitors/monitor-power/design.md)）。谁来上报：
+7. 第二个口换模式全部失败（请求的模式、提交前的模式与 1080p60 都点不亮）时，`RkgDispPort1SetMode` 关输出、清 `Tgt[1].Connected`，并登记一次待报断开（`RKG_DISP.Port1.Port1DiscPending` 与登记时刻）。系统要收到断开才会把目标 1 移出拓扑；而换模式入口在提交的调用栈里，不同步上报，理由与第一个口上电失败的延迟上报相同（[显示器电源 › 第一个口唤醒失败之后的状态](../../monitors/monitor-power/design.md)）。谁来上报：
    - 第 2 条排上恢复的口：由恢复的拔掉一支上报断开，那次上报清掉登记。
    - 第 6 条挂起的口，以及挂起期间又失败的口：没有别的路径会上报。热插拔线程在登记满 1 s、DDI 已返回、这个口没有恢复请求也没有在按拔掉读、去抖后接着时上报子设备 1 断开。
    - 登记之后第二个口又点亮了（`Tgt[1].Connected` 回到 1）：清掉登记，不上报。

@@ -21,7 +21,7 @@ paths: []
 
 两个软件键由 INF 写在适配器的软件键上：`UserModeDriverName` 指转发 DLL，`UserModeDriverNameWow` 指 x86 版（`driver/rk3588gpu.inf`）。三个架构各装载哪份文件见[转发 DLL 与多架构](loading/forwarder/README.md#三种架构)。
 
-代码在 mesa 源码树 `mesa/src/mesa-26.0.8`（派生仓库 `rk3588gpu-mesa`）：驱动前端 `src/gallium/frontends/d3d10umd/`，DLL 入口与建屏 `src/gallium/targets/d3d10umd/`，提交、同步与几何着色器模拟在 `src/gallium/drivers/panfrost/`，TGSI→NIR 的补充翻译在 `src/gallium/auxiliary/nir/tgsi_to_nir.c`。各目录的改动量见 [mesa/README.md 第 7 节](../../mesa/README.md#7.%20主要改动区域)。`src/panfrost/lib/kmod/` 是 kmod 的 Windows 后端，不在本大模块：它归[用户态公共层](../umd-common/README.md)，Vulkan 驱动与本驱动共用。
+代码在 mesa 源码树 `mesa/src/mesa-26.0.8`（派生仓库 `rk3588gpu-mesa`）：驱动前端 `src/gallium/frontends/d3d10umd/`，DLL 入口与建屏 `src/gallium/targets/d3d10umd/`，提交、同步与几何着色器模拟在 `src/gallium/drivers/panfrost/`，TGSI→NIR 的补充翻译在 `src/gallium/auxiliary/nir/tgsi_to_nir.c`。驱动前端目录里，上游原有文件在目录根，我方新增文件按 `common/`（两侧共用：开关与策略、日志、共享资源、交帧拷贝程序、桩）、`d3d9/`、`d3d11/`（含着色器翻译）、`video/`（含 D3D9 视频）分目录，新文件照同样的分法放；单测跟被测文件放在一起，登记在该目录的 meson.build 与 hosttest/meson.build。各目录的改动量见 [mesa/README.md 第 7 节](../../mesa/README.md#7.%20主要改动区域)。`src/panfrost/lib/kmod/` 是 kmod 的 Windows 后端，不在本大模块：它归[用户态公共层](../umd-common/README.md)，Vulkan 驱动与本驱动共用。
 
 | 中模块 | 管什么 |
 |---|---|

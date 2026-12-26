@@ -79,16 +79,16 @@ RkgDispDpSnapOf (_In_ const RK3588USBC_DP_STATE *State, _Out_ RKG_DISP_DP_SNAP *
 static VOID
 RkgDispDpStatsSnapshot (_Inout_ PRKG_DISP Disp, _In_ const RK3588USBC_DP_STATE *State)
 {
-  Disp->DpStats.Available = State->Available;
-  Disp->DpStats.DpConfigured = State->DpConfigured;
-  Disp->DpStats.PinAssignment = State->PinAssignment;
-  Disp->DpStats.DpLanes = State->DpLanes;
-  Disp->DpStats.HpdHigh = State->HpdHigh;
-  Disp->DpStats.HpdSeq = State->HpdSeq;
-  Disp->DpStats.IrqHpdSeq = State->IrqHpdSeq;
-  Disp->DpStats.PhyFailed = State->PhyFailed;
+  Disp->DpTgt.DpStats.Available = State->Available;
+  Disp->DpTgt.DpStats.DpConfigured = State->DpConfigured;
+  Disp->DpTgt.DpStats.PinAssignment = State->PinAssignment;
+  Disp->DpTgt.DpStats.DpLanes = State->DpLanes;
+  Disp->DpTgt.DpStats.HpdHigh = State->HpdHigh;
+  Disp->DpTgt.DpStats.HpdSeq = State->HpdSeq;
+  Disp->DpTgt.DpStats.IrqHpdSeq = State->IrqHpdSeq;
+  Disp->DpTgt.DpStats.PhyFailed = State->PhyFailed;
   KeMemoryBarrier();                               // 八项要先于 SnapValid 可见：ARM64 上普通存储可以重排
-  Disp->DpStats.SnapValid = 1u;
+  Disp->DpTgt.DpStats.SnapValid = 1u;
 }
 
 // 把 RKG_DP 的四个计数抄进 DpStats。训练次数与失败次数在 RkgDpLinkTrain 里加（失败含降速后仍失败的整次训练），
@@ -97,20 +97,20 @@ RkgDispDpStatsSnapshot (_Inout_ PRKG_DISP Disp, _In_ const RK3588USBC_DP_STATE *
 static VOID
 RkgDispDpStatsSync (_Inout_ PRKG_DISP Disp)
 {
-  ULONG Ok = (Disp->Dp.Trainings > Disp->Dp.TrainFailures) ? (Disp->Dp.Trainings - Disp->Dp.TrainFailures) : 0u;
+  ULONG Ok = (Disp->DpTgt.Dp.Trainings > Disp->DpTgt.Dp.TrainFailures) ? (Disp->DpTgt.Dp.Trainings - Disp->DpTgt.Dp.TrainFailures) : 0u;
 
-  InterlockedExchange(&Disp->DpStats.TrainOk, (LONG)Ok);
-  InterlockedExchange(&Disp->DpStats.TrainFail, (LONG)Disp->Dp.TrainFailures);
-  InterlockedExchange(&Disp->DpStats.Retrains, (LONG)Disp->Dp.Retrains);
-  InterlockedExchange(&Disp->DpStats.AuxFails, (LONG)Disp->Dp.AuxFailures);
+  InterlockedExchange(&Disp->DpTgt.DpStats.TrainOk, (LONG)Ok);
+  InterlockedExchange(&Disp->DpTgt.DpStats.TrainFail, (LONG)Disp->DpTgt.Dp.TrainFailures);
+  InterlockedExchange(&Disp->DpTgt.DpStats.Retrains, (LONG)Disp->DpTgt.Dp.Retrains);
+  InterlockedExchange(&Disp->DpTgt.DpStats.AuxFails, (LONG)Disp->DpTgt.Dp.AuxFailures);
 }
 
 // 记一次失败：阶段号与那个阶段读到的值，给 0xE03 的 DP 块。日志另按各路径写（含阶段名与更多读数）。
 static VOID
 RkgDispDpFail (_Inout_ PRKG_DISP Disp, ULONG Stage, ULONG Read)
 {
-  Disp->DpStats.FailStage = Stage;
-  Disp->DpStats.FailRead = Read;
+  Disp->DpTgt.DpStats.FailStage = Stage;
+  Disp->DpTgt.DpStats.FailRead = Read;
 }
 
 // 接上处置失败时那个阶段最相关的一笔读数：哪一步读到的量与它的失败有关。
@@ -121,14 +121,14 @@ RkgDispDpFailReadOf (_In_ PRKG_DISP Disp, _In_ const RK3588USBC_DP_STATE *State,
     case RKG_DISP_DPFAIL_LANE_COUNT:
       return (ULONG)State->DpLanes;
     case RKG_DISP_DPFAIL_DETECT:
-      return Disp->Dp.SinkCount;
+      return Disp->DpTgt.Dp.SinkCount;
     case RKG_DISP_DPFAIL_EDID_READ:
-      return Disp->Dp.AuxLastStatus;
+      return Disp->DpTgt.Dp.AuxLastStatus;
     case RKG_DISP_DPFAIL_EDID_CHECK:
     case RKG_DISP_DPFAIL_EDID_PARSE:
-      return Disp->Dp.EdidLen;
+      return Disp->DpTgt.Dp.EdidLen;
     case RKG_DISP_DPFAIL_MODE_LIST:
-      return Disp->Dp.MaxRate;
+      return Disp->DpTgt.Dp.MaxRate;
     default:
       return 0u;                                   // 上电一步的读数是 PMU1 的两个寄存器，失败行里已写出
   }
@@ -148,12 +148,12 @@ RkgDispDpConnectFailed (_Inout_ PRKG_DISP Disp, _In_ const RK3588USBC_DP_STATE *
          "0x%02x, max lanes 0x%02x, sink count %lu, connector pin assignment %lu, connector lanes %lu): the target "
          "stays disconnected and is retried with the bounded hotplug backoff",
          Stage, (ULONG)Status, (Detail != NULL) ? ", " : "", (Detail != NULL) ? Detail : "",
-         Disp->Dp.Dpcd[0], Disp->Dp.Dpcd[1], Disp->Dp.Dpcd[2], Disp->Dp.SinkCount, (ULONG)State->PinAssignment,
+         Disp->DpTgt.Dp.Dpcd[0], Disp->DpTgt.Dp.Dpcd[1], Disp->DpTgt.Dp.Dpcd[2], Disp->DpTgt.Dp.SinkCount, (ULONG)State->PinAssignment,
          (ULONG)State->DpLanes);
   RkgDispDpFail(Disp, Code, RkgDispDpFailReadOf(Disp, State, Code));
   RkgDispDpP1Snap(Disp, &P1);
-  RkgDpOutputOff(&Disp->Dp, FALSE);
-  RkgDpPowerOff(&Disp->Dp);
+  RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
+  RkgDpPowerOff(&Disp->DpTgt.Dp);
   RkgDispDpP1Check(Disp, "power off", &P1);
 }
 
@@ -194,13 +194,13 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
     return;
   }
   RkgDispDpP1Snap(Disp, &P1);
-  Status = RkgDpPowerOn(&Disp->Dp);
+  Status = RkgDpPowerOn(&Disp->DpTgt.Dp);
   RkgDispDpP1Check(Disp, "power on", &P1);
   if (!NT_SUCCESS(Status)) {
     RkgDispDpConnectFailed(Disp, State, "power-on", RKG_DISP_DPFAIL_POWER_ON, Status, NULL);
     return;
   }
-  Status = RkgDpDetect(&Disp->Dp, State->DpLanes);
+  Status = RkgDpDetect(&Disp->DpTgt.Dp, State->DpLanes);
   if (!NT_SUCCESS(Status)) {
     if (Status == STATUS_NO_SUCH_DEVICE) {
       // 转接头（USB-C 转 HDMI 一类）接着而它后面没有显示器：不是失败，是"没有可显示的对端"，只写这一行。
@@ -209,19 +209,19 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
       if (NoSink != NULL) {
         *NoSink = 1u;
       }
-      RkgDpOutputOff(&Disp->Dp, FALSE);
-      RkgDpPowerOff(&Disp->Dp);
+      RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
+      RkgDpPowerOff(&Disp->DpTgt.Dp);
       return;
     }
     RkgDispDpConnectFailed(Disp, State, "detect", RKG_DISP_DPFAIL_DETECT, Status, NULL);
     return;
   }
-  Status = RkgDpReadEdid(&Disp->Dp);
+  Status = RkgDpReadEdid(&Disp->DpTgt.Dp);
   if (!NT_SUCCESS(Status)) {
     RkgDispDpConnectFailed(Disp, State, "edid read", RKG_DISP_DPFAIL_EDID_READ, Status, NULL);
     return;
   }
-  Len = Disp->Dp.EdidLen;
+  Len = Disp->DpTgt.Dp.EdidLen;
   if (Len == 0u) {
     RkgDispDpConnectFailed(Disp, State, "edid check", RKG_DISP_DPFAIL_EDID_CHECK, STATUS_DEVICE_DATA_ERROR,
                            "no bytes were read");
@@ -232,19 +232,19 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
   }
   // 块 0 声明的扩展块数可能超过实读块数（扩展块读失败时只保留前面的块）：按实读块数改小并补校验和，
   // 与 DDC 读缓存同一处做法，否则 RkgDispEdidValidate 回 SHORT。
-  if ((uint32_t)Disp->Dp.Edid[126] + 1u > Len / RKG_DISP_EDID_BLOCK_SIZE) {
-    RkgDispEdidClampExtCount(Disp->Dp.Edid, Len / RKG_DISP_EDID_BLOCK_SIZE);
+  if ((uint32_t)Disp->DpTgt.Dp.Edid[126] + 1u > Len / RKG_DISP_EDID_BLOCK_SIZE) {
+    RkgDispEdidClampExtCount(Disp->DpTgt.Dp.Edid, Len / RKG_DISP_EDID_BLOCK_SIZE);
   }
   // 与 DDC 读缓存同一份核对：头、块数与每块校验和。解析也用同一组上限（回退开关、源端上限、视频端口宽高、链路
   // 上限与 SetTimings），所以目标 2 的缓存与两个 HDMI 口的缓存口径相同。
-  EdidStatus = RkgDispEdidValidate(Disp->Dp.Edid, Len, &Blocks);
+  EdidStatus = RkgDispEdidValidate(Disp->DpTgt.Dp.Edid, Len, &Blocks);
   if (EdidStatus != RKG_DISP_EDID_OK) {
     RkgDispDpConnectFailed(Disp, State, "edid check", RKG_DISP_DPFAIL_EDID_CHECK, STATUS_DEVICE_DATA_ERROR,
                            RkgDispEdidStatusName(EdidStatus));
     return;
   }
   RkgDispEdidLimitsFor(Disp->HdmiMaxPixelKhz, RkgDispVidpnSetTimings(Disp), &Lim);
-  EdidStatus = RkgDispEdidParseEx(Disp->Dp.Edid, Len, &Lim, &Info, Modes, RKG_DISP_EDID_MAX_MODES, &Count);
+  EdidStatus = RkgDispEdidParseEx(Disp->DpTgt.Dp.Edid, Len, &Lim, &Info, Modes, RKG_DISP_EDID_MAX_MODES, &Count);
   if (EdidStatus != RKG_DISP_EDID_OK) {
     RkgDispDpConnectFailed(Disp, State, "edid parse", RKG_DISP_DPFAIL_EDID_PARSE, STATUS_DEVICE_DATA_ERROR,
                            RkgDispEdidStatusName(EdidStatus));
@@ -258,13 +258,13 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
   // 输入）：EDID 的位深与编码能力、对端的 VSC 色度扩展能力、三个开关与本次链路都进 RkgDispCalcDpModesEx。
   RtlZeroMemory(Reasons, sizeof(Reasons));
   RtlZeroMemory(&Wire, sizeof(Wire));
-  Lanes = Disp->Dp.MaxLanes;
-  Rate = Disp->Dp.MaxRate;
+  Lanes = Disp->DpTgt.Dp.MaxLanes;
+  Rate = Disp->DpTgt.Dp.MaxRate;
   Wire.Lanes      = Lanes;
   Wire.MaxRateKhz = Rate;
-  Wire.VscOk      = (uint32_t)Disp->Dp.VscOk;
+  Wire.VscOk      = (uint32_t)Disp->DpTgt.Dp.VscOk;
   Wire.DeepColor  = Disp->DeepColor;
-  Wire.WireFormat = Disp->WireFormat;
+  Wire.WireFormat = Disp->Output.WireFormat;
   Wire.SetTimings = RkgDispVidpnSetTimings(Disp);
   Wire.Info       = &Info;                     // 刚解析出的这一份 EDID；解析失败已在上面返回
   UsableCount = RkgDispCalcDpModesEx(Modes, Count, &Wire, Usable, RKG_DISP_EDID_MAX_MODES, Reasons);
@@ -284,7 +284,7 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
   // 成功：一次写进 Tgt[2]。EDID 字节、解析结果、模式列表、模式表与连接态在同一把锁里换，读的一方（描述符查询、
   // 模式枚举与子设备状态）看不到中间态。EdidSeq 加 1 让分块查询认出缓存换过（与 DDC 写缓存那一处相同）。
   RkgLockAcquire(&Disp->Lock);
-  RtlCopyMemory(Disp->Tgt[RKG_DISP_TGT_DP].Edid, Disp->Dp.Edid, Len);
+  RtlCopyMemory(Disp->Tgt[RKG_DISP_TGT_DP].Edid, Disp->DpTgt.Dp.Edid, Len);
   Disp->Tgt[RKG_DISP_TGT_DP].EdidLen = Len;
   Disp->Tgt[RKG_DISP_TGT_DP].EdidValid = 1;
   Disp->Tgt[RKG_DISP_TGT_DP].EdidInfo = Info;
@@ -305,7 +305,7 @@ RkgDispDpConnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const RK
   Disp->Tgt[RKG_DISP_TGT_DP].Connected = 1;
   RkgLockRelease(&Disp->Lock);
 
-  InterlockedIncrement(&Disp->DpStats.Connects);
+  InterlockedIncrement(&Disp->DpTgt.DpStats.Connects);
   GpuLog('I', RKG_DPTGT_LOG " target 2 connected: %lu lane(s) at %lu khz (connector pin assignment %lu, hpd high), "
          "edid %lu byte(s) in %u block(s), %lu of %lu mode(s) usable; child %u is reported connected",
          (ULONG)Lanes, (ULONG)Rate, (ULONG)State->PinAssignment, (ULONG)Len, (UINT)Blocks, (ULONG)UsableCount,
@@ -337,8 +337,8 @@ RkgDispDpDisconnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const
   // 窗口写入（不清时关输出的一段里翻页还会把整张表写回影子寄存器，下一次点亮又按旧地址开窗）。已在写的翻页由
   // 它自己的核对收尾，目标 2 的操作串行归它自己的操作锁。
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
-  Disp->DpWire.Valid = 0;                    // 断开处置关过输出：线路记录作废
+  Disp->DpTgt.DpAppliedValid = 0;
+  Disp->Output.DpWire.Valid = 0;                    // 断开处置关过输出：线路记录作废
   RkgLockRelease(&Disp->Lock);
   // 关窗排在待机之前（与两个 HDMI 口关输出同一顺序）：VP0 还在出帧时关窗随下一帧生效并等提交位自清，
   // 之后硬件不再读已撤下的缓冲；不关时最后一笔翻页的表留在窗口里，无扫描地址的点亮会把它再扫出来。
@@ -347,10 +347,10 @@ RkgDispDpDisconnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const
   (VOID)RkgDispDpDeskClose(Disp, "disconnect");
   RkgDispDpStandby(Disp, FALSE);
   RkgDispDpIfOff(Disp);
-  RkgDpOutputOff(&Disp->Dp, SinkPresent);
-  RkgDpPowerOff(&Disp->Dp);
+  RkgDpOutputOff(&Disp->DpTgt.Dp, SinkPresent);
+  RkgDpPowerOff(&Disp->DpTgt.Dp);
   RkgDispDpP1Check(Disp, "power off", &P1);
-  InterlockedIncrement(&Disp->DpStats.Disconnects);
+  InterlockedIncrement(&Disp->DpTgt.DpStats.Disconnects);
 
   RkgLockAcquire(&Disp->Lock);
   WasConnected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
@@ -362,8 +362,8 @@ RkgDispDpDisconnect (_Inout_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _In_ const
   Disp->Tgt[RKG_DISP_TGT_DP].EdidModeCount = 0;
   Disp->Tgt[RKG_DISP_TGT_DP].ModeCount = 0;
   Disp->Tgt[RKG_DISP_TGT_DP].Connected = 0;
-  Disp->DpAppliedValid = 0;
-  Disp->DpWire.Valid = 0;                    // 断开处置关过输出：线路记录作废（上面已清，这里再清一次）
+  Disp->DpTgt.DpAppliedValid = 0;
+  Disp->Output.DpWire.Valid = 0;                    // 断开处置关过输出：线路记录作废（上面已清，这里再清一次）
   Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 0;    // 关输出做的软复位已清掉音频配置与 SDP
   RtlZeroMemory(&Disp->Tgt[RKG_DISP_TGT_DP].EdidInfo, sizeof(Disp->Tgt[RKG_DISP_TGT_DP].EdidInfo));
   RkgLockRelease(&Disp->Lock);
@@ -414,13 +414,13 @@ RkgDispDpWatchStep (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _Inout_ RKG_DI
   }
   Now100ns = GpuNow100ns();
   SinceMs = (uint32_t)RkgDispCalcQpcAgeMs(Watch->Last100ns, Now100ns);
-  Trained = (Disp->Dp.Trained != FALSE) ? 1u : 0u;
+  Trained = (Disp->DpTgt.Dp.Trained != FALSE) ? 1u : 0u;
   if (RkgDispCalcDpWatchDue(Trained, SinceMs, Now->IrqHpdSeq, Watch->LastIrqHpdSeq) == 0u) {
     return;
   }
   Watch->Last100ns = Now100ns;
   Watch->LastIrqHpdSeq = Now->IrqHpdSeq;
-  Status = RkgDpWatch(&Disp->Dp, &SinkGone, &WatchResult);
+  Status = RkgDpWatch(&Disp->DpTgt.Dp, &SinkGone, &WatchResult);
   Action = RkgDpCalcWatchAction((uint32_t)Status, (SinkGone != FALSE) ? 1u : 0u, WatchResult.Retrained);
   if (Action == RKG_DP_WATCH_ACTION_DISCONNECT_SINK_GONE) {
     // 转接头接着、它后面的显示器没了：与连接器报告的拔出同一份收尾，连接态清 0 并报告断开。
@@ -435,12 +435,12 @@ RkgDispDpWatchStep (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _Inout_ RKG_DI
     return;
   }
   if (!NT_SUCCESS(Status)) {
-    if (Disp->DpStats.FailStage != RKG_DISP_DPFAIL_WATCH || Disp->DpStats.FailRead != Disp->Dp.AuxLastStatus) {
+    if (Disp->DpTgt.DpStats.FailStage != RKG_DISP_DPFAIL_WATCH || Disp->DpTgt.DpStats.FailRead != Disp->DpTgt.Dp.AuxLastStatus) {
       GpuLog('W', RKG_DPTGT_LOG " watch: the link status could not be read (status 0x%08lx; aux_status 0x%08lx at "
              "address 0x%05lx, result %lu): the link is left as it is, the next watch reads again",
-             (ULONG)Status, Disp->Dp.AuxLastStatus, Disp->Dp.AuxLastAddress, Disp->Dp.AuxLastResult);
+             (ULONG)Status, Disp->DpTgt.Dp.AuxLastStatus, Disp->DpTgt.Dp.AuxLastAddress, Disp->DpTgt.Dp.AuxLastResult);
     }
-    RkgDispDpFail(Disp, RKG_DISP_DPFAIL_WATCH, Disp->Dp.AuxLastStatus);
+    RkgDispDpFail(Disp, RKG_DISP_DPFAIL_WATCH, Disp->DpTgt.Dp.AuxLastStatus);
   }
 }
 
@@ -450,7 +450,7 @@ RkgDispDpRetrySample (_Inout_ PRKG_DISP Disp, _Out_ uint32_t *Connected, _Out_ u
 {
   RkgLockAcquire(&Disp->Lock);
   *Connected = (Disp->Tgt[RKG_DISP_TGT_DP].Connected != 0u) ? 1u : 0u;
-  *AppliedValid = (Disp->DpAppliedValid != 0u) ? 1u : 0u;
+  *AppliedValid = (Disp->DpTgt.DpAppliedValid != 0u) ? 1u : 0u;
   RkgLockRelease(&Disp->Lock);
 }
 
@@ -559,7 +559,7 @@ RkgDispDpTickLocked (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _Inout_ RKG_D
   if (Disp == NULL || Prev == NULL) {
     return;
   }
-  RkgDpConnQueryState(&Disp->DpConn, &State);
+  RkgDpConnQueryState(&Disp->DpTgt.DpConn, &State);
   RkgDispDpStatsSnapshot(Disp, &State);
   RkgDispDpSnapOf(&State, &Now);
   Event = RkgDispCalcDpEvent(Prev, &Now);
@@ -631,9 +631,9 @@ RkgDispDpTick (_In_ PGPU_DEVICE Dev, _Inout_ PRKG_DISP Disp, _Inout_ RKG_DISP_DP
   if (Disp == NULL) {
     return;
   }
-  RkgLockAcquire(&Disp->Dp.OpLock);
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
   RkgDispDpTickLocked(Dev, Disp, Prev, Watch);
-  RkgLockRelease(&Disp->Dp.OpLock);
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
 }
 
 // =====================================================================================================================
@@ -1019,7 +1019,7 @@ RkgDispDpAudioOpen (_Inout_ PRKG_DISP Disp)
     RkgDispDpAudioSkip(RKG_DPTGT_AUDIO_NO_BASIC_AUDIO, EdidValid, Len, HasCta, BasicAudio, Status);
     goto Done;
   }
-  Status = RkgDpAudioEnable(&Disp->Dp, &AudConfig1);
+  Status = RkgDpAudioEnable(&Disp->DpTgt.Dp, &AudConfig1);
   if (!NT_SUCCESS(Status)) {
     RkgDispDpAudioSkip(RKG_DPTGT_AUDIO_CONTROLLER, EdidValid, Len, HasCta, BasicAudio, Status);
     goto Done;
@@ -1039,7 +1039,7 @@ Done:
 // 系统提交含"源 2 → 目标 2"的路径时由 dispout_vidpn.c 的提交本体调进来。七步照 docs/usbc-dp/output/target/design.md
 // 的"换模式与点亮"：
 //   1. 关视频流（已开时），VP0 进待机并等回执；本次的线路编码与位深在这一步按 Tgt[2] 的记录取下（RkgDispDpWireOf），
-//      记进 Disp->DpWire；
+//      记进 Disp->Output.DpWire；
 //   2. 按 RkgDispCalcDpDclk 算出的 dclk 设 V0PLL 与 dclk_vop0（RkgDispDpSetClock；4:2:0 的 dclk 是像素时钟的一半）；
 //   3. VP0 的时序、DSP_CLK_CTRL 的两个分频、DSP_CTRL 整字（按编码）、背景与 OVL_CTRL、DSP_IF_EN 的 DP0 字段与
 //      DSP_IF_POL 的同步极性；
@@ -1103,7 +1103,7 @@ RkgDispDpTimingFormat (_In_ PRKG_DISP Disp, _Inout_ RKG_DP_TIMING *Timing, _In_ 
     Timing->Colorimetry = (Timing->Encoding == RKG_DISP_WIRE_RGB) ? RKG_DP_VSC_COLORIMETRY_BT2020_RGB
                                                                  : RKG_DP_VSC_COLORIMETRY_BT2020_YCC;
   }
-  Timing->Vsc = ((Vsc != 0u) && (Disp->Dp.VscOk != FALSE)) ? 1u : 0u;
+  Timing->Vsc = ((Vsc != 0u) && (Disp->DpTgt.Dp.VscOk != FALSE)) ? 1u : 0u;
 }
 
 // 开流之后的组 2（HDR 静态元数据 SDP）。Cs 是 12 时按为本口提供画面的源待写槽的元数据造帧写进组 2：序号 0（还没收到过
@@ -1123,17 +1123,17 @@ RkgDispDpHdrSdpApply (_Inout_ PRKG_DISP Disp, _In_ uint32_t Cs)
   NTSTATUS                Status;
 
   if (RkgDpCalcCsHdr(Cs) == 0u) {
-    RkgDpHdrSdpOff(&Disp->Dp);
+    RkgDpHdrSdpOff(&Disp->DpTgt.Dp);
     RkgLockAcquire(&Disp->Lock);
-    Disp->DpHdr.Seq = 0u;
-    Disp->DpHdr.Attempt = 0u;
+    Disp->Output.DpHdr.Seq = 0u;
+    Disp->Output.DpHdr.Attempt = 0u;
     RkgLockRelease(&Disp->Lock);
     return;
   }
   RtlZeroMemory(&Meta, sizeof(Meta));
   RkgLockAcquire(&Disp->Lock);
   Feed = Disp->Tgt[RKG_DISP_TGT_DP].Feed;
-  PrevAttempt = Disp->DpHdr.Attempt;
+  PrevAttempt = Disp->Output.DpHdr.Attempt;
   if (RkgDispHdmiQpHdrMetaRead(Disp, Feed, &Meta, &Seq) && Seq != 0u) {
     HasMeta = 1u;
   } else {
@@ -1141,27 +1141,27 @@ RkgDispDpHdrSdpApply (_Inout_ PRKG_DISP Disp, _In_ uint32_t Cs)
   }
   RkgLockRelease(&Disp->Lock);
   RkgDispHdmiQpDrmFrame((HasMeta != 0u) ? &Meta : NULL, Frame);
-  Status = RkgDpHdrSdpSet(&Disp->Dp, Frame);
+  Status = RkgDpHdrSdpSet(&Disp->DpTgt.Dp, Frame);
   RkgLockAcquire(&Disp->Lock);
   if (NT_SUCCESS(Status)) {
-    Disp->DpHdr.Seq = Seq;
-    Disp->DpHdr.Attempt = Seq;
+    Disp->Output.DpHdr.Seq = Seq;
+    Disp->Output.DpHdr.Attempt = Seq;
   } else if (Status == STATUS_DEVICE_NOT_READY) {
     // 读与写之间控制器下电：硬件一笔没写，不记这一次的序号，下一次点亮、换模式或下一拍重试。
-    Disp->DpHdr.Attempt = RkgDispHdmiQpDrmAttemptNext(RKG_DISP_DRM_TRY_DEFERRED, Seq, PrevAttempt);
+    Disp->Output.DpHdr.Attempt = RkgDispHdmiQpDrmAttemptNext(RKG_DISP_DRM_TRY_DEFERRED, Seq, PrevAttempt);
   } else {
-    Disp->DpHdr.Attempt = Seq;               // 写失败也记：同一个序号不每拍重试，下一次点亮或换模式再写
+    Disp->Output.DpHdr.Attempt = Seq;               // 写失败也记：同一个序号不每拍重试，下一次点亮或换模式再写
   }
   RkgLockRelease(&Disp->Lock);
   if (!NT_SUCCESS(Status)) {
     GpuLog('W', RKG_DPTGT_LOG " target 2 hdr static metadata sdp: the frame for metadata seq %lu was not written (status "
            "0x%08lx)", (ULONG)Seq, (ULONG)Status);
   }
-  if (Disp->Dp.VscOk == FALSE) {
+  if (Disp->DpTgt.Dp.VscOk == FALSE) {
     GpuLog('W', RKG_DPTGT_LOG " target 2 hdr: the sink does not report the vsc colorimetry extension (dpcd 0x%04x bit3, "
            "revision 0x%02lx), so the bt.2020 colorimetry is not told to the display; the hdr static metadata sdp is sent "
-           "anyway (metadata seq %lu, colorimetry %lu)", RKG_DP_DPCD_FEATURE_ENUM, Disp->Dp.Caps.Revision, (ULONG)Seq,
-           (ULONG)((Disp->Dp.Timing.Encoding == RKG_DISP_WIRE_RGB) ? RKG_DP_VSC_COLORIMETRY_BT2020_RGB
+           "anyway (metadata seq %lu, colorimetry %lu)", RKG_DP_DPCD_FEATURE_ENUM, Disp->DpTgt.Dp.Caps.Revision, (ULONG)Seq,
+           (ULONG)((Disp->DpTgt.Dp.Timing.Encoding == RKG_DISP_WIRE_RGB) ? RKG_DP_VSC_COLORIMETRY_BT2020_RGB
                                                                    : RKG_DP_VSC_COLORIMETRY_BT2020_YCC));
   }
 }
@@ -1191,24 +1191,24 @@ RkgDispDpHdrTick (_Inout_ PRKG_DISP Disp)
 
   // 先在锁外读控制器是否上电：上电状态由 Dp->Lock 保护，而下面的判定要持 Disp->Lock（锁序是先 Disp->Lock
   // 后 Dp->Lock），两把锁不能嵌套。
-  ExAcquireFastMutex(&Disp->Dp.Lock);
-  Powered = Disp->Dp.Powered;
-  ExReleaseFastMutex(&Disp->Dp.Lock);
+  ExAcquireFastMutex(&Disp->DpTgt.Dp.Lock);
+  Powered = Disp->DpTgt.Dp.Powered;
+  ExReleaseFastMutex(&Disp->DpTgt.Dp.Lock);
 
   RkgLockAcquire(&Disp->Lock);
   HdrOn = ((Disp->Tgt[RKG_DISP_TGT_DP].SetTimingValid != 0u) &&
            (RkgDpCalcCsHdr(Disp->Tgt[RKG_DISP_TGT_DP].SetTimingColorSpace) != 0u) &&
-           (Disp->DpAppliedValid != 0u)) ? 1u : 0u;
+           (Disp->DpTgt.DpAppliedValid != 0u)) ? 1u : 0u;
   // 目标 2 不再是 HDR（色彩空间回到 0，或没点亮）：组 2 还开着就停掉。点亮那一步按记录停过一次，这里兜住判定与写
   // 错身的情形（本函数算完 HdrOn 之后、写组 2 之前换了一次模式）。序号一并清返回 0，下一次点亮按记录重写。
   if (HdrOn == 0u) {
-    uint32_t WasOn = (Disp->Dp.HdrSdpOn != FALSE) ? 1u : 0u;
+    uint32_t WasOn = (Disp->DpTgt.Dp.HdrSdpOn != FALSE) ? 1u : 0u;
 
-    Disp->DpHdr.Seq = 0u;
-    Disp->DpHdr.Attempt = 0u;
+    Disp->Output.DpHdr.Seq = 0u;
+    Disp->Output.DpHdr.Attempt = 0u;
     RkgLockRelease(&Disp->Lock);
     if (WasOn != 0u) {
-      RkgDpHdrSdpOff(&Disp->Dp);
+      RkgDpHdrSdpOff(&Disp->DpTgt.Dp);
     }
     return;
   }
@@ -1218,7 +1218,7 @@ RkgDispDpHdrTick (_Inout_ PRKG_DISP Disp)
     RkgLockRelease(&Disp->Lock);             // 写侧正在改这一槽：这一拍不发，下一拍再读
     return;
   }
-  if (RkgDispHdmiQpDrmTickWant(HdrOn, Pending, (uint32_t)Disp->DpHdr.Seq, (uint32_t)Disp->DpHdr.Attempt) == 0u) {
+  if (RkgDispHdmiQpDrmTickWant(HdrOn, Pending, (uint32_t)Disp->Output.DpHdr.Seq, (uint32_t)Disp->Output.DpHdr.Attempt) == 0u) {
     RkgLockRelease(&Disp->Lock);
     return;
   }
@@ -1235,19 +1235,19 @@ RkgDispDpHdrTick (_Inout_ PRKG_DISP Disp)
     }
     return;
   }
-  Prev = (uint32_t)Disp->DpHdr.Attempt;
-  Disp->DpHdr.Attempt = Pending;             // 写之前记下：写失败时同一个序号不再每拍重试
+  Prev = (uint32_t)Disp->Output.DpHdr.Attempt;
+  Disp->Output.DpHdr.Attempt = Pending;             // 写之前记下：写失败时同一个序号不再每拍重试
   Seq = Pending;
   RkgLockRelease(&Disp->Lock);
   RkgDispHdmiQpDrmFrame(&Meta, Frame);
-  Status = RkgDpHdrSdpSet(&Disp->Dp, Frame);
+  Status = RkgDpHdrSdpSet(&Disp->DpTgt.Dp, Frame);
   RkgLockAcquire(&Disp->Lock);
   if (NT_SUCCESS(Status)) {
-    Disp->DpHdr.Seq = Seq;
+    Disp->Output.DpHdr.Seq = Seq;
   } else if (Status == STATUS_DEVICE_NOT_READY) {
     // 读与写之间控制器下电：硬件一笔没写，把"已试"改回这一次之前的序号，下一拍重试。
-    if ((uint32_t)Disp->DpHdr.Attempt == Seq) {
-      Disp->DpHdr.Attempt = Prev;
+    if ((uint32_t)Disp->Output.DpHdr.Attempt == Seq) {
+      Disp->Output.DpHdr.Attempt = Prev;
     }
   }
   RkgLockRelease(&Disp->Lock);
@@ -1317,16 +1317,16 @@ RkgDispDpSetModeLocked (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *M
   // 1. 先停视频端口：VP0 进待机、清 DP0 的使能位；视频流已开时再关输出。与断开路径同一顺序（controller/design.md
   //    的"先停视频端口，再关输出"）。VP0 此前在出时序时等待机生效的回执（帧结束才生效），第一次点亮不必等：
   //    没有帧就没有回执，只会等满预算。
-  StreamWasOn = (Disp->Dp.StreamOn != FALSE) ? TRUE : FALSE;
-  WasApplied = (Disp->DpAppliedValid != FALSE) ? TRUE : FALSE;
+  StreamWasOn = (Disp->DpTgt.Dp.StreamOn != FALSE) ? TRUE : FALSE;
+  WasApplied = (Disp->DpTgt.DpAppliedValid != FALSE) ? TRUE : FALSE;
   // 本次的线路格式与记录：系统选中的编码、位深与输出色彩空间（旧入口是 RGB 8 位、SDR）在放锁之后由下面几步共用。
   // 记录先写，失败时按第 7 步与 DpAppliedValid 一起清 0。
   RkgLockAcquire(&Disp->Lock);
   RkgDispDpWireOf(Disp, &Enc, &Bits, &Csc, &Cs);
-  Disp->DpWire.Valid = 1;
-  Disp->DpWire.Encoding = Enc;
-  Disp->DpWire.Bits = Bits;
-  Disp->DpWire.ColorSpace = Cs;
+  Disp->Output.DpWire.Valid = 1;
+  Disp->Output.DpWire.Encoding = Enc;
+  Disp->Output.DpWire.Bits = Bits;
+  Disp->Output.DpWire.ColorSpace = Cs;
   RkgLockRelease(&Disp->Lock);
   // 关窗排在待机之前：这次点亮可能没有扫描地址（系统先提交模式、后送地址），那一支对 CLUSTER0 一笔不写，
   // 窗口要保持关着等第一笔翻页；不关时上一次翻页的表会随点亮提交落回生效值，按旧地址扫已撤下的缓冲。
@@ -1336,7 +1336,7 @@ RkgDispDpSetModeLocked (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *M
   RkgDispDpStandby(Disp, WasApplied);
   RkgDispDpIfOff(Disp);
   if (StreamWasOn) {
-    RkgDpOutputOff(&Disp->Dp, FALSE);
+    RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
   }
 
   // 1b. CLUSTER0 要从第二个口搬给 VP0：点亮写的是这个窗口，归属还归第二个口时写进去的桌面会落到它的槽里，所以搬口排在
@@ -1394,8 +1394,8 @@ RkgDispDpSetModeLocked (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *M
   // 6. 链路训练与视频流。第 1 步关过输出（换模式、或上一次提交把目标 2 摘出拓扑）时组合 PHY 已下电、控制器已
   //    复位，训练之前按"接上"的次序重新检测：上电 PHY、读回能力。只要 PHY 不在了就重做，不看视频流开没开。
   Step = RKG_DISP_DPSET_STEP_TRAIN;
-  if (StreamWasOn || Disp->Dp.PhyOn == FALSE) {
-    Status = RkgDpDetect(&Disp->Dp, Disp->Dp.MaxLanes);
+  if (StreamWasOn || Disp->DpTgt.Dp.PhyOn == FALSE) {
+    Status = RkgDpDetect(&Disp->DpTgt.Dp, Disp->DpTgt.Dp.MaxLanes);
     if (!NT_SUCCESS(Status)) {
       Why = "the controller was not detected again after the output off";
       goto Fail;
@@ -1408,12 +1408,12 @@ RkgDispDpSetModeLocked (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *M
   Timing.Encoding = Enc;
   Timing.Bpc = Bits;
   RkgDispDpTimingFormat(Disp, &Timing, Cs);
-  Status = RkgDpLinkTrain(&Disp->Dp, (ULONG)Mode->ClockKhz, (ULONG)Timing.Encoding, (ULONG)Timing.Bpc);
+  Status = RkgDpLinkTrain(&Disp->DpTgt.Dp, (ULONG)Mode->ClockKhz, (ULONG)Timing.Encoding, (ULONG)Timing.Bpc);
   if (!NT_SUCCESS(Status)) {
     Why = "link training failed";
     goto Fail;
   }
-  Status = RkgDpVideoEnable(&Disp->Dp, &Timing);
+  Status = RkgDpVideoEnable(&Disp->DpTgt.Dp, &Timing);
   if (!NT_SUCCESS(Status)) {
     Why = "the video stream was not enabled";
     goto Fail;
@@ -1426,15 +1426,15 @@ RkgDispDpSetModeLocked (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *M
   RkgDispAudioStatusSync(Disp, RKG_DISP_TGT_DP);
 
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpApplied = *Mode;
-  Disp->DpAppliedValid = 1;
+  Disp->DpTgt.DpApplied = *Mode;
+  Disp->DpTgt.DpAppliedValid = 1;
   RkgLockRelease(&Disp->Lock);
   RkgDispDpFlipGateOpen(Disp);                       // DpAppliedValid 已发布：DIRQL 翻页可以进写寄存器段
   RkgDispDpStatsSync(Disp);
   GpuLog('I', RKG_DPTGT_LOG " target 2 mode set: %lux%lu clk %lu khz as %s %lu bit on vp0 (dclk %lu khz, core div log2 "
          "%lu, out div log2 %lu, cluster0 at 0x%016llx), link %lu x %lu, video on (vsc %lu, colorimetry %lu, hdr %s)",
          (ULONG)Mode->HDisplay, (ULONG)Mode->VDisplay, (ULONG)Mode->ClockKhz, RkgDispCalcYuvName(Enc), (ULONG)Bits,
-         (ULONG)DclkHz, (ULONG)CoreLog, (ULONG)OutLog, (ULONGLONG)ScanPa, Disp->Dp.Lanes, Disp->Dp.Rate,
+         (ULONG)DclkHz, (ULONG)CoreLog, (ULONG)OutLog, (ULONGLONG)ScanPa, Disp->DpTgt.Dp.Lanes, Disp->DpTgt.Dp.Rate,
          (ULONG)Timing.Vsc, (ULONG)Timing.Colorimetry,
          (RkgDpCalcCsHdr(Cs) != 0u) ? "on (bt.2020)" : "off");
   RkgDispDpP1Check(Disp, P1Event, &P1);
@@ -1445,14 +1445,14 @@ Fail:
   // 并报告断开。系统随后按一次新的连接与提交重新点亮；不能留下"已连接、没有视频流"的状态。
   // 关窗排在待机之前（与断开处置同一顺序）；先清 DpAppliedValid，之后的翻页不再重写 CLUSTER0 的表。
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
+  Disp->DpTgt.DpAppliedValid = 0;
   RkgLockRelease(&Disp->Lock);
   RkgDispDpFlipGateCloseAndDrain(Disp);
   (VOID)RkgDispDpDeskClose(Disp, "mode change failure");
   RkgDispDpStandby(Disp, FALSE);
   RkgDispDpIfOff(Disp);
-  RkgDpOutputOff(&Disp->Dp, FALSE);
-  RkgDpPowerOff(&Disp->Dp);
+  RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
+  RkgDpPowerOff(&Disp->DpTgt.Dp);
   if (Disp->Vop2 != NULL) {
     IfEn = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_DSP_IF_EN);
     VpCtrl = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_VP_DSP_CTRL(RKG_DISP_VP0));
@@ -1465,8 +1465,8 @@ Fail:
   RkgLockAcquire(&Disp->Lock);
   WasConnected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
   Disp->Tgt[RKG_DISP_TGT_DP].Connected = Fail.Connected;
-  Disp->DpAppliedValid = 0;
-  Disp->DpWire.Valid = 0;                    // VP0 回到待机、DP0 的接口位已清：线路记录与 DpAppliedValid 一起作废
+  Disp->DpTgt.DpAppliedValid = 0;
+  Disp->Output.DpWire.Valid = 0;                    // VP0 回到待机、DP0 的接口位已清：线路记录与 DpAppliedValid 一起作废
   RkgLockRelease(&Disp->Lock);
   // 阶段号 = 换模式的基础码加失败的步号；读数取那一步最相关的一笔（第 2 步是锁定位，其余是 DSP_IF_EN 的读回）。
   RkgDispDpFail(Disp, RKG_DISP_DPFAIL_MODE_SET + Step,
@@ -1475,8 +1475,8 @@ Fail:
   GpuLog('E', RKG_DPTGT_LOG " target 2 mode change failed at step %lu (%s, status 0x%08lx): vp0 in standby, dsp_if_en "
          "0x%08lx, vp0 dsp_ctrl 0x%08lx, pll_con94 0x%08lx, link %lu x %lu status %02x %02x %02x %02x %02x %02x, connected "
          "%lu -> 0; the child is reported disconnected", Step, (Why != NULL) ? Why : "unknown step", (ULONG)Status, IfEn,
-         VpCtrl, PllLock, Disp->Dp.Lanes, Disp->Dp.Rate, Disp->Dp.LinkStatus[0], Disp->Dp.LinkStatus[1],
-         Disp->Dp.LinkStatus[2], Disp->Dp.LinkStatus[3], Disp->Dp.LinkStatus[4], Disp->Dp.LinkStatus[5], WasConnected);
+         VpCtrl, PllLock, Disp->DpTgt.Dp.Lanes, Disp->DpTgt.Dp.Rate, Disp->DpTgt.Dp.LinkStatus[0], Disp->DpTgt.Dp.LinkStatus[1],
+         Disp->DpTgt.Dp.LinkStatus[2], Disp->DpTgt.Dp.LinkStatus[3], Disp->DpTgt.Dp.LinkStatus[4], Disp->DpTgt.Dp.LinkStatus[5], WasConnected);
   RkgDispDpP1Check(Disp, P1Event, &P1);
   if (Disp->Owner != NULL) {
     if (WasConnected != 0u && Fail.Connected == 0u) {
@@ -1497,9 +1497,9 @@ RkgDispDpSetMode (_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_EDID_MODE *Mode, _
   if (Disp == NULL) {
     return STATUS_INVALID_PARAMETER;
   }
-  RkgLockAcquire(&Disp->Dp.OpLock);
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
   status = RkgDispDpSetModeLocked(Disp, Mode, ScanPa);
-  RkgLockRelease(&Disp->Dp.OpLock);
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
   return status;
 }
 
@@ -1537,31 +1537,32 @@ RkgDispDpPowerRequestLocked (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR 
   if (Dev == NULL || (Disp = Dev->Disp) == NULL || Who == NULL) {
     return;
   }
+  RkgLockAssertHeld(&Disp->DpTgt.Dp.OpLock);
   if (On == 0u) {
     // 关：与断开处置同一顺序——先停视频端口（VP0 待机、清 DP0 的使能位），再关视频流与链路。控制器不下电：D0
     // 回来时要接着用它，链路的重新检测由下面 D0 一支做。目标 2 本来就没有输出时一笔不写，只记录。
-    HadOutput = ((Disp->Dp.StreamOn != FALSE) || (Disp->DpAppliedValid != 0)) ? TRUE : FALSE;
+    HadOutput = ((Disp->DpTgt.Dp.StreamOn != FALSE) || (Disp->DpTgt.DpAppliedValid != 0)) ? TRUE : FALSE;
     if (!HadOutput) {
       GpuLog('I', RKG_DPTGT_LOG " target 2 power: %s: no output on this target, nothing written (video stream %s, "
-             "applied mode %s)", Who, (Disp->Dp.StreamOn != FALSE) ? "on" : "off",
-             (Disp->DpAppliedValid != 0) ? "recorded" : "none");
+             "applied mode %s)", Who, (Disp->DpTgt.Dp.StreamOn != FALSE) ? "on" : "off",
+             (Disp->DpTgt.DpAppliedValid != 0) ? "recorded" : "none");
       return;
     }
     // 先清 DpAppliedValid：之后的翻页不再重写 CLUSTER0 的表。关窗排在待机之前（与断开处置同一顺序）。
     RkgLockAcquire(&Disp->Lock);
-    Disp->DpAppliedValid = 0;
+    Disp->DpTgt.DpAppliedValid = 0;
     RkgLockRelease(&Disp->Lock);
     RkgDispDpFlipGateCloseAndDrain(Disp);
     (VOID)RkgDispDpDeskClose(Disp, Who);
     RkgDispDpStandby(Disp, FALSE);
     RkgDispDpIfOff(Disp);
-    RkgDpOutputOff(&Disp->Dp, FALSE);
+    RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
     if (Disp->Vop2 != NULL) {
       IfEn = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_DSP_IF_EN);
     }
     RkgLockAcquire(&Disp->Lock);
-    Disp->DpAppliedValid = 0;
-    Disp->DpWire.Valid = 0;                  // VP0 已进待机、输出已关：线路记录与 DpAppliedValid 一起作废
+    Disp->DpTgt.DpAppliedValid = 0;
+    Disp->Output.DpWire.Valid = 0;                  // VP0 已进待机、输出已关：线路记录与 DpAppliedValid 一起作废
     Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 0;  // RkgDpOutputOff 的软复位已清掉音频配置与 SDP
     RkgLockRelease(&Disp->Lock);
     GpuLog('I', RKG_DPTGT_LOG " target 2 power: %s: video stream off, vp0 in standby, dsp_if_en 0x%08lx (%s), "
@@ -1580,8 +1581,8 @@ RkgDispDpPowerRequestLocked (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR 
   RkgLockAcquire(&Disp->Lock);
   Connected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
   ChildPowerState = Disp->Tgt[RKG_DISP_TGT_DP].PowerState;
-  TimingActive = Disp->PowerTimingActive[RKG_DISP_TGT_DP];
-  Mode = Disp->DpApplied;
+  TimingActive = Disp->Mon.PowerTimingActive[RKG_DISP_TGT_DP];
+  Mode = Disp->DpTgt.DpApplied;
   // 恢复用的线路格式与换模式同一口径：取目标 2 记录里的编码、位深与输出色彩空间（旧入口是 RGB 8 位）；开流成功
   // 之后再把这一份写回线路记录。
   RkgDispDpWireOf(Disp, &Enc, &Bits, &Csc, &Cs);
@@ -1601,7 +1602,7 @@ RkgDispDpPowerRequestLocked (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR 
 
   // 视频流本来就开着、且 VP0 的生效模式仍在时，输出已经恢复，什么都不写。DpAppliedValid 为 0 而 StreamOn 仍置位
   // 是半开状态（上一次恢复中途失败）：不能按"已恢复"返回，要按同一模式整次重做。
-  if (Disp->Dp.StreamOn != FALSE && Disp->DpAppliedValid != 0) {
+  if (Disp->DpTgt.Dp.StreamOn != FALSE && Disp->DpTgt.DpAppliedValid != 0) {
     GpuLog('I', RKG_DPTGT_LOG " target 2 power: %s: the video stream is already on (%lux%lu clk %lu khz), nothing "
            "written", Who, (ULONG)Mode.HDisplay, (ULONG)Mode.VDisplay, (ULONG)Mode.ClockKhz);
     return;
@@ -1686,8 +1687,8 @@ RkgDispDpPowerRequestLocked (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR 
     // RkgDispDpSetMode 的失败收尾与换模式同一条：VP0 待机、清接口位、关输出与 PHY、控制器下电，并按同样的口径上报断开。
     GpuLog('E', RKG_DPTGT_LOG " target 2 power: %s: %lux%lu clk %lu khz was not brought back (status 0x%08lx; powered "
            "%d, phy %d, trained %d, aux_status 0x%08lx): the link and power cleanup follows the mode-set failure path",
-           Who, (ULONG)Mode.HDisplay, (ULONG)Mode.VDisplay, (ULONG)Mode.ClockKhz, (ULONG)Status, Disp->Dp.Powered ? 1 : 0,
-           Disp->Dp.PhyOn ? 1 : 0, Disp->Dp.Trained ? 1 : 0, Disp->Dp.AuxLastStatus);
+           Who, (ULONG)Mode.HDisplay, (ULONG)Mode.VDisplay, (ULONG)Mode.ClockKhz, (ULONG)Status, Disp->DpTgt.Dp.Powered ? 1 : 0,
+           Disp->DpTgt.Dp.PhyOn ? 1 : 0, Disp->DpTgt.Dp.Trained ? 1 : 0, Disp->DpTgt.Dp.AuxLastStatus);
     // 恢复已经失败并按断开收尾：这次点亮新取的显示组件引用不能留在半开状态里。两个口仍需要硬件时
     // RkgDispPwrRelease 自己判定不放；DP-only 的失败恢复在这里配对，组件才能回到可进 F1 的状态。
     if (PwrDecide == RKG_DISP_PWR_ENSURE_TAKE) {
@@ -1697,7 +1698,7 @@ RkgDispDpPowerRequestLocked (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR 
   }
   GpuLog('I', RKG_DPTGT_LOG " target 2 power: %s: link retrained (%lu x %lu) and the video stream is back on at %lux%lu "
          "clk %lu khz as %s %lu bit (vsc %lu, colorimetry %lu, hdr %s); vp0, dsp_if_en and the recorded window are restored", Who,
-         Disp->Dp.Lanes, Disp->Dp.Rate, (ULONG)Mode.HDisplay, (ULONG)Mode.VDisplay, (ULONG)Mode.ClockKhz,
+         Disp->DpTgt.Dp.Lanes, Disp->DpTgt.Dp.Rate, (ULONG)Mode.HDisplay, (ULONG)Mode.VDisplay, (ULONG)Mode.ClockKhz,
          RkgDispCalcYuvName(Enc), (ULONG)Bits, (ULONG)Timing.Vsc, (ULONG)Timing.Colorimetry,
          (RkgDpCalcCsHdr(Cs) != 0u) ? "on (bt.2020)" : "off");
 }
@@ -1720,29 +1721,29 @@ RkgDispDpOutputStopLocked (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
   }
   // 一次读四个记录：视频流开着、上一次换模式已生效、控制器已上电或组合 PHY 已上电。connect/detect 可能停在
   // 后两种半开状态而从未点亮；它们也要走同一份 OutputOff/PowerOff，否则适配器 D3 会漏关 PHY 与控制器。
-  WasOn = ((Disp->Dp.StreamOn != FALSE) || (Disp->DpAppliedValid != 0) || (Disp->Dp.Powered != FALSE) ||
-           (Disp->Dp.PhyOn != FALSE)) ? TRUE : FALSE;
+  WasOn = ((Disp->DpTgt.Dp.StreamOn != FALSE) || (Disp->DpTgt.DpAppliedValid != 0) || (Disp->DpTgt.Dp.Powered != FALSE) ||
+           (Disp->DpTgt.Dp.PhyOn != FALSE)) ? TRUE : FALSE;
   if (!WasOn) {
     return FALSE;
   }
   // 先清 DpAppliedValid：之后的翻页不再重写 CLUSTER0 的表。关窗排在待机之前（与断开处置同一顺序）。
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
+  Disp->DpTgt.DpAppliedValid = 0;
   RkgLockRelease(&Disp->Lock);
   RkgDispDpFlipGateCloseAndDrain(Disp);
   RkgDispDpP1Snap(Disp, &P1);
   (VOID)RkgDispDpDeskClose(Disp, Why);
   RkgDispDpStandby(Disp, FALSE);
   RkgDispDpIfOff(Disp);
-  RkgDpOutputOff(&Disp->Dp, FALSE);
-  RkgDpPowerOff(&Disp->Dp);
+  RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
+  RkgDpPowerOff(&Disp->DpTgt.Dp);
   RkgDispDpP1Check(Disp, "output off", &P1);
   if (Disp->Vop2 != NULL) {
     IfEn = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_DSP_IF_EN);
   }
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
-  Disp->DpWire.Valid = 0;                    // 同上：VP0 与 DP0 都已关掉（上面已清，这里再清一次）
+  Disp->DpTgt.DpAppliedValid = 0;
+  Disp->Output.DpWire.Valid = 0;                    // 同上：VP0 与 DP0 都已关掉（上面已清，这里再清一次）
   Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 0;    // 同上：音频配置与 SDP 已随软复位清掉
   RkgLockRelease(&Disp->Lock);
   GpuLog('I', RKG_DPTGT_LOG " target 2 output stopped for %s: vp0 in standby, dsp_if_en 0x%08lx (%s), video stream off, "
@@ -1763,9 +1764,9 @@ RkgDispDpPowerRequest (_Inout_ PGPU_DEVICE Dev, _In_ ULONG On, _In_ PCSTR Who)
   if (Dev == NULL || Dev->Disp == NULL) {
     return;
   }
-  RkgLockAcquire(&Dev->Disp->Dp.OpLock);
+  RkgLockAcquire(&Dev->Disp->DpTgt.Dp.OpLock);
   RkgDispDpPowerRequestLocked(Dev, On, Who);
-  RkgLockRelease(&Dev->Disp->Dp.OpLock);
+  RkgLockRelease(&Dev->Disp->DpTgt.Dp.OpLock);
 }
 
 // 停止设备/适配器离开 D0 的公开入口。
@@ -1777,9 +1778,9 @@ RkgDispDpOutputStop (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
   if (Disp == NULL) {
     return FALSE;
   }
-  RkgLockAcquire(&Disp->Dp.OpLock);
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
   result = RkgDispDpOutputStopLocked(Disp, Why);
-  RkgLockRelease(&Disp->Dp.OpLock);
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
   return result;
 }
 
@@ -1797,17 +1798,17 @@ RkgDispDpTopologyRemove (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
   if (Disp == NULL) {
     return;
   }
-  RkgLockAcquire(&Disp->Dp.OpLock);
-  streamWasOn = (Disp->Dp.StreamOn != FALSE) ? TRUE : FALSE;
+  RkgLockAcquire(&Disp->DpTgt.Dp.OpLock);
+  streamWasOn = (Disp->DpTgt.Dp.StreamOn != FALSE) ? TRUE : FALSE;
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
+  Disp->DpTgt.DpAppliedValid = 0;
   RkgLockRelease(&Disp->Lock);
   RkgDispDpFlipGateCloseAndDrain(Disp);
   (VOID)RkgDispDpDeskClose(Disp, (Why != NULL) ? Why : "target 2 left the topology");
   RkgDispDpStandby(Disp, FALSE);
   RkgDispDpIfOff(Disp);
   if (streamWasOn != FALSE) {
-    RkgDpOutputOff(&Disp->Dp, FALSE);
+    RkgDpOutputOff(&Disp->DpTgt.Dp, FALSE);
   }
   // 目标 2 的桌面窗口已经关净、VP0 已待机：CLUSTER0 还给第二个口作它的第二个叠加窗口，它的池回到三个平面，窗口由
   // 下一次翻页打开（搬口自己按池核对）。排在关窗与待机之后：窗口还开着时改归属会让它在两个 VP 之间被两条混合链
@@ -1827,13 +1828,13 @@ RkgDispDpTopologyRemove (_Inout_ PRKG_DISP Disp, _In_ PCSTR Why)
     ifEn = (ULONG)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_DSP_IF_EN);
   }
   RkgLockAcquire(&Disp->Lock);
-  Disp->DpAppliedValid = 0;
-  Disp->DpWire.Valid = 0;
+  Disp->DpTgt.DpAppliedValid = 0;
+  Disp->Output.DpWire.Valid = 0;
   Disp->Tgt[RKG_DISP_TGT_DP].AudioOn = 0;
   RkgLockRelease(&Disp->Lock);
   GpuLog('I', RKG_DPTGT_LOG " target 2 commit: target 2 left the topology (%s); vp0 in standby, dsp_if_en 0x%08lx "
          "(%s), video stream %s -> %s; the target stays connected", (Why != NULL) ? Why : "removed", ifEn,
          ((ifEn & RKG_DISP_VOP2_DSP_IF_EN_DP0_EN) == 0u) ? "dp0 enable cleared" : "dp0 enable still set",
-         (streamWasOn != FALSE) ? "on" : "off", (Disp->Dp.StreamOn != FALSE) ? "on" : "off");
-  RkgLockRelease(&Disp->Dp.OpLock);
+         (streamWasOn != FALSE) ? "on" : "off", (Disp->DpTgt.Dp.StreamOn != FALSE) ? "on" : "off");
+  RkgLockRelease(&Disp->DpTgt.Dp.OpLock);
 }

@@ -190,7 +190,7 @@
 | `sched: wddm group rejected 0x%08x: prio %u queues %u masks c %llx f %llx t %llx max %u/%u/%u ring0 %u qprio0 %u (present shader %llx tiler %llx, cs slots %u)` | `W` | 组参数检查失败，带实际值与硬件能力 |
 | `sched: wddm group %u built ...: vm %u prio %u, %u queue(s) ring0 %u @ %llx, ...` | `I` | 组按私有数据建成 |
 | `ddi: submit fence %u context %p (group %u, #%ld) flags 0x%x dma va %llx size %u; private %p kmd %u umd %u head %016llx; pid %p` | `I`（前 32 次）或 `D` | 每次提交一行，`kmd` 与 `umd` 是两个长度 |
-| `ddi: submit fence %u: %u queue submission(s), q[0] index %u stream %llx+%u flush %x%s` | `I`（前 32 次）或 `D` | 私有数据合格后的内容摘要；后缀为 ` (present blt)`、` (empty sync)` 或空 |
+| `ddi: submit fence %u: %u queue submission(s), q[0] index %u stream %llx+%u flush %x%s (#%ld)` | `I`（每个上下文前 32 次），之后每 1024 次一行 `D`，行尾 `#n` 是这个上下文的累计提交数（与同一提交的 `ddi: submit fence %u context %p (group %u, #n)` 行同一个数；限频见[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”） | 私有数据合格后的内容摘要；后缀为 ` (present blt)`、` (empty sync)` 或空 |
 | `ddi: submit fence %u context %p: %s (magic %08x version %u flags %x queues %u; kmd %u umd %u) -> STATUS_INVALID_PARAMETER` | `W` | 私有数据被拒，`%s` 是上面的原因串 |
 | `ddi: submit fence %u context %p: present blt record refused: %s (magic %08x version %u flags %x; dma %u kmd %u umd %u) -> STATUS_INVALID_PARAMETER` | `W` | 呈现记录的标志或版本自相矛盾；前 4 次逐条，之后每 256 次一条 |
 | `ddi: submit fence %u context %p: present package has dma %u but no present blt record (...): completed as a null package` | `W`（前 4 次，之后每 256 次） | 有 DMA 的 Present 包无法识别记录，按空包完成；只计数、不报错 |

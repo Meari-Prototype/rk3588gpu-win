@@ -39,7 +39,7 @@ paths: []
 | 系统级挂起恢复、引擎复位与作废回调 | 本目录的[上下文挂起恢复与引擎复位](suspend-reset/README.md) |
 | 调度日志缓冲与条目 | 本目录的[调度日志](sched-log/README.md) |
 
-- 两条模型共用组的字段与 `SchedLock`，也共用 `RkgNotifyInterrupt` 这个中断出口（`driver/ddi.c`）。后者先经同步例程与 ISR 互斥，再调 `DxgkCbNotifyInterrupt` 与 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`。
+- 两条模型共用组的字段与 `SchedLock`，也共用 `RkgNotifyInterrupt` 这个中断出口（`driver/report.c`）。后者先经同步例程与 ISR 互斥，再调 `DxgkCbNotifyInterrupt` 与 `DxgkCbQueueDpc`，DPC 末尾调 `DxgkCbNotifyDpc`。
 - 硬件队列的作业不进退役表：完成由进度栅栏表示，系统按栅栏值判完成。软件调度的作业仍由退役表按提交顺序报 `DMA_COMPLETED`（见[完成上报与栅栏](../scheduling/fences/README.md)）。
 - 硬件调度生效时，软件调度的提交、绑槽与轮转路径仍然工作：节点 0 上带 `HwQueueSupported` 的上下文使用硬件队列的待发表，其余上下文与全部视频节点（节点 1 起，`GetNodeMetadata` 三个调度标志位恒为 0）继续经软件调度提交路径（`SubmitCommandVirtual`、`PreemptCommand`、`ResetEngine`）并照常按需上电（见[节点与上下文](../../video/engine/nodes/design.md)）。
 - 引擎复位与 TDR 归[故障与恢复](../recovery/README.md)；硬件调度下只增加两件事：作废受影响的硬件上下文、恢复其余上下文的调度。
@@ -67,7 +67,7 @@ paths: []
 - 依赖：CSF 固件的组、队列、同步对象与门铃寄存器接口。
 - 依赖：显存管理的分配、页表与进程预留区；上下文与任务组；命令环与门铃。
 - 依赖：[接口版本与特性握手](version-feature/README.md)报告的 WDDM 版本与 `HwSchActive`。
-- 被依赖：`driver/ddi.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext` 与两个销毁入口按本模块的判定接受或拆除硬件队列；`driver/submit.c` 的调度线程按本模块的待发表与进度栅栏推进；`kmtsmoke -hwqueue` 按本模块的私有数据格式建队列并提交。
+- 被依赖：`driver/ddi_ctx.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext` 与两个销毁入口按本模块的判定接受或拆除硬件队列；`driver/submit.c` 的调度线程按本模块的待发表与进度栅栏推进；`kmtsmoke -hwqueue` 按本模块的私有数据格式建队列并提交。
 
 ## 下级模块
 
@@ -99,7 +99,7 @@ paths: []
 硬件队列与原生栅栏的系统要求见 [调度、提交与完成 › 硬件队列与原生栅栏](../../external/dxgkrnl/scheduling.md#硬件队列与原生栅栏)。本节只留本驱动的位置。
 
 - 本驱动按编译级别报 WDDM 版本，缺省级别 30 报 3.0，达到硬件调度要求的 2.7 `[SDK: shared/d3dkmddi.h:2397-2402]`。要不要向系统声明支持硬件调度由开关 `HwSch` 决定：取值 1 且系统允许时节点报支持并挂硬件调度 DDI；取值 2 是一次性打开，驱动先把注册值写回 0，这一次加载按 1 处理；取值 3 只询问系统。
-- 版本到了 2.7、但没有声明支持硬件调度的驱动，`CreateContext` 遇到 `Flags.HwQueueSupported` 返回 `STATUS_NOT_SUPPORTED`，空上下文同样返回这个状态（`driver/ddi.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext`）。
+- 版本到了 2.7、但没有声明支持硬件调度的驱动，`CreateContext` 遇到 `Flags.HwQueueSupported` 返回 `STATUS_NOT_SUPPORTED`，空上下文同样返回这个状态（`driver/ddi_ctx.c` 的 `RkgCreateUserContext`、`RkgCreateNullContext`）。
 - 开发板实测：接口 2.7 档下系统回答 `os allows 0`（三种设法都一样）；接口 30 与 32 档设 `HwSch` = 1 后系统回答 `os allows 1`，见[接口版本与特性握手](version-feature/README.md)的验证记录。
 
 ## 术语

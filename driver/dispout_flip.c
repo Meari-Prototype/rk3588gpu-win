@@ -77,18 +77,18 @@ RkgDispFlipDeskPlan (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ LONG CommitSeq, 
   uint32_t             H = 0u;
   uint32_t             P = 0u;
   uint32_t             Plan;
-  ULONG                DeskWin = Disp->DeskWin[Port];
+  ULONG                DeskWin = Disp->Desk.DeskWin[Port];
 
   RtlZeroMemory(&In, sizeof(In));
   *WantSeq = 0;
   if (Port == RKG_DISP_PORT0) {
-    *WantSeq = InterlockedCompareExchange(&Disp->Port0WantSeq, 0, 0);
+    *WantSeq = InterlockedCompareExchange(&Disp->Port0.Port0WantSeq, 0, 0);
     if (Disp->FirstPortModeset != 0) {
-      (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0Win, 0, 0), &W, &H, &P);
+      (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port0.Port0Win, 0, 0), &W, &H, &P);
     }
-  } else if (Disp->Port1LayerBound != 0) {
-    *WantSeq = InterlockedCompareExchange(&Disp->Port1WantSeq, 0, 0);
-    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port1Win, 0, 0), &W, &H, &P);
+  } else if (Disp->Port1.Port1LayerBound != 0) {
+    *WantSeq = InterlockedCompareExchange(&Disp->Port1.Port1WantSeq, 0, 0);
+    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port1.Port1Win, 0, 0), &W, &H, &P);
   }
   In.WinW = W;
   In.WinH = H;
@@ -110,7 +110,7 @@ RkgDispFlipDeskPlan (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ LONG CommitSeq, 
 }
 
 // ---- 层 0 的几何：翻页一侧的记录、写法选择与日志 ------------------------------------------------------------------------
-// 每口记"上一次写进桌面窗口的层 0 几何"（Disp->DeskL0[Port]，只由翻页一侧读写，不拿锁）。这一次层 0 的几何
+// 每口记"上一次写进桌面窗口的层 0 几何"（Disp->Desk.DeskL0[Port]，只由翻页一侧读写，不拿锁）。这一次层 0 的几何
 // 与上一次相同就只换扫描地址（快路径）；不同就写整张表——整幅 1:1 按窗口几何记录（与"回到单层"一支相同），
 // 带缩放按复合几何（RkgDispCalcMpoLayer0Geom，与核对同一个纯函数）。换模式与第二个口绑定换过描述之后第一次
 // 翻页照现行写整张表（WantSeq 对不上记录就不同）。桌面窗口被关掉时记录已清（RkgDispDeskClose），下一笔翻页
@@ -138,9 +138,9 @@ RkgDispFlipDeskL0Plan (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ LONG WantSeq, 
   RtlZeroMemory(L0, sizeof(*L0));
   RtlZeroMemory(&P, sizeof(P));
   RtlZeroMemory(&Raw, sizeof(Raw));
-  Before = InterlockedCompareExchange(&Disp->DeskL0Seq[Port], 0, 0);
-  Raw = Disp->DeskL0[Port];
-  After = InterlockedCompareExchange(&Disp->DeskL0Seq[Port], 0, 0);
+  Before = InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[Port], 0, 0);
+  Raw = Disp->Desk.DeskL0[Port];
+  After = InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[Port], 0, 0);
   SameSeq = ((Before & 1) == 0 && Before == After) ? 1u : 0u;
   // 记录搬到纯函数的副本（两份结构字段一一对应；本头与 dispout_mpo.h 互不包含，各写一份）。
   Rec.WantSeq = Raw.WantSeq;
@@ -217,9 +217,9 @@ RkgDispFlipDeskL0Put (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ LONG WantSeq
     Rec.DstW = (uint32_t)(Call->DeskDstRight - Call->DeskDstLeft);
     Rec.DstH = (uint32_t)(Call->DeskDstBottom - Call->DeskDstTop);
   }
-  InterlockedIncrement(&Disp->DeskL0Seq[Port]);
-  Disp->DeskL0[Port] = Rec;
-  InterlockedIncrement(&Disp->DeskL0Seq[Port]);
+  InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
+  Disp->Desk.DeskL0[Port] = Rec;
+  InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
 }
 
 // 整张表写成之后记下这一次的层 0 几何，并在几何带缩放（或从带缩放回到整幅 1:1）时写一行——DIRQL 上 GpuLog
@@ -246,9 +246,9 @@ RkgDispFlipDeskL0Done (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Por
                              (ULONG)(L0->DstBottom - L0->DstTop), (ULONG)L0->FactorX, (ULONG)L0->FactorY);
     RkgDispMpoDeskGeomNote(Disp, Source, Port, Txt);
   } else if (L0How == RKG_DISP_MPO_L0_RECORD) {
-    Before = InterlockedCompareExchange(&Disp->DeskL0Seq[Port], 0, 0);
-    Rec = Disp->DeskL0[Port];
-    After = InterlockedCompareExchange(&Disp->DeskL0Seq[Port], 0, 0);
+    Before = InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[Port], 0, 0);
+    Rec = Disp->Desk.DeskL0[Port];
+    After = InterlockedCompareExchange(&Disp->Desk.DeskL0Seq[Port], 0, 0);
     if ((Before & 1) == 0 && Before == After && Rec.Valid != 0u && Rec.Whole == 0u) {
       RkgDispMpoDeskGeomNote(Disp, Source, Port, "layer 0 geometry whole allocation 1:1");
     }
@@ -282,7 +282,7 @@ static volatile LONG RkgDispFlipHeldAllSeq;
 // RkgDispDeskEnTake / RkgDispDeskEnDone，判定在纯函数 RkgDispCalcDeskEnPlan（与整卡复位关窗标记同一个判定）。
 static volatile LONG RkgDispDeskPlaneOffClosed[RKG_DISP_PORT_COUNT];
 
-// ---- 整卡复位关窗之后的开窗（复位关窗标记 RKG_DISP.TdrDeskHold） -------------------------------------------------------
+// ---- 整卡复位关窗之后的开窗（复位关窗标记 RKG_DISP.Reset.TdrDeskHold） -------------------------------------------------------
 // 复位之后系统撤下光圈映射、逐出复位前的主表面，再重画桌面、送来新翻页 [参考: ext-src/windows-driver-docs/
 // windows-driver-docs-pr/display/timeout-detection-and-recovery.md:55-57]；WDK 没有写复位之后系统一定再调
 // SetVidPnSourceVisibility(TRUE)。所以三个目标（标记按目标号每个目标一份：两个 HDMI 口与目标 2）的桌面窗口由复位之后
@@ -304,7 +304,7 @@ RkgDispDeskEnTake (PRKG_DISP Disp, ULONG Port, uint32_t Path, RKG_DISP_DESKEN_PL
     (VOID)RkgDispCalcDeskEnPlan(RKG_DISP_TDRDESK_NONE, 0u, 0u, RKG_DISP_DESKEN_PATH_COUNT, Plan);
     return RKG_DISP_TDRDESK_NONE;
   }
-  Tdr = (uint32_t)InterlockedCompareExchange(&Disp->TdrDeskHold[Port], 0, 0);
+  Tdr = (uint32_t)InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[Port], 0, 0);
   if (Port == RKG_DISP_TGT_DP) {
     // 目标 2 的可见状态取为它提供画面的源的 SrcHidden（与 RkgDispFlipDpTable 写使能位同一个判据）；没有源提供画面时按不可见。
     Feed = Disp->Tgt[RKG_DISP_TGT_DP].Feed;
@@ -328,7 +328,7 @@ RkgDispDeskEnDone (PRKG_DISP Disp, ULONG Port, const RKG_DISP_DESKEN_PLAN *Plan,
     InterlockedExchange(&RkgDispDeskPlaneOffClosed[Port], 0);
   }
   if (Plan->TdrNext != TdrWas) {
-    (VOID)InterlockedCompareExchange(&Disp->TdrDeskHold[Port], (LONG)Plan->TdrNext, (LONG)TdrWas);
+    (VOID)InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[Port], (LONG)Plan->TdrNext, (LONG)TdrWas);
   }
 }
 
@@ -351,7 +351,7 @@ RkgDispFlipTdrDeskLine (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t Path
     return;
   }
   GpuLog('I', RKG_DISP_LOG_FLIP " port %lu desktop window %lu after the tdr reset: %s with the first address written "
-         "after the reset (%s, pa %016llx, source %s; #%ld)%s", Port, Disp->DeskWin[Port], RkgDispCalcDeskEnName(En),
+         "after the reset (%s, pa %016llx, source %s; #%ld)%s", Port, Disp->Desk.DeskWin[Port], RkgDispCalcDeskEnName(En),
          RkgDispCalcDeskEnPathName(Path), (ULONGLONG)Pa, (En == RKG_DISP_DESKEN_ON) ? "visible" : "not visible", Nth,
          Late);
 }
@@ -420,7 +420,7 @@ RkgDispFlipDeskEnPen (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t En)
   if (En != RKG_DISP_DESKEN_ON && En != RKG_DISP_DESKEN_OFF) {
     return RKG_DISP_DESKEN_NONE;
   }
-  EnN = RkgDispCalcPort0LayerEnWrite(Disp->DeskWin[Port], (En == RKG_DISP_DESKEN_ON) ? 1u : 0u, EnW, 2u);
+  EnN = RkgDispCalcPort0LayerEnWrite(Disp->Desk.DeskWin[Port], (En == RKG_DISP_DESKEN_ON) ? 1u : 0u, EnW, 2u);
   if (EnN == 0u) {
     return RKG_DISP_DESKEN_NONE;
   }
@@ -442,7 +442,7 @@ RkgDispFlipDeskEnAfter (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t E
   }
   if (Why != NULL) {
     GpuLog('W', RKG_DISP_LOG_FLIP " port %lu desktop window %lu %s after the address was confirmed: %s", Port,
-           Disp->DeskWin[Port], (En == RKG_DISP_DESKEN_ON) ? "NOT opened" : "NOT closed", Why);
+           Disp->Desk.DeskWin[Port], (En == RKG_DISP_DESKEN_ON) ? "NOT opened" : "NOT closed", Why);
   }
 }
 
@@ -485,7 +485,7 @@ RkgDispFlipDpTdrDesk (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ BOOLEAN Wr
     RkgDispFlipTdrDeskNote(Disp, RKG_DISP_TGT_DP, RKG_DISP_DESKEN_FLIP_TABLE, &Plan, Pa);
     return;
   }
-  if (Disp->DpAppliedValid != 0 || InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) {
+  if (Disp->DpTgt.DpAppliedValid != 0 || InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) {
     return;
   }
   Was = RkgDispDeskEnTake(Disp, RKG_DISP_TGT_DP, RKG_DISP_DESKEN_FLIP_RECORD, &Plan);
@@ -503,14 +503,14 @@ RkgDispFlipDeskHold (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Port,
   uint32_t P = 0u;
 
   if (Port == RKG_DISP_PORT0) {
-    InterlockedExchange(&Disp->Port0WantWhy, (LONG)Why);
+    InterlockedExchange(&Disp->Port0.Port0WantWhy, (LONG)Why);
   }
   InterlockedExchange(&RkgDispFlipTableWhy[Port], (LONG)Why);
   if (Why < RKG_DISP_DESKFLIP_R_COUNT) {
     Nth = InterlockedIncrement(&RkgDispFlipDeskHoldSeq[Port][Why]);
   }
   (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(
-                                      (Port == RKG_DISP_PORT0) ? &Disp->Port0Win : &Disp->Port1Win, 0, 0),
+                                      (Port == RKG_DISP_PORT0) ? &Disp->Port0.Port0Win : &Disp->Port1.Port1Win, 0, 0),
                                   &W, &H, &P);
   GpuLog((Nth == 1 || (Nth % 1024) == 0) ? 'I' : 'D',
          RKG_DISP_LOG_FLIP " source %lu %s (#%ld of this reason): port %lu window not written (%s): window description "
@@ -520,15 +520,15 @@ RkgDispFlipDeskHold (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Port,
          (ULONG)Buf->Pitch, (ULONG)Layout, (ULONGLONG)BufLen, CommitSeq, (ULONGLONG)Pa);
 }
 
-// 记下这个源这一笔的主表面（RKG_DISP.MainBuf，序号保护）。同一个源的翻页由系统串行送来，只有一个写者。任意 IRQL。
+// 记下这个源这一笔的主表面（RKG_DISP.Flip.MainBuf，序号保护）。同一个源的翻页由系统串行送来，只有一个写者。任意 IRQL。
 static VOID
 RkgDispFlipMainBufNote (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG64 Pa, _In_ LONG CommitSeq,
                         _In_ uint32_t Layout, _In_ const RKG_DISP_DESK_BUF *Buf, _In_ ULONG64 Len,
                         _In_ uint32_t Stereo, _In_ ULONG64 RightOffset, _In_ ULONG64 RightPa)
 {
-  RKG_DISP_MAIN_BUF *R = &Disp->MainBuf[Source];
+  RKG_DISP_MAIN_BUF *R = &Disp->Flip.MainBuf[Source];
 
-  InterlockedIncrement(&Disp->MainBufGen[Source]);
+  InterlockedIncrement(&Disp->Flip.MainBufGen[Source]);
   R->Pa = Pa;
   R->Len = Len;
   R->Seq = CommitSeq;
@@ -542,7 +542,7 @@ RkgDispFlipMainBufNote (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG64 
   R->Stereo = Stereo;
   R->RightOffset = RightOffset;
   R->RightPa = RightPa;
-  InterlockedIncrement(&Disp->MainBufGen[Source]);
+  InterlockedIncrement(&Disp->Flip.MainBufGen[Source]);
 }
 
 // 读一份完整的主表面记录：前后两次序号相同且为偶数才算读到；正赶上改写时重读，四次都没读到返回 FALSE。任意 IRQL。
@@ -557,12 +557,12 @@ RkgDispMainBufRead (_In_ PRKG_DISP Disp, _In_ ULONG Source, _Out_ RKG_DISP_MAIN_
     return FALSE;
   }
   for (Try = 0; Try < 4u; Try++) {
-    Before = InterlockedCompareExchange(&Disp->MainBufGen[Source], 0, 0);
+    Before = InterlockedCompareExchange(&Disp->Flip.MainBufGen[Source], 0, 0);
     if ((Before & 1) != 0) {
       continue;
     }
-    *Out = Disp->MainBuf[Source];
-    if (InterlockedCompareExchange(&Disp->MainBufGen[Source], 0, 0) == Before) {
+    *Out = Disp->Flip.MainBuf[Source];
+    if (InterlockedCompareExchange(&Disp->Flip.MainBufGen[Source], 0, 0) == Before) {
       return (Out->Pa != 0u) ? TRUE : FALSE;
     }
   }
@@ -584,8 +584,8 @@ RkgDispMainBufPa (_In_ PRKG_DISP Disp, _In_ ULONG Source)
 static VOID
 RkgDispFlipDeskDone (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ LONG WantSeq, _In_ const RKG_DISP_DESK_BUF *Buf)
 {
-  if (Port == RKG_DISP_PORT0 && InterlockedCompareExchange(&Disp->Port0WantSeq, 0, 0) == WantSeq) {
-    InterlockedExchange(&Disp->Port0WantDone, 1);
+  if (Port == RKG_DISP_PORT0 && InterlockedCompareExchange(&Disp->Port0.Port0WantSeq, 0, 0) == WantSeq) {
+    InterlockedExchange(&Disp->Port0.Port0WantDone, 1);
   }
   if (Port < RKG_DISP_PORT_COUNT && WantSeq != 0) {
     InterlockedExchange64(&RkgDispFlipTableBuf[Port], (LONG64)RkgDispCalcPort0WinPack(Buf->BufW, Buf->BufH, Buf->Pitch));
@@ -624,10 +624,10 @@ RkgDispFlipStereoRightWrites (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULON
     return 0u;
   }
   // 借到没有看借用记录（借来的窗口可以是 CLUSTER0，编号 0）
-  if ((ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0) != Source + 1u) {
+  if ((ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0) != Source + 1u) {
     return 0u;
   }
-  WinNo = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
+  WinNo = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
   RightLine = RkgDispFlipStereoRightLine(Disp, Port);
   ViewLen = (ULONG64)Pitch * Height;
   if (RightLine == 0u || ViewLen == 0u || RightPa + ViewLen - 1u >= RKG_DISP_PA_MAX ||
@@ -652,7 +652,7 @@ RkgDispFlipSlowAddrWrites (_In_ PRKG_DISP Disp, _In_ ULONG Port, _In_ uint32_t L
   uint32_t            N;
   uint32_t            I;
 
-  N = RkgDispCalcBaseWriteTableLayout((uint32_t)Port, (uint32_t)Disp->DeskWin[Port], Layout, Pa, B,
+  N = RkgDispCalcBaseWriteTableLayout((uint32_t)Port, (uint32_t)Disp->Desk.DeskWin[Port], Layout, Pa, B,
                                       RKG_DISP_BASE_WRITE_COUNT_AFBC);
   if (N < 2u || N > RKG_DISP_BASE_WRITE_COUNT_AFBC || Max < N - 1u) {
     return 0u;
@@ -710,13 +710,13 @@ RkgDispFlipSwitchDeskStereo (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _In_ ULONG
                : ((Buf->Layout == RKG_DISP_LAYOUT_AFBC) ? "address only (afbc)" : "address only"),
          (ULONG)N, RkgDispCalcMpoWinLabel(RightWin), S.Polls, S.ElapsedMs, S.Last, S.CfgDone);
   if (Ok && !InjectTimeout) {
-    InterlockedExchange(&Disp->StereoRightHwOpen[Port], 1);
+    InterlockedExchange(&Disp->Plane.StereoRightHwOpen[Port], 1);
     return STATUS_SUCCESS;
   }
 
   // 失败时不能让右窗按新视图继续扫：先关右窗。桌面整张表仍按原语义关窗；只写地址仍回写旧地址。
   RightShut = RkgDispMpoStereoRightClose(Disp, Port, RightWin);
-  InterlockedExchange(&Disp->StereoRightHwOpen[Port], RightShut ? 0 : 1);
+  InterlockedExchange(&Disp->Plane.StereoRightHwOpen[Port], RightShut ? 0 : 1);
   if (!RightShut) {
     GpuLog('W', RKG_DISP_LOG_FLIP " port %lu stereo mode switch failure: right view %s close is not confirmed; the "
            "window is treated as possibly open", Port, RkgDispCalcMpoWinLabel(RightWin));
@@ -782,7 +782,7 @@ RkgDispDeskRewrite (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ ULONG64 *Pa, 
     *Why = "no source feeds the port";
     return RKG_DISP_DESK_RW_SKIP;
   }
-  if (Port == RKG_DISP_PORT1 && Disp->Port1LayerBound == 0) {
+  if (Port == RKG_DISP_PORT1 && Disp->Port1.Port1LayerBound == 0) {
     *Why = "the desktop is not bound (reason in the disp.mode bind line)";
     return RKG_DISP_DESK_RW_SKIP;
   }
@@ -809,10 +809,10 @@ RkgDispDeskRewrite (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ ULONG64 *Pa, 
   // 仍是立体源时，恢复不能只重写左窗。先核对最近一次翻页记下的右窗扫描地址与本口借用关系，并排好右窗写表；
   // 信息不够或表排不出时整次恢复失败，左窗也一笔不写，避免只恢复半个立体画面。
   if (Disp->Src[Feed].Stereo != 0) {
-    RightWin = (uint32_t)InterlockedCompareExchange(&Disp->StereoRightWin[Port], 0, 0);
+    RightWin = (uint32_t)InterlockedCompareExchange(&Disp->Plane.StereoRightWin[Port], 0, 0);
     if (Rec.RightPa == 0u) {
       StereoWhy = "the main surface record has no right-view scan address";
-    } else if ((ULONG)InterlockedCompareExchange(&Disp->StereoRightOwner[Port], 0, 0) != Feed + 1u) {
+    } else if ((ULONG)InterlockedCompareExchange(&Disp->Plane.StereoRightOwner[Port], 0, 0) != Feed + 1u) {
       // 借用有没有看 Owner：借来的窗口可以是 CLUSTER0（编号 0）
       StereoWhy = "the right-view overlay borrow is missing or owned by another source";
     } else {
@@ -833,7 +833,7 @@ RkgDispDeskRewrite (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ ULONG64 *Pa, 
   Plan = RkgDispFlipDeskPlan(Disp, Port, Rec.Seq, Rec.Layout, &Buf, Rec.Len, &Hold, &WantSeq);
   if (Plan == RKG_DISP_DESKFLIP_HOLD) {
     if (Port == RKG_DISP_PORT0) {
-      InterlockedExchange(&Disp->Port0WantWhy, (LONG)Hold);
+      InterlockedExchange(&Disp->Port0.Port0WantWhy, (LONG)Hold);
     }
     InterlockedExchange(&RkgDispFlipTableWhy[Port], (LONG)Hold);
     *Why = RkgDispCalcDeskFlipWhyName(Hold);
@@ -867,7 +867,7 @@ RkgDispDeskRewrite (_Inout_ PRKG_DISP Disp, _In_ ULONG Port, _Out_ ULONG64 *Pa, 
     }
     return RKG_DISP_DESK_RW_FAIL;
   }
-  InterlockedExchange(&Disp->DeskState[Port], RKG_DISP_DESK_LAYFMT(Buf.Layout, Buf.Format));
+  InterlockedExchange(&Disp->Desk.DeskState[Port], RKG_DISP_DESK_LAYFMT(Buf.Layout, Buf.Format));
   if (How != RKG_DISP_DESK_SW_ADDR) {
     RkgDispFlipDeskDone(Disp, Port, WantSeq, &Buf);
   }
@@ -984,7 +984,7 @@ RkgDispFlipRejectNote (_In_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Segmen
   LONG Seq = InterlockedIncrement(&RkgDispFlipRejectSeq);
 
   RkgDispFlipLastWhy = Why;
-  InterlockedIncrement((volatile LONG *)&Disp->FlipReject);
+  InterlockedIncrement((volatile LONG *)&Disp->Flip.FlipReject);
   if (Log != FALSE) {
     if (How != NULL) {
       GpuLog(Seq <= RKG_DISP_FLIP_LOG_FIRST ? 'W' : 'D',
@@ -1006,68 +1006,15 @@ RkgDispFlipReject (_In_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Segment, _
   return RkgDispFlipRejectNote(Disp, Source, Segment, Addr, Why, NULL, TRUE);
 }
 
-// 层 0 的源记录改写（不写寄存器），在中断同步里做：与 ISR 的生效搬运互斥（RkgDispMpoRecSync）。
+// 层 0 的这一笔记进待生效的一笔（不写寄存器，RkgDispFlipPendSync）的上下文：在中断同步里做，与 ISR 的生效搬运
+// 互斥（RkgDispMpoRecSync）。被拒、不等确认记成已生效的那一种在 dispout_mpo.c（RkgDispFlipRefuseMarkPlan）。
 typedef struct _RKG_DISP_FLIP_REC_CTX {
-  PRKG_DISP                   Disp;
-  ULONG                       Source;
-  LONG                        CommitSeq;
-  const RKG_DISP_FLIP_REFUSE *Plan;        // 非空：记成已生效（RkgDispFlipRefuseMarkSync）
-  ULONG64                     PresentId;   // Plan 为空：记进待生效的一笔的编号与地址（RkgDispFlipPendSync）
-  ULONG64                     Pa;
+  PRKG_DISP Disp;
+  ULONG     Source;
+  LONG      CommitSeq;
+  ULONG64   PresentId;                     // 记进待生效的一笔的编号与地址
+  ULONG64   Pa;
 } RKG_DISP_FLIP_REC_CTX;
-
-// 记账的内容由纯函数定（主机单测逐项核对），这里只把六项写回源记录：先清待确认，再写已扫。层 0 从待生效的一笔里
-// 去掉（这一笔已直接记成已生效，帧起点的生效搬运不能再把旧编号搬回去）。
-static BOOLEAN
-RkgDispFlipRefuseMarkSync (_In_ PVOID Ctx)
-{
-  RKG_DISP_FLIP_REC_CTX *C = (RKG_DISP_FLIP_REC_CTX *)Ctx;
-  RKG_DISP_FLIP_RECORD   Rec;
-  PRKG_DISP_SOURCE       Src = &C->Disp->Src[C->Source];
-
-  RtlZeroMemory(&Rec, sizeof(Rec));
-  Rec.PendingPa = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Src->PendingPa, 0, 0);
-  Rec.PendingPresentId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Src->PendingPresentId, 0, 0);
-  Rec.PendingSeq = InterlockedCompareExchange(&Src->PendingSeq, 0, 0);
-  (VOID)RkgDispCalcFlipRefuseApply(C->Plan, C->CommitSeq, &Rec);
-  InterlockedExchange(&Src->PendingSeq, Rec.PendingSeq);
-  InterlockedExchange64((volatile LONG64 *)&Src->PendingPa, (LONG64)Rec.PendingPa);
-  RkgDispMpoPendDrop(C->Disp, C->Source, 1u);
-  InterlockedIncrement(&C->Disp->MpoScanGen[C->Source]);   // 已生效的一笔正在改（奇数），DPC 读到时重读
-  InterlockedExchange64((volatile LONG64 *)&Src->ScanPa, (LONG64)Rec.ScanPa);
-  InterlockedExchange64((volatile LONG64 *)&Src->ScanPresentId, (LONG64)Rec.ScanPresentId);
-  InterlockedIncrement(&C->Disp->MpoScanGen[C->Source]);
-  InterlockedExchange(&Src->ScanSeq, Rec.ScanSeq);
-  InterlockedExchange(&Src->ScanRefused, (LONG)Rec.ScanRefused);
-  return TRUE;
-}
-
-// 把纯函数算好的一笔记账写回源记录（不写寄存器）。返回 1 = 写好了。
-uint32_t
-RkgDispFlipRefuseMarkPlan (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ const RKG_DISP_FLIP_REFUSE *Plan,
-                           _In_ LONG CommitSeq)
-{
-  RKG_DISP_FLIP_REC_CTX C;
-
-  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT || Plan == NULL) {
-    return 0;                                    // 没有源记录可写：调用方保留原返回码
-  }
-  RtlZeroMemory(&C, sizeof(C));
-  C.Disp = Disp;
-  C.Source = Source;
-  C.CommitSeq = CommitSeq;
-  C.Plan = Plan;
-  RkgDispMpoRecSync(Disp, RkgDispFlipRefuseMarkSync, &C);
-  // 层 0 这一笔记成已扫、没有等帧起点：翻页日志记成已取消（编号非 0 才写）。降级、口关着、源不可见与拒绝都经这里。
-  if (Plan->ScanPresentId != 0u) {
-    ULONG64 Ids[RKG_HWFQ_LAYERS];
-
-    RtlZeroMemory(Ids, sizeof(Ids));
-    Ids[0] = Plan->ScanPresentId;
-    RkgDispHwfqRetire(Disp, Source, 1u, Ids, FALSE);
-  }
-  return 1;
-}
 
 // 层 0 的这一笔写进了硬件（或口都关着、只记账）：编号进待生效的一笔并打写组序号，再记地址与它的提交号。帧起点中断
 // 判这一笔整笔生效时一起搬（RkgDispMpoLatch）。
@@ -1110,35 +1057,6 @@ RkgDispFlipMarkAccepted (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG64
     return;
   }
   (VOID)RkgDispFlipRefuseMarkPlan(Disp, Source, &Plan, CommitSeq);
-}
-
-// 多平面入口用：按地址/编号算记账（RkgDispCalcFlipRefuse）再写回。地址与编号、要不要强制上报、这次由谁报，
-// 全由纯函数定；这里只读源记录里的目标位图与就绪口。
-uint32_t
-RkgDispFlipRefuseMark (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ uint64_t Addr, _In_ uint64_t Pa,
-                       _In_ uint64_t PresentId, _In_ LONG CommitSeq, _Out_opt_ RKG_DISP_FLIP_REFUSE *Plan)
-{
-  RKG_DISP_FLIP_REFUSE_IN In;
-  RKG_DISP_FLIP_REFUSE    Out;
-
-  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT) {
-    return 0;                                    // 没有源记录可写：调用方保留原返回码
-  }
-  In.Addr = Addr;
-  In.Pa = Pa;
-  In.PresentId = PresentId;
-  In.Targets = Disp->Src[Source].TargetMask;
-  In.ReadyMask = RkgDispReadyMask(Disp);
-  if (RkgDispCalcFlipRefuse(&In, &Out) == 0) {
-    return 0;
-  }
-  if (RkgDispFlipRefuseMarkPlan(Disp, Source, &Out, CommitSeq) == 0) {
-    return 0;
-  }
-  if (Plan != NULL) {
-    *Plan = Out;
-  }
-  return 1;
 }
 
 // 被拒翻转的一次拒绝行要补的那一句：这笔由谁、在什么时候报完成，记成已扫的地址与编号是多少。
@@ -1307,7 +1225,7 @@ RkgDispFlipTraceRecord (PRKG_DISP Disp, ULONG Source, ULONG Layer, ULONG Window,
   LONG   Seq;
   uint8_t Flags = 0;
 
-  if (Disp == NULL || Disp->FlipTrace == NULL) {
+  if (Disp == NULL || Disp->Flip.FlipTrace == NULL) {
     return;
   }
   if (ContextCount != 0u) {
@@ -1326,8 +1244,8 @@ RkgDispFlipTraceRecord (PRKG_DISP Disp, ULONG Source, ULONG Layer, ULONG Window,
     Flags |= RKG_DISP_FLIP_TF_REJECT;
     Class = RKG_DISP_FLIP_TF_CLASS_REJECT;
   }
-  Seq = InterlockedIncrement(&Disp->FlipTraceSeq);
-  Ring = &Disp->FlipTrace[(ULONG)(Seq - 1) % RKG_DISP_FLIP_TRACE_N];
+  Seq = InterlockedIncrement(&Disp->Flip.FlipTraceSeq);
+  Ring = &Disp->Flip.FlipTrace[(ULONG)(Seq - 1) % RKG_DISP_FLIP_TRACE_N];
   RkgDispCalcFlipTraceFill(Ring, (uint32_t)Seq, (uint64_t)(ULONG_PTR)hAllocation, Addr,
                            (Alloc != NULL) ? (uint32_t)Alloc->OwnerPid : 0u, Source, Layer, Window, Class, Alloc, Flags);
   // 拒绝不改变"该源这一层现在扫什么"的分类，不进转变表。转变按（源、层）分别判。
@@ -1337,18 +1255,18 @@ RkgDispFlipTraceRecord (PRKG_DISP Disp, ULONG Source, ULONG Layer, ULONG Window,
     LONG     Stored;
     uint32_t Prev;
 
-    Last = (Layer == 0u) ? &Disp->FlipLastClass[Source] : &Disp->FlipOvLastClass[Source][Layer - 1u];
+    Last = (Layer == 0u) ? &Disp->Flip.FlipLastClass[Source] : &Disp->Flip.FlipOvLastClass[Source][Layer - 1u];
     Stored = InterlockedCompareExchange(Last, 0, 0);
     Prev = (Layer == 0u) ? (uint32_t)Stored : RkgDispCalcFlipOvLastPrev((uint32_t)Stored);
     if (RkgDispCalcFlipTransRecord(Prev, Class) != 0u) {
-      LONG Nth = InterlockedIncrement(&Disp->FlipTransN);
+      LONG Nth = InterlockedIncrement(&Disp->Flip.FlipTransN);
 
       InterlockedExchange(Last, (Layer == 0u) ? (LONG)Class : (LONG)RkgDispCalcFlipOvLastStore(Class));
       if (Nth > (LONG)RKG_DISP_FLIP_TRANS_N) {
-        InterlockedIncrement(&Disp->FlipTransOverflow);   // 满了：只计数，不覆盖已记的转变
+        InterlockedIncrement(&Disp->Flip.FlipTransOverflow);   // 满了：只计数，不覆盖已记的转变
       } else {
         // 转变表：空槽分配（索引 Nth-1）写入，与环形同样的无锁口径。
-        RKG_DISP_FLIP_TRANS *T = &Disp->FlipTrans[Nth - 1];
+        RKG_DISP_FLIP_TRANS *T = &Disp->Flip.FlipTrans[Nth - 1];
 
         if (Alloc != NULL) {
           T->Handle = (uint64_t)(ULONG_PTR)hAllocation;
@@ -1390,18 +1308,18 @@ RkgDispFlipTraceDump (PRKG_DISP Disp)
   LONG First;
   LONG i;
 
-  if (Disp == NULL || Disp->FlipTrace == NULL) {
+  if (Disp == NULL || Disp->Flip.FlipTrace == NULL) {
     return;
   }
-  Total = InterlockedCompareExchange(&Disp->FlipTraceSeq, 0, 0);
-  Trans = InterlockedCompareExchange(&Disp->FlipTransN, 0, 0);
+  Total = InterlockedCompareExchange(&Disp->Flip.FlipTraceSeq, 0, 0);
+  Trans = InterlockedCompareExchange(&Disp->Flip.FlipTransN, 0, 0);
   GpuLog('I', RKG_DISP_LOG_FLIP " trace dump: %ld flips recorded, class transitions %ld (overflow %ld); "
          "displayable allocation = the app buffer is flipped to the screen (direct flip), dwm primary surface = DWM "
          "composed and flipped its own primary, rejected = the flip DDI returned an error; layer 0 = desktop plane, "
          "layer 1/2 = overlay planes of the multiplane flip",
-         Total, Trans, InterlockedCompareExchange(&Disp->FlipTransOverflow, 0, 0));
+         Total, Trans, InterlockedCompareExchange(&Disp->Flip.FlipTransOverflow, 0, 0));
   for (i = 1; i <= Trans && i <= (LONG)RKG_DISP_FLIP_TRANS_N; i++) {
-    const RKG_DISP_FLIP_TRANS *T = &Disp->FlipTrans[i - 1];
+    const RKG_DISP_FLIP_TRANS *T = &Disp->Flip.FlipTrans[i - 1];
 
     GpuLog('I', RKG_DISP_LOG_FLIP " trace trans #%ld: flip %u source %u layer %u window %s: %s -> %s, handle %016llx, "
            "priv 0x%x, resseg %u, owner %u",
@@ -1419,7 +1337,7 @@ RkgDispFlipTraceDump (PRKG_DISP Disp)
            RKG_DISP_FLIP_TRACE_N);
   }
   for (i = First; i <= Total; i++) {
-    const RKG_DISP_FLIP_TRACE_ENTRY *E = &Disp->FlipTrace[(ULONG)(i - 1) % RKG_DISP_FLIP_TRACE_N];
+    const RKG_DISP_FLIP_TRACE_ENTRY *E = &Disp->Flip.FlipTrace[(ULONG)(i - 1) % RKG_DISP_FLIP_TRACE_N];
 
     GpuLog('D', RKG_DISP_LOG_FLIP " trace #%u: source %u layer %u window %s class %s, handle %016llx, priv 0x%x, std %u, "
            "segset 0x%x, resseg %u, owner %u, flags 0x%02x%s%s%s%s%s, pa %016llx", E->Seq, (ULONG)E->Source,
@@ -1458,7 +1376,7 @@ RkgDispFlipTraceOverlays (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, const R
   ULONG                                 Slot;
   ULONG                                 i;
 
-  if (Disp == NULL || Disp->FlipTrace == NULL || Call == NULL || Flip == NULL || Call->ppPlanes == NULL ||
+  if (Disp == NULL || Disp->Flip.FlipTrace == NULL || Call == NULL || Flip == NULL || Call->ppPlanes == NULL ||
       Call->Source >= RKG_DISP_SRC_COUNT) {
     return;
   }
@@ -1486,7 +1404,7 @@ RkgDispFlipTraceOverlays (PRKG_DISP Disp, const RKG_DISP_MPO_CALL *Call, const R
     if (Class >= RKG_DISP_FLIP_COUNT_CLASSES) {
       Class = RKG_DISP_FLIP_CLASS_OTHER;
     }
-    InterlockedIncrement(&Disp->FlipOvClass[Slot][Class]);
+    InterlockedIncrement(&Disp->Flip.FlipOvClass[Slot][Class]);
     RkgDispFlipTraceRecord(Disp, Call->Source, (ULONG)P->LayerIndex, (ULONG)Flip->OvWin[Slot], Class, &Alloc, hAlloc,
                            (ULONG64)Flip->OvMst[Slot], (uint32_t)P->ContextCount, 0u, 0u, NoRecord, 0u);
   }
@@ -1522,8 +1440,6 @@ static NTSTATUS RkgDispFlipDp(PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULO
 // 复制到目标 2：源 0/1 的翻页也要写 CLUSTER0（函数体在后文"源 2（DP）的翻页"一节）。
 static BOOLEAN RkgDispFlipDpCopy(PRKG_DISP Disp, ULONG Source, ULONG64 Pa, const RKG_DISP_DESK_BUF *Buf,
                                  uint32_t Width, uint32_t Height);
-// 目标 2 表面记录的地址被这一笔翻页的缓冲用上时，按这一笔的描述重写记录（函数体在同一节）。
-static VOID RkgDispDpSurfRefresh(_In_ ULONG64 Pa, _In_ const RKG_DISP_DESK_BUF *Buf);
 // 第一个口待写描述的 2 秒守护，挂在本文件的垂直同步上报里（定义在后文）。
 static VOID RkgDispFlipPort0Watch(_Inout_ PRKG_DISP Disp, _In_ ULONG Source);
 static VOID RkgDispFlipDeskWatch(_Inout_ PRKG_DISP Disp, _In_ ULONG Port);
@@ -1548,7 +1464,7 @@ RkgDispFlipInjectHit (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Port
   uint32_t Done;
   uint32_t Hit;
 
-  Packed = (uint32_t)InterlockedCompareExchange(&Disp->FlipRejectOnce, 0, 0);
+  Packed = (uint32_t)InterlockedCompareExchange(&Disp->Flip.FlipRejectOnce, 0, 0);
   Switch = RKG_DISP_FLIP_REJECT_VALUE(Packed);
   if (Switch == 0u) {
     return FALSE;
@@ -1563,7 +1479,7 @@ RkgDispFlipInjectHit (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Port
     }
     if (!Table) {
       OldPa = RkgDispReadBase(Disp, Port);
-      OldUsable = (RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Disp->DeskWin[Port], CurLayout, OldPa, NULL, 0) != 0)
+      OldUsable = (RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Disp->Desk.DeskWin[Port], CurLayout, OldPa, NULL, 0) != 0)
                       ? 1u
                       : 0u;
     }
@@ -1571,13 +1487,13 @@ RkgDispFlipInjectHit (_Inout_ PRKG_DISP Disp, _In_ ULONG Source, _In_ ULONG Port
     if (OldUsable == 0u) {
       GpuLog('I', RKG_DISP_LOG_FLIP " source %lu mode switch on port %lu not injected (FlipRejectOnce 3): the scan "
              "address before the write 0x%016llx is not a usable rollback target (window %lu, layout %lu); the next "
-             "slow-path flip is tried", Source, Port, (ULONGLONG)OldPa, (ULONG)Disp->DeskWin[Port], (ULONG)CurLayout);
+             "slow-path flip is tried", Source, Port, (ULONGLONG)OldPa, (ULONG)Disp->Desk.DeskWin[Port], (ULONG)CurLayout);
     }
   } else {
     Hit = RkgDispCalcFlipInject(Switch, Path, Shadow, Issued, Done);
   }
   return (BOOLEAN)(Hit == Want &&
-                   InterlockedCompareExchange(&Disp->FlipRejectOnce, (LONG)(Packed | RKG_DISP_FLIP_REJECT_DONE),
+                   InterlockedCompareExchange(&Disp->Flip.FlipRejectOnce, (LONG)(Packed | RKG_DISP_FLIP_REJECT_DONE),
                                               (LONG)Packed) == (LONG)Packed);
 }
 
@@ -1615,8 +1531,8 @@ RkgDispFlipStereoRightLine (PRKG_DISP Disp, ULONG Port)
   if (Disp == NULL || Port >= RKG_DISP_PORT_COUNT) {
     return 0u;
   }
-  M = (Port == RKG_DISP_PORT0) ? &Disp->Port0Applied : &Disp->Port1Applied;
-  Valid = (Port == RKG_DISP_PORT0) ? Disp->Port0AppliedValid : Disp->Port1AppliedValid;
+  M = (Port == RKG_DISP_PORT0) ? &Disp->Port0.Port0Applied : &Disp->Port1.Port1Applied;
+  Valid = (Port == RKG_DISP_PORT0) ? Disp->Port0.Port0AppliedValid : Disp->Port1.Port1AppliedValid;
   return (Valid != 0) ? M->VTotal : 0u;
 }
 
@@ -1736,15 +1652,15 @@ RkgDispFlipApplyPrecheck (RKG_FLIP_APPLY_CTX *Ctx)
     Ctx->Status = RkgDispFlipDp(Ctx->Dev, Ctx->Disp, Ctx->Source, Ctx->Segment, Ctx->Addr, Ctx->PresentId, Ctx->Set, Ctx->Call);
     return TRUE;
   }
-  // 复位进行中（Disp->ResetHold = 1）按"口关着"同一规则：本笔只记地址、不写寄存器（两个口都在被复位，写 MST 会与
+  // 复位进行中（Disp->Reset.ResetHold = 1）按"口关着"同一规则：本笔只记地址、不写寄存器（两个口都在被复位，写 MST 会与
   // 关窗竞争，IOMMU 也可能已经停用）。下面关断判定、目标 2 的复制与 MmuReady 判据都看这一位。
-  Ctx->ResetHold = (InterlockedCompareExchange(&Ctx->Disp->ResetHold, 0, 0) != 0) ? 1u : 0u;
+  Ctx->ResetHold = (InterlockedCompareExchange(&Ctx->Disp->Reset.ResetHold, 0, 0) != 0) ? 1u : 0u;
   // 复制到目标 2：源 0/1 的目标位图含 bit2 时，这一笔在写两个 HDMI 口之外还要写 CLUSTER0 的窗口与混合级。
   // 目标 2 由本源提供像素且已点亮才写（Ready 的口径与中断里的确认相同）；复制时目标 2 未点亮不拒绝这次翻页，仅写两个 HDMI 口；
   // 源 0/1 单独驱动目标 2（Mask 为 0 且位图含 bit2）而目标 2 未点亮时，与源 2 同样经过未就绪拒绝分支将本次编号记为已扫描，
   // 避免队列等待超时。
   Ctx->DpCopy = (BOOLEAN)((Ctx->Disp->PortMask & RKG_DISP_TGT_BIT_DP) != 0 && Ctx->Disp->Tgt[RKG_DISP_TGT_DP].Feed == Ctx->Source &&
-                     Ctx->Disp->DpAppliedValid != 0 && Ctx->ResetHold == 0u);
+                     Ctx->Disp->DpTgt.DpAppliedValid != 0 && Ctx->ResetHold == 0u);
   // 就绪位图取全 1：这一步只要位图本身，就绪的筛选在下面做。
   Ctx->Mask = RkgDispCalcFlipWriteTargets(Ctx->SrcMask,
                                      RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1));
@@ -1782,8 +1698,8 @@ RkgDispFlipApplyPrecheck (RKG_FLIP_APPLY_CTX *Ctx)
     if ((Ctx->Mask & RKG_DISP_PORT_BIT(Port)) == 0) {
       continue;
     }
-    if (RkgDispCalcPowerEvent(RKG_DISP_PWR_EV_FLIP, Port, Ctx->Disp->PortPowerOff[RKG_DISP_PORT0] | Ctx->ResetHold,
-                              Ctx->Disp->PortPowerOff[RKG_DISP_PORT1] | Ctx->ResetHold) == RKG_DISP_PWR_ACT_RECORD) {
+    if (RkgDispCalcPowerEvent(RKG_DISP_PWR_EV_FLIP, Port, Ctx->Disp->Mon.PortPowerOff[RKG_DISP_PORT0] | Ctx->ResetHold,
+                              Ctx->Disp->Mon.PortPowerOff[RKG_DISP_PORT1] | Ctx->ResetHold) == RKG_DISP_PWR_ACT_RECORD) {
       Ctx->PortOff |= RKG_DISP_PORT_BIT(Port);
     }
   }
@@ -1800,15 +1716,15 @@ RkgDispFlipApplyPrecheck (RKG_FLIP_APPLY_CTX *Ctx)
 
     B.PortReady = 0u;
     if ((WantMask & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0) {
-      if (RkgDispCalcScanAddrUsable(Ctx->Disp->FwScanPa) == 0) {
+      if (RkgDispCalcScanAddrUsable(Ctx->Disp->Post.FwScanPa) == 0) {
         Ctx->Status = RkgDispFlipRefuseBranch(Ctx->Disp, Ctx->Source, Ctx->Segment, Ctx->Addr, "port 0 was not taken over", B, Ctx->Call);
         return TRUE;
       }
-      if (InterlockedCompareExchange(&Ctx->Disp->Port0LeftOff, 0, 0) != 0) {
+      if (InterlockedCompareExchange(&Ctx->Disp->Port0.Port0LeftOff, 0, 0) != 0) {
         Ctx->Status = RkgDispFlipRefuseBranch(Ctx->Disp, Ctx->Source, Ctx->Segment, Ctx->Addr, "port 0 output is off (Port0LeftOff 1)", B, Ctx->Call);
         return TRUE;
       }
-      if (InterlockedCompareExchange(&Ctx->Disp->Port0VpStandby, 0, 0) != 0) {
+      if (InterlockedCompareExchange(&Ctx->Disp->Port0.Port0VpStandby, 0, 0) != 0) {
         Ctx->Status = RkgDispFlipRefuseBranch(Ctx->Disp, Ctx->Source, Ctx->Segment, Ctx->Addr, "port 0 vp2 is in standby", B, Ctx->Call);
         return TRUE;
       }
@@ -1947,23 +1863,23 @@ RkgDispFlipApplyMode (RKG_FLIP_APPLY_CTX *Ctx)
   }
   switch (Ctx->Class) {
     case RKG_DISP_FLIP_CLASS_MAIN:
-      InterlockedIncrement(&Ctx->Disp->FlipMain);
+      InterlockedIncrement(&Ctx->Disp->Flip.FlipMain);
       break;
     case RKG_DISP_FLIP_CLASS_DISPLAYABLE:
-      InterlockedIncrement(&Ctx->Disp->FlipDisplayable);
+      InterlockedIncrement(&Ctx->Disp->Flip.FlipDisplayable);
       break;
     default:
-      InterlockedIncrement(&Ctx->Disp->FlipOther);
+      InterlockedIncrement(&Ctx->Disp->Flip.FlipOther);
       break;
   }
   if (Ctx->Set->Flags.IndependentFlipExclusive != 0) {
-    InterlockedIncrement(&Ctx->Disp->FlipIfex);
+    InterlockedIncrement(&Ctx->Disp->Flip.FlipIfex);
   }
   if (Ctx->NoRecord) {
     LONG Prev;
 
-    InterlockedIncrement(&Ctx->Disp->FlipNoRecord);
-    Prev = InterlockedOr(&Ctx->Disp->FlipNoRecordSeen, (LONG)(1u << Ctx->NoRecordCause));
+    InterlockedIncrement(&Ctx->Disp->Flip.FlipNoRecord);
+    Prev = InterlockedOr(&Ctx->Disp->Flip.FlipNoRecordSeen, (LONG)(1u << Ctx->NoRecordCause));
     if ((Prev & (LONG)(1u << Ctx->NoRecordCause)) == 0) {
       // 第一次每种原因写一行：哪个源、句柄、读不到的原因、分类。之后只计数（FlipNoRecord）。
       GpuLog('W', RKG_DISP_LOG_FLIP " source %lu allocation record not usable (%s): handle %p, class %s; not checked, "
@@ -1984,11 +1900,11 @@ RkgDispFlipApplyMode (RKG_FLIP_APPLY_CTX *Ctx)
       if ((Ctx->WriteMask & RKG_DISP_PORT_BIT(Port)) == 0) {
         continue;
       }
-      if (Ctx->Disp->DeskWin[Port] != RKG_DISP_WIN_CLUSTER1 && Ctx->Disp->DeskWin[Port] != RKG_DISP_WIN_CLUSTER2) {
+      if (Ctx->Disp->Desk.DeskWin[Port] != RKG_DISP_WIN_CLUSTER1 && Ctx->Disp->Desk.DeskWin[Port] != RKG_DISP_WIN_CLUSTER2) {
         Ctx->DfWindow = RKG_DISP_FLIP_DF_WIN_NONE;
         break;
       }
-      Ctx->DfWindow = (uint32_t)Ctx->Disp->DeskWin[Port];
+      Ctx->DfWindow = (uint32_t)Ctx->Disp->Desk.DeskWin[Port];
     }
     if (Ctx->DfWindow == RKG_DISP_FLIP_DF_WIN_NONE && Ctx->WriteMask == 0u && Ctx->DpCopy != FALSE) {
       Ctx->DfWindow = RKG_DISP_WIN_CLUSTER0;
@@ -2069,7 +1985,7 @@ RkgDispFlipApplyPlan (RKG_FLIP_APPLY_CTX *Ctx)
   TraceWin = 0u;
   for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
     if ((Ctx->WriteMask & RKG_DISP_PORT_BIT(Port)) != 0) {
-      TraceWin = Ctx->Disp->DeskWin[Port];
+      TraceWin = Ctx->Disp->Desk.DeskWin[Port];
       break;
     }
   }
@@ -2133,7 +2049,7 @@ RkgDispFlipApplyPlan (RKG_FLIP_APPLY_CTX *Ctx)
     uint32_t Why = RKG_DISP_DESKFLIP_R_OK;
     uint32_t Plan;
 
-    Ctx->CurLayout[Port] = RKG_DISP_DESK_LAYFMT_LAYOUT(InterlockedCompareExchange(&Ctx->Disp->DeskState[Port], 0, 0));
+    Ctx->CurLayout[Port] = RKG_DISP_DESK_LAYFMT_LAYOUT(InterlockedCompareExchange(&Ctx->Disp->Desk.DeskState[Port], 0, 0));
     if ((Ctx->WriteMask & RKG_DISP_PORT_BIT(Port)) == 0) {
       continue;
     }
@@ -2170,9 +2086,9 @@ RkgDispFlipApplyPlan (RKG_FLIP_APPLY_CTX *Ctx)
     LONG WholeNth;
 
     if (Ctx->DfReason > RKG_DISP_DFLIP_R_OK && Ctx->DfReason < RKG_DISP_DFLIP_R_COUNT) {
-      (VOID)InterlockedIncrement(&Ctx->Disp->FlipDownReasons[Ctx->DfReason]);
+      (VOID)InterlockedIncrement(&Ctx->Disp->Flip.FlipDownReasons[Ctx->DfReason]);
     }
-    InterlockedIncrement(&Ctx->Disp->FlipDowngrade);
+    InterlockedIncrement(&Ctx->Disp->Flip.FlipDowngrade);
     WholeNth = InterlockedIncrement(&RkgDispFlipHeldAllSeq);
     GpuLog((WholeNth == 1 || (WholeNth % 1024) == 0) ? 'I' : 'D',
            RKG_DISP_LOG_FLIP " source %lu flip (#%ld of this kind): no port written (%s)%s; pa %016llx recorded as "
@@ -2184,7 +2100,7 @@ RkgDispFlipApplyPlan (RKG_FLIP_APPLY_CTX *Ctx)
     // 两平面提交时这一笔一笔寄存器都没写：平面表里的叠加层也记成已扫并置 Call->Refused（入口据此跳过收下记录）。
     // 少了这一笔，叠加层的编号只进 500 ms 守护的 MpoAccId、永远等不到垂直同步上报，约 2 秒后按翻页队列超时复位。
     RkgDispFlipEarlyNote(Ctx->Disp, Ctx->Source, Ctx->Call, Ctx->Flip);
-    InterlockedIncrement((volatile LONG *)&Ctx->Disp->FlipCount);
+    InterlockedIncrement((volatile LONG *)&Ctx->Disp->Flip.FlipCount);
     if (Ctx->Set->ContextCount == 0 && KeGetCurrentIrql() == PASSIVE_LEVEL) {
       RkgDispMpoProbeExitCheck(Ctx->Dev, "mode switch");
     }
@@ -2206,7 +2122,7 @@ RkgDispFlipApplyPlan (RKG_FLIP_APPLY_CTX *Ctx)
       }
       RLine = RkgDispFlipStereoRightLine(Ctx->Disp, Port);
       if (RLine == 0u ||
-          (ULONG)InterlockedCompareExchange(&Ctx->Disp->StereoRightOwner[Port], 0, 0) != Ctx->Source + 1u ||
+          (ULONG)InterlockedCompareExchange(&Ctx->Disp->Plane.StereoRightOwner[Port], 0, 0) != Ctx->Source + 1u ||
           Ctx->NewLayout != RKG_DISP_LAYOUT_LINEAR) {
         RKG_DISP_FLIP_BRANCH_IN B = RkgDispFlipBranchBase(Ctx->Disp, Ctx->Source, Ctx->Addr, Ctx->Pa, Ctx->PresentId);
 
@@ -2266,9 +2182,9 @@ RkgDispFlipApplyNoHw (RKG_FLIP_APPLY_CTX *Ctx)
       LONG Nth = 0;
 
       if (Ctx->DfReason > RKG_DISP_DFLIP_R_OK && Ctx->DfReason < RKG_DISP_DFLIP_R_COUNT) {
-        Nth = InterlockedIncrement(&Ctx->Disp->FlipDownReasons[Ctx->DfReason]);
+        Nth = InterlockedIncrement(&Ctx->Disp->Flip.FlipDownReasons[Ctx->DfReason]);
       }
-      InterlockedIncrement(&Ctx->Disp->FlipDowngrade);
+      InterlockedIncrement(&Ctx->Disp->Flip.FlipDowngrade);
       Ctx->DpCopy = FALSE;                   // 不兼容：下面按它挡住写点，CLUSTER0 一笔不写
       if (Nth == 1) {
         GpuLog('W', RKG_DISP_LOG_FLIP " source %lu copied to target 2: cluster0 not written (%s): pa %016llx, alloc "
@@ -2290,17 +2206,17 @@ RkgDispFlipApplyNoHw (RKG_FLIP_APPLY_CTX *Ctx)
     }
     RkgDispFlipDpTdrDesk(Ctx->Disp, Ctx->Source, Ctx->DpWrote, Ctx->Pa);             // 目标 2 的复位关窗标记（记下地址之后）
     InterlockedExchange(&Ctx->Src->ScanRefused, 0);                   // 这一次等恢复后的垂直同步确认，不再强制上报旧记录
-    InterlockedIncrement((volatile LONG *)&Ctx->Disp->FlipCount);
+    InterlockedIncrement((volatile LONG *)&Ctx->Disp->Flip.FlipCount);
     for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
       if ((Ctx->PortOff & RKG_DISP_PORT_BIT(Port)) != 0) {
-        InterlockedIncrement(&Ctx->Disp->OffFlips[Port]);
+        InterlockedIncrement(&Ctx->Disp->Mon.OffFlips[Port]);
       }
     }
     if (Seq <= RKG_DISP_FLIP_LOG_FIRST) {
       GpuLog('I', RKG_DISP_LOG_FLIP " source %lu flip recorded, no register written%s: port(s) 0x%lx off (port 0 off "
              "%lu, port 1 off %lu), segment %lu addr %016llx -> pa %016llx form %lu alloc %p class %s commit #%ld "
              "(powered off)", Ctx->Source, (Ctx->DpWrote != FALSE) ? ", cluster0 written for target 2" : "", Ctx->PortOff,
-             Ctx->Disp->PortPowerOff[RKG_DISP_PORT0], Ctx->Disp->PortPowerOff[RKG_DISP_PORT1], Ctx->Segment, Ctx->Addr, Ctx->Pa, (ULONG)Ctx->Form,
+             Ctx->Disp->Mon.PortPowerOff[RKG_DISP_PORT0], Ctx->Disp->Mon.PortPowerOff[RKG_DISP_PORT1], Ctx->Segment, Ctx->Addr, Ctx->Pa, (ULONG)Ctx->Form,
              Ctx->Set->hAllocation, RkgDispCalcFlipClassName(Ctx->Class), Ctx->CommitSeq);
     }
     Ctx->Status = STATUS_SUCCESS;
@@ -2315,13 +2231,13 @@ RkgDispFlipApplyNoHw (RKG_FLIP_APPLY_CTX *Ctx)
     LONG Nth = 0;
 
     if (Ctx->DfReason > RKG_DISP_DFLIP_R_OK && Ctx->DfReason < RKG_DISP_DFLIP_R_COUNT) {
-      Nth = InterlockedIncrement(&Ctx->Disp->FlipDownReasons[Ctx->DfReason]);
+      Nth = InterlockedIncrement(&Ctx->Disp->Flip.FlipDownReasons[Ctx->DfReason]);
     }
-    InterlockedIncrement(&Ctx->Disp->FlipDowngrade);
+    InterlockedIncrement(&Ctx->Disp->Flip.FlipDowngrade);
     RkgDispFlipMarkAccepted(Ctx->Disp, Ctx->Source, Ctx->Pa, Ctx->PresentId, Ctx->CommitSeq);     // 被接受的地址记成已扫，不强制上报
     // 降级时不写任何寄存器：平面表里的叠加层也记成已扫并置 Call->Refused（同上面"一个口都没写"那一支）。
     RkgDispFlipEarlyNote(Ctx->Disp, Ctx->Source, Ctx->Call, Ctx->Flip);
-    InterlockedIncrement((volatile LONG *)&Ctx->Disp->FlipCount);
+    InterlockedIncrement((volatile LONG *)&Ctx->Disp->Flip.FlipCount);
     if (Nth == 1) {
       // 第一次每种原因写一行完整原因：源、分类、模式与分配的宽高/行距/格式/布局、窗口、旋转、句柄、段集合、驻留段、属主进程。
       GpuLog('W', RKG_DISP_LOG_FLIP " source %lu flip downgraded (%s): class %s, mode %lux%lu pitch %lu fmt %lu rot %lu, "
@@ -2365,7 +2281,7 @@ RkgDispFlipApplySlow (RKG_FLIP_APPLY_CTX *Ctx)
       continue;
     }
     if (Ctx->How[Port] == RKG_DISP_DESK_SW_ADDR) {
-      if (RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Ctx->Disp->DeskWin[Port], Ctx->DeskBuf[Port].Layout, Ctx->Pa, NULL, 0) == 0) {
+      if (RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Ctx->Disp->Desk.DeskWin[Port], Ctx->DeskBuf[Port].Layout, Ctx->Pa, NULL, 0) == 0) {
         PreOk = FALSE;
       }
     } else {
@@ -2403,7 +2319,7 @@ RkgDispFlipApplySlow (RKG_FLIP_APPLY_CTX *Ctx)
     St = (Ctx->StereoNeed[Port] != 0u)
              ? RkgDispFlipSwitchDeskStereo(Ctx->Disp, Port, Ctx->Pa, &Ctx->DeskBuf[Port], Ctx->How[Port], InjectTimeout, &Undone,
                                            Ctx->StereoW[Port], Ctx->StereoN[Port],
-                                           (uint32_t)InterlockedCompareExchange(&Ctx->Disp->StereoRightWin[Port], 0, 0))
+                                           (uint32_t)InterlockedCompareExchange(&Ctx->Disp->Plane.StereoRightWin[Port], 0, 0))
              : RkgDispSwitchDesk(Ctx->Disp, Port, Ctx->Pa, &Ctx->DeskBuf[Port], Ctx->How[Port], InjectTimeout, &Undone);
     if (!NT_SUCCESS(St)) {
       TableFail = (BOOLEAN)(Ctx->How[Port] != RKG_DISP_DESK_SW_ADDR);
@@ -2414,7 +2330,7 @@ RkgDispFlipApplySlow (RKG_FLIP_APPLY_CTX *Ctx)
     // 写成之后记下本口当前的布局与格式（蓝屏路径读它）；第一个口记下描述已写成。
     RkgDispFlipLayoutSwitchLog(Port, Ctx->CurLayout[Port], Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format, "mode switch",
                                "confirmed by the readback in the switch line above");
-    InterlockedExchange(&Ctx->Disp->DeskState[Port], RKG_DISP_DESK_LAYFMT(Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format));
+    InterlockedExchange(&Ctx->Disp->Desk.DeskState[Port], RKG_DISP_DESK_LAYFMT(Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format));
     if (Ctx->How[Port] != RKG_DISP_DESK_SW_ADDR) {
       // 整张表的使能位已按可见状态写：两个标记清掉（复位关窗标记置着时写一行）。
       Ctx->TdrWas[Port] = RkgDispDeskEnTake(Ctx->Disp, Port, RKG_DISP_DESKEN_FLIP_TABLE, &Ctx->EnPlan[Port]);
@@ -2427,7 +2343,7 @@ RkgDispFlipApplySlow (RKG_FLIP_APPLY_CTX *Ctx)
       // 只写地址：地址已读回确认，按处置开窗或关窗（多平面全关关掉的窗口、整卡复位关掉的窗口）。第二个口没绑桌面时
       // 窗口由随后的绑定按这个地址打开，这里只把复位关窗标记记成"新地址已记下"。
       Ctx->TdrWas[Port] = RkgDispDeskEnTake(Ctx->Disp, Port,
-                                       (Port == RKG_DISP_PORT0 || Ctx->Disp->Port1LayerBound != 0)
+                                       (Port == RKG_DISP_PORT0 || Ctx->Disp->Port1.Port1LayerBound != 0)
                                            ? RKG_DISP_DESKEN_FLIP_ADDR
                                            : RKG_DISP_DESKEN_FLIP_RECORD,
                                        &Ctx->EnPlan[Port]);
@@ -2471,7 +2387,7 @@ RkgDispFlipApplySlow (RKG_FLIP_APPLY_CTX *Ctx)
   Ctx->DpWrote = RkgDispFlipDpCopy(Ctx->Disp, Ctx->Source, Ctx->Pa, &Ctx->CopyBuf, (uint32_t)Ctx->Mode.Width, (uint32_t)Ctx->Mode.Height);
   RkgDispFlipMarkAccepted(Ctx->Disp, Ctx->Source, Ctx->Pa, Ctx->PresentId, Ctx->CommitSeq);     // 慢路径读回已确认：记成已扫
   RkgDispFlipDpTdrDesk(Ctx->Disp, Ctx->Source, Ctx->DpWrote, Ctx->Pa);                     // 目标 2 的复位关窗标记（记下地址之后）
-  InterlockedIncrement((volatile LONG *)&Ctx->Disp->FlipCount);
+  InterlockedIncrement((volatile LONG *)&Ctx->Disp->Flip.FlipCount);
   Seq = InterlockedIncrement(&RkgDispFlipSeq);
   GpuLog(Seq <= RKG_DISP_FLIP_LOG_FIRST ? 'I' : 'D',
          RKG_DISP_LOG_FLIP " source %lu mode switch: targets 0x%lx segment %lu addr %016llx -> pa %016llx form %lu "
@@ -2505,7 +2421,7 @@ RkgDispFlipApplyFrame (RKG_FLIP_APPLY_CTX *Ctx)
     // 写点的参数核对全部在写任何一笔之前做（与慢路径的预核同一组函数）：桌面这一笔不合格时整次拒绝，叠加窗口笔与关窗
     // 一笔都不进影子寄存器。此后写点不会因参数拒绝（同一组输入、同一个判据）。
     if (Ctx->How[Port] == RKG_DISP_DESK_SW_ADDR
-            ? RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Ctx->Disp->DeskWin[Port], Ctx->DeskBuf[Port].Layout, Ctx->Pa, NULL, 0) == 0
+            ? RkgDispCalcBaseWriteTableLayout((uint32_t)Port, Ctx->Disp->Desk.DeskWin[Port], Ctx->DeskBuf[Port].Layout, Ctx->Pa, NULL, 0) == 0
             : ((Ctx->L0How[Port] == RKG_DISP_MPO_L0_SCALE)
                    ? RkgDispVop2DeskTableWritesL0(Ctx->Disp, Port, &Ctx->DeskBuf[Port], Ctx->Pa, &Ctx->L0Geom[Port], PreW,
                                                   RKG_DISP_MPO_CL_AFBC_WRITES, NULL) == 0u
@@ -2561,7 +2477,7 @@ RkgDispFlipApplyFrame (RKG_FLIP_APPLY_CTX *Ctx)
     Ctx->EnWrote = RKG_DISP_DESKEN_NONE;
     if (Ctx->How[Port] == RKG_DISP_DESK_SW_ADDR) {
       Ctx->TdrWas[Port] = RkgDispDeskEnTake(Ctx->Disp, Port,
-                                       (Port == RKG_DISP_PORT0 || Ctx->Disp->Port1LayerBound != 0) ? RKG_DISP_DESKEN_FLIP_ADDR
+                                       (Port == RKG_DISP_PORT0 || Ctx->Disp->Port1.Port1LayerBound != 0) ? RKG_DISP_DESKEN_FLIP_ADDR
                                                                                               : RKG_DISP_DESKEN_FLIP_RECORD,
                                        &Ctx->EnPlan[Port]);
       Ctx->EnWrote = RkgDispFlipDeskEnPen(Ctx->Disp, Port, Ctx->EnPlan[Port].En);
@@ -2594,12 +2510,12 @@ RkgDispFlipApplyFrame (RKG_FLIP_APPLY_CTX *Ctx)
       return RkgDispFlipRefuseBranch(Ctx->Disp, Ctx->Source, Ctx->Segment, Ctx->Addr, "base write rejected", B, Ctx->Call);
     }
     if (Ctx->StereoNeed[Port] != 0u) {
-      InterlockedExchange(&Ctx->Disp->StereoRightHwOpen[Port], 1);
+      InterlockedExchange(&Ctx->Disp->Plane.StereoRightHwOpen[Port], 1);
     }
     // 写成之后记下本口当前的布局与格式（只写地址与整张表都按这次写进去的），蓝屏路径读它。
     RkgDispFlipLayoutSwitchLog(Port, Ctx->CurLayout[Port], Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format, "flip",
                                "no readback on the per-frame path (the next vsync confirms the address)");
-    InterlockedExchange(&Ctx->Disp->DeskState[Port], RKG_DISP_DESK_LAYFMT(Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format));
+    InterlockedExchange(&Ctx->Disp->Desk.DeskState[Port], RKG_DISP_DESK_LAYFMT(Ctx->DeskBuf[Port].Layout, Ctx->DeskBuf[Port].Format));
     // 写成之后按处置改两个标记：整张表的使能位已按可见状态写；只写地址的一支按上面补的使能笔。
     if (Ctx->How[Port] != RKG_DISP_DESK_SW_ADDR) {
       Ctx->TdrWas[Port] = RkgDispDeskEnTake(Ctx->Disp, Port, RKG_DISP_DESKEN_FLIP_TABLE, &Ctx->EnPlan[Port]);
@@ -2621,7 +2537,7 @@ RkgDispFlipApplyFrame (RKG_FLIP_APPLY_CTX *Ctx)
   // 寄存器与本口 CFG_DONE 都已写完：这一笔进待生效的一笔，DDI 返回时发布，帧起点中断按 CFG_DONE 自清判生效。
   RkgDispFlipPend(Ctx->Disp, Ctx->Source, Ctx->CommitSeq, Ctx->PresentId, Ctx->Pa);
   RkgDispFlipDpTdrDesk(Ctx->Disp, Ctx->Source, Ctx->DpWrote, Ctx->Pa);                       // 目标 2 的复位关窗标记（记下地址之后）
-  InterlockedIncrement((volatile LONG *)&Ctx->Disp->FlipCount);
+  InterlockedIncrement((volatile LONG *)&Ctx->Disp->Flip.FlipCount);
   Seq = InterlockedIncrement(&RkgDispFlipSeq);
   GpuLog(Seq <= RKG_DISP_FLIP_LOG_FIRST ? 'I' : 'D',
          RKG_DISP_LOG_FLIP " source %lu flip issued: targets 0x%lx segment %lu addr %016llx -> pa %016llx form %lu "
@@ -2695,11 +2611,11 @@ RkgDispDpFlipGateEnter (_Inout_ PRKG_DISP Disp)
   uint32_t next;
 
   for (;;) {
-    oldState = InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0);
+    oldState = InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0);
     if (RkgDpCalcFlipGateTryEnter((uint32_t)oldState, &next) == 0u) {
       return FALSE;
     }
-    if (InterlockedCompareExchange(&Disp->DpFlipGate, (LONG)next, oldState) == oldState) {
+    if (InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, (LONG)next, oldState) == oldState) {
       return TRUE;
     }
   }
@@ -2712,11 +2628,11 @@ RkgDispDpFlipGateLeave (_Inout_ PRKG_DISP Disp)
   uint32_t next;
 
   for (;;) {
-    oldState = InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0);
+    oldState = InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0);
     if (RkgDpCalcFlipGateLeave((uint32_t)oldState, &next) == 0u) {
       return;                                  // 配对错误：不向下计数，诊断以外没有可做的恢复
     }
-    if (InterlockedCompareExchange(&Disp->DpFlipGate, (LONG)next, oldState) == oldState) {
+    if (InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, (LONG)next, oldState) == oldState) {
       return;
     }
   }
@@ -2733,13 +2649,13 @@ RkgDispDpFlipGateCloseAndDrain (_Inout_ PRKG_DISP Disp)
     return;
   }
   for (;;) {
-    oldState = InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0);
+    oldState = InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0);
     (VOID)RkgDpCalcFlipGateClose((uint32_t)oldState, &next);
-    if (InterlockedCompareExchange(&Disp->DpFlipGate, (LONG)next, oldState) == oldState) {
+    if (InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, (LONG)next, oldState) == oldState) {
       break;
     }
   }
-  while (RkgDpCalcFlipGateDrained((uint32_t)InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0)) == 0u) {
+  while (RkgDpCalcFlipGateDrained((uint32_t)InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0)) == 0u) {
     KeStallExecutionProcessor(1);
   }
 }
@@ -2755,11 +2671,11 @@ RkgDispDpFlipGateOpen (_Inout_ PRKG_DISP Disp)
     return;
   }
   for (;;) {
-    oldState = InterlockedCompareExchange(&Disp->DpFlipGate, 0, 0);
+    oldState = InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, 0, 0);
     if (RkgDpCalcFlipGateOpen((uint32_t)oldState, &next) == 0u) {
       return;
     }
-    if (InterlockedCompareExchange(&Disp->DpFlipGate, (LONG)next, oldState) == oldState) {
+    if (InterlockedCompareExchange(&Disp->DpTgt.DpFlipGate, (LONG)next, oldState) == oldState) {
       return;
     }
   }
@@ -2790,102 +2706,7 @@ RkgDispDpFlipGateOpen (_Inout_ PRKG_DISP Disp)
 //
 // 这块缓冲的布局、格式、分配宽高与行距在写成之后记进一张记录（RkgDispDpSurfNote），点亮 VP0 时按扫描地址取回：
 // 那些地址属于这一笔翻页，点亮写窗口要按同一份布局与几何写，否则 AFBC 的主表面会按线性扫一遍。源 2 与复制到
-// 目标 2 的源 0/1 都写这张记录。
-
-// 目标 2 桌面缓冲的记录：写入在中断同步里的翻页路径（源 2 的翻页，或复制到目标 2 的源 0/1 的翻页），读取在
-// PASSIVE 的点亮（RkgDispFlipDpSurface，声明在 dispout_calc.h）。序号前后各加 1（奇数 = 正在写），读到奇数或前后
-// 不同就不回，调用方按线性写。只有为目标 2 提供画面 的那个源写它（Tgt[2].Feed），记录不按源分开：读按扫描地址核对，
-// 地址对不上就返回 0。
-static volatile LONG64 RkgDispDpSurfPa;
-static volatile LONG   RkgDispDpSurfSeq;
-static volatile LONG   RkgDispDpSurfLayout;
-static volatile LONG   RkgDispDpSurfFormat;
-static volatile LONG   RkgDispDpSurfBufW;
-static volatile LONG   RkgDispDpSurfBufH;
-static volatile LONG   RkgDispDpSurfPitch;
-
-static VOID
-RkgDispDpSurfNote (_In_ ULONG64 Pa, _In_ uint32_t Layout, _In_ uint32_t Format, _In_ uint32_t BufW,
-                   _In_ uint32_t BufH, _In_ uint32_t Pitch)
-{
-  (VOID)InterlockedIncrement(&RkgDispDpSurfSeq);
-  (VOID)InterlockedExchange(&RkgDispDpSurfLayout, (LONG)Layout);
-  (VOID)InterlockedExchange(&RkgDispDpSurfFormat, (LONG)Format);
-  (VOID)InterlockedExchange(&RkgDispDpSurfBufW, (LONG)BufW);
-  (VOID)InterlockedExchange(&RkgDispDpSurfBufH, (LONG)BufH);
-  (VOID)InterlockedExchange(&RkgDispDpSurfPitch, (LONG)Pitch);
-  (VOID)InterlockedExchange64(&RkgDispDpSurfPa, (LONG64)Pa);
-  (VOID)InterlockedIncrement(&RkgDispDpSurfSeq);
-}
-
-// 记录是文件静态的、只按地址核对：目标 2 不出帧期间（拔线、关输出）本源的翻页不写它，旧分配释放之后光圈地址可能分给
-// 另一块布局或尺寸不同的缓冲；设备重启之后光圈从头分配，同一个地址也会再出现。目标 2 再点亮时按地址命中旧记录，
-// 会把线性缓冲按 AFBC 表扫，或按旧的宽高扫过新分配的尾。两个 HDMI 口的翻页遇到记录里的地址时，按这一笔的分配
-// 重写记录（同一个光圈地址同一时刻只属于一块分配，最近一次翻页的描述就是现值）；布局既不是线性也不是 AFBC 时
-// 把记录作废，点亮按线性、提交模式写。写在翻页路径里，与 RkgDispDpSurfNote 同一个写者上下文。
-_Use_decl_annotations_
-static VOID
-RkgDispDpSurfRefresh (_In_ ULONG64 Pa, _In_ const RKG_DISP_DESK_BUF *Buf)
-{
-  if (Pa == 0u || Buf == NULL || (ULONG64)InterlockedCompareExchange64(&RkgDispDpSurfPa, 0, 0) != Pa) {
-    return;
-  }
-  if (Buf->Layout != RKG_DISP_LAYOUT_LINEAR && Buf->Layout != RKG_DISP_LAYOUT_AFBC) {
-    RkgDispDpSurfNote(0u, 0u, 0u, 0u, 0u, 0u);
-    return;
-  }
-  RkgDispDpSurfNote(Pa, Buf->Layout, Buf->Format, Buf->BufW, Buf->BufH, Buf->Pitch);
-}
-
-uint32_t
-RkgDispFlipDpSurface (uint64_t Pa, uint32_t *Layout, uint32_t *Format, uint32_t *BufW, uint32_t *BufH,
-                      uint32_t *Pitch)
-{
-  LONG     Before;
-  LONG     After;
-  ULONG64  RecPa;
-  uint32_t L;
-  uint32_t F;
-  uint32_t W;
-  uint32_t H;
-  uint32_t P;
-
-  if (Layout != NULL) {
-    *Layout = 0u;
-  }
-  if (Format != NULL) {
-    *Format = 0u;
-  }
-  if (BufW != NULL) {
-    *BufW = 0u;
-  }
-  if (BufH != NULL) {
-    *BufH = 0u;
-  }
-  if (Pitch != NULL) {
-    *Pitch = 0u;
-  }
-  if (Pa == 0u || Layout == NULL || Format == NULL || BufW == NULL || BufH == NULL || Pitch == NULL) {
-    return 0u;
-  }
-  Before = InterlockedCompareExchange(&RkgDispDpSurfSeq, 0, 0);
-  L = (uint32_t)InterlockedCompareExchange(&RkgDispDpSurfLayout, 0, 0);
-  F = (uint32_t)InterlockedCompareExchange(&RkgDispDpSurfFormat, 0, 0);
-  W = (uint32_t)InterlockedCompareExchange(&RkgDispDpSurfBufW, 0, 0);
-  H = (uint32_t)InterlockedCompareExchange(&RkgDispDpSurfBufH, 0, 0);
-  P = (uint32_t)InterlockedCompareExchange(&RkgDispDpSurfPitch, 0, 0);
-  RecPa = (ULONG64)InterlockedCompareExchange64(&RkgDispDpSurfPa, 0, 0);
-  After = InterlockedCompareExchange(&RkgDispDpSurfSeq, 0, 0);
-  if ((Before & 1) != 0 || Before != After || RecPa != Pa) {
-    return 0u;
-  }
-  *Layout = L;
-  *Format = F;
-  *BufW = W;
-  *BufH = H;
-  *Pitch = P;
-  return 1u;
-}
+// 目标 2 的源 0/1 都写这张记录（记录在 dispout_dpsurf.c）。
 
 // 目标 2 这一刻在出的线路编码与窗口 CSC：编码取 DpWire 记录（点亮按它配 VP0 与 DP0，RkgDispDpWireOf 写；记录无效时
 // 按 RGB），CSC 取目标 2 的输出色彩空间（RkgDispCalcYuvCsc）。与点亮取的是同一份规则。
@@ -2894,8 +2715,8 @@ RkgDispFlipDpSurface (uint64_t Pa, uint32_t *Layout, uint32_t *Format, uint32_t 
 static VOID
 RkgDispFlipDpWireNow (_In_ PRKG_DISP Disp, _Out_ uint32_t *Encoding, _Out_ uint32_t *Csc)
 {
-  LONG Valid = InterlockedCompareExchange((volatile LONG *)&Disp->DpWire.Valid, 0, 0);
-  LONG Enc   = InterlockedCompareExchange((volatile LONG *)&Disp->DpWire.Encoding, 0, 0);
+  LONG Valid = InterlockedCompareExchange((volatile LONG *)&Disp->Output.DpWire.Valid, 0, 0);
+  LONG Enc   = InterlockedCompareExchange((volatile LONG *)&Disp->Output.DpWire.Encoding, 0, 0);
   LONG Cs    = InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_TGT_DP].SetTimingColorSpace, 0, 0);
 
   *Encoding = (Valid != 0) ? (uint32_t)Enc : RKG_DISP_WIRE_RGB;
@@ -3055,22 +2876,22 @@ RkgDispFlipDpCopy (PRKG_DISP Disp, ULONG Source, ULONG64 Pa, const RKG_DISP_DESK
   BOOLEAN             GateIn = FALSE;
   CHAR                Why[224];
 
-  if (Disp == NULL || Buf == NULL || Disp->Tgt[RKG_DISP_TGT_DP].Feed != Source || Disp->DpAppliedValid == 0) {
+  if (Disp == NULL || Buf == NULL || Disp->Tgt[RKG_DISP_TGT_DP].Feed != Source || Disp->DpTgt.DpAppliedValid == 0) {
     return FALSE;
   }
   // CLUSTER0 在复制时只按 1:1 写（几何取源模式的宽高，RkgDispCalcGeomIdentity），VP0 的有效区是目标 2 点亮的模式。
   // 源尺寸与目标 2 的模式不同（例如源经缩放送到某个 HDMI 口）时 1:1 的窗口填不满或超出有效区：不写 CLUSTER0，
   // 目标 2 停在上一帧。判据与目标 2 路径的缩放核对同一个函数（不经缩放器的路径只接受同尺寸的 Identity）。
   if (RkgDispCalcPathScale(RKG_DISP_SCALE_IDENTITY, RKG_DISP_SCALE_WIN_NONE, Width, Height,
-                           (uint32_t)Disp->DpApplied.HDisplay, (uint32_t)Disp->DpApplied.VDisplay, &Plan,
+                           (uint32_t)Disp->DpTgt.DpApplied.HDisplay, (uint32_t)Disp->DpTgt.DpApplied.VDisplay, &Plan,
                            NULL) != RKG_DISP_PATH_SCALE_OK) {
     LONG Nth = InterlockedIncrement(&RkgDispDpCopySizeSkip);
 
     if (Nth == 1 || (Nth % 1024) == 0) {
       GpuLog('W', RKG_DISP_LOG_FLIP " source %lu copied to target 2 (#%ld of this kind): cluster0 not written: the "
              "source size %lux%lu differs from the target 2 mode %lux%lu (%s); cluster0 is only written 1:1, pa "
-             "%016llx", Source, Nth, (ULONG)Width, (ULONG)Height, (ULONG)Disp->DpApplied.HDisplay,
-             (ULONG)Disp->DpApplied.VDisplay, RkgDispCalcScaleName(Plan.Result), (ULONGLONG)Pa);
+             "%016llx", Source, Nth, (ULONG)Width, (ULONG)Height, (ULONG)Disp->DpTgt.DpApplied.HDisplay,
+             (ULONG)Disp->DpTgt.DpApplied.VDisplay, RkgDispCalcScaleName(Plan.Result), (ULONGLONG)Pa);
     }
     return FALSE;
   }
@@ -3099,8 +2920,8 @@ RkgDispFlipDpCopy (PRKG_DISP Disp, ULONG Source, ULONG64 Pa, const RKG_DISP_DESK
   // 进入翻页门之后再核一次目标仍由本源提供画面、模式仍生效且没有复位：拆除段关门并排干之后才动 CLUSTER0/VP0，
   // 门内的这一段因此不可能与关窗、待机或接口位收尾交错。门关着时只不写目标 2，两个 HDMI 口仍然出图。
   GateIn = RkgDispDpFlipGateEnter(Disp);
-  if (!GateIn || Disp->Tgt[RKG_DISP_TGT_DP].Feed != Source || Disp->DpAppliedValid == 0 ||
-      InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) {
+  if (!GateIn || Disp->Tgt[RKG_DISP_TGT_DP].Feed != Source || Disp->DpTgt.DpAppliedValid == 0 ||
+      InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) {
     if (GateIn != FALSE) {
       RkgDispDpFlipGateLeave(Disp);
     }
@@ -3161,9 +2982,9 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
            "commit #%ld)", Source, Src->TargetMask, InterlockedCompareExchange(&Src->CommitSeq, 0, 0));
     return STATUS_SUCCESS;
   }
-  // 复位进行中（Disp->ResetHold = 1）按主路径同一规则：只把地址记进已扫、代报完成，不写寄存器。这时整张 CLUSTER0
+  // 复位进行中（Disp->Reset.ResetHold = 1）按主路径同一规则：只把地址记进已扫、代报完成，不写寄存器。这时整张 CLUSTER0
   // 表也不能写：使能位写 1 会把停口刚关的窗口又打开，与停 IOMMU 的次序冲突。
-  if (InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) {
     RKG_DISP_FLIP_BRANCH_IN B = RkgDispFlipBranchBase(Disp, Source, Addr, 0, PresentId);
 
     B.PortReady = 0u;
@@ -3175,7 +2996,7 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
   CommitSeq = InterlockedCompareExchange(&Src->CommitSeq, 0, 0);
   Mode = Src->Mode;
   // 目标 2 先就绪：VP0 在点亮（DpAppliedValid）之前没有时序，写 CLUSTER0 只是给一个不出图的窗口换地址。
-  if (Disp->DpAppliedValid == 0) {
+  if (Disp->DpTgt.DpAppliedValid == 0) {
     RKG_DISP_FLIP_BRANCH_IN B = RkgDispFlipBranchBase(Disp, Source, Addr, 0, PresentId);
     NTSTATUS                St;
 
@@ -3277,12 +3098,12 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
     LONG Prev;
 
     NoRecord = TRUE;
-    InterlockedIncrement(&Disp->FlipNoRecord);
+    InterlockedIncrement(&Disp->Flip.FlipNoRecord);
     NoRecordCause = (QueryStatus == STATUS_DELETE_PENDING) ? RKG_DISP_FLIP_NOREC_GONE
                     : (Set->hAllocation == NULL) ? RKG_DISP_FLIP_NOREC_EMPTY
                     : NT_SUCCESS(QueryStatus) ? RKG_DISP_FLIP_NOREC_UNFILLED
                                               : RKG_DISP_FLIP_NOREC_FOREIGN;
-    Prev = InterlockedOr(&Disp->FlipNoRecordSeen, (LONG)(1u << NoRecordCause));
+    Prev = InterlockedOr(&Disp->Flip.FlipNoRecordSeen, (LONG)(1u << NoRecordCause));
     if ((Prev & (LONG)(1u << NoRecordCause)) == 0) {
       GpuLog('W', RKG_DISP_LOG_FLIP " source %lu allocation record not usable (%s): handle %p; not checked, the flip "
              "continues on the normal path", Source, RkgDispFlipNoRecordWhy(NoRecordCause), Set->hAllocation);
@@ -3291,13 +3112,13 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
     Class = RkgDispCalcFlipClass(Alloc.StdType, Alloc.PrivFlags, Alloc.Surf);
     switch (Class) {
       case RKG_DISP_FLIP_CLASS_MAIN:
-        InterlockedIncrement(&Disp->FlipMain);
+        InterlockedIncrement(&Disp->Flip.FlipMain);
         break;
       case RKG_DISP_FLIP_CLASS_DISPLAYABLE:
-        InterlockedIncrement(&Disp->FlipDisplayable);
+        InterlockedIncrement(&Disp->Flip.FlipDisplayable);
         break;
       default:
-        InterlockedIncrement(&Disp->FlipOther);
+        InterlockedIncrement(&Disp->Flip.FlipOther);
         break;
     }
     DfMode.Width = Mode.Width;
@@ -3358,7 +3179,7 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
   // 中间不会被 ISR 的锁存读到构建了一半的写组。真正的写寄存器段进目标 2 翻页门，并再核一次点亮状态与复位：
   // 拆除段关门并排干之后才动窗口/待机/接口位，门内的写段不会跨过那次拆除。
   GateIn = RkgDispDpFlipGateEnter(Disp);
-  if (!GateIn || Disp->DpAppliedValid == 0 || InterlockedCompareExchange(&Disp->ResetHold, 0, 0) != 0) {
+  if (!GateIn || Disp->DpTgt.DpAppliedValid == 0 || InterlockedCompareExchange(&Disp->Reset.ResetHold, 0, 0) != 0) {
     RKG_DISP_FLIP_BRANCH_IN B = RkgDispFlipBranchBase(Disp, Source, Addr, Pa, PresentId);
 
     if (GateIn != FALSE) {
@@ -3375,7 +3196,7 @@ RkgDispFlipDp (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Source, ULONG Segment, ULO
   RkgDispFlipPend(Disp, Source, CommitSeq, PresentId, Pa);
   // 整张表已按可见状态写使能位：目标 2 的复位关窗标记清掉（复位之后第一次时写一行）。
   RkgDispFlipDpTdrDesk(Disp, Source, TRUE, Pa);
-  InterlockedIncrement((volatile LONG *)&Disp->FlipCount);
+  InterlockedIncrement((volatile LONG *)&Disp->Flip.FlipCount);
   // 翻页诊断记一条（开关 Parameters\FlipTrace）：源 2 与两个口同一条记录，层 0、窗口 CLUSTER0，地址写进窗口的 PA。
   // 目标 2 只出帧、没有别的口时，这条是 0xE03 翻页环里唯一能看出源 2 每帧翻到哪一笔的记录。
   RkgDispFlipTraceRecord(Disp, Source, 0u, RKG_DISP_WIN_CLUSTER0, Class, &Alloc, Set->hAllocation, Pa,
@@ -3485,7 +3306,7 @@ RkgDispMpoVsyncWatch (PRKG_DISP Disp, ULONG Source, uint32_t Kind, const RKG_DIS
   LONG                 Nth;
   CHAR                 PendTxt[24];
 
-  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT || Disp->MpoCapsOn == 0) {
+  if (Disp == NULL || Source >= RKG_DISP_SRC_COUNT || Disp->Plane.MpoCapsOn == 0) {
     return;
   }
   // 类型 18 的完成按各层的日志下标比对，不再按编号：这里不更新编号记录，也不计"收下未报"（日志行有它自己的
@@ -3501,58 +3322,58 @@ RkgDispMpoVsyncWatch (PRKG_DISP Disp, ULONG Source, uint32_t Kind, const RKG_DIS
   }
   Now = GpuNow100ns();
   for (Layer = 0; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
-    if ((ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->MpoRepId[Source][Layer], (LONG64)Rep[Layer]) !=
+    if ((ULONG64)InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepId[Source][Layer], (LONG64)Rep[Layer]) !=
         Rep[Layer]) {
       Changed = TRUE;
     }
     if (Rep[Layer] != 0u) {
-      Disp->MpoDoneId[Source][Layer] = Rep[Layer];
+      Disp->PlaneDiag.MpoDoneId[Source][Layer] = Rep[Layer];
     }
   }
-  InterlockedExchange(&Disp->MpoRepKind[Source], (LONG)Kind);
-  InterlockedExchange64((volatile LONG64 *)&Disp->MpoRepT[Source], (LONG64)Now);
+  InterlockedExchange(&Disp->PlaneDiag.MpoRepKind[Source], (LONG)Kind);
+  InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepT[Source], (LONG64)Now);
   if (Changed) {
-    InterlockedExchange64((volatile LONG64 *)&Disp->MpoRepChangeT[Source], (LONG64)Now);
+    InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoRepChangeT[Source], (LONG64)Now);
   }
   for (Layer = 0; Layer < RKG_DISP_MPO_MAX_PLANES; Layer++) {
     // 收下的一侧先写时刻再写编号：先读编号、再读时刻、再读一次编号，两次编号相同才用；读到的时刻只会比编号那一次晚，
     // 最坏晚一帧才写等待行，不会早写。
-    W.AccId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoAccId[Source][Layer], 0, 0);
-    W.AccT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoAccT[Source][Layer], 0, 0);
-    if ((ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoAccId[Source][Layer], 0, 0) != W.AccId) {
+    W.AccId = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccId[Source][Layer], 0, 0);
+    W.AccT = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccT[Source][Layer], 0, 0);
+    if ((ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccId[Source][Layer], 0, 0) != W.AccId) {
       continue;                                // 这一刻又收下了一次：下一张通知再看
     }
-    W.DoneId = Disp->MpoDoneId[Source][Layer];
-    W.WarnedId = Disp->MpoWarnedId[Source][Layer];
+    W.DoneId = Disp->PlaneDiag.MpoDoneId[Source][Layer];
+    W.WarnedId = Disp->PlaneDiag.MpoWarnedId[Source][Layer];
     W.Now = Now;
-    W.LastLogT = Disp->MpoWaitLogT[Source];
+    W.LastLogT = Disp->PlaneDiag.MpoWaitLogT[Source];
     if (RkgDispCalcMpoWaitLate(&W, &Ms) == 0u) {
       continue;
     }
-    Disp->MpoWarnedId[Source][Layer] = W.AccId;
-    Disp->MpoWaitLogT[Source] = Now;
-    Nth = InterlockedIncrement(&Disp->MpoWaitLines[Source]);
+    Disp->PlaneDiag.MpoWarnedId[Source][Layer] = W.AccId;
+    Disp->PlaneDiag.MpoWaitLogT[Source] = Now;
+    Nth = InterlockedIncrement(&Disp->PlaneDiag.MpoWaitLines[Source]);
     // 驱动这一层的记录：待生效的一笔里这一层的编号（没提这一层时写 -，关掉的层后面加 closed）、待生效那一笔的写组序号
     // 与本源已发布的序号，以及已生效的一笔里这一层的编号
     Pend = (Layer == 0u)
                ? (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].PendingPresentId, 0, 0)
-               : (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoPendId[Source][Layer], 0, 0);
+               : (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoPendId[Source][Layer], 0, 0);
     Scan = (Layer == 0u)
                ? (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Src[Source].ScanPresentId, 0, 0)
-               : (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->MpoScanId[Source][Layer], 0, 0);
-    if ((InterlockedCompareExchange(&Disp->MpoPendLayers[Source], 0, 0) & (1L << Layer)) == 0) {
+               : (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Plane.MpoScanId[Source][Layer], 0, 0);
+    if ((InterlockedCompareExchange(&Disp->Plane.MpoPendLayers[Source], 0, 0) & (1L << Layer)) == 0) {
       (VOID)RtlStringCbCopyA(PendTxt, sizeof(PendTxt), "-");
     } else {
       (VOID)RtlStringCbPrintfA(PendTxt, sizeof(PendTxt), "%llu%s", Pend,
-                               ((InterlockedCompareExchange(&Disp->MpoPendClosed[Source], 0, 0) & (1L << Layer)) != 0)
+                               ((InterlockedCompareExchange(&Disp->Plane.MpoPendClosed[Source], 0, 0) & (1L << Layer)) != 0)
                                    ? " closed" : "");
     }
     GpuLog('W', "disp.mpo: source %lu layer %lu present id %llu was handed over %lu ms ago and is not reported yet; "
            "last reported on this layer %llu, last report %s (layer 0 %llu, layer 1 %llu, layer 2 %llu); driver record "
            "pending %s (commit tag %ld, published %ld) scanned %llu (wait line #%ld)", Source, Layer, W.AccId, (ULONG)Ms,
            W.DoneId, (Kind == RKG_DISP_VSYNC_MPO2) ? "CRTC_VSYNC_WITH_MULTIPLANE_OVERLAY2" : "CRTC_VSYNC", Rep[0],
-           Rep[1], Rep[2], PendTxt, InterlockedCompareExchange(&Disp->MpoFlipTag[Source], 0, 0),
-           InterlockedCompareExchange(&Disp->MpoCommitSeq[Source], 0, 0), Scan, Nth);
+           Rep[1], Rep[2], PendTxt, InterlockedCompareExchange(&Disp->Plane.MpoFlipTag[Source], 0, 0),
+           InterlockedCompareExchange(&Disp->Plane.MpoCommitSeq[Source], 0, 0), Scan, Nth);
   }
 }
 
@@ -3616,7 +3437,7 @@ RkgDispVsyncFill (PRKG_DISP Disp, ULONG Source, ULONG Target, ULONG64 Pa, const 
     Data->CrtcVsyncWithMultiPlaneOverlay3.pMultiPlaneOverlayVsyncInfo = Info3;
     Data->CrtcVsyncWithMultiPlaneOverlay3.GpuFrequency = 0u;
     Data->CrtcVsyncWithMultiPlaneOverlay3.GpuClockCounter = 0u;
-    Nth = InterlockedIncrement(&Disp->MpoVsyncReports);
+    Nth = InterlockedIncrement(&Disp->Plane.MpoVsyncReports);
     if (Notify == FALSE) {
       // 调用方这一次不调 RkgNotifyInterrupt（FS_FIELD 关着，或三层的中断目标都是 UINT64_MAX）：写一次原因（源、
       // 目标、FS_FIELD、各层的中断目标与已生效编号），此后仅计数。
@@ -3631,14 +3452,14 @@ RkgDispVsyncFill (PRKG_DISP Disp, ULONG Source, ULONG Target, ULONG64 Pa, const 
                "target; present id layer 0 %llu, layer 1 %llu, layer 2 %llu); %ld not reported so far, this reason "
                "is logged once",
                Source, Target,
-               ((InterlockedCompareExchange((volatile LONG *)&Disp->IrqEnable, 0, 0) & RKG_DISP_VOP2_INT_FS_FIELD) != 0u)
+               ((InterlockedCompareExchange((volatile LONG *)&Disp->Irq.IrqEnable, 0, 0) & RKG_DISP_VOP2_INT_FS_FIELD) != 0u)
                    ? "on" : "off",
                Tgt[0], Tgt[1], Tgt[2], (ULONGLONG)RKG_HWFQ_TARGET_NONE, (ULONGLONG)Scan->Id[0], (ULONGLONG)Scan->Id[1],
                (ULONGLONG)Scan->Id[2], Held);
       }
       return;
     }
-    if (InterlockedIncrement(&Disp->MpoVsyncLogged) <= RKG_DISP_FLIP_LOG_FIRST) {
+    if (InterlockedIncrement(&Disp->Plane.MpoVsyncLogged) <= RKG_DISP_FLIP_LOG_FIRST) {
       GpuLog('I', RKG_DISP_LOG_IRQ " source %lu target %lu flip queue log: %lu layer(s) reported as "
              "CRTC_VSYNC_WITH_MULTIPLANE_OVERLAY3 (write index layer 0 %lu, layer 1 %lu, layer 2 %lu, "
              "source present id %llu; report #%ld)", Source, Target, Count, Idx[0], Idx[1], Idx[2], PresentId, Nth);
@@ -3658,7 +3479,7 @@ RkgDispVsyncFill (PRKG_DISP Disp, ULONG Source, ULONG Target, ULONG64 Pa, const 
   // In.MaxPlanes 按常量 RKG_DISP_MPO_MAX_PLANES（3）给，不取适配器报的 MaxOverlayPlanes：qai.c 报的 MpoMax 不超过它。
   // Info 至少要能放这么多项（dispout_irq.c 的两处都是数组），改常量要连 dispout_mpo.h 一起改。
   RtlZeroMemory(&In, sizeof(In));
-  In.CapsOn = (uint32_t)Disp->MpoCapsOn;
+  In.CapsOn = (uint32_t)Disp->Plane.MpoCapsOn;
   In.MaxPlanes = RKG_DISP_MPO_MAX_PLANES;
   for (i = 0; i < RKG_DISP_MPO_MAX_PLANES; i++) {
     In.Id[i] = Scan->Id[i];
@@ -3684,12 +3505,12 @@ RkgDispVsyncFill (PRKG_DISP Disp, ULONG Source, ULONG Target, ULONG64 Pa, const 
   Data->CrtcVsyncWithMultiPlaneOverlay2.MultiPlaneOverlayVsyncInfoCount = Count;
   Data->CrtcVsyncWithMultiPlaneOverlay2.pMultiPlaneOverlayVsyncInfo = Info;
   RkgDispMpoVsyncWatch(Disp, Source, RKG_DISP_VSYNC_MPO2, Item, Count);
-  Nth = InterlockedIncrement(&Disp->MpoVsyncReports);
+  Nth = InterlockedIncrement(&Disp->Plane.MpoVsyncReports);
   // 日志只写编号变了的前 8 次（开发板判据看"多平面翻页与它的完成上报"），之后约每分钟一行合计。
   // 只有 DPC 走这里；DPC 万一并发，最多多写或少写一行，不影响上报。
-  if (Source < RKG_DISP_SRC_COUNT && Disp->MpoVsyncLastId[Source] != PresentId) {
-    Disp->MpoVsyncLastId[Source] = PresentId;
-    if (InterlockedIncrement(&Disp->MpoVsyncLogged) <= RKG_DISP_FLIP_LOG_FIRST) {
+  if (Source < RKG_DISP_SRC_COUNT && Disp->Plane.MpoVsyncLastId[Source] != PresentId) {
+    Disp->Plane.MpoVsyncLastId[Source] = PresentId;
+    if (InterlockedIncrement(&Disp->Plane.MpoVsyncLogged) <= RKG_DISP_FLIP_LOG_FIRST) {
       if (Count > 1u) {
         GpuLog('I', RKG_DISP_LOG_IRQ " source %lu target %lu plane flip done: layer 0 present id %llu, pa %016llx; "
                "reported as CRTC_VSYNC_WITH_MULTIPLANE_OVERLAY2 (%lu plane(s): layer %lu present id %llu, report #%ld)",
@@ -3769,9 +3590,9 @@ RkgDispGetScanLine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_GETSCANLINE pGetSca
     }
   }
   Ready = RkgDispCalcScanTarget((uint32_t)Target, Reported,
-                                (Disp->Vop2 != NULL && RkgDispCalcScanAddrUsable(Disp->FwScanPa) != 0) ? 1u : 0u,
+                                (Disp->Vop2 != NULL && RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa) != 0) ? 1u : 0u,
                                 (Disp->Vop2 != NULL && RkgDispVpLit(Disp, RKG_DISP_PORT1)) ? 1u : 0u,
-                                (Disp->Vop2 != NULL && Disp->DpAppliedValid != 0) ? 1u : 0u);
+                                (Disp->Vop2 != NULL && Disp->DpTgt.DpAppliedValid != 0) ? 1u : 0u);
   if (Ready != RKG_DISP_SCAN_TGT_OK) {
     Seq = InterlockedIncrement(&RkgDispScanFailSeq);
     if (Ready == RKG_DISP_SCAN_TGT_BAD) {
@@ -3802,8 +3623,8 @@ RkgDispGetScanLine (IN_CONST_HANDLE hAdapter, INOUT_PDXGKARG_GETSCANLINE pGetSca
   VactStEnd = (uint32_t)RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_VP_VACT_ST_END(Vp));
   Scan.ActiveLines = RkgDispCalcScanActive(VactStEnd, Interlaced);
   ActiveStart = RkgDispCalcScanActiveStart(VactStEnd);
-  Scan.Vsync100ns = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PortVsync100ns[Port], 0, 0);
-  Scan.Period100ns = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->PortPeriod100ns[Port], 0, 0);
+  Scan.Vsync100ns = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Irq.PortVsync100ns[Port], 0, 0);
+  Scan.Period100ns = (ULONG64)InterlockedCompareExchange64((volatile LONG64 *)&Disp->Irq.PortPeriod100ns[Port], 0, 0);
   Scan.Now100ns = KeQueryInterruptTimePrecise(&Qpc);
   if (Interlaced != 0u) {
     // 隔行：本口在输出隔行时序时按行计数报，不用时间估算（一场只有半帧的时间）。
@@ -3969,7 +3790,7 @@ RkgDispMpoCloseWin (PRKG_DISP Disp, ULONG Port, ULONG Layer, uint32_t *WinNo, ui
   LONG               Count;
   PCSTR              Why;
 
-  if (Disp == NULL || WinNo == NULL || Ctrl == NULL || Disp->Mpo == 0 || Port >= RKG_DISP_PORT_COUNT ||
+  if (Disp == NULL || WinNo == NULL || Ctrl == NULL || Disp->Plane.Mpo == 0 || Port >= RKG_DISP_PORT_COUNT ||
       Layer < 1 || Layer > RKG_DISP_MPO_FLIP_OVERLAYS) {
     return FALSE;
   }
@@ -3984,16 +3805,16 @@ RkgDispMpoCloseWin (PRKG_DISP Disp, ULONG Port, ULONG Layer, uint32_t *WinNo, ui
   if (Source >= RKG_DISP_SRC_COUNT) {
     return FALSE;
   }
-  On = (uint32_t)InterlockedCompareExchange(&Disp->MpoFlipWinOn[Source], 0, 0);
-  Rec = (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipWin[Source][Layer], 0, 0);
-  if ((On & (1u << Layer)) == 0 || InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipCount, 0, 0) == 0) {
+  On = (uint32_t)InterlockedCompareExchange(&Disp->Plane.MpoFlipWinOn[Source], 0, 0);
+  Rec = (uint32_t)InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipWin[Source][Layer], 0, 0);
+  if ((On & (1u << Layer)) == 0 || InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipCount, 0, 0) == 0) {
     // 本口这一层没有翻页写过的窗口（有效位为 0），或还没有任何两平面提交打开过它：一个寄存器都不读，原因按口写第一次。
     Why = ((On & (1u << Layer)) == 0) ? "this layer has no overlay window" : "no two-plane commit on this adapter yet";
     Count = InterlockedIncrement(&RkgDispMpoCloseSkip[Port]);
     if (Count == 1) {
       GpuLog('I', RKG_DISP_LOG_FLIP " mpo port %lu: overlay close skipped (%s), no register read or write (Mpo %lu, "
-             "layer %lu, two-plane commits %ld)", Port, Why, Disp->Mpo, Layer,
-             InterlockedCompareExchange((volatile LONG *)&Disp->MpoFlipCount, 0, 0));
+             "layer %lu, two-plane commits %ld)", Port, Why, Disp->Plane.Mpo, Layer,
+             InterlockedCompareExchange((volatile LONG *)&Disp->Plane.MpoFlipCount, 0, 0));
     }
     return 0;
   }
@@ -4039,8 +3860,8 @@ RkgDispMpoClosePort (PRKG_DISP Disp, ULONG Port, ULONG Source, ULONG Layer, uint
   }
   if (Source < RKG_DISP_SRC_COUNT) {
     // 这一层关掉了：记录的有效位清 0（编号 0 是 CLUSTER0，所以"没有窗口"只能靠这一位说）
-    InterlockedExchange(&Disp->MpoFlipWin[Source][Layer], (LONG)WinNo);
-    (VOID)InterlockedAnd(&Disp->MpoFlipWinOn[Source], (LONG)~(1L << Layer));
+    InterlockedExchange(&Disp->Plane.MpoFlipWin[Source][Layer], (LONG)WinNo);
+    (VOID)InterlockedAnd(&Disp->Plane.MpoFlipWinOn[Source], (LONG)~(1L << Layer));
     RkgDispMpoPend(Disp, Source, Layer, 0, 0, TRUE);
   }
   Seq = InterlockedIncrement(&RkgDispMpoCloseSeq);
@@ -4072,33 +3893,33 @@ RkgDispFlipPort0Watch (_Inout_ PRKG_DISP Disp, _In_ ULONG Source)
   LONG     Why;
   LONG     Nth;
 
-  if (InterlockedCompareExchange(&Disp->Port0WantDone, 0, 0) != 0 ||
-      InterlockedCompareExchange(&Disp->Port0WantWarn, 0, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Port0.Port0WantDone, 0, 0) != 0 ||
+      InterlockedCompareExchange(&Disp->Port0.Port0WantWarn, 0, 0) != 0) {
     return;
   }
   Now = GpuNow100ns();
-  Ms = RkgDispCalcQpcAgeMs((uint64_t)InterlockedCompareExchange64(&Disp->Port0WantQpc, 0, 0), Now);
-  Why = InterlockedCompareExchange(&Disp->Port0WantWhy, 0, 0);
+  Ms = RkgDispCalcQpcAgeMs((uint64_t)InterlockedCompareExchange64(&Disp->Port0.Port0WantQpc, 0, 0), Now);
+  Why = InterlockedCompareExchange(&Disp->Port0.Port0WantWhy, 0, 0);
   Hidden = (Source >= RKG_DISP_SRC_COUNT || InterlockedCompareExchange(&Disp->SrcHidden[Source], 0, 0) != 0) ? 1u : 0u;
   Plan = RkgDispCalcPort0WaitPlan(Hidden, (uint32_t)Why, Ms, RKG_DISP_P0WAIT_WARN_MS);
   if (Plan == RKG_DISP_P0WAIT_PAUSE) {
     // 与 RkgDispPort0DeskWant 同时写时两边都是"现在"，谁后写都一样；描述已写成（Done）之后这个量不再有人看。
-    InterlockedExchange64(&Disp->Port0WantQpc, (LONG64)Now);
+    InterlockedExchange64(&Disp->Port0.Port0WantQpc, (LONG64)Now);
     return;
   }
   if (Plan != RKG_DISP_P0WAIT_WARN) {
     return;                                    // 还没到 2 秒
   }
-  if (InterlockedCompareExchange(&Disp->Port0WantWarn, 1, 0) != 0) {
+  if (InterlockedCompareExchange(&Disp->Port0.Port0WantWarn, 1, 0) != 0) {
     return;                                    // 另一个 CPU 抢先写了
   }
-  Win = (ULONG64)InterlockedCompareExchange64(&Disp->Port0Win, 0, 0);
+  Win = (ULONG64)InterlockedCompareExchange64(&Disp->Port0.Port0Win, 0, 0);
   (VOID)RkgDispCalcPort0WinUnpack((uint64_t)Win, &W, &H, &P);
   Nth = InterlockedIncrement(&RkgDispFlipWaitWarnSeq);
   GpuLog((Nth <= (LONG)RKG_DISP_FLIP_LOG_FIRST) ? 'W' : 'D',
          RKG_DISP_LOG_FLIP " port 0 window description %lux%lu pitch %lu of commit #%ld not written after %llu ms; the "
          "last flip that skipped it: %s (watch line #%ld)", (ULONG)W, (ULONG)H, (ULONG)P,
-         InterlockedCompareExchange(&Disp->Port0WantSeq, 0, 0), Ms,
+         InterlockedCompareExchange(&Disp->Port0.Port0WantSeq, 0, 0), Ms,
          (Why == (LONG)RKG_DISP_DESKFLIP_R_OK) ? "no flip arrived" : RkgDispCalcDeskFlipWhyName((uint32_t)Why), Nth);
 }
 
@@ -4122,10 +3943,10 @@ RkgDispFlipDeskWatch (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
   uint32_t H = 0u;
   uint32_t P = 0u;
 
-  if (Port >= RKG_DISP_PORT_COUNT || (Port == RKG_DISP_PORT1 && Disp->Port1LayerBound == 0)) {
+  if (Port >= RKG_DISP_PORT_COUNT || (Port == RKG_DISP_PORT1 && Disp->Port1.Port1LayerBound == 0)) {
     return;
   }
-  Want = InterlockedCompareExchange((Port == RKG_DISP_PORT0) ? &Disp->Port0WantSeq : &Disp->Port1WantSeq, 0, 0);
+  Want = InterlockedCompareExchange((Port == RKG_DISP_PORT0) ? &Disp->Port0.Port0WantSeq : &Disp->Port1.Port1WantSeq, 0, 0);
   if (Want == 0) {
     return;
   }
@@ -4156,14 +3977,14 @@ RkgDispFlipDeskWatch (_Inout_ PRKG_DISP Disp, _In_ ULONG Port)
            "a flip (buffer %lux%lu pitch %lu layout %s, desktop window %lu)", Port, Want, (ULONG)W, (ULONG)H, (ULONG)P,
            (InterlockedCompareExchange(&RkgDispFlipTableLayout[Port], 0, 0) == (LONG)RKG_DISP_LAYOUT_AFBC) ? "afbc"
                                                                                                          : "linear",
-           Disp->DeskWin[Port]);
+           Disp->Desk.DeskWin[Port]);
   } else if (Note == RKG_DISP_DESK_NOTE_LATE) {
     LONG Why;
 
     if (InterlockedCompareExchange(&RkgDispFlipTableWarned[Port], 1, 0) != 0) {
       return;
     }
-    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port1Win, 0, 0), &W, &H, &P);
+    (VOID)RkgDispCalcPort0WinUnpack((uint64_t)InterlockedCompareExchange64(&Disp->Port1.Port1Win, 0, 0), &W, &H, &P);
     Why = InterlockedCompareExchange(&RkgDispFlipTableWhy[Port], 0, 0);
     GpuLog('W', RKG_DISP_LOG_FLIP " port %lu window description %lux%lu pitch %lu of commit #%ld not written after "
            "%llu ms (last whole table written for commit #%ld); the last flip that skipped it: %s", Port, (ULONG)W,
@@ -4356,16 +4177,16 @@ RkgDispMpoAllOffSync (_In_ PVOID Ctx)
       // 第一个口走与停扫描、页错误注入同一个纯函数 RkgDispCalcVp2Scanning。就绪那一项只问"已接管且未关停"（待机两项
       // 按 0 传）：待机或无像素时钟时同样要写关窗（写进影子寄存器，口恢复出帧的第一帧就是关着的，处置与改动前逐项
       // 相同）。待机那一项取同一判据的反值：VP2 不在出帧时本口 CFG_DONE 不会自清，等它只会等满轮询预算。
-      PortReady = RkgDispCalcVp2Scanning(RkgDispCalcScanAddrUsable(Disp->FwScanPa),
-                                         (uint32_t)Disp->PortPowerOff[RKG_DISP_PORT0],
-                                         (uint32_t)InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0), 0u, 0u);
+      PortReady = RkgDispCalcVp2Scanning(RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa),
+                                         (uint32_t)Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
+                                         (uint32_t)InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0), 0u, 0u);
       VpStandby = RkgDispCalcMpoAllOffVpStandby((uint32_t)Port, RkgDispVpScanning(Disp, RkgDispPortHw[Port].Vp), 0u);
     } else {
-      PortReady = (RkgDispVpLit(Disp, RKG_DISP_PORT1) && Disp->PortPowerOff[RKG_DISP_PORT1] == 0) ? 1u : 0u;
+      PortReady = (RkgDispVpLit(Disp, RKG_DISP_PORT1) && Disp->Mon.PortPowerOff[RKG_DISP_PORT1] == 0) ? 1u : 0u;
       VpStandby = RkgDispCalcMpoAllOffVpStandby(
           (uint32_t)Port, 0u, RkgDispVop2ReadReg(Disp, RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[Port].Vp)));
     }
-    RkgDispMpoAllOffDeskRead(Disp, Disp->DeskWin[Port], &DeskOn, &DeskMst);
+    RkgDispMpoAllOffDeskRead(Disp, Disp->Desk.DeskWin[Port], &DeskOn, &DeskMst);
     RtlZeroMemory(&In, sizeof(In));
     In.Version = C->Version;
     In.PlaneCount = C->PlaneCount;
@@ -4375,7 +4196,7 @@ RkgDispMpoAllOffSync (_In_ PVOID Ctx)
     In.UnlistedOpenMask = 0u;
     In.RawKind = C->RawKind;
     In.Port = (uint32_t)Port;
-    In.DeskWin = Disp->DeskWin[Port];
+    In.DeskWin = Disp->Desk.DeskWin[Port];
     In.PortReady = PortReady;
     In.VpStandby = VpStandby;
     In.Passive = C->Passive;
@@ -4398,9 +4219,9 @@ RkgDispMpoAllOffSync (_In_ PVOID Ctx)
     }
     if (Plan.CloseDesktop != 0u) {
       RkgDispVop2WriteTable(Disp, Plan.DeskWrites, Plan.DeskWriteCount);
-      InterlockedIncrement(&Disp->DeskL0Seq[Port]);
-      Disp->DeskL0[Port].Valid = 0u;
-      InterlockedIncrement(&Disp->DeskL0Seq[Port]);
+      InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
+      Disp->Desk.DeskL0[Port].Valid = 0u;
+      InterlockedIncrement(&Disp->Desk.DeskL0Seq[Port]);
       InterlockedExchange(&RkgDispDeskPlaneOffClosed[Port], 1);
       RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_CFG_DONE, Plan.CfgDone);
       if (Plan.WaitCfgDone != 0u) {
@@ -4411,7 +4232,7 @@ RkgDispMpoAllOffSync (_In_ PVOID Ctx)
     }
   }
   if ((Disp->Src[C->Source].TargetMask & RKG_DISP_TGT_BIT_DP) != 0u &&
-      Disp->Tgt[RKG_DISP_TGT_DP].Feed == C->Source && Disp->DpAppliedValid != 0) {
+      Disp->Tgt[RKG_DISP_TGT_DP].Feed == C->Source && Disp->DpTgt.DpAppliedValid != 0) {
     RKG_DISP_WIN_WRITE DpW[2];
     uint32_t           DpN = 0u;
     uint32_t           DpDesk;
@@ -4514,7 +4335,7 @@ RkgDispMpoRejectAllow (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, uint32_t Allow, 
   CHAR Why[96];
 
   (VOID)RtlStringCbPrintfA(Why, sizeof(Why), "%s: this port allows %lu plane(s) with Mpo %lu",
-                           RkgDispCalcMpoAllowName(Allow), (ULONG)Allowed, Disp->Mpo);
+                           RkgDispCalcMpoAllowName(Allow), (ULONG)Allowed, Disp->Plane.Mpo);
   return RkgDispMpoFlipRejectNote(Disp, Call, RkgDispFlipSrcPort(Disp, Call->Source), 0, 0,
                                   (Allow == RKG_DISP_MPO_ALLOW_PROBE) ? RKG_DISP_MPO_FL_PROBE : RKG_DISP_MPO_FL_COUNT,
                                   RKG_DISP_MPO_WF_NONE, (int32_t)Call->PlaneCount, Why);
@@ -4535,17 +4356,13 @@ RkgDispMpoAllowCheck (PRKG_DISP Disp, ULONG Source, ULONG PlaneCount, BOOLEAN Ne
   }
   RtlZeroMemory(&In, sizeof(In));
   In.Planes = PlaneCount;
-  In.Mode = Disp->Mpo;
-  if (RkgDispCalcMpoMode(Disp->Mpo) == RKG_DISP_MPO_MODE_POOL) {
+  In.Mode = Disp->Plane.Mpo;
+  if (RkgDispCalcMpoMode(Disp->Plane.Mpo) == RKG_DISP_MPO_MODE_POOL) {
     Port = RkgDispFlipSrcPort(Disp, Source);
     In.PoolPlanes = (Port < RKG_DISP_PORT_COUNT) ? RkgDispMpoPoolPlanes(Disp, Port) : 0u;
   }
   return RkgDispCalcMpoPlaneAllow(&In, Allowed);
 }
-
-// 平面全关的处置行（实现在 dispout_mpo.c）：经日志环由 DPC 写出，按（源，调用分类，处置类别）只写第一次，此后计数。
-VOID RkgDispMpoAllOffNote(_Inout_ PRKG_DISP Disp, _In_ const RKG_DISP_MPO_CALL *Call, _In_ ULONG64 PresentId,
-                          _In_ const RKG_DISP_MPO_ALLOFF_SUM *Sum);
 
 // 两个版本共同的处理：按核对结果计数、记日志、把层 0 的段与地址交给每帧翻页的本体。计数按 Call->Version 分开。
 // 调用者已经取出层 0 的平面与上下文字段并算好 R；这里不再读系统给的任何指针。Plane 是层 0 在平面表里的序号。
@@ -4577,7 +4394,7 @@ RkgDispMpoApply (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, ULONG Plane, ULONG Lay
     uint32_t                Listed0 = (Call->PlaneCount != 0u) ? 1u : 0u;
     CHAR                    Kind[160];
 
-    InterlockedIncrement((Call->Version == 1u) ? &Disp->MpoOff : &Disp->Mpo3Off);
+    InterlockedIncrement((Call->Version == 1u) ? &Disp->PlaneDiag.MpoOff : &Disp->PlaneDiag.Mpo3Off);
     Seq = InterlockedIncrement(&RkgDispMpoSeq);
     if (Call->Version == 1u) {
       (VOID)RtlStringCbCopyA(Kind, sizeof(Kind), "version 1 call (no present id)");
@@ -4640,7 +4457,7 @@ RkgDispMpoApply (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, ULONG Plane, ULONG Lay
                                    Call->RefuseReport);
     return STATUS_SUCCESS;
   }
-  InterlockedIncrement((Call->Version == 1u) ? &Disp->MpoCount : &Disp->Mpo3Count);
+  InterlockedIncrement((Call->Version == 1u) ? &Disp->PlaneDiag.MpoCount : &Disp->PlaneDiag.Mpo3Count);
   return St;
 }
 
@@ -4693,8 +4510,8 @@ RkgDispFlipEarlyNote (PRKG_DISP Disp, ULONG Source, RKG_DISP_MPO_CALL *Call, con
 static BOOLEAN
 RkgDispMpoDirect (_In_ PRKG_DISP Disp, _In_ ULONG Port)
 {
-  return (RkgDispCalcMpoRecordDirect((uint32_t)Port, (uint32_t)Disp->PortPowerOff[RKG_DISP_PORT0],
-                                     (uint32_t)Disp->PortPowerOff[RKG_DISP_PORT1],
+  return (RkgDispCalcMpoRecordDirect((uint32_t)Port, (uint32_t)Disp->Mon.PortPowerOff[RKG_DISP_PORT0],
+                                     (uint32_t)Disp->Mon.PortPowerOff[RKG_DISP_PORT1],
                                      (Port < RKG_DISP_PORT_COUNT && RkgDispPortHidden(Disp, Port)) ? 1u : 0u) != 0u)
              ? TRUE
              : FALSE;
@@ -4717,21 +4534,21 @@ RkgDispMpoOverlayFlip (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DISP_M
   if (RkgDispMpoDirect(Disp, Port)) {
     RkgDispMpoRecordScanned(Disp, Source, Flip);
     RkgDispFlipTraceOverlays(Disp, Call, Flip);   // 翻页诊断：叠加层各记一条（开关关时不动）
-    InterlockedIncrement(&Disp->Mpo3Count);
+    InterlockedIncrement(&Disp->PlaneDiag.Mpo3Count);
     return STATUS_SUCCESS;
   }
   // 口没就绪与本体第 5 条同一个条件，处置也相同——零写入、返回成功、各叠加层的编号记成已扫，
   // 由下一次垂直同步报完成（RkgDispMpoFlipRejectNote 里的拒绝路径）。
   if (Port == RKG_DISP_PORT0) {
-    if (RkgDispCalcScanAddrUsable(Disp->FwScanPa) == 0) {
+    if (RkgDispCalcScanAddrUsable(Disp->Post.FwScanPa) == 0) {
       return RkgDispMpoFlipRejectNote(Disp, Call, Port, 0, 0, RKG_DISP_MPO_FL_PORT, RKG_DISP_MPO_WF_NONE, 0,
                                       "port 0 was not taken over");
     }
-    if (InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0) != 0) {
+    if (InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0) != 0) {
       return RkgDispMpoFlipRejectNote(Disp, Call, Port, 0, 0, RKG_DISP_MPO_FL_PORT, RKG_DISP_MPO_WF_NONE, 0,
                                       "port 0 output is off (Port0LeftOff 1)");
     }
-    if (InterlockedCompareExchange(&Disp->Port0VpStandby, 0, 0) != 0) {
+    if (InterlockedCompareExchange(&Disp->Port0.Port0VpStandby, 0, 0) != 0) {
       return RkgDispMpoFlipRejectNote(Disp, Call, Port, 0, 0, RKG_DISP_MPO_FL_PORT, RKG_DISP_MPO_WF_NONE, 0,
                                       "port 0 vp2 is in standby");
     }
@@ -4744,7 +4561,7 @@ RkgDispMpoOverlayFlip (PRKG_DISP Disp, RKG_DISP_MPO_CALL *Call, const RKG_DISP_M
   RkgDispMpoFlipEmit(Disp, Port, Source, Flip);
   RkgDispVop2WriteReg(Disp, RKG_DISP_VOP2_CFG_DONE, RkgDispPortHw[Port].CfgDone);
   RkgDispFlipTraceOverlays(Disp, Call, Flip);   // 翻页诊断：叠加层各记一条（开关关时不动）
-  InterlockedIncrement(&Disp->Mpo3Count);
+  InterlockedIncrement(&Disp->PlaneDiag.Mpo3Count);
   return STATUS_SUCCESS;
 }
 
@@ -4974,7 +4791,7 @@ RkgDispMpo3Flip (
   if (RkgDispCalcMpoLayerSet(Ls, PlaneCount, Allowed, &Set) == RKG_DISP_MPO_CHK_REJECT) {
     (VOID)RtlStringCbPrintfA(Why, sizeof(Why), "%s; this port allows layers 0..%lu with Mpo %lu",
                              (Set.Field == RKG_DISP_MPO_F_LAYER_TWICE) ? "two planes on one layer" : "layer out of range",
-                             (ULONG)((Allowed != 0u) ? Allowed - 1u : 0u), Disp->Mpo);
+                             (ULONG)((Allowed != 0u) ? Allowed - 1u : 0u), Disp->Plane.Mpo);
     St = RkgDispMpoFlipRejectNote(Disp, &Call, RkgDispFlipSrcPort(Disp, Source), Set.Plane, Set.Value,
                                     RKG_DISP_MPO_FL_LAYER, RKG_DISP_MPO_WF_NONE, (int32_t)Set.Value, Why);
     goto Done;
@@ -5103,8 +4920,8 @@ RkgDispMpoCallRecord (PRKG_DISP Disp, ULONG Source, const DXGK_MULTIPLANE_OVERLA
       continue;
     }
     if (Track && P->PresentId != 0u) {
-      InterlockedExchange64((volatile LONG64 *)&Disp->MpoAccT[Source][P->LayerIndex], (LONG64)Now);
-      InterlockedExchange64((volatile LONG64 *)&Disp->MpoAccId[Source][P->LayerIndex], (LONG64)P->PresentId);
+      InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccT[Source][P->LayerIndex], (LONG64)Now);
+      InterlockedExchange64((volatile LONG64 *)&Disp->PlaneDiag.MpoAccId[Source][P->LayerIndex], (LONG64)P->PresentId);
     }
     if (P->InputFlags.Enabled != 0) {
       continue;
@@ -5210,7 +5027,7 @@ RkgDispMpo3Run (
   Source = (pSetVidPnSourceAddressWithMultiPlaneOverlay3 != NULL)
                ? pSetVidPnSourceAddressWithMultiPlaneOverlay3->VidPnSourceId
                : RKG_DISP_SRC_COUNT;
-  Track = (BOOLEAN)(Disp != NULL && Disp->GpuDisplay != 0 && Disp->MpoCapsOn != 0 && Source < RKG_DISP_SRC_COUNT);
+  Track = (BOOLEAN)(Disp != NULL && Disp->GpuDisplay != 0 && Disp->Plane.MpoCapsOn != 0 && Source < RKG_DISP_SRC_COUNT);
   // 元数据与这次翻页是否被收下无关，先收进本源的待写槽；源号越界时没有槽可放，跳过。
   if (Disp != NULL && Disp->GpuDisplay != 0 && pSetVidPnSourceAddressWithMultiPlaneOverlay3 != NULL &&
       pSetVidPnSourceAddressWithMultiPlaneOverlay3->pHDRMetaData != NULL && Source < RKG_DISP_SRC_COUNT) {

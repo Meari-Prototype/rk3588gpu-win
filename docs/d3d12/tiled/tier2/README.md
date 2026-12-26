@@ -7,10 +7,11 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_bind_layout.h
   - mesa:src/panfrost/d3d12/d3d12_buffer_view.c
   - mesa:src/panfrost/d3d12/d3d12_tile_rules.h
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_reserved.c
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_shader.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_shader.h
 ---
 # 层级 2 语义
 
@@ -49,12 +50,13 @@ mesa 的路径相对 `src/panfrost/d3d12/`，PanVK 一侧相对 `src/panfrost/vu
 | `d3d12_bind_layout.h` | 三类视图的驻留表取值在辅助数组里的字节位置（`D3D12_DXIL_BINDING_AUX_*_RESIDENCY`） |
 | `d3d12_buffer_view.c` | 视图建立时写辅助数组的驻留表取值（`d3d12_bview_texture_aux`、`d3d12_bview_buffer_residency`） |
 | `d3d12_tile_rules.h` | 层级判定的纯函数 `d3d12_tile_tier_verdict`、mip 尾规则表、开关的解析 |
-| `d3d12_caps.c` | 适配器一侧的判定输入 `d3d12_caps_tiled_tier_inputs` 与 1006 的回答 `caps_tiled_resources_tier` |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 适配器一侧的判定输入 `d3d12_caps_tiled_tier_inputs` 与 1006 的回答 `caps_tiled_resources_tier` |
 | `d3d12_reserved.c` | 设备一侧的层级 `d3d12_reserved_tiled_tier`、零页清零 `d3d12_reserved_zero_pages_clear` |
 | `d3d12_shader_panvk.c` | 建设备时为内部逻辑设备登记降级回调，拆布局时撤销 |
 | `panvk_d3d12_shader.c` | 降级回调的登记表、能力核对放行 `SparseResidency` 与 `MinLod`、在 `vk_spirv_to_nir` 之后调用回调 |
 | `tests/d3d12_tile_residency_test.c` | 驻留表、辅助数组与零页清零的单测（`D12-TILE-TIER2 (residency)`） |
 | `tests/d3d12_nir_lower_tiled_test.c` | 着色器降级的单测（`D12-TILE-TIER2 (shader lowering)`） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12_api_shader.h` | 内部接口的"着色器""图形着色器"与"管线"三节（子头，只经伞头 `panvk_d3d12.h` 包含） |
 
 ## 依赖
 

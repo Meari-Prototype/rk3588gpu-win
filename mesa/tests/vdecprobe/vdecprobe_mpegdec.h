@@ -39,7 +39,7 @@
  * "video: v121 engine reset (…) done:" 一行（上限 10 秒），下一帧不落在复位期间；提交回 0xC01E0200（系统已把设备
  * 置为出错）时这一段停下，下一段之前重建设备与两个上下文。
  *
- * 本文件不是纯逻辑：它用 vdecprobe.c 与 vdecprobe_dec.h 的公用函数（VpdBlockCreate、VpdFenceWait、VpdJobLine、
+ * 本文件不是纯逻辑：它用 vdecprobe.c（含原位包含的 vdecprobe_kmt.h、vdecprobe_fault.h）与 vdecprobe_dec.h 的公用函数（VpdBlockCreate、VpdFenceWait、VpdJobLine、
  * VpdGuardCheck、VpdReservation、VpDeviceRebuild、QueryNode、VidSubmit、VideoState、StepRead、LineFind、
  * OneLine、Info、Test），由 vdecprobe.c 在这些定义之后包含。程序不开窗口，屏幕上不绘制任何内容。
  */

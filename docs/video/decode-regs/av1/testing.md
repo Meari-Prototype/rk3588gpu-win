@@ -6,11 +6,14 @@
 
 ## 主机单测
 
-四个可执行文件，只在 x64 注册，不需要设备：
+七个可执行文件，只在 x64 注册，不需要设备（前四个共用测试头 `vcodec_av1_test.h`）：
 
 | 程序 | 覆盖的项 |
 |---|---|
-| `vcodec_av1_test` | 寄存器字段的位与宽度（前后两半）、单元号 2 与格式号 17 的本地核对；缓冲布局的尺寸界、位深、tile 列数与行距；默认 CDF 的组装与四档；每参考帧 CDF 的 prepare 与 finish；表面表与跨帧推导；序列与帧头参数段、tile 段、分段与环路滤波段、CDEF 与环路恢复段、参考帧段、运动矢量投影段、全局运动段、胶片颗粒段；入口的写表、地址标志、码流补零、超时的固定值与覆盖值、每条拒绝规则 |
+| `vcodec_av1_test` | 寄存器字段的位与宽度（前后两半）、单元号 2 与格式号 17 的本地核对；缓冲布局的尺寸界、位深、tile 列数与行距；默认 CDF 的组装与四档；每参考帧 CDF 的 prepare 与 finish；胶片颗粒段；入口的写表、地址标志、码流补零、超时的固定值与覆盖值、每条拒绝规则（程序 `rkvcodec_av1`） |
+| `vcodec_av1_state_test` | 表面表与跨帧推导；参考帧段（含帧内帧与缩放上限）；运动矢量投影段（程序 `rkvcodec_av1_state`） |
+| `vcodec_av1_frame_test` | 序列与帧头参数段、tile 段、分段与环路滤波段、CDEF 与环路恢复段；错误恢复位与参考 6、7 的调整（程序 `rkvcodec_av1_frame`） |
+| `vcodec_av1_gm_test` | 全局运动段；后处理器输出段（程序 `rkvcodec_av1_gm`） |
 | `vcodec_av1_cdf_test` | 默认 CDF 表的布局与四档整表 CRC32、若干表首项；prepare 与 finish 在帧内与帧间、两种 `disable_frame_end_update_cdf`、默认 intrabc 组与源为空时的结果 |
 | `vcodec_av1_fg_test` | 高斯序列、随机数、亮度与色度颗粒块、自回归滤波、三张 scaling LUT、颗粒缓冲的打包与寄存器；固定种子的若干样本与按规范手算相同 |
 | `vcodec_av1_vectors_test` | 真实输入：`vdecprobe -dump -c` 的八段码流（共 36 个提交帧、42 项）逐帧重建库的输入，CDF 输入表、写表与出参逐字节相同；第一段关键帧与第一个帧间帧的参数段、地址段逐字段核对 |
@@ -27,7 +30,7 @@
 - primary ref 的表面 `Valid` 为 0 时出参用默认 CDF；槽号 8、纹理号 `0xFF`、`primary_ref_frame` 为 7 时同样。
 - 段图：分段启用、primary ref 与本帧同为 352×288 时寄存器 81 是该表面的 mv 区、`use_temporal3_mvs` 为 1；primary ref 的 MI 网格是 44 × 36（176×144）时寄存器 81 指向全 0 段图区并标地址标志，该区整块为 0、区外不动，`use_temporal3_mvs` 为 0。
 - 错误恢复位：帧间帧 `primary_ref_frame` 为 7、`use_ref_frame_mvs` 为 1 时写 0，时间运动矢量位为 1；`use_ref_frame_mvs` 为 0 时写 1；SWITCH 帧与显示的关键帧恒为 1。
-- 两处推不出真值的位（`test_error_resilient_and_ref_adj`）：错误恢复位按规范 5.9.2 能确定的三条与推断的那一条取（帧间帧 `primary_ref_frame` 为 7 时写 1、不是 7 时写 0），帧头段与分段段共用同一推导；参考 6、7 的环路滤波调整按主线的次序写进寄存器 49 的下半（`ref_deltas[6]` 在 bit0～6、`ref_deltas[7]` 在 bit7～13，6 写 7、7 写 −8 时整字 `0x00003C07`）。反向对照跑过：把这两处临时改成 MPP 的写法（参考 6、7 对调），`rkvcodec_av1` 当场失败（`FAIL …: ref adj 6=120 7=0x7 word 0x000003F8`）。这两处曾各留一个只供 A/B 的环境变量（`RK_VDEC_AV1_ERRRES`、`RK_VDEC_AV1_QADJ` 与 `vcodec_av1_test_switch`），板上两段各解一次整段 MD5 与逐帧分面摘要完全没动，两个开关已删掉、库里不留只供测试的分支。
+- 两处推不出真值的位（`test_error_resilient_and_ref_adj`）：错误恢复位按规范 5.9.2 能确定的三条与推断的那一条取（帧间帧 `primary_ref_frame` 为 7 时写 1、不是 7 时写 0），帧头段与分段段共用同一推导；参考 6、7 的环路滤波调整按主线的次序写进寄存器 49 的下半（`ref_deltas[6]` 在 bit0～6、`ref_deltas[7]` 在 bit7～13，6 写 7、7 写 −8 时整字 `0x00003C07`）。反向对照跑过：把这两处临时改成 MPP 的写法（参考 6、7 对调），`rkvcodec_av1`（这条用例现在在 `rkvcodec_av1_frame`）当场失败（`FAIL …: ref adj 6=120 7=0x7 word 0x000003F8`）。这两处曾各留一个只供 A/B 的环境变量（`RK_VDEC_AV1_ERRRES`、`RK_VDEC_AV1_QADJ` 与 `vcodec_av1_test_switch`），板上两段各解一次整段 MD5 与逐帧分面摘要完全没动，两个开关已删掉、库里不留只供测试的分支。
 
 ### 各段的用例（与本次规则有关的几条）
 
@@ -48,6 +51,7 @@
 ### 当前结果
 
 - `meson test`（x64）：`Ok: 152 Fail: 0 Skipped: 1`，其中 `rkvcodec_av1`、`rkvcodec_av1_cdf`、`rkvcodec_av1_fg` 与 `rkvcodec_av1_vectors` 都通过。
+- `vcodec_av1_test.c` 拆成四个程序以后，d12-x64 构建目录上 `-Suites rkvcodec` 为 `Ok: 25`、`Fail: 0`，新增的 `rkvcodec_av1_state`、`rkvcodec_av1_frame`、`rkvcodec_av1_gm` 都通过。
 - `vcodec_av1_vectors_test` 输出 `vectors: 8 segments, 36 frames, 42 items` 与 `vcodec_av1_vectors: all passed`。
 - H.264、VP9 与 HEVC 的单测条数与结果与加入 AV1 之前相同。
 

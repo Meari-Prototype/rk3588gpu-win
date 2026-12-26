@@ -2,18 +2,18 @@
 id: VID-D9V-DEC
 title: DXVA2 解码
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoDecode.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoDecode.cpp
   - mesa:src/rockchip/vcore/VideoCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoCaps.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoCore.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCore.h
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video_core.c
   - mesa:src/rockchip/vcore/vcore_decode.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Video.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoResource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoSubmit.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreDecodeOps.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9Video.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoResource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoSubmit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreDecodeOps.cpp
 ---
 # DXVA2 解码
 

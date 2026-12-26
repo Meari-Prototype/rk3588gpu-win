@@ -6,10 +6,14 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_cmd_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_shader.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_cmd.h
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_cmd_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_device_panvk.c
   - mesa:src/panfrost/d3d12/meson.build
+  - mesa:src/panfrost/d3d12/tests/meson.build
   - mesa:src/panfrost/d3d12/tests/d3d12_cmd_panvk_cases.c
 ---
 # 命令缓冲接入
@@ -32,11 +36,11 @@ paths:
 |---|---|
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_cmd.c` | PanVK 一侧的命令池、命令缓冲与查询池：建立与销毁池、命令池的复位、查询池的主机复位；取用与结束命令缓冲；录制屏障、拷贝、更新、填充、时间戳、查询的开始与结束与查询结果复制；直接派发与间接派发 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_cmd_shader.c` | PanVK 一侧的绑定计算着色器入口：经设备的 `shader_ops` 把着色器记进命令缓冲的计算状态；要读 `struct panvk_shader` 的布局，与 `panvk_d3d12_shader.c` 同一份按 `PAN_ARCH` 编译的静态库 |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | "命令"一节的声明与调用规则（`D12-PVK-API`） |
-| mesa 的 `src/panfrost/d3d12/d3d12_device.h` | 设备后端表末尾的"命令"十九项（前端只经这张表调用） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_cmd.h`） | "命令"一节的声明与调用规则（`D12-PVK-API`） |
+| mesa 的 `src/panfrost/d3d12/d3d12_cmd_backend.h`、`d3d12_device_backend.h` | 设备后端表的"命令"十九项：录制各项在 cmd 子表，查询池三项与本节总说明在主表（前端只经这张表调用） |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_panvk.c` | 后端表十九项的实现：只做类型转换与返回码折算，随后调上面十九个入口；阶段与访问常量对 Vulkan 位的编译期断言在这里 |
 | mesa 的 `src/panfrost/d3d12/d3d12_device_panvk.c` | 后端表十九项的原型与表项 |
-| mesa 的 `src/panfrost/d3d12/meson.build` | `panvk_d3d12_cmd.c` 与 `d3d12_cmd_panvk.c` 编进 `libd3d12_panvk_dev` 静态库；`panvk_d3d12_cmd_shader.c` 编进 `-DPAN_ARCH=10` 的 `d3d12_panvk_dev_shader`；命令用例编进 `D12-PVK-DEV` 用例 |
+| mesa 的 `src/panfrost/d3d12/meson.build`、`src/panfrost/d3d12/tests/meson.build` | `panvk_d3d12_cmd.c` 与 `d3d12_cmd_panvk.c` 编进 `libd3d12_panvk_dev` 静态库、`panvk_d3d12_cmd_shader.c` 编进 `-DPAN_ARCH=10` 的 `d3d12_panvk_dev_shader`（父级）；命令用例编进 `D12-PVK-DEV` 用例（`tests/meson.build`） |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_cmd_panvk_cases.c` | 内部逻辑设备上的命令池、命令缓冲、查询池与派发用例，与经后端表（真的 PanVK 表与假后端）的十九项用例（`D12-PVK-DEV`） |
 
 ## 本目录的文件

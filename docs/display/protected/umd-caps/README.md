@@ -2,21 +2,21 @@
 id: DSP-PROT-UCAPS
 title: 用户态内容保护能力
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Crypto.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Crypto.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9State.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCrypto.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCaps.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Crypto.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Crypto.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9State.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCrypto.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCaps.cpp
   - mesa:src/rockchip/vcore/VideoCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/UavPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Crypto_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9FuncTable_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Crypto_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9FuncTable_test.cpp
   - mesa:src/rockchip/vcore/VideoCaps_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UavPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/UavPolicy_test.cpp
 ---
 # 用户态内容保护能力
 
@@ -37,14 +37,14 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| D3D9 的结构大小、GUID 文本、名字与原因串表 | mesa 的 `src/gallium/frontends/d3d10umd/D3D9Crypto.h` |
+| D3D9 的结构大小、GUID 文本、名字与原因串表 | mesa 的 `src/gallium/frontends/d3d10umd/d3d9/D3D9Crypto.h` |
 | D3D9 类型 42～44 的日志与出参、十三个入口 | 同目录 `D3D9Crypto.cpp` |
 | D3D9 的 `GetCaps` 分派与函数表处置 | 同目录 `D3D9Adapter.cpp`（`D3D9GetCaps`）、`D3D9FuncTable.h`、`D3D9State.cpp` |
-| D3D11 的内容保护能力、密钥交换类型与加密入口 | `src/gallium/frontends/d3d10umd/VideoCrypto.cpp` |
+| D3D11 的内容保护能力、密钥交换类型与加密入口 | `src/gallium/frontends/d3d10umd/video/VideoCrypto.cpp` |
 | D3D11 带加密类型的解码能力 | 同目录 `VideoCaps.cpp`；纯判定在 `src/rockchip/vcore/VideoCaps.h` |
-| D3D11 的受保护内容杂项位与建资源拒绝行 | 同目录 `UavPolicy.h`、`Resource.cpp`（`CreateResource11`） |
-| D3D11 两个硬件保护开关的原因行 | 同目录 `DeviceFuncsWddm.cpp`（`SetHardwareProtectionWddm2_0`、`SetHardwareProtectionStateWddm2_0`） |
-| 单测 | 同目录 `D3D9Crypto_test.cpp`、`D3D9FuncTable_test.cpp`、`VideoCaps_test.cpp`、`UavPolicy_test.cpp` |
+| D3D11 的受保护内容杂项位与建资源拒绝行 | `src/gallium/frontends/d3d10umd/d3d11/UavPolicy.h`；上游原有的 `src/gallium/frontends/d3d10umd/Resource.cpp`（`CreateResource11`） |
+| D3D11 两个硬件保护开关的原因行 | `src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp`（`SetHardwareProtectionWddm2_0`、`SetHardwareProtectionStateWddm2_0`） |
+| 单测 | `d3d9/D3D9Crypto_test.cpp`、`d3d9/D3D9FuncTable_test.cpp`、`d3d11/UavPolicy_test.cpp`（都在 `src/gallium/frontends/d3d10umd/` 下）；`src/rockchip/vcore/VideoCaps_test.cpp` |
 
 ## 依赖
 

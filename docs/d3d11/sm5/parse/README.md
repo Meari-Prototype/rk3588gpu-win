@@ -4,7 +4,7 @@ title: 解析与操作码表
 paths:
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.h
   - mesa:src/gallium/frontends/d3d10umd/ShaderParse.c
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
 ---
 # 解析与操作码表
 

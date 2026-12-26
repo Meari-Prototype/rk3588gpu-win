@@ -3,7 +3,7 @@ id: DSP-PROT-PSESS
 title: 受保护会话与硬件保护分配
 paths:
   - driver/qai.c
-  - driver/ddi.c
+  - driver/ddi_ctx.c
 ---
 # 受保护会话与硬件保护分配
 
@@ -13,7 +13,7 @@ paths:
 
 - 能力位保持 0：没有视频保护区（VPR）与硬件 DRM，也就没有保护区分页上下文、没有硬件保护分配可放。逐位的取值与依据见 [reference.md](reference.md) 的能力位表；问答接口归 [适配器能力报告](../../../kmd/lifecycle/adapter-caps/README.md)。
 - 受保护会话 DDI 不挂接：`DxgkDdiCreateProtectedSession`、`DxgkDdiDestroyProtectedSession` 与 `DxgkDdiSetVideoProtectedRegion` 不在 `DriverEntry` 的初始化表里 `[SDK: km/dispmprt.h:2887、:2943-2944]`。应用调用 `D3DKMTCreateProtectedSession` 时由 dxgkrnl 直接返回失败，到不了本驱动 `[推断]`；得到什么错误码由开发板探针核对。
-- 受保护系统上下文拒绝：建上下文带着 `Flags.SystemProtectedContext`（改写视频保护区用的上下文）时返回 `STATUS_NOT_SUPPORTED`，日志写设备、标志值与原因，同一原因只记第一次，之后只计数。判定在 `RkgDxgkCreateContext`（`driver/ddi.c`）开头、判 `Flags.SystemContext` 之前。
+- 受保护系统上下文拒绝：建上下文带着 `Flags.SystemProtectedContext`（改写视频保护区用的上下文）时返回 `STATUS_NOT_SUPPORTED`，日志写设备、标志值与原因，同一原因只记第一次，之后只计数。判定在 `RkgDxgkCreateContext`（`driver/ddi_ctx.c`）开头、判 `Flags.SystemContext` 之前。
 
 ## 硬件保护是驱动的输出标志，内核收不到这类请求
 
@@ -30,7 +30,7 @@ paths:
 | 文件 | 本模块用到的部分 |
 |---|---|
 | `driver/qai.c` | `RkgQaiPhysicalAdapterCaps` 与 `RkgQaiQuerySegment4`：能力位与段描述的 VPR 字段保持 0，注释写原因 |
-| `driver/ddi.c` | `RkgDxgkCreateContext` 开头的受保护系统上下文拒绝 |
+| `driver/ddi_ctx.c` | `RkgDxgkCreateContext` 开头的受保护系统上下文拒绝 |
 | [reference.md](reference.md) | 能力位表与拒绝日志行 |
 
 ## 依赖

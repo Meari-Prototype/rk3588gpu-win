@@ -18,7 +18,7 @@ paths: []
 | 渲染类 Escape | 用户态驱动、工具 | `D3DKMTEscape`，0xC00 段 10 个码 | 参数结构，指针字段换成请求内偏移 | GPU 参数、VM 与组状态、tiler 堆、版本、设备信息；呈现用 GPU 拷贝模板的登记（`0xC41`）与呈现时长查询（`0xC42`）；引擎启停（`0xCC0`，管理级 + Level 2） | [渲染类 Escape](render-escapes/README.md) |
 | 诊断类 Escape | 工具、虚拟显示器驱动 | `D3DKMTEscape`，0x800 段 16 个存活码（另有 8 个电源与固件码恒返回不支持）与 0xE00～0xE12 | 32 字节信封加参数 | 状态、日志、寄存器、计数快照、页表走查、显示状态、链路、HDCP | [诊断类 Escape](../diagnostics/diag-escapes/README.md) |
 
-四条路的码与结构写在同一份共享头 `driver/rk3588gpu_wddm.h`，由内核、用户态驱动与工具同源编译。
+四条路的码与结构写在共享头 `driver/rk3588gpu_wddm.h`：显示段与视频段分在 `rk3588gpu_wddm_disp.h`、`rk3588gpu_wddm_video.h` 两个子头，只经伞头包含，各方仍只包含伞头；由内核、用户态驱动与工具同源编译。
 
 CPU 事件不在这四条路里：它只负责叫醒，不带数据回来。用户态建一个带 `SignalByKmd` 的同步对象，驱动在组的致命故障、页错误或引擎复位时置位它，用户态被叫醒后自己按现有的组状态查询取结果（[内核态 CPU 事件](cpu-event/README.md)）。
 
@@ -28,7 +28,7 @@ CPU 事件不在这四条路里：它只负责叫醒，不带数据回来。用�
 |---|---|---|
 | 私有信息只用于识别适配器 | WDDM 2.6 下类型 0 是纯输出，见[能力查询的其它约束](../../external/dxgkrnl/adapter-startup.md#能力查询的其它约束)，用户态填的头传不进来；用户态驱动只核应答头的魔数 | `RkgQaiUmdPrivate`（`driver/qai.c`）；`pan_wddm_kmod.c` |
 | 取版本、GPU 参数、引擎状态改经渲染类 Escape | 要按子类型提问或取大数据，只有 Escape 能带输入；`0xC40`、`0xC80`、`0xC00` 与类型 0 用同一批载荷函数，字节一致 | `RkgIo_VERSION`、`RkgIo_DEVICE_INFO`、`RkgIo_PANTHOR_DEV_QUERY`（`driver/engine.c`）；`RkgQaiUmdPrivate`（`driver/qai.c`） |
-| 建组与提交不在 Escape 里 | 私有数据随提交包一起给，没有回包；渲染段 10 个码不含建组与提交 | `RKGPU_ESC_TABLE`（`driver/rk3588gpu_wddm.h`）；`RkgCreateUserContext`、`RkgSubmitUser`（`driver/ddi.c`） |
+| 建组与提交不在 Escape 里 | 私有数据随提交包一起给，没有回包；渲染段 10 个码不含建组与提交 | `RKGPU_ESC_TABLE`（`driver/rk3588gpu_wddm.h`）；`RkgCreateUserContext`（`driver/ddi_ctx.c`）、`RkgSubmitUser`（`driver/ddi_submit.c`） |
 | 渲染段与诊断段按权限分开 | 渲染段多数带 `hDevice` 即可，引擎启停 `0xCC0` 还要管理员与 Level 2；诊断段多数是管理级，写寄存器、写物理地址、ACPI、PING 还要 Level 2。`0xE00` 与 `0xE03` 不带管理级与渲染级位（公开级），`0xE01` 是渲染级，`0xE04`、`0xE05` 与 `0xE06` 是管理级 + Level 2 | `RKGPU_ESCF_*`、`RKGPU_ESC_TABLE`（`driver/rk3588gpu_wddm.h`）；`RkgDxgkEscape`（`driver/escape.c`） |
 | 两段共用一层信封与一张码表 | 四个号段走同一个 DDI 入口和同一套校验，码只决定分发到哪个 `switch` | `RkgDxgkEscape`、`RkgEscFind`、`RkgEscSegIndex`（`driver/escape.c`） |
 | 分配的私有数据不在这里 | `RKG_ALLOC_PRIV2` 随 `CreateAllocation` 走，归显存管理 | `RKG_ALLOC_PRIV2`（`driver/rk3588gpu_wddm.h`）；[分配](../memory/allocations/README.md) |
@@ -45,7 +45,7 @@ CPU 事件不在这四条路里：它只负责叫醒，不带数据回来。用�
 
 ## 共用的规则
 
-- 一份共享头：改已有结构的布局要把 `RKGPU_WDDM_ABI_VERSION` 加 1。当前是 5，入口另受理版本 4，更老的版本被 Escape 的信封校验拒绝（`RkgpuEscAbiVerdict`）。
+- 一份共享头（伞头加两个子头）：改已有结构的布局要把 `RKGPU_WDDM_ABI_VERSION` 加 1。当前是 5，入口另受理版本 4，更老的版本被 Escape 的信封校验拒绝（`RkgpuEscAbiVerdict`）。
 - 每个结构带自己的版本常量，必须相等：类型 0 的 1、`RKG_CTX_PRIV` 的 1、`RKG_SUB_PRIV` 的 1。
 - 结构大小用编译期断言钉住，用户态与内核读同一份头。字段全是定宽整数，32 位与 64 位进程下的布局相同。
 - 失败分两层：DDI 回 `NTSTATUS` 表示通道或信封坏了；信封 `status` 表示码执行失败。

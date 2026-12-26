@@ -117,7 +117,7 @@ DPC：
 
 镜像与 `INT_EN`：
 
-- 每个目标的行标志位在 `Disp->IrqEnable` 里占一位，位号是 8 加目标号；右移 8 位就是端口位图。
+- 每个目标的行标志位在 `Disp->Irq.IrqEnable` 里占一位，位号是 8 加目标号；右移 8 位就是端口位图。
 - `RkgDispCalcIrqRearmPorts` 把它当作"中断在用"：单独出现时打开本目标的 VP，与 `FS_FIELD`、第二个口、目标 2 的位一起决定要开哪几个 VP。
 - `RkgDispIrqApply` 按镜像写三个 VP 的 `INT_EN`；只有行标志位变化时写一笔只带这一位的写使能与数据，不改帧开始（场）位，免得把系统屏蔽着的帧开始重新打开。
 - `ControlInterrupt` 只管帧开始（场）位，不读写行标志 1。

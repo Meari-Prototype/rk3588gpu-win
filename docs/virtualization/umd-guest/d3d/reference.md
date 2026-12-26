@@ -4,7 +4,7 @@
 
 ## 功能级别退回 10.0 的四处来源
 
-这个开关让驱动只报 D3D10.0 的 DDI，运行时据此给功能等级 10_0，探针的 `fl=` 变成 `10_0`。四处来源按下面的次序判，第一处命中就开；四处都没命中就不开（`src/gallium/frontends/d3d10umd/X3Smoke.cpp` 的 `x3_fl100_switch`）。
+这个开关让驱动只报 D3D10.0 的 DDI，运行时据此给功能等级 10_0，探针的 `fl=` 变成 `10_0`。四处来源按下面的次序判，第一处命中就开；四处都没命中就不开（`src/gallium/frontends/d3d10umd/common/X3Smoke.cpp` 的 `x3_fl100_switch`）。
 
 | 次序 | 来源 | 名字 | 取值 |
 |---|---|---|---|
@@ -51,7 +51,7 @@
 | 返回状态不在表内 | `reg switch RK_UMD_FL100: not set (unexpected registry query status 3); the three file sources decide` |
 
 - "not set" 与 "not read" 都按没设处理，开关的结果回到前三路文件与环境变量。
-- "请求换了键或查询类型"不会出现在正常路径上。查询固定用适配器键加注册表查询，走到这一行说明请求的构造与 SDK 不再一致（`src/gallium/frontends/d3d10umd/UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`）。
+- "请求换了键或查询类型"不会出现在正常路径上。查询固定用适配器键加注册表查询，走到这一行说明请求的构造与 SDK 不再一致（`src/gallium/frontends/d3d10umd/common/UmdPolicy.h` 的 `ParseAdapterRegistrySwitch`）。
 - 值不存在与类型不对在回执里分不开。回执只有 `Status` 与 `OutputValueSize` 两个字段，`FAIL` 一种状态同时表示"没有这个值"和"类型与请求的 `REG_DWORD` 不符"。两者合成一行，不猜原因 `[SDK: shared/d3dukmdt.h:2050-2064]`。
 - 长度信号有两个：回执要的字节数超过请求（`BUFFER_OVERFLOW`），或成功后给的字节数不是 4。
 

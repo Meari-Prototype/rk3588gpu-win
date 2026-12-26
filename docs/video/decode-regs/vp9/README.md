@@ -12,6 +12,8 @@ paths:
   - mesa:src/rockchip/vcodec/vcodec_vp9_state.c
   - mesa:src/rockchip/vcodec/vcodec_vp9.c
   - mesa:src/rockchip/vcodec/vcodec_vp9_test.c
+  - mesa:src/rockchip/vcodec/vcodec_vp9_state_test.c
+  - mesa:src/rockchip/vcodec/vcodec_vp9_build_test.c
   - mesa:src/rockchip/vcodec/vcodec_vp9_hdr_test.c
 ---
 # VP9
@@ -41,7 +43,7 @@ profile 0 与 2 的 DXVA 结构换成 VDPU381 寄存器：概率表与段图，�
 |---|---|
 | VP9 的寄存器字段 | `src/rockchip/vcodec/vdpu381_vp9_regs.h` |
 | 布局、概率表、缺省表、压缩头、差分表、跨帧状态与入口 | `src/rockchip/vcodec/vcodec_vp9.h` 与 `vcodec_vp9_layout.c`、`vcodec_vp9_probs.c`、`vcodec_vp9_ctx.c`、`vcodec_vp9_hdr.c`、`vcodec_vp9_delta.c`、`vcodec_vp9_state.c`、`vcodec_vp9.c` |
-| 主机单测 | `src/rockchip/vcodec/vcodec_vp9_test.c`、`vcodec_vp9_hdr_test.c` |
+| 主机单测 | `src/rockchip/vcodec/vcodec_vp9_test.c`、`vcodec_vp9_state_test.c`、`vcodec_vp9_build_test.c`、`vcodec_vp9_hdr_test.c` |
 
 ## 本目录的文件
 

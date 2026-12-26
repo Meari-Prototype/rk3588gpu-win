@@ -5,7 +5,7 @@ paths:
   - mesa:src/rockchip/venc/venc_roi.c
   - mesa:src/rockchip/venc/venc_h264_frame.c
   - mesa:src/rockchip/venc/venc_h265_frame.c
-  - mesa:src/rockchip/venc/venc_d3d12.c
+  - mesa:src/panfrost/d3d12/d3d12_video_enc_map.c
   - mesa:src/panfrost/d3d12/d3d12_video_enc_rules.h
   - mesa:src/panfrost/d3d12/d3d12_video_enc_layout.h
   - mesa:src/panfrost/d3d12/d3d12_video_enc.c
@@ -13,6 +13,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_video_caps.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod_video.c
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/video_venc_hw.c
   - driver/escape.c
   - mesa/tests/d3d12probe/d3d12probe_venc.h
@@ -41,14 +42,14 @@ QP 图（相对与绝对）与基础统计元数据的实现，以及编码扩�
 |---|---|
 | `src/rockchip/venc/venc_roi.c`、`.h` | ROI 配置块的大小与生成；格式只在这里写一次 |
 | `src/rockchip/venc/venc_h264_frame.c`、`venc_h265_frame.c` | 写表的 ROI 段：两块地址、两个使能与八个区的 QP 上下限 |
-| `src/rockchip/venc/venc_d3d12.c`、`.h` | QP 图的项数核对与 `ABSOLUTE_QP_MAP` 的换算 |
+| `src/panfrost/d3d12/d3d12_video_enc_map.c`、`.h` | QP 图的项数核对与 `ABSOLUTE_QP_MAP` 的换算 |
 | `src/panfrost/d3d12/d3d12_video_enc_rules.h` | 期望项数、QP 图的核对、支持位与码率标志的判定 |
 | `src/panfrost/d3d12/d3d12_video_enc_layout.h` | 一槽 ROI 配置块的布局、编码器堆的 L0 字节数 |
 | `src/panfrost/d3d12/d3d12_video_enc.c`、`.h` | 录制时核对并复制 QP 图；编码器堆的第四块与两槽的取还；只读查询 |
 | `src/panfrost/d3d12/d3d12_video_enc_exec.c` | 执行时取槽、生成配置块、写屏障、交给写表；统计的换算 |
 | `src/panfrost/d3d12/d3d12_video_caps.c` | 编码能力的答复（第 36、39、41、45 类） |
 | `src/panfrost/lib/kmod/pan_wddm_kmod_video.c`、`.h` | 0xE0A 取编码结果，出参 96 字节 |
-| `driver/rk3588gpu_wddm.h`、`driver/video_venc_hw.c`、`driver/escape.c` | 内核的结果项版本 3 与 0xE0A 按出参容量写 |
+| `driver/rk3588gpu_wddm.h`、`driver/rk3588gpu_wddm_video.h`、`driver/video_venc_hw.c`、`driver/escape.c` | 内核的结果项版本 3 与 0xE0A 按出参容量写 |
 | `mesa/tests/d3d12probe/d3d12probe_venc.h` | 探针里本模块新增的五项 |
 
 ## 依赖

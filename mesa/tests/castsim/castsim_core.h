@@ -350,7 +350,7 @@ csc_map_verdict_name(csc_map_verdict v)
 
 /*
  * d3d10umd 日志（C:\rock5t\tmp\d3d10umd-<pid>.log）里本探针要读的四种行（写出处见 mesa 树
- * src/gallium/frontends/d3d10umd/SharedSync.cpp 与 src/gallium/drivers/panfrost/pan_job.c）：
+ * src/gallium/frontends/d3d10umd/common/SharedSync.cpp 与 src/gallium/drivers/panfrost/pan_job.c）：
  *   SharedSync #<n> (<入口>): hAllocation=0x… [MiscFlags=… BindFlags=… opened=<0|1>] barrier on group=… timeouts=<t> …
  *   SharedSync skip #<n> (<入口>): hAllocation=0x… MiscFlags=… BindFlags=… opened=0: …
  *   MESA: info: panfrost: batch #<b>: thread local storage block created: … bytes in all (0x<大小>); #<k> of this kind

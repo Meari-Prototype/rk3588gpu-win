@@ -4,7 +4,7 @@
 
 ## 命令列表一侧的四个入口
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`，声明与状态在同目录 `d3d12_cmd_draw.h`。四个入口都是命令列表表的项，只存状态不写命令缓冲；先导 `d3d12_cmd_list_bind_target` 在 `d3d12_cmd_list.c`（[命令列表的参考](../../commands/command-lists/reference.md)）。已建与已关闭的列表被拒并写一行原因；出错态按转换表"忽略"接受、不写行。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`，声明与状态在同目录 `d3d12_cmd_draw.h`。四个入口都是命令列表表的项，只存状态不写命令缓冲；先导 `d3d12_cmd_list_bind_target` 在 `d3d12_cmd_list_state.c`（[命令列表的参考](../../commands/command-lists/reference.md)）。已建与已关闭的列表被拒并写一行原因；出错态按转换表"忽略"接受、不写行。
 
 | 入口（下标） | 入参 | 存进状态的内容 |
 |---|---|---|

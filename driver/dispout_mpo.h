@@ -25,7 +25,7 @@
 //   （ESMART3、ESMART1；光标窗口在本口最上面一格，不在任何一张布局里，只防布局表被改错），
 //   Mpo 是注册表开关（0 = 不启用叠加平面）；
 //   DeskCluster 是注册表开关 DeskCluster 的位掩码原值（位定义见 dispout_regs.h 的 RKG_DISP_DESK_CL_*）；
-//   DeskWin 是本口"当前桌面窗口"的记录（RKG_DISP.DeskWin[Port]，RKG_DISP_WIN_*，0 = 没有记录）。
+//   DeskWin 是本口"当前桌面窗口"的记录（RKG_DISP.Desk.DeskWin[Port]，RKG_DISP_WIN_*，0 = 没有记录）。
 //   池按 DeskWin 算：bit0 = 1 时第一个口的桌面记录在接管成功之后才换成 CLUSTER2，
 //   记录是唯一的事实；没有记录时（调用方不填 DeskWin）退回按 bit1 推导第二个口，再退回缺省布局。
 //   PortSel 的集群 0 归属字段（`cluster0_sel_port`，bit16 起 2 位）决定第二个口有几格：归 VP0 时 CLUSTER0 不能进池，
@@ -175,7 +175,7 @@ typedef struct _RKG_DISP_MPO_SPLIT_IN {
   uint32_t PortSel;       // OVL_PORT_SEL 最后写入的值
   uint32_t NoTopology;    // 1 = 目标 2 不在已提交拓扑（调用方按已提交拓扑判，见 DPA-OUT-TGT）
   uint32_t DpPort;        // 注册表开关 DpPort 的原值；0 = 目标 2 永不进拓扑，按 NoTopology 为 1 处理
-  uint32_t DeskWin;       // 第二个口"当前桌面窗口"的记录（RKG_DISP.DeskWin[1]，0 = 没有记录）
+  uint32_t DeskWin;       // 第二个口"当前桌面窗口"的记录（RKG_DISP.Desk.DeskWin[1]，0 = 没有记录）
   uint32_t DeskCluster;   // 注册表开关 DeskCluster 的原值（DeskWin 为 0 时用）
 } RKG_DISP_MPO_SPLIT_IN, *PRKG_DISP_MPO_SPLIT_IN;
 
@@ -832,7 +832,7 @@ typedef struct _RKG_DISP_MPO_CHECK3_GROUP_IN {
   const uint32_t                 *Global;      // RKG_DISP_MPO_MAX_PLANES 项，组内序号 → 整次调用的序号
   const RKG_DISP_MPO_POOL        *Pool;        // 本源的池；为空表示不看窗口（开关关着或探测档）
   const RKG_DISP_MPO_POSTCOMP_IN *Post;        // 本源不恒等的合成后参数；为空表示没给或恒等
-  // 本口桌面窗口的窗口几何记录（RKG_DISP.DeskGeom[Port]，RkgDispDeskGeomReadOk 读出）：层 0 的目标矩形按它
+  // 本口桌面窗口的窗口几何记录（RKG_DISP.Desk.DeskGeom[Port]，RkgDispDeskGeomReadOk 读出）：层 0 的目标矩形按它
   // 复合到本口有效区（见 RkgDispCalcMpoLayer0Geom）。为空表示没有记录或正赶上改写——层 0 按 1:1 复合。
   const RKG_DISP_WIN_GEOM        *DeskGeom;
 } RKG_DISP_MPO_CHECK3_GROUP_IN, *PRKG_DISP_MPO_CHECK3_GROUP_IN;
@@ -1162,7 +1162,7 @@ const char *RkgDispCalcMpoWinLabel(uint32_t Window);
 // 启用的三条核对与一次性写；光标绑定的三笔读改写
 // =====================================================================================================================
 // 为什么放纯头：能不能启用只看四个寄存器现值与池里的四个值，要写的整字也是从现值算的。都不访问硬件，放这里就能
-// 用开发板上的读数逐位核对（test/hosttest_mpo.c 的 M6 enable）。驱动只读寄存器、写原因与写寄存器。
+// 用开发板上的读数逐位核对（test/disp/mpo_win.c 的 M6 enable）。驱动只读寄存器、写原因与写寄存器。
 //
 // 寄存器位定义：两个读通道号在窗口 CTRL1 的 [8:4] 与 [16:12]，总线号在 AXI_CTRL 的 bit1，
 // SMART_DLY_NUM 每个 ESMART 一字节、值 23 [EXT-VOP]。
@@ -1239,7 +1239,7 @@ uint32_t RkgDispCalcMpoPoolOpen(const RKG_DISP_MPO_OPEN_IN *In);
 // Cluster 窗口的写表（线性）
 // =====================================================================================================================
 // 为什么放纯头：打开与关闭一个线性 Cluster 的写清单是"块内偏移 + 掩码 + 值"的算术，电源核对只看 SYS_STATUS0
-// 的四位；都不访问硬件，放这里就能按开发板的读数逐笔核对（test/hosttest_mpo.c 的 M10）。写与提交归调用方。
+// 的四位；都不访问硬件，放这里就能按开发板的读数逐笔核对（test/disp/mpo_cluster.c 的 M10）。写与提交归调用方。
 // Cluster 窗口的寄存器事实 [EXT-VOP]。
 //
 // Cluster 块内的偏移与 Esmart 不同（Esmart 的见 dispout_regs.h 的 RKG_DISP_WIN_*_OFF）：
@@ -1500,7 +1500,7 @@ typedef struct _RKG_DISP_MPO_CL_AFBC_PLAN {
 //   2. 拒绝：任一条不合就整次拒绝，写清单 0 笔，一个寄存器都不写。拒绝要能说出是哪个平面、哪个字段、取值多少，
 //      其中 RKG_DISP_MPO_WIN_REJ_RECT 一个码盖住四种字段错，靠 RkgDispCalcMpoWinRejectField 从入参分辨。
 // 为什么排成一张表：桌面与叠加的内容必须同一帧生效（分两笔提交时叠加平面晚一帧出现），而写清单的偏移、掩码与
-// 取值要能在主机上逐笔核对（test/hosttest_mpo.c 的 M7 flip）。
+// 取值要能在主机上逐笔核对（test/disp/mpo_flip.c 的 M7 flip）。
 #define RKG_DISP_MPO_FLIP_OVERLAYS  2u    // 每口最多两个叠加平面（层 1 与层 2）
 // 61 笔：桌面地址 1 + 桌面混合器 4 + 两个叠加平面各（AFBC Cluster 20 + 混合器 4 + Cluster 自己的混合级 4）。
 // 取最坏的类别组合：第一个口缺省布局的两个叠加窗口 CLUSTER3、CLUSTER2 都可以按 AFBC 打开；线性 Cluster 13 笔、
@@ -1710,7 +1710,7 @@ uint32_t RkgDispCalcMpoCloseTable(const RKG_DISP_MPO_CLOSE_IN *In, RKG_DISP_MPO_
 #define RKG_DISP_MPO_RESET_WRITES  (RKG_DISP_PORT_COUNT * (RKG_DISP_MPO_RESET_CAND * 2u + RKG_DISP_MPO_MIX_COUNT + 1u))
 
 typedef struct _RKG_DISP_MPO_RESET_IN {
-  uint32_t DeskWin[RKG_DISP_PORT_COUNT];                         // 每口当前的桌面窗口（Disp->DeskWin），有没有看 DeskOn
+  uint32_t DeskWin[RKG_DISP_PORT_COUNT];                         // 每口当前的桌面窗口（Disp->Desk.DeskWin），有没有看 DeskOn
   uint32_t DeskOn;                                               // 位 = RKG_DISP_PORT_BIT(口)：DeskWin[口] 有效
   uint32_t DeskMixOff[RKG_DISP_PORT_COUNT];                      // 每口桌面窗口的混合器偏移（池的 Desktop.MixerOff）
   uint32_t Win[RKG_DISP_PORT_COUNT][RKG_DISP_MPO_RESET_CAND];    // 候选（编号可以是 CLUSTER0）；有没有看 WinOn：
@@ -1828,7 +1828,7 @@ typedef struct _RKG_DISP_MPO_VSYNC_ITEM {
 
 // 一张通知的输入：适配器报的平面数上限与每层的已扫编号（0 = 这一层没开）。
 typedef struct _RKG_DISP_MPO_VSYNC_IN {
-  uint32_t CapsOn;                          // 适配器报了多平面叠加（Disp->MpoCapsOn）
+  uint32_t CapsOn;                          // 适配器报了多平面叠加（Disp->Plane.MpoCapsOn）
   uint32_t MaxPlanes;                       // 适配器报的 MaxOverlayPlanes
   uint64_t Id[RKG_DISP_MPO_MAX_PLANES];     // 每层的已扫编号，0 = 这一层没开
 } RKG_DISP_MPO_VSYNC_IN, *PRKG_DISP_MPO_VSYNC_IN;
@@ -1897,7 +1897,7 @@ uint32_t RkgDispMpoLayer0Table(const RKG_DISP_MPO_LAYER0_TABLE_IN *In, RKG_DISP_
 // ---- 层 0 在一笔翻页里的写法 ------------------------------------------------------------------------------------------------------
 // 翻页一侧的判定（判定核心在这里，翻页只搬记录与矩形）：这一层 0 与"上一次写进桌面窗口的层 0 几何"相同就只换
 // 扫描地址，不同就写整张表——整幅 1:1 按窗口几何记录，带缩放按复合几何（RkgDispCalcMpoLayer0Geom）。
-// Rec 是"上一次写进桌面窗口的层 0 几何"的纯数据副本（翻页从 Disp->DeskL0[Port] 搬入；字段见 dispout.h 的
+// Rec 是"上一次写进桌面窗口的层 0 几何"的纯数据副本（翻页从 Disp->Desk.DeskL0[Port] 搬入；字段见 dispout_state.h 的
 // RKG_DISP_DESK_L0——本头不包含 dispout.h，两份结构各写一份），SeqOk 非 0 表示记录读完整（序号偶数且两次相同），
 // WantSeq 是这一笔的窗口描述提交号（换模式与绑定换过描述之后第一次翻页照现行写整张表），Layout/Format/Pitch 是
 // 这一笔的缓冲，Whole = 这一层 0 是整幅 1:1（没有平面矩形时也是），P 是层 0 的矩形（整幅或没有时传 NULL）。

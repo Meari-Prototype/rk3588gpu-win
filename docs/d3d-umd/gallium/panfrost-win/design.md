@@ -69,7 +69,7 @@
 | 步骤 | 做什么 | 失败时 |
 |---|---|---|
 | 取快照 | `pan_wddm_kmod_vm_sync_snapshot` 取 VM 时间线栅栏的快照，在获取 VM 锁之前 | 本次提交作废，返回 -1，不用 0 句柄去信号 |
-| 收集等待集合 | `csf_submit_collect_wait_ops` 扫描本批的 BO：每块 BO 先过一遍"已让出"检查（`pan_wddm_kmod_note_offered_ref`），再把别的上下文尚未到点的读写点按上下文合并成一项（`pan_bo.c` 的 `panfrost_bo_collect_gpu_waits`）。本批写的 BO 等别人的读与写，只读的 BO 只等别人的写；本上下文自己的访问不等 | 内存不足时本次提交作废 |
+| 收集等待集合 | `csf_submit_collect_wait_ops` 扫描本批的 BO：每块 BO 先过一遍"已让出"检查（`pan_wddm_kmod_note_offered_ref`），再把别的上下文尚未到点的读写点按上下文合并成一项（`pan_bo_wddm.c` 的 `panfrost_bo_collect_gpu_waits`）。本批写的 BO 等别人的读与写，只读的 BO 只等别人的写；本上下文自己的访问不等 | 内存不足时本次提交作废 |
 | 取点与驻留 | 获取 VM 锁，取 VM 时间线的当前点，本批的信号点是它加一。对本批的每块 BO 记一次驻留引用，记录点是这个信号点（`csf_submit_record_resid_refs`）；已被逐出的导入分配随即 `MakeResident`，分页栅栏值并进 VM 的分页点（`csf_submit_resolve_resid_refs`），由随后的 GPU 等覆盖 | 解锁到原点，本次提交作废 |
 | GPU 等 | `csf_submit_gpu_wait` 在本组上排 `pan_wddm_fence_wait_from_gpu`：各上下文的提交栅栏与点，加分页点；一次最多 32 个对象 [SDK: shared/d3dukmdt.h:1381]，多的分几次排（分页点排在第一批的第一个；分批是 `pan_bo_sync.h` 的 `pan_bo_sync_gpu_wait_batches`） | 解锁到原点，查组状态，返回错误码 |
 | 提交 | `csf_wddm_group_submit` 把一条命令流提交至组 | 不信号，解锁到原点，栅栏与点不变，查组状态 |
@@ -80,7 +80,7 @@
 - 记账规则（`pan_sync_account.h` 的 `pan_submit_account`）：作业交给 GPU 之后，一次信号失败也按已提交记账。本批的 BO 记上本批的完成点，这个点必须会到：要么有排在本批之后的 GPU 信号，要么由 CPU 在确认本批执行完或组已停下之后推到。不记点时 BO 留着更早的记录，回共用缓存后在本批执行完之前就被判空闲。
 - VM 信号失败、上下文信号成功：CPU 等上下文点到（上限 5 秒），再把 VM 栅栏推到本批的 VM 点。超时按组级失败处理。
 - 上下文信号失败（重发也失败）：没有确切的完成标志，按组级失败处理：先销毁组，再由 CPU 把上下文栅栏推到新点、VM 栅栏推到本批的 VM 点，记上下文失败并置未知复位；本批的 BO 挂完点之后重建上下文。组级失败与重建的规则见 [Flush 与等待的设计](../flush-wait/design.md) 的"提交成功而 GPU 信号失败"一节。
-- 本上下文同时记为提交失败，之后的读回映射返回失败（`pan_resource.c` 的 `panfrost_ptr_map_wait_readback`），随后交出的快照带 `error`。
+- 本上下文同时记为提交失败，之后的读回映射返回失败（`pan_resource_wddm.c` 的 `panfrost_ptr_map_wait_readback`），随后交出的快照带 `error`。
 - VM 时间线仍每批推进一个点（kmod 的提交约定），驱动里的空闲判定都不用它：BO 按访问记录判，平铺资源按设备的访问记录 `gpu_va_sync` 判（有平铺资源活着时每次提交都记一项，`pan_context.c` 的 `panfrost_wddm_tile_wait_idle` 逐个上下文等），提交前的 GPU 等待按等待集合。
 - 分页点并进同一次 GPU 等：绑地址时不再让 CPU 等分页完成。分页栅栏是"提交使用这些资源的命令之前"要同步的点 [SDK: shared/d3dukmdt.h:1484-1486]。
 
@@ -158,7 +158,7 @@ panfrost 的 BO 缓存在用户态按 2 的幂分桶（4096 字节起，最大�
 - 记访问时先去掉已完成的项；仍有 8 个上下文在途时，先在 CPU 上等其中任一项完成再记，不丢记录。设备丢失而等不到时这一次不记，写一行原因（`BO access not recorded`）。
 - 阻塞那趟取出在锁外等：把合适但忙的第一块从桶与 LRU 摘下、放开 `bo_cache.lock` 再等。等到且收回成功就交出；没等到放回桶头与 LRU 头；收回失败就释放（`pan_bo.h` 的 `panfrost_bo_cache_after_wait`）。等待期间别的线程的放入与取出照常进行。
 - 超过上限的大块在 `bo_map_lock` 之外等 GPU 用完再释放（`panfrost_bo_unreference`）；只有 GPU 地址的 BO 不等，它不进批次的 BO 表，GPU 空闲的等待由前端在销毁资源之前完成（`panfrost_wddm_tile_wait_idle`）。`bo_map_lock` 与 `bo_cache.lock` 内都没有阻塞等待。
-- 有界等待只在 Windows 上做，且只等"完成点已经提交给内核"的忙块。等待前在 `bo_cache.lock` 内读候选块访问记录里最大的读写点、该记录项的监视栅栏当前值与该时间线已提交给内核的最大点（`pan_bo.c` 的 `panfrost_bo_cache_probe_busy`；已提交的最大点查 `pan_wddm_fence.c` 的信号记账，入口 `pan_wddm_fence_submitted_max`）。点没提交（`pan_bo.h` 的 `panfrost_bo_cache_point_submitted`）时它的信号包没有排进内核，下次提交刷新之前栅栏不会到它，等到上限也只是白等：跳过等待、计数 `wait_skipped_unsubmitted` 并写一行原因，直接新建（上游在"取不中就新建"上同样不等）；点已提交才等。
+- 有界等待只在 Windows 上做，且只等"完成点已经提交给内核"的忙块。等待前在 `bo_cache.lock` 内读候选块访问记录里最大的读写点、该记录项的监视栅栏当前值与该时间线已提交给内核的最大点（`pan_bo_wddm.c` 的 `panfrost_bo_cache_probe_busy`；已提交的最大点查 `pan_wddm_fence.c` 的信号记账，入口 `pan_wddm_fence_submitted_max`）。点没提交（`pan_bo.h` 的 `panfrost_bo_cache_point_submitted`）时它的信号包没有排进内核，下次提交刷新之前栅栏不会到它，等到上限也只是白等：跳过等待、计数 `wait_skipped_unsubmitted` 并写一行原因，直接新建（上游在"取不中就新建"上同样不等）；点已提交才等。
 - 等待上限由 `PAN_BO_CACHE_WAIT_MS` 覆盖，缺省 50 ms，`0` = 不等（回到不做有界等待的行为）；没设、空串、不是数字、尾部有杂字符或溢出都用缺省值并写一次原因。等待超时、设备丢失都回落到新建，绝不会把还在 GPU 上用的块交出去。超时那一行带三个读数：`point`（候选块最大的读写点）、`fence_now`（该时间线监视栅栏当前值）、`submitted`（该时间线已提交给内核的最大点）；读数取自等待之前，等待期间缓存可能变化，只作诊断。
 - 只有"有合适的块但忙"才等；桶里没有、标志不符、大小不符都不等。Linux 后端的行为不变：非阻塞取不中就直接新建，只有分配失败才采用原来那趟无限等待。
 
@@ -392,7 +392,7 @@ OpenCL 的 `clEnqueueFillImage` 经 rusticl 的 `clear_texture` 进入第 1 步�
 | 上下文栅栏与 `pipe_fence` 分开 | `pipe_fence` 只是快照，可活过提交。因此两者各存各的。 | 两者共用一个对象 | `pan_fence.c` 的 `panfrost_fence_create` |
 | 批里按槽号查 BO | WDDM 句柄约 0x40000000，直接索引会让每批约 1 GiB。因此改按紧凑槽号索引。 | 扫描句柄地址空间 | `pan_device.h` 的 `pan_lookup_bo_by_slot` |
 | 只编 v10、v12、v13 | 目标机是 Mali-G610；低架构入口在 Windows 不存在。因此 v4～v9 的屏初始化入口不编，落在 default 分支销毁屏。 | 全架构都编 | `pan_screen.c` 的架构分支 |
-| 组优先级用单值位 | WDDM 只收单个允许位。因此高优先级被拒时不降级重试，与 Linux 无特权时一致。 | 失败后降级重试 | `pan_csf.c` 的 `csf_wddm_group_priority` |
+| 组优先级用单值位 | WDDM 只收单个允许位。因此高优先级被拒时不降级重试，与 Linux 无特权时一致。 | 失败后降级重试 | `pan_csf_wddm.c` 的 `csf_wddm_group_priority` |
 | 不建 sync_file 与入向同步对象 | 两者在 WDDM 都没有对应物。因此能力位返回 false，取 fd 返回 -1，从 fd 建返回 NULL。 | 造一对假 fd | `pan_fence.c` 的 `panfrost_fence_get_fd` |
 | BO 缓存取不中且忙时做有界等待，只等已提交的点 | WDDM 上分配几乎总成功，取不中就直接新建会让每批都新建块、打开表情面板要十几秒。因此先在 Windows 上最多等 `PAN_BO_CACHE_WAIT_MS`（缺省 50 ms），等到就复用；候选块的完成点未提交给内核时不等——这种点在下次提交刷新之前永远到不了，等到上限也只是白等，直接新建。 | 只有分配失败才等缓存；点没提交也照等 | 开发板实测 |
 | 每批的大线程栈块设块数上限，达到上限时等最早的一块空闲 | 提交积压时在途的每一批各占一块，50 ms 等不到就新建；WDDM 上新建加销毁一块 76 MiB 约 80 个分页包并招来抢占，缓存里积到约 2.1 GB。因此忙的同类块达到上限时改为等待，最长 `PAN_BO_CACHE_BOUNDED_WAIT_MS`，之后才新建。块仍然只在 GPU 用完之后复用。 | 同一上下文的各批共用一块线程栈（硬件按各作业的每线程字节数切分同一块，不同大小的作业并发时是否互相覆盖没有参考可查）；按上下文另设一个不经缓存的块池（上限与等待要在两处各做一遍）；照上游遇忙就新建 | `pan_bo.h` 的 `panfrost_bo_cache_plan_busy`；开发板实测的读数见"有上限的复用" |

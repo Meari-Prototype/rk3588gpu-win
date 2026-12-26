@@ -40,7 +40,7 @@
 
 ## 后端表
 
-设备后端表的队列五项在 `src/panfrost/d3d12/d3d12_device.h` 的 `struct d3d12_device_backend` 末尾，实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`。前端经这张表调用，不直接引用 PanVK 的头。
+设备后端表的队列五项在 `src/panfrost/d3d12/d3d12_device_backend.h` 的 `struct d3d12_device_backend`（主表）里，实现在 `src/panfrost/d3d12/d3d12_queue_panvk.c`。前端经这张表调用，不直接引用 PanVK 的头。
 
 | 入口 | 入参 | 返回值 | 说明 |
 |---|---|---|---|

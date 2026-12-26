@@ -65,8 +65,8 @@
 | 动作 | 做什么 | 结果行 | 缺省取内核日志 |
 |---|---|---|---|
 | `restart-gpu` | 重启 GPU 设备，并核对固件重新启动（与开关的重启同一判法） | `<前缀>.<步骤>.restart` | 是 |
-| `disable-enable` | `pnputil` 先停用再启用 `InstanceId`（缺省 GPU 设备 `ACPI\RKCP3005\0`），等它回到问题码 0、状态 OK，`TimeoutSec` 缺省 60 | `<前缀>.<步骤>.device` | 是 |
-| `pnp-check` | 读 `InstanceId`（缺省 GPU 设备）的问题码、状态与驱动版本。`Status` 缺省 `OK`（同时要求问题码 0），写别的状态时核对设备停在该状态 | `<前缀>.<步骤>.device` | 否 |
+| `disable-enable` | `pnputil` 先停用再启用 `InstanceId`（缺省 GPU 设备 `ACPI\RKCP3005\0`），等它回到问题码 0、状态 OK，`TimeoutSec` 缺省 60。板上代理没有回答（回答里没有 `DEVICE` 一行）时判 `INVALID`、不留证据文件 | `<前缀>.<步骤>.device` | 是 |
+| `pnp-check` | 读 `InstanceId`（缺省 GPU 设备）的问题码、状态与驱动版本。`Status` 缺省 `OK`（同时要求问题码 0），写别的状态时核对设备停在该状态。板上代理没有回答（回答里没有 `DEVICE` 一行，例如 ssh 一字未出）时判 `INVALID`、不留证据文件，不按空的设备状态判 `FAIL` | `<前缀>.<步骤>.device` | 否 |
 | `reboot` | 整板重启，经 `tools/board/reboot-wait.sh` 等本次开机且会话 1 已登录；重启命令没有确认发出（退出码 4）或回不来时整次运行停止，写一行 `INVALID run.setup` | `<前缀>.<步骤>.reboot` | 是 |
 | `verifier-oneboot` | 对 `Driver`（缺省 `rk3588gpu.sys`）打开 Driver Verifier 标准项、只对下一次开机生效，整板重启，再以 `verifier /query` 核对该驱动在受验证列表里。切片结束时（含异常退出）运行器 `verifier /reset` 并再重启一次 | `<前缀>.<步骤>.verifier`；复位一行 `<前缀>.verifier.undo` | 是 |
 | `linkr-snap` | 电脑上用 Linkr 采集卡截一张 HDMI 画面，存为 `<步骤>.jpg` | `<前缀>.<步骤>.snap`，INFO（只记录） | 否 |
@@ -192,7 +192,7 @@
 
 ### 次序
 
-1. 把 `tools/board/board-agent.ps1` 传到板上的工作目录 `C:\rock5t\tmp\board-run\`，做前置探测：板上的包与包目录、包里带的各部分（`build-info.txt` 的 `profile` 一行）、内核日志可读、控制台会话、显示拓扑、探针架构。板上的包按装包脚本写的实装状态 `C:\rock5t\gpu\installed-state.json` 认：最近一次装包已完成（`run.state` 为 `ok`）、且记下的 GPU 内核驱动版本（`components.kmd.installed_version`）与 Mali 显示适配器正在运行的驱动版本相同时，取这次装包的包版本与包目录（`run.package`、`run.dir`）。内核驱动内容没变的包，装包时保留旧的内核驱动，适配器的驱动版本仍是上一个包的版本，所以不以它认包。实装状态缺失、读不出、装包没完成或记录与适配器不符时，退回以适配器的驱动版本认包，包目录取 `C:\rock5t\drivers\rk3588gpu\<该版本>`，并写出退回的原因。结果行 `run.probe` 写明包是从哪里认出的；显示拓扑读不出时另有一行 `INFO run.display`。事实写进 `facts.json`。
+1. 把 `tools/board/board-agent.ps1` 传到板上的工作目录 `C:\rock5t\tmp\board-run\`，做前置探测：板上的包与包目录、包里带的各部分（`build-info.txt` 的 `profile` 一行）、内核日志可读、控制台会话、显示拓扑、探针架构。板上的包按装包脚本写的实装状态 `C:\rock5t\gpu\installed-state.json` 认：最近一次装包已完成（`run.state` 为 `ok`）、且记下的 GPU 内核驱动版本（`components.kmd.installed_version`）与 Mali 显示适配器正在运行的驱动版本相同时，取这次装包的包版本与包目录（`run.package`、`run.dir`）。内核驱动内容没变的包，装包时保留旧的内核驱动，适配器的驱动版本仍是上一个包的版本，所以不以它认包。实装状态缺失、读不出、装包没完成或记录与适配器不符时，退回以适配器的驱动版本认包，包目录取 `C:\rock5t\drivers\rk3588gpu\<该版本>`，并写出退回的原因。结果行 `run.probe` 写明包是从哪里认出的；显示拓扑读不出时另有一行 `INFO run.display`。读了显示拓扑时核主显示器：扩展而主显示器不是 Linkr（开发板的标准拓扑是扩展，主显示器是 Linkr，位置 (0,0)）时记一行 `INFO run.display.primary`，写明读数；Linkr 在目标 1、两条路径时，在保存拓扑之前交一次 `display-topo.ps1 -Mode extend -Targets 0,1` 放回标准并重查（只切换这一次，不重试），原先那次查询存为 `probe\topo-query-before.txt`；环境变量 `GPUWIN_PRIMARY_FIX=0` 时只记不放。事实写进 `facts.json`。
 2. 前提（`Preflight`）：本批各切片的前提合在一起先跑（模块顶层的一次、每个切片自己的一次），一次列出全部不满足项，步骤与证据放在 `<证据目录>\preflight\<文档号>[\<切片名>]\`。不是 `PASS` 或 `INFO` 的一条只拦下它护着的切片：切片的前提护着那一片，模块顶层的护着本批里该模块的各片。被拦下的切片各记一行 `INVALID <前缀>.preflight`，原因写 `前提不满足：<判定项> <原文>`，不运行任何步骤；其余切片照常运行。另打印一行 `PREFLIGHT: <n> of <m> slice(s) not run on unmet premise(s): …; the other <m-n> slice(s) run; …`。本批全部切片都被拦下时整批停下，那一行写 `PREFLIGHT: the batch stopped on unmet premise(s): …`，不运行任何切片，也不做收尾。在场批次（有切片写了 `Attended`）任何一条不过即整批停下，每个切片的原因列全部不满足项：操作者在场，补齐前提后整批重跑。
 3. 切片要的档位与部分与板上的包不符时只出一行 `INVALID`（`.package` 或 `.parts`，见「包的部分与档位」）；所需条件不满足的切片只出判定行。这两种切片都不碰开发板。
 4. 其余切片按开关分组运行（见下文"分组"）。每组改开关、需要时重启，依次运行各切片的步骤与动作，取回证据，随即判定；组末还原开关并读回。

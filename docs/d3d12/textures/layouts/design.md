@@ -89,7 +89,7 @@ AFBC 路线仅对显示控制器能扫描的格式成立：8 位的 `B8G8R8A8`�
 
 两条路线都仅收二维、单 mip、单层、单采样、颜色格式的描述：内核的可显示分配只描述这一形状（`RKG_SURF_PRIV` 的 mip、层与采样数都是 1）。形状、格式或资格不合时，查询与建立都写原因返回失败，PanVK 那两条仅含 assert 的修饰符选择路因此不被调用（AFBC 路线的列表只有一项，选不中时那一入口 assert）。这些拒绝（显式修饰符参数不全、形状不合、AFBC 资格不成立）按原因串登记：查询与建立两个入口各一张表，每种原因各写第一次，之后只计数；前端的 `displayable query failed` 行按布局与返回码分开登记。
 
-判定与转交的代码在前端适配文件 `d3d12_texture_panvk.c`（行距的转交、两侧取值的 `static_assert`）与 PanVK 一侧的 `panvk_d3d12_image.c`（形状、格式与显式修饰符的判定、两条修饰符路线）；掩码取值在 `d3d12_layout_rules.h` 与 `panvk_d3d12.h` 各一份，取值相同。
+判定与转交的代码在前端适配文件 `d3d12_texture_panvk.c`（行距的转交、两侧取值的 `static_assert`）与 PanVK 一侧的 `panvk_d3d12_image.c`（形状、格式与显式修饰符的判定、两条修饰符路线）；掩码取值在 `d3d12_layout_rules.h` 与 `panvk_d3d12.h`（子头 `panvk_d3d12_api_texture.h`）各一份，取值相同。
 
 ### 显式修饰符路线
 
@@ -99,7 +99,7 @@ AFBC 路线仅对显示控制器能扫描的格式成立：8 位的 `B8G8R8A8`�
 - 其余按只含这一个修饰符的列表建（`VkImageDrmFormatModifierListCreateInfoEXT`）。
 - 只收线性、AFBC 0x51 与 16x16 交错三种。描述块不携带其它修饰符；打开方的描述块核对与这一条同口径，修饰符与格式不配时写原因拒绝。
 - 创建方按这条路线重建的纹理用于提交纹理的建成后核对：查询与建立共用同一份修饰符与行距，建成后修饰符与大小必须与计划相同。
-- 掩码与另外两条整值路线一样不落在三个类别位上；`d3d12_layout_rules.h` 与 `panvk_d3d12.h` 各一份，取值相同。
+- 掩码与另外两条整值路线一样不落在三个类别位上；`d3d12_layout_rules.h` 与 `panvk_d3d12.h`（子头 `panvk_d3d12_api_texture.h`）各一份，取值相同。
 
 ### 视频线性路线
 

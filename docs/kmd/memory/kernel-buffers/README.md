@@ -7,6 +7,7 @@ paths:
   - driver/heap.h
   - driver/jobseq.c
   - driver/jobseq.h
+  - driver/host_tblpage.h
 ---
 # 内核缓冲与 tiler 堆
 
@@ -32,13 +33,14 @@ paths:
 |---|---|---|---|
 | 内核 BO | `KMD-MEM-KBUF-KBO` | 建/拆内核 BO：分配常驻物理页、写合并内核映射、取 GPU VA 并写页表、引用归零释放 | `driver/gem.c` 的 `RkgKboCreate`、`RkgKboDestroy`、`RkgBoCreate`、`RkgBoPut` |
 | tiler 堆 | `KMD-MEM-KBUF-HEAP` | 池、堆、chunk 的创建与销毁，增长与退回，堆池随 VM 销毁 | `driver/heap.c` 的 `RkgVmGetHeapPool`、`RkgHeapCreate`、`RkgHeapEscDestroy`、`RkgHeapGrow`、`RkgHeapReturnChunk`、`RkgHeapPoolDestroy`；`driver/jobseq.c` 的纯逻辑 |
-| 表页缓存 | `KMD-MEM-KBUF-TPC` | 按 64 KiB 块向系统要页、按页发放与回收、设备删除时保留在用的块 | `driver/gem.c` 的 `RkgTablePageAlloc`、`RkgTablePageFree`、`RkgGemEngineCleanup` |
+| 表页缓存 | `KMD-MEM-KBUF-TPC` | 按 64 KiB 块向系统要页、按页发放与回收、设备删除时保留在用的块 | `driver/gem.c` 的 `RkgTablePageAlloc`、`RkgTablePageFree`、`RkgGemEngineCleanup`；三个取还页入口的原型在 `driver/host_tblpage.h`（`render.h` 包含它） |
 
 ## 代码位置
 
 | 文件 | 内容 |
 |---|---|
 | `driver/gem.c` | 内核 BO 助手、BO 对象、表页缓存 |
+| `driver/host_tblpage.h` | 宿主窄头：表页缓存的 `RkgTablePageAlloc`、`RkgTablePageFree`、`RkgTablePageAllocBelow4G` 三个原型；`render.h` 在原处包含它，视频文件（`driver/video_hw.c`、`driver/video_av1_hw.c`）只包含它 |
 | `driver/heap.c`、`driver/heap.h` | tiler 堆池、堆、chunk、增长、退回与两个 Escape 入口 |
 | `driver/jobseq.c`、`driver/jobseq.h` | 堆的纯逻辑：chunk 编码、context 步长、创建校验、内存不足判定 |
 

@@ -12,7 +12,7 @@
 |---|---|
 | 模块号规范化 | 大、中、小模块的号，小模块号折成前两段；逗号分隔的一个字符串；大小写；重复项只留一次 |
 | 改动路径的换算 | 文件表里的文件（`d3d12_query_heap.c` 得 `D12-GTS,D12-QRY`）、只写共享资源文档的纹理文件、表里的构建文件（选出 15 组）、不在表里的文件（全选）、共享代码前缀（全选）、只有 `VID` 的视频文件（不选组）、电脑上的单测（不选组）、文档（不选组）。每条同时核对 `PATH` 行的理由原文 |
-| 选组计划 | `-Modules`、`-Modules` 加 `-Suite`、小模块号、`-Changed`、表内与表外文件、共享代码、视频、单测、文档、探针头（只选该组）、`-Modules D12-PRES` 不带与带 `-Session1`、`-All -Suite`（26 个探针组、32 个测试集组、`dxvk_interop_device` 不选）、不认识的组名、三个选择参数都不给（全选并写理由）、包里没有两份探针（25 组并把 `arch` 记 `skipped`） |
+| 选组计划 | `-Modules`、`-Modules` 加 `-Suite`、小模块号、`-Changed`、表内与表外文件、共享代码、视频、单测、文档、探针组头（只选该组：`d3d12probe_qry.h` 选 `qry`，`d3d12probe_draw_ops.h`、`d3d12probe_sm6_dxil.h` 取第一段选 `draw`、`sm6`）、探针拆出的 `.c` 与私有头（`d3d12probe_core.c`、`d3d12probe_tu_video.c`、`d3d12probe_priv.h` 与 `d3d12probe.c` 一样选全部探针组，理由 `probe main`）、`-Modules D12-PRES` 不带与带 `-Session1`、`-All -Suite`（26 个探针组、32 个测试集组、`dxvk_interop_device` 不选）、不认识的组名、三个选择参数都不给（全选并写理由）、包里没有两份探针（25 组并把 `arch` 记 `skipped`） |
 | 汇总与退出码 | 3 个失败组写 `RESULT: FAIL (3 failed group(s))`、退出码 3；只有前置检查一个失败时写 `RESULT: STOPPED (…)`、退出码 1；空集写 `RESULT: PASS (nothing selected)`、退出码 0 |
 | 探针一次调用的判定 | `-qry` 的板上原文判通过并写 `last RESULT:` 行；`-gfx -core` 的 `pass=0 fail=0` 不算通过并写"什么都没执行"；只有 `D12P-PROC` 行时写 `no RESULT line` |
 | `off` 组 | 按 `-caps` 行格式构造的三台适配器（DXGI 0 号是虚拟显示器、本 GPU、WARP）与 `D12P-DXCORE` 的 LUID 列表：本 GPU 四次建设备全失败、WARP 建成、日志有 `d3d12 off` 时通过，说明行写出各项；缺用户态日志判失败；本 GPU 建成一台设备判失败 |

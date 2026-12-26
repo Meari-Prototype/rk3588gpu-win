@@ -3,8 +3,9 @@ id: D3D-PRES-DSWAP
 title: 解码交换链
 paths:
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicyPresent_test.cpp
 ---
 # 解码交换链
 
@@ -53,7 +54,7 @@ mesa 树 `src/gallium/frontends/d3d10umd/`：
 |---|---|
 | `DxgiFns.cpp` | `PresentCbSubmit`：取源资源的层数，调判定，交 `pfnPresentCb`，记上表的日志 |
 | `UmdPolicy.h` | `PresentSubresourceOkFor`：子资源判定的纯函数 |
-| `UmdPolicy_test.cpp` | 判定的单测，含开发板实测的输入（合成路线、4 层 NV12、子资源号 1） |
+| `UmdPolicyPresent_test.cpp` | 判定的单测，含开发板实测的输入（合成路线、4 层 NV12、子资源号 1） |
 
 ## 验证
 

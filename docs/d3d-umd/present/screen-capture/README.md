@@ -3,6 +3,7 @@ id: D3D-PRES-CAPT
 title: 截屏与录屏
 paths:
   - driver/ddi.c
+  - driver/ddi_disp.c
   - driver/dispout_blt.c
   - mesa/tests/d3d11probe/d3d11probe.c
   - tools/board/capture-check.ps1
@@ -32,7 +33,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkPresentStub`：`DxgkDdiPresent` 的分路（翻页类返回成功，位块与填充走 GPU 拷贝或显示的位块路径）；`RkgPresentComboNote`：入参首见表 |
+| `driver/ddi_disp.c` | `RkgDxgkPresentStub`：`DxgkDdiPresent` 的分路（翻页类返回成功，位块与填充走 GPU 拷贝或显示的位块路径）；`RkgPresentComboNote`：入参首见表 |
 | `driver/dispout_blt.c` | 空上下文上的位块呈现 |
 | `mesa/tests/d3d11probe/d3d11probe.c` | `run_dflip`、`dflip_segment`、`dflip_print_modes`：整屏翻转场景与合成方式计数 |
 | `mesa/tests/capprobe/` | 三种截法的截屏程序与判读 |

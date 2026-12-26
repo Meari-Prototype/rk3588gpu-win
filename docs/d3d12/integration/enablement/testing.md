@@ -18,9 +18,9 @@
 
 ```powershell
 pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch x64 -Src mesa\src\mesa-26.0.8 -BuildDir <构建目录> -DriverDir driver -Target "d3d12_policy_test d3d12_caps_test d3d12_adapter_test"
-& <构建目录>\src\panfrost\d3d12\d3d12_policy_test.exe
-& <构建目录>\src\panfrost\d3d12\d3d12_caps_test.exe
-& <构建目录>\src\panfrost\d3d12\d3d12_adapter_test.exe
+& <构建目录>\src\panfrost\d3d12\tests\d3d12_policy_test.exe
+& <构建目录>\src\panfrost\d3d12\tests\d3d12_caps_test.exe
+& <构建目录>\src\panfrost\d3d12\tests\d3d12_adapter_test.exe
 ```
 
 - 三个程序的末行应为 `<exe 名>: PASS (0 checks failed)`，退出码 0。

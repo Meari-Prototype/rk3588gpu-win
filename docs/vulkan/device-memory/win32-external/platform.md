@@ -132,37 +132,53 @@ DXGI 文档对这一情形的要求是重建："The shared surface and keyed mut
 
 全局句柄的打开没有这两个出参。D3D12 运行时按全局句柄打开同类资源时，从运行时私有数据里取两个全局句柄另外打开：旧式描述与 D3D11 描述的偏移 0x1C 非 0 时，以 0x20 调 `D3DKMTOpenKeyedMutex2`、以 0x24 调 `D3DKMTOpenSynchronizationObject`（`D3D12Core.dll` 的 `CDevice::QueryAndOpenSharedResource` 反汇编）。开发板实测：D3D11 建的带键控互斥的 KMT 纹理运行时私有数据 104 字节，偏移 28 为 1，偏移 32、36 的两个值分别被这两个入口打开成功。
 
-本模块按同样的读法打开（`pan_wddm_rt_priv_keyed_mutex`），只在系统 D3D12 运行时的版本在[版本表](#运行时私有数据的版本)内时这样做。版本不在表内或读不到时不按运行时私有数据打开，写一行原因（全局句柄、运行时私有数据长度、版本或读不到的那一步），内存仍然导入。块长度不合格、或标了键控互斥而句柄为 0 时同样按不带键控互斥导入；两次打开失败时导入失败。
+本模块按同样的读法打开（`pan_wddm_rt_priv_keyed_mutex`），按系统 D3D12 运行时的版本分三档处理（三档的划分见[运行时私有数据的版本](#运行时私有数据的版本)）：
+
+- 核实版本：块合格时打开两个句柄；两次打开任一失败，或传输层缺 `D3DKMTOpenKeyedMutex2` 入口时，导入失败。
+- 同族修订号（与表内一行只差修订号）：先查块，块不合格按下面"块不合格"处理；块合格时同样打开，首次写一行 `keyed mutex handles are read from the runtime private data of an unverified revision (…): unverified revision, structure check passed`。打开失败或传输层缺入口时不判导入失败，降级为不带键控互斥导入，原因记作版本未核实，失败行末尾接 `; the runtime revision is not verified, so the resource is imported without a keyed mutex`。同族的处理不比表外差：表外本来就是"导入成功、不带键控互斥"。
+- 表外或读不到版本：不按运行时私有数据打开，写一行原因（全局句柄、运行时私有数据长度、版本或读不到的那一步），内存仍然导入。
+
+块长度不合格、或标了键控互斥而句柄为 0 时同样按不带键控互斥导入。
 
 没有打开的原因记在导入的 BO 上（`pan_wddm_kmod_bo_keyed_mutex_skip`），之后带键控互斥的提交按它写拒绝行，三种原因写法不同：
 
 - 资源本来不带键控互斥：`the shared resource was not created with a keyed mutex`。
-- 系统运行时版本不在表内：`the shared resource has a keyed mutex, but the import did not open it because the version of the system D3D12 runtime is not in the verified table …`。
+- 系统运行时版本不在表内，或同族修订号上打开失败而降级：`the shared resource has a keyed mutex, but the import did not open it because the version of the system D3D12 runtime is not in the verified table …`。
 - 块不合格：`the shared resource marks a keyed mutex, but the import did not open it because the runtime private data that carries its handles is malformed …`。
 
 ## 运行时私有数据的版本
 
-运行时私有数据（`D3DKMT_CREATEALLOCATION.pPrivateRuntimeData`）的格式没有公开文档，本模块的读法与写法取自开发板上的 D3D12 运行时的反汇编（`pan_wddm_rt_priv.h` 的文件头注）。格式只对核实过的运行时使用：
+运行时私有数据（`D3DKMT_CREATEALLOCATION.pPrivateRuntimeData`）的格式没有公开文档，本模块的读法与写法取自开发板上的 D3D12 运行时的反汇编（`pan_wddm_rt_priv.h` 的文件头注）。系统运行时的版本分三档（`pan_wddm_rt_priv_runtime_class`）：
 
-- 版本表按 `VS_FIXEDFILEINFO` 的 `dwFileVersionMS` 与 `dwFileVersionLS` 精确匹配（`pan_wddm_rt_priv_runtime_known`）。一行进表的条件是：读法按这一份运行时反汇编，且这一份运行时自建的共享对象的运行时私有数据原文已与本驱动的打包逐双字比对过（见下面的证据表）。
+- 核实版本（`VERIFIED`）：`VS_FIXEDFILEINFO` 的 `dwFileVersionMS` 与 `dwFileVersionLS` 与版本表一行精确相同（`pan_wddm_rt_priv_runtime_known` 在同一张表上精确匹配）。一行进表的条件是：读法按这一份运行时反汇编，且这一份运行时自建的共享对象的运行时私有数据原文已与本驱动的打包逐双字比对过（样本库 `pan_wddm_rt_priv_samples.h`，见下面的证据表）。
+- 同族修订号（`SAME_FAMILY`）：不在表内，但有一行 `ms` 相同、`ls` 的高 16 位（构建号）相同，只差低 16 位的修订号（例如 9457 变为 9458）。累积更新只换修订号，结构上同族；读、写之前另凭结构把关（导出见下面"同族修订号时"，导入见上一节）。
+- 表外（`UNKNOWN`）：构建号或主版本不同（Agility 运行时、另一个系统构建），或版本读不到。
 - 导出可共享分配与按全局句柄导入的进程核对系统运行时：`GetSystemDirectoryW` 下的 `D3D12Core.dll`，32 位进程经文件系统重定向读到 `SysWOW64` 的那一份。写运行时私有数据的进程不知道打开方装载哪一份运行时，因此按系统运行时核。
 - 两种位数的系统运行时版本可能不同（开发板实测：`System32` 10.0.26100.9457，`SysWOW64` 10.0.26100.9278，见下表）。导出方与打开方位数不同时，导出方核的那一份不是打开方装载的那一份：64 位导出方核的一份在表内，按原样写，32 位的 D3D12 打开方装载的却是表外的一份；32 位导出方核 `SysWOW64` 那一份，表外时不写，64 位打开方即使装载表内的一份也打不开。导出时不知道打开方的位数，本模块不按猜测取舍，仍按与本进程位数相同的那一份核；原因行写明本进程的位数与核的那一份，并写出另一种位数的那一份（64 位进程读 `GetSystemWow64DirectoryW` 下的，WOW64 下的 32 位进程读 Windows 目录下 `Sysnative` 的）的路径与版本、是否在表内。D3D12 打开方另写本进程装载的那一份（见下面最后一条）。
 - 版本按数据文件映射后读版本资源（`LoadLibraryExW` 带 `LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE`，`VerQueryValueW` 取 `"\\"`），不用 `GetFileVersionInfoW`：清单里没有声明支持 Windows 10 的进程用 `GetFileVersionInfoW` 或 `GetFileVersionInfoExW(FILE_VER_GET_NEUTRAL)` 读系统文件时，主版本号交回 6.2（电脑实测：`System32\D3D12Core.dll` 读成 `6.2.26100.9818`，`ms=0x00060002`；读版本资源与 PowerShell 的 `FileVersionRaw` 都是 `10.0.26100.9818`）。
 - 版本在需要时读（导出时、按全局句柄导入带键控互斥的资源时），调用点不持锁。读到版本，或得到不会随时间改变的结果（文件不存在、文件没有版本资源、版本资源签名不对、系统没有另一种位数）时进程内缓存；其余失败（内存不足、模块尚未装载、系统调用的瞬时失败）不缓存，下一次需要时重读。读取在一把锁里进行，几个线程同时第一次需要时只读一次。
 - D3D12 打开方按本进程装载的 `D3D12Core.dll`（`GetModuleHandleW`、`GetModuleFileNameW`，读已映射模块的版本资源，不读文件）写一行版本，只记录，不改变打开的结果。
 
-| 运行时 | `ms` | `ls` | 进表 | 依据 |
-|---|---|---|---|---|
-| ARM64X `System32\D3D12Core.dll` 10.0.26100.9457 | `0x000A0000` | `0x65F424F1` | 是 | 读法按它反汇编；开发板实测 ARM64 与 x64 进程装载同一份，D3D12 自建对象的原文已比对 |
-| x86 `SysWOW64\D3D12Core.dll` 10.0.26100.9278 | `0x000A0000` | `0x65F4243E` | 否 | 开发板实测版本；没有取到它自建对象的原文 |
-| Agility 运行时 1.620.2.0（驱动包随 `d3d12probe-agility.exe` 发布） | `0x0001026C` | `0x00020000` | 否 | 同上 |
+| 运行时 | `ms` | `ls` | 族（`ms`、`ls >> 16`） | 进表 | 依据 |
+|---|---|---|---|---|---|
+| ARM64X `System32\D3D12Core.dll` 10.0.26100.9457 | `0x000A0000` | `0x65F424F1` | 10.0.26100 | 是 | 读法按它反汇编；开发板实测 ARM64 与 x64 进程装载同一份，D3D12 自建对象的原文已比对（样本库六份） |
+| x86 `SysWOW64\D3D12Core.dll` 10.0.26100.9278 | `0x000A0000` | `0x65F4243E` | 10.0.26100 | 否，与上一行同族 | 开发板实测版本；没有取到它自建对象的原文（判据 `VK-DEV-W32X:rt-priv` 取） |
+| Agility 运行时 1.620.2.0（驱动包随 `d3d12probe-agility.exe` 发布） | `0x0001026C` | `0x00020000` | 1.620 | 否，表外 | 同上 |
 
-版本不在表内或读不到时：
+核实版本时，导出照写运行时私有数据，按全局句柄导入照读键控互斥的两个句柄。
 
-- 导出：不写运行时私有数据，分配仍然建出、导出仍然成功；写一行原因（分配大小、`D3D12Core.dll` 的路径与版本或读不到的那一步、`not in the verified table`、本进程位数与另一种位数的那一份、受影响的能力）。D3D12 按 `ID3D12Heap` 打开这块内存回 `E_NOINTERFACE`，按 `ID3D12Resource` 打开得到空描述，与没有这份数据时相同；Vulkan 之间的导入只读资源级私有数据，不受影响。
+同族修订号时：
+
+- 导出：只在本进程已有"活数据"证明打包与这一份运行时一致时写。证据来自按 NT 句柄导入 D3D12 自建的共享对象：导入成功之后，拿资源级私有数据里的描述块打包，与同一分配的运行时私有数据原文按比对规则逐双字比（`pan_wddm_rt_priv_compare`），写一行 `runtime private data compare: D3D12-created <buffer|texture> … class=<verified|same-family> result=<equal|different> compared=<n>`。本进程第一个可比的对象定结论（`pan_wddm_rt_family_record`，先到先得，之后不翻），结论记在 `pan_wddm_rt_version.c`。结论为"一致"且记下的版本与本次核的系统运行时相同时写，首次写一行 `shared allocations get D3D12 runtime private data for an unverified revision: … compared equal (<n> dwords)`；其余情形（还没有比过、比出不同、比过的是另一份运行时）按表外不写，原因行在同族原因之后写明是哪一种。
+- 按全局句柄导入：见上一节。
+- 已知局限：结论只在进程内，Vulkan 导出方要先在同一进程里导入过一个 D3D12 自建的共享对象；只导出不导入的进程在同族修订号上与表外相同。
+
+表外或读不到版本时：
+
+- 导出：不写运行时私有数据，分配仍然建出、导出仍然成功；写一行原因（分配大小、`D3D12Core.dll` 的路径与版本或读不到的那一步、`not in the verified table`、本进程位数与另一种位数的那一份（另一种位数那一份按三档写 `in the verified table`、`same family, revision not verified` 或 `not in the verified table`）、受影响的能力）。D3D12 按 `ID3D12Heap` 打开这块内存回 `E_NOINTERFACE`，按 `ID3D12Resource` 打开得到空描述，与没有这份数据时相同；Vulkan 之间的导入只读资源级私有数据，不受影响。
 - 按全局句柄导入：见上一节。
 
-版本表按修订号精确匹配，键控互斥的 KMT 导入也按 `D3D12Core.dll` 的版本把关。后果：系统的累积更新替换 `D3D12Core.dll` 之后（修订号变化，例如 9457 变为 9458），新版本在核实并进表之前，Vulkan 导出给 D3D12 打开成堆或资源、按全局句柄导入的键控互斥两项能力降级（前者 D3D12 打开回 `E_NOINTERFACE` 或空描述，后者带键控互斥的提交被拒）；Vulkan 之间的互通、按 NT 句柄导入的键控互斥不受影响。每种降级在日志里写一行原因（首次出现时），行内有新的版本号，据此核实后把新版本加进表。
+后果：系统的累积更新替换 `D3D12Core.dll` 之后（修订号变化，例如 9457 变为 9458），新版本落在同族一档：按全局句柄导入的键控互斥照常打开（凭块结构把关，打开失败降级为不带键控互斥导入）；Vulkan 导出给 D3D12 打开成堆或资源，在本进程比对一致之后照写，此前降级（D3D12 打开回 `E_NOINTERFACE` 或空描述）。构建号变化（另一个系统构建）或 Agility 运行时落在表外，两项能力都降级；Vulkan 之间的互通、按 NT 句柄导入的键控互斥不受影响。每种降级在日志里写一行原因（首次出现时），行内有新的版本号。开发板 Windows 更新之后跑一次判据 `VK-DEV-W32X:rt-priv` 取样，比对一致后把新版本的样本加进样本库、把版本加进表。
 
 ## 系统约定证据表
 
@@ -170,11 +186,11 @@ DXGI 文档对这一情形的要求是重建："The shared surface and keyed mut
 
 | 约定 | 内容 | 出处 | 已核实的版本 | 依赖它的能力 | 版本不认识时 |
 |---|---|---|---|---|---|
-| 运行时私有数据的块格式 | 块以 uint32 长度、uint32 类型开头；类型 4 是 D3D11 资源描述，类型 6 子类型 0 是堆，其余类型 6 是资源；拷进 0x118 字节的 `SKernelOwnedData` | `D3D12Core.dll` 的 `CDevice::QueryAndOpenSharedResource` 反汇编 | ARM64X 10.0.26100.9457 | D3D12 按堆或资源打开 Vulkan 导出的内存 | 不写，写原因 |
-| 打开成堆还是资源 | 有堆块时建堆；资源块末尾内部资源标志 0x2 置位时交回 `ID3D12Heap`，否则交回偏移 0 的资源 | `CDevice::OpenResourceAndHeapImpl` 反汇编；开发板实测 D3D12 自建的堆该位为 2、提交缓冲与提交纹理为 0，`vk_export_to_d3d12` 与 `vk_export_image_to_d3d12` 通过 | 同上 | 同上 | 同上 |
-| D3D12 自建共享对象的运行时私有数据 | 280 字节，三块依次排列，即 `SKernelOwnedData` 原样 | `NDXGI::CDevice::AllocateCB_0022` 反汇编；开发板实测 12 类对象（堆、提交缓冲、六种二维纹理、三种深度纹理、BC1 纹理）各 280 字节 | 同上（ARM64 与 x64 进程） | 打包的单测输入 | — |
-| 打包与原文的比对 | 堆、提交缓冲与 64×64 `R8G8B8A8_UNORM` 提交纹理三份原文与本驱动按同一对象的描述块打包的结果逐双字比：每份比 43 个双字，相同 39～41 个；其余见下一段 | 单测 `pan_wddm_rt_priv` 的比对一节，输入是开发板实测原文 | 同上 | 运行时私有数据的写法 | — |
-| KMT 键控互斥的两个全局句柄 | 旧式描述与 D3D11 描述的偏移 0x1C 为"带键控互斥"，0x20、0x24 为键控互斥与同步对象的全局句柄 | `CDevice::QueryAndOpenSharedResource` 反汇编；开发板实测 104 字节、偏移 28 为 1，两个句柄打开成功 | 读方同上；写方 `d3d11.dll` 10.0.26100.9457（开发板实测版本） | KMT 导入的键控互斥 | 不打开，提交时写原因 |
+| 运行时私有数据的块格式 | 块以 uint32 长度、uint32 类型开头；类型 4 是 D3D11 资源描述，类型 6 子类型 0 是堆，其余类型 6 是资源；拷进 0x118 字节的 `SKernelOwnedData` | `D3D12Core.dll` 的 `CDevice::QueryAndOpenSharedResource` 反汇编 | ARM64X 10.0.26100.9457 | D3D12 按堆或资源打开 Vulkan 导出的内存 | 同族修订号：本进程比对一致后写，否则不写；表外：不写；都写原因 |
+| 打开成堆还是资源 | 有堆块时建堆；资源块末尾内部资源标志 0x2 置位时交回 `ID3D12Heap`，否则交回偏移 0 的资源 | `CDevice::OpenResourceAndHeapImpl` 反汇编；开发板实测 D3D12 自建的堆该位为 2、提交缓冲与提交纹理为 0，`vk_export_to_d3d12` 与 `vk_export_image_to_d3d12` 通过 | 同上 | 同上 | 同上（与上一行同一次写） |
+| D3D12 自建共享对象的运行时私有数据 | 280 字节，三块依次排列，即 `SKernelOwnedData` 原样 | `NDXGI::CDevice::AllocateCB_0022` 反汇编；开发板实测 12 类对象（堆、提交缓冲、六种二维纹理、三种深度纹理、BC1 纹理）各 280 字节；电脑实测 10.0.26100.9818 的 x64 与 x86 进程堆、提交缓冲与 64×64 纹理各 280 字节 | 同上（ARM64 与 x64 进程） | 打包的单测输入（样本库）；同族修订号上的活数据比对 | 同族修订号：照样比对，结论只在本进程 |
+| 打包与原文的比对 | 堆、提交缓冲与 64×64 `R8G8B8A8_UNORM` 提交纹理三份原文与本驱动按同一对象的描述块打包的结果逐双字比，按类比的个数：缓冲类（堆与提交缓冲）39 个，纹理类 38 个；全部相同。不比的与按类有意不同的双字只写在 `pan_wddm_rt_priv.h` 的规则表（`pan_wddm_rt_priv_cmp_skip`、`pan_wddm_rt_priv_cmp_own`），说明见下一段 | 单测 `pan_wddm_rt_priv` 的样本一节，输入是样本库 `pan_wddm_rt_priv_samples.h` 的开发板实测原文；旁证：电脑 10.0.26100.9818 的 x64 与 x86 进程、四个硬件适配器同建法的三类对象按同一规则全部相同 | 同上 | 运行时私有数据的写法；同族修订号的导出 | 同族修订号：运行时同一规则比活数据（`pan_wddm_rt_priv_compare`） |
+| KMT 键控互斥的两个全局句柄 | 旧式描述与 D3D11 描述的偏移 0x1C 为"带键控互斥"，0x20、0x24 为键控互斥与同步对象的全局句柄 | `CDevice::QueryAndOpenSharedResource` 反汇编；开发板实测 104 字节、偏移 28 为 1，两个句柄打开成功 | 读方同上；写方 `d3d11.dll` 10.0.26100.9457（开发板实测版本） | KMT 导入的键控互斥 | 同族修订号：块合格时打开，打开失败降级为不带键控互斥导入；表外：不打开；都在提交时写原因 |
 | 带渲染目标的小纹理的对齐 | 运行时按资源块的 `Alignment` 调 `pfnCheckResourceAllocationInfo`；带渲染目标或深度模板的二维纹理本驱动写 0（缺省 64 KiB），答复可能大于分配 | 推断。旁证（开发板实测）：不带渲染目标的 Vulkan 导出 BC1 与 `R8G8B8A8_SRGB` 64×64 交来 `AlignmentRestriction=4096`，驱动回答 4096 与 20480，打开成功；D3D12 自建的带渲染目标的 64×64 与 16×16 纹理按 65536 建、打开成功。Vulkan 导出带颜色附件用途的小图像给 D3D12 的读数没有取到 | — | 导出带颜色附件用途的图像给 D3D12 | — |
 | 足迹物理尺寸的单位 | `PhysicalWidth/Height` 为按块对齐的纹素数，不是块数 | 开发板实测：62×62 的 BC1 交 `physical=64x64`，第 1 级 30×30 交 32×32，第 5 级 2×2 交 4×4；没有出现 `PLACED_VIRTUAL` | ARM64X 10.0.26100.9457（ARM64 与 x64 进程） | D3D12 块压缩拷贝 | — |
 | 打开入口的拒绝码 | `pfnOpenHeapAndResource` 只有回 `E_OUTOFMEMORY` 时原样交回应用、设备不移除；`E_INVALIDARG` 在内的其余失败码使运行时以 `DXGI_ERROR_DRIVER_INTERNAL_ERROR`（0x887A0020）移除设备 | `CResource::FinalConstruct` 把返回值交 `CDevice::ProcessDriverErrors`（依据反汇编）；开发板实测回 `E_OUTOFMEMORY` 时应用得 `0x8007000e`，打开方与创建方的设备都不移除 | ARM64X 10.0.26100.9457；`E_INVALIDARG` 一支没有开发板读数 | D3D12 打开失败时应用看到的码 | — |
@@ -185,7 +201,7 @@ DXGI 文档对这一情形的要求是重建："The shared surface and keyed mut
 打包与原文的比对不比、或有意不同的双字：
 
 - 不比：旧式描述块里除长度、类型、0x1C、0x28、0x30 以外的双字。有堆块时运行时只用 0x1C、0x28、0x30；类型 0 时它只拷前 0x38 字节。开发板原文里这些位置是进程地址与栈上残留（ARM64 进程的堆一份在 0x34 起是一段 UTF-16 串），两个进程不同。
-- 不比：结构的对齐填充。堆块与资源块的 0x0C；堆块的 0x2C（`D3D12_HEAP_PROPERTIES` 与 `Alignment` 之间）；资源块的 0x14（`Dimension` 与 `Alignment` 之间）；两块末尾内部标志之后的 4 字节 [SDK: um/d3d12.h 的 `D3D12_HEAP_DESC` 与 `D3D12_RESOURCE_DESC1`]。两个进程不同的双字全部落在这两类里。
+- 不比：结构的对齐填充，共 7 个。堆块与资源块的 0x0C；堆块的 0x2C（`D3D12_HEAP_PROPERTIES` 与 `Alignment` 之间）；堆块的 0x3C（`D3D12_HEAP_DESC` 的尾部填充：自 0x10 起 44 字节按 `UINT64` 对齐到 48，`Flags` 之后的 4 字节，即整份的 0xA4）；资源块的 0x14（`Dimension` 与 `Alignment` 之间）；两块末尾内部标志之后的 4 字节 [SDK: um/d3d12.h 的 `D3D12_HEAP_DESC` 与 `D3D12_RESOURCE_DESC1`]。开发板两个进程不同的双字全部落在这两类里。运行时不清填充：开发板六份样本的 0xA4 碰巧都是 0，电脑 10.0.26100.9818 同建法的堆与缓冲是 1（x64）与 `0x00ffffff`（x86），同一进程里各适配器也不一样。
 - 有意不同：堆块的 API 堆标志。运行时记应用给的"不允许"位（`ALLOW_ONLY_BUFFERS` 的堆与提交缓冲 `0xC1`，提交纹理 `0x45`，带渲染目标的提交纹理 `0x85`），交给 D3D12 用户态驱动的 DDI 堆标志却是三类都允许（`0x26`，提交资源 `0xA6`），描述块里没有这些位；本驱动的导出三类都允许，写 `SHARED`（`0x1`）。
 - 有意不同：内部堆标志。运行时写 `0x2`（堆）与 `0x10000102`（提交资源）；`0x2` 是读方按旧式描述块 0x28 另加的那一位，`0x100` 的含义没有查明。本驱动只写隐含堆位 `0x10000000`（专用于二维纹理时），开发板实测堆与纹理都能打开。
 - 有意不同：提交缓冲的内部资源标志。运行时写 0（交回资源）；本驱动的缓冲描述块是导出的整块内存，写 `0x2`（交回堆）。

@@ -99,7 +99,7 @@ RkgDispQueryChildRelations (IN_CONST_PVOID MiniportDeviceContext,
     ChildRelations[i].ChildUid = Table[i].Uid;
   }
   GpuLog('I', RKG_DISP_LOG_CHILD " relations: %u child(ren) (uid 0 VOT_HDMI %s%s%s), PortMask 0x%lx", Got,
-         ((Disp->HpdPorts & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0) ? "hpd polled" : "always-connected",
+         ((Disp->Hpd.HpdPorts & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) != 0) ? "hpd polled" : "always-connected",
          ((Disp->PortMask & RKG_DISP_PORT_BIT(RKG_DISP_PORT1)) != 0) ? "; uid 1 VOT_HDMI hpd interruptible" : "",
          ((Disp->PortMask & RKG_DISP_TGT_BIT_DP) != 0) ? "; uid 2 VOT_DISPLAYPORT_EXTERNAL hpd interruptible" : "",
          Disp->PortMask);
@@ -135,15 +135,15 @@ RkgDispQueryChildStatus (IN_CONST_PVOID MiniportDeviceContext, INOUT_PDXGK_CHILD
         // 热插拔线程在采端口 0 时取去抖后的 Tgt[0].Connected（开机没接显示器时从第一次查询起就是 0），
         // 没在采（Port0Hotplug = 0、线程没起来）时恒在连。判据仅有 RkgDispCalcPort0Reported 一处。
         ChildStatus->HotPlug.Connected = RkgDispPort0Connected(Disp);
-        if ((Disp->HpdPorts & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) == 0) {
+        if ((Disp->Hpd.HpdPorts & RKG_DISP_PORT_BIT(RKG_DISP_PORT0)) == 0) {
           if (ChildStatus->HotPlug.Connected) {
             GpuLog('I', RKG_DISP_LOG_CHILD " status: uid 0 connection = connected (always)");
           } else {
             GpuLog('I', RKG_DISP_LOG_CHILD " status: uid 0 connection = connected 0 (power-on failure, Port0PwrDisc %lu)",
-                   (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0));
+                   (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0));
           }
         } else {
-          ULONG PwrDisc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0);
+          ULONG PwrDisc = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0);
 
           // 在采端口 0 时，上电两次失败关输出之后 Tgt[0].Connected 为 0 且 Port0PwrDisc 为 1：这个 0 来自失败处置，
           // 不是去抖后的 HPD（显示器可能仍接着），日志写明来源，避免排障时误读成拔线。
@@ -378,11 +378,11 @@ RkgDispPortPowerRequestLocked (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, ULON
   Gate = (Port == RKG_DISP_PORT0) ? RkgDispCalcPowerPort0Gate(Disp->Port0PowerOff, Disp->FirstPortModeset) : 1u;
 
   RkgLockAcquire(&Disp->Lock);
-  Disp->PowerWant[Port] = (On != 0u) ? 1u : 0u;
-  Disp->PowerWantSrc[Port] = Source;
-  Disp->PowerRequests[Port]++;
-  WasOff = Disp->PortPowerOff[Port];
-  Retry = Disp->PortResumeRetry[Port];
+  Disp->Mon.PowerWant[Port] = (On != 0u) ? 1u : 0u;
+  Disp->Mon.PowerWantSrc[Port] = Source;
+  Disp->Mon.PowerRequests[Port]++;
+  WasOff = Disp->Mon.PortPowerOff[Port];
+  Retry = Disp->Mon.PortResumeRetry[Port];
   RkgLockRelease(&Disp->Lock);
 
   Action = RkgDispCalcChildPowerAction((On != 0u) ? 1u : 0u, Gate, Retry);
@@ -417,7 +417,7 @@ RkgDispPortPowerRequestLocked (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, ULON
     RkgLockRelease(&Disp->Lock);
     GpuLog(Ok ? 'I' : 'W', "%s %s: %s (PortPowerOff %lu, off cycles %lu)", Who, Ok ? "stopped" : "NOT stopped",
            Ok ? "the port sequence in the disp.power lines above" : ((Why != NULL) ? Why : "unknown step"),
-           Disp->PortPowerOff[Port], Disp->PowerRequests[Port]);
+           Disp->Mon.PortPowerOff[Port], Disp->Mon.PowerRequests[Port]);
     return;
   }
 
@@ -437,16 +437,16 @@ RkgDispPortPowerRequestLocked (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, ULON
   RkgLockAcquire(&Disp->Lock);
   Ok = RkgDispPortPowerOn(Disp, Port, &Why);
   if (!Ok && Port == RKG_DISP_PORT0 && Disp->FirstPortModeset != 0 &&
-      InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0) != 0 &&
-      InterlockedCompareExchange((volatile LONG *)&Disp->Port0PwrDisc, 0, 0) != 0 &&
+      InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0) != 0 &&
+      InterlockedCompareExchange((volatile LONG *)&Disp->Port0Disc.Port0PwrDisc, 0, 0) != 0 &&
       InterlockedCompareExchange((volatile LONG *)&Disp->Tgt[RKG_DISP_PORT0].Connected, 0, 0) == 0) {
     Port0FailedDisc = TRUE;
   }
   RkgLockRelease(&Disp->Lock);
   GpuLog(Ok ? 'I' : 'W', "%s %s: %s%s (PortPowerOff %lu, failures %lu)", Who, Ok ? "woken" : "NOT woken",
          (Why != NULL) ? Why : (Ok ? "all power steps done" : "unknown step"),
-         (Ok && Why != NULL) ? " (fell back, see the disp.power lines above)" : "", Disp->PortPowerOff[Port],
-         Disp->PowerFails[Port]);
+         (Ok && Why != NULL) ? " (fell back, see the disp.power lines above)" : "", Disp->Mon.PortPowerOff[Port],
+         Disp->Mon.PowerFails[Port]);
   if (!Ok && Port == RKG_DISP_PORT1) {
     // 第二个口点亮失败时 RkgDispPortPowerOn 已按关输出收口（Tgt[1].Connected = 0），释放锁后向系统报告断开。
     RkgDispChildReportConnection(Dev, Disp, Port, 0, Why);
@@ -462,12 +462,12 @@ RkgDispPortPowerRequestLocked (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, ULON
     // 关闭期间跳过第一个口的光标寄存器写入（每笔 CFG_DONE 都不会自清，会等满轮询预算）。仅当第一个口真正点亮
     // （Port0LeftOff == 0）时按当前形状与位置重写一次窗口；若核对判无输出可恢复（Port0LeftOff == 1）则跳过。
     RkgLockAcquire(&Disp->Lock);
-    if (InterlockedCompareExchange(&Disp->Port0LeftOff, 0, 0) == 0) {
+    if (InterlockedCompareExchange(&Disp->Port0.Port0LeftOff, 0, 0) == 0) {
       RkgDispCursorAfterPowerOn(Disp);
     }
-    Port1Off = Disp->PortPowerOff[RKG_DISP_PORT1];
-    Port1Want = Disp->PowerWant[RKG_DISP_PORT1];
-    Port1Retry = Disp->PortResumeRetry[RKG_DISP_PORT1];
+    Port1Off = Disp->Mon.PortPowerOff[RKG_DISP_PORT1];
+    Port1Want = Disp->Mon.PowerWant[RKG_DISP_PORT1];
+    Port1Retry = Disp->Mon.PortResumeRetry[RKG_DISP_PORT1];
     RkgLockRelease(&Disp->Lock);
     // 第二个口最后一次请求是"开"而这一口仍记着关：它自己的请求不会再来，在这里补唤醒一次。第二个口的请求到了就
     // 直接唤醒、不等第一个口，所以这种状态只在恢复接管重做第二个口失败、把它记回关着（PortResumeRetry[1]）时出现。
@@ -480,7 +480,7 @@ RkgDispPortPowerRequestLocked (PGPU_DEVICE Dev, PRKG_DISP Disp, ULONG Port, ULON
       GpuLog(Ok1 ? 'I' : 'W', "%s: port 1 %s after port 0 (the last power request for port 1 was on but the port was "
              "still recorded off: %s): %s (PortPowerOff %lu)", Who, Ok1 ? "woken" : "NOT woken",
              (Port1Retry != 0u) ? "left by a failed resume takeover" : "no resume retry was pending",
-             (Why1 != NULL) ? Why1 : (Ok1 ? "all power steps done" : "unknown step"), Disp->PortPowerOff[RKG_DISP_PORT1]);
+             (Why1 != NULL) ? Why1 : (Ok1 ? "all power steps done" : "unknown step"), Disp->Mon.PortPowerOff[RKG_DISP_PORT1]);
       if (!Ok1) {
         RkgDispChildReportConnection(Dev, Disp, RKG_DISP_PORT1, 0, Why1);
       }
@@ -515,9 +515,9 @@ RkgDispPortPowerRequest (PGPU_DEVICE Dev, ULONG Port, ULONG On, ULONG Source, PC
            "(On %lu)", Who, Port, On);
     return;
   }
-  RkgLockAcquire(&Disp->PowerReqLock);
+  RkgLockAcquire(&Disp->Mon.PowerReqLock);
   RkgDispPortPowerRequestLocked(Dev, Disp, Port, On, Source, Who, OutWakeFailedDisc);
-  RkgLockRelease(&Disp->PowerReqLock);
+  RkgLockRelease(&Disp->Mon.PowerReqLock);
   if (On == 0u) {
     // 关停完成（含只记录与关停失败：都在放锁之后）：两个口与目标 2 都不需要硬件时释放显示组件的活跃引用。
     RkgDispPwrRelease(Dev, "port power off");
@@ -559,9 +559,9 @@ RkgDispChildPower (PGPU_DEVICE Dev, ULONG ChildUid, DEVICE_POWER_STATE State)
   Disp->Tgt[ChildUid].PowerState = (ULONG)State;
   RkgLockRelease(&Disp->Lock);
   (VOID)RtlStringCbPrintfA(Who, sizeof(Who), RKG_DISP_LOG_CHILD " power: uid %lu -> D%d", ChildUid, (int)State - 1);
-  (VOID)InterlockedIncrement(&Disp->PowerDdiInFlight);
+  (VOID)InterlockedIncrement(&Disp->Port0Disc.PowerDdiInFlight);
   RkgDispPortPowerRequest(Dev, ChildUid, (State == PowerDeviceD0) ? 1u : 0u, RKG_DISP_PWR_SRC_CHILD, Who, NULL);
-  (VOID)InterlockedDecrement(&Disp->PowerDdiInFlight);
+  (VOID)InterlockedDecrement(&Disp->Port0Disc.PowerDdiInFlight);
   RkgDispHpdKickPort0PowerDisc(Dev, Disp);
 }
 
@@ -584,9 +584,9 @@ RkgDispPort0EdidReadOnce (PRKG_DISP Disp, PCSTR Where)
     return STATUS_SUCCESS;
   }
   RkgLockAcquire(&Disp->Lock);
-  TryRead = (BOOLEAN)(Disp->Port0EdidTried == 0 && Disp->Tgt[RKG_DISP_PORT0].EdidValid == 0);
+  TryRead = (BOOLEAN)(Disp->Port0.Port0EdidTried == 0 && Disp->Tgt[RKG_DISP_PORT0].EdidValid == 0);
   if (TryRead) {
-    Disp->Port0EdidTried = 1;
+    Disp->Port0.Port0EdidTried = 1;
   }
   RkgLockRelease(&Disp->Lock);
   if (!TryRead) {

@@ -47,9 +47,10 @@ KMD-MEM-PT 组只编头文件 `driver/resvlink.h`。`paging.c` 的 `RkgPgExecUpd
 `test/kshim/test_kmd_mem.c` 与 `driver/` 下的源文件、内核垫片 kshim 一起编译成 x64 用户态程序，在电脑上运行生产代码，缺省开 AddressSanitizer。表页缓存（`driver/gem.c`）换成每页单独分配与归还的桩。kshim 在运行中核对 IRQL 与锁序；页被锁住时它记锁引用，`MmFreePagesFromMdl` 只记待释放，最后一个 `MmUnlockPages` 才真正回收宿主内存；每个用例结束时核对池、页与映射 0 泄漏，线程回到 `PASSIVE_LEVEL` 且不持锁。
 
 ```
-pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem
+pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem,test_kmd_sched
 ```
 
+下表的 `pv-destroy-terms-group` 一条要调度的组夹具，放在 `test/kshim/test_kmd_sched_state.c`（`test_kmd_sched` 程序），命令因此同时带上 `test_kmd_sched`。
 结果：程序一段末行 `RESULT: PASS`，脚本末行 `SELFTEST-KSHIM: PASS (<n> ok, 0 warnings)`。不带 `-Only` 时运行全部程序。
 
 | 用例 | 条件 | 期望 |
@@ -68,6 +69,10 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem
 | `pg-queued-drain-at-remove` | 暂存的命令表副本丢失（没有执行，也没有经丢弃路径），随后卸载设备；这一条属于停止时还开着的那一份缓冲 | 卸载时 `RkgPagingPtLocksDrain` 先按批次结束它，写 `pg pt locks: 1 page table page(s) of the paging buffer still open at remove device (batch 1) ended as well`（'W'），逐项结束，0 泄漏，不再出现最后一次核对的那行 `page table page(s) still locked` 行 |
 | `pg-queued-end-abandoned-buffer` | 系统建了一份分页缓冲、之后没提交（换下一份缓冲即成为"没提交"的那一类），下一份缓冲的记录执行完，随后卸载设备 | 执行前两张表各锁一把（2/0、在途 2），第二份执行后 2/1、在途 1；卸载时批次更早的那把按"系统建了、没提交"结束，写 `pg pt locks: 1 page table page(s) ended at remove device without their record being executed: the OS built the paging buffers holding those records and never submitted them (buffer batch below 2 ...)`（'I'），0 泄漏，没有最后一次核对的那行 `page table page(s) still locked` 行 |
 | `pg-queued-end-modes` | 四种结束方式各走一遍：执行完、生成时写不下（DMA 缓冲没有令牌空间）、丢弃路径、缓冲被下一份替换后设备停止 | 每种方式恰好结束一条记录的一把锁、互不重解：`(a)` 执行后 1/1，`(b)` 返回 `INSUFFICIENT_DMA_BUFFER` 后 2/2，`(c)` 丢弃后 3/3，`(d)` 卸载时 5/5，四个阶段在途都回到 0，最后一次由 'I' 行结束、没有最后一次核对的那一行 |
+| `pv-destroy-terms-group`（在 `test/kshim/test_kmd_sched_state.c`，不在本程序） | 经 `RkgDxgkCreateProcess` 建一个虚拟机工作者进程与登记到它名下的来宾进程，工作者记过 `SetVirtualMachineData`；槽 0 上摆一个 VM 是来宾 VM 的 `ACTIVE` 组（固件接口不就绪，杀组直接离槽），经 `RkgDxgkDestroyProcess` 销毁来宾，再销毁工作者、放掉组的 VM 引用 | 来宾销毁之后组 `TERMINATED`、离槽、`Destroyed`，日志有 `cleanup: 1 group(s) terminated, 0 left on slots`；工作者对象 `VmGroupsTerm + VmGroupsLeft` 加 1（留槽 0）、`VmGuestCount` 减 1、`VmGuestsGone` 加 1；工作者对象随来宾对象的最后一个引用释放，写 `pg vm cleanup: vm …` 汇总行（`guest processes destroyed 1, groups terminated 1, groups left 0`）。`RkgPgDestroyBegin` 不调 `RkgPvVmGuestTeardown`，或 `RKG_PG_HOOKS.GroupsTerm` 换成空函数时，4 条断言失败 |
+| `vid-shad-purge-before-release` | 本进程的作业正在 vdec0 上执行（队首、`VidJobBusy = 1`），进程有一份第 2 版影子，经 `RkgDxgkDestroyProcess` 销毁 | 编排的次序是先清视频作业、后还影子页表：清队列清掉队首、置"等复位"、登记一项 vdec0 的扣留，随后 `RkgVidShadRelease` 把这份影子交给它（扣留项的 `Shad` 等于这份影子、释放计数不变、影子页不还）；`RkgVidShadReleaseHeldEng` 之后还清。两步次序颠倒时影子先还、扣留项拿不到影子，断言失败（`vid-shad-hold-handover` 的扣留是用例自己先登记的，分不出这两种次序） |
+| `pg-hooks-table` | 经 `KmdDevAdd` 建设备（走 `RkgDxgkAddDevice`） | `Dev->PgHooks` 非空，9 项逐个等于原来点名调用的函数：`RkgResetRequest`、`RkgGroupVmUnlinked`、`RkgGroupsOfVmTerminate`、`RkgHwqFenceRecExecute`、`RkgVidShadHook`、`RkgVopMmuAperturePa`、`RkgDispPagingAperture`、`RkgAllocQuery`、`RkgAllocNoteResidency` |
+| `pg-hooks-route` | 把 `Dev->PgHooks` 临时换成记录表（排复位、写栅栏记录与驻留簿记只记不转，其余转调原表），依次走：清缓存超时（`RAWSTAT` 写 0）、一条 `SIGNAL_MONITORED_FENCE` 分页记录、`NOTIFY_RESIDENCY`、`MAP_APERTURE_SEGMENT`（开发板实测的固件帧缓冲窗口与光圈 `0x41030000`、2072 页）、段 1 页表项的叶级 `UPDATE`、PV 虚拟机进程工作者先销毁来宾后销毁 | `ResetRequest` 一次、原因 `RKGPU_RESET_FLUSH_TIMEOUT`；`FenceRecExec` 一次，来源 `paging command table`、来源对象 NULL、提交号 0、载荷就是 `Rec->Pte`、字节数等于 `DataBytes`；`AllocResidency` 一次，实参与 DDI 字段一致；`Aperture` 一次、`IsMap = 1`、`Args` 就是传进来的那份，日志有 `pg map_aperture #`；叶表项写成光圈这一页背后的物理页（MDL 第 0 页），`AperturePa` 回 1，`AllocQuery`、`VidShadSync` 各一次；两次销毁各经 `GroupsTerm` 终止来宾 VM 一次 |
 
 - `resv-link-other-l2` 防止的缺陷：只按下标判断是否接回时，别的 512 GiB 的 level-2 表第 0 项置无效也被改写成指向 KMD level-1 表的描述符，内核专用的预留区挂到用户可达的高地址上，例如 512 GiB + 2 MiB 处能访问 CSF 环与同步对象。
 - `pg-queued-*` 防止的缺陷：排队的记录按生成时保存的 `CpuVirtual` 写，硬件调度下强杀进程后，VidMm 已撤的页表在调度线程里被写，开发板蓝屏 `0x50`；进程已销毁时还会解引用已释放的进程对象。主机上修前 ASan 报 `heap-use-after-free`（`RkgPgExecUpdate` 写已还的表页、`RkgPgProc` 读已释放的进程对象）。
@@ -117,9 +122,9 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/paging.c` `gpu-win:driver/wddmif.h` `gpu-win:driver/rk3588gpu.h` `gpu-win:driver/pgcoh.h` `gpu-win:driver/vm.c` `gpu-win:driver/mcupt.c` `gpu-win:driver/mcupt.h` `gpu-win:driver/resvlink.h` `gpu-win:driver/ddi.c` `gpu-win:driver/submit.c` `gpu-win:driver/device.c` | `—` |
+| `code` | 源码 | `gpu-win:driver/paging.c` `gpu-win:driver/pgproc.h` `gpu-win:driver/wddmif.h` `gpu-win:driver/rk3588gpu.h` `gpu-win:driver/pgcoh.h` `gpu-win:driver/vm.c` `gpu-win:driver/mcupt.c` `gpu-win:driver/mcupt.h` `gpu-win:driver/resvlink.h` `gpu-win:driver/ddi.c` `gpu-win:driver/ddi_misc.c` `gpu-win:driver/ddi_submit.c` `gpu-win:driver/submit.c` `gpu-win:driver/hwq_exec.c` `gpu-win:driver/device.c` | `—` |
 | `unit` | L2 | `pwsh -NoProfile -File test\run-core.ps1` | `^SELFTEST-CORE: PASS$` |
-| `kshim` | L2 | `pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
+| `kshim` | L2 | `pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_mem,test_kmd_sched` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `cohflush` | 切片 | `KMD-MEM-PT:cohflush` | `—` |
 
 - `unit` 与 `kshim` 即"主机测试"一节的两条命令。

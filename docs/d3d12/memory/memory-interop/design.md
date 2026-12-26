@@ -16,11 +16,12 @@ D3D12 前端不自己建 `VkDeviceMemory`：运行时的核心层 `pfnAllocateCb
 
 ## 前端与后端的交界
 
-D3D12 前端不直接调 PanVK 的函数：设备对象里有一张后端表（`struct d3d12_device_backend`，定义在 mesa 的 `src/panfrost/d3d12/d3d12_device.h`）。除建设备的四步之外，这张表还有内存九项，与 PanVK 一侧的九个内存入口一一对应（让出与收回两项的行为见[让出与收回](../offer-reclaim/design.md)）：
+D3D12 前端不直接调 PanVK 的函数：设备对象里有一张后端表（`struct d3d12_device_backend`，定义在 mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h`，经 `d3d12_device.h` 包含）。除建设备的四步之外，这张表还有内存九项，与 PanVK 一侧的九个内存入口一一对应（让出与收回两项的行为见[让出与收回](../offer-reclaim/design.md)）：
 
 | 后端表的项 | 转发的入口 |
 |---|---|
 | `memory_import` | `panvk_d3d12_internal_memory_import` |
+| `memory_import_ex`（表末尾，可空） | `panvk_d3d12_internal_memory_import_ex`：自选地址按 `app_data` 选数据窗或首窗，给定地址按两本账，交回地址来自哪本账与失败原因（[GPU 地址](../gpu-va/design.md)） |
 | `memory_open` | `panvk_d3d12_internal_memory_open` |
 | `memory_free` | `panvk_d3d12_internal_memory_free` |
 | `memory_map` | `panvk_d3d12_internal_memory_map` |
@@ -45,7 +46,7 @@ D3D12 前端不直接调 PanVK 的函数：设备对象里有一张后端表（`
 | 打开的分配（借来的） | 另一进程或另一种 API 的创建方调核心层 `pfnAllocateCb` | 创建方按运行时句柄收回；本进程放借来的 BO，D3D12 前端随后按 `hRTHeap` 调 `pfnDeallocateCb` 只关本进程的这次打开 | 打开的堆或资源销毁时 |
 | kmod BO | `pan_kmod_bo_import_wddm`（owned 方式） | 内存对象最后一次 `pan_kmod_bo_put` | 释放内存对象时 |
 | PanVK 内存对象 | `vk_device_memory_create` | `panvk_FreeMemory` | 前端销毁堆时 |
-| GPU 地址 | `panvk_as_alloc` | `panvk_FreeMemory` 里的 `panvk_as_free` | 释放内存对象时 |
+| GPU 地址 | 应用堆 `panvk_as_alloc_data`（数据窗，取不到退回首窗），其余 `panvk_as_alloc`（首窗），给定地址 `panvk_as_alloc_at` | `panvk_FreeMemory` 里的 `panvk_as_free`（按地址分账） | 释放内存对象时 |
 
 - 成功路径上 BO 归内存对象，运行时分配归 kmod 的 owned 导入。内存对象最后一次放 BO 时，kmod 用导入时记下的 `hResource` 调 `D3DKMTDestroyAllocation2`，运行时分配随之拆掉。前端此后不得再调 `pfnDeallocateCb`。
 - 导入失败发生在 BO 建出来之前时（参数、内存类型、内存对象、地址堆），运行时分配没有交进 kmod，管理权仍在调用方；前端用 `pfnDeallocateCb` 收回。PanVK 一侧只收回自己已经建好的内存对象与地址范围。
@@ -60,7 +61,7 @@ D3D12 前端不直接调 PanVK 的函数：设备对象里有一张后端表（`
 2. 按调用方给的 Vulkan 属性位选内存类型，见下一节。
 3. 用 `vk_device_memory_create` 建内存对象。它的 `vk.size` 与 `vk.memory_type_index` 取自参数。
 4. 在逻辑设备的地址分配器里取 GPU 地址：
-   - 逻辑设备的 VM 不带 `PAN_KMOD_VM_FLAG_AUTO_VA` 时（CSF 架构，开发板上的内部逻辑设备属于这一类），用 `panvk_as_alloc` 按调用方给的对齐取地址，地址落在逻辑设备的整窗里。
+   - 逻辑设备的 VM 不带 `PAN_KMOD_VM_FLAG_AUTO_VA` 时（CSF 架构，开发板上的内部逻辑设备属于这一类），按调用方给的对齐取地址：`kind` 为 `PANVK_D3D12_VA_APP_DATA`（D3D12 应用堆）时用 `panvk_as_alloc_data` 从数据窗取、取不到退回首窗，`PANVK_D3D12_VA_INTERNAL`（驱动自建的堆与打开的堆）时用 `panvk_as_alloc` 从首窗取，给定地址时用 `panvk_as_alloc_at`（[GPU 地址](../gpu-va/design.md)的"两个地址堆与分界判据"）。
    - VM 带该标志时由 kmod 选地址，最初填 `PAN_KMOD_VM_MAP_AUTO_VA`，`pan_kmod_vm_bind` 之后回填实际地址。
 5. 用 `pan_kmod_bo_import_wddm` 按 owned 方式导入 BO，把运行时分配句柄、大小、归属与 `hResource` 交给 kmod。BO 导入成功之后运行时分配归 kmod。
 6. 用 `pan_kmod_vm_bind` 建立 BO 到地址的映射，成功后把地址填进内存对象的 `addr.dev`。
@@ -166,7 +167,7 @@ D3D12 前端不直接调 PanVK 的函数：设备对象里有一张后端表（`
 |---|---|---|---|
 | 已有分配由 kmod 按 owned 方式导入 | 分配归运行时，BO 归内存对象，最后一次放引用时按资源句柄拆分配，不需要前端再记一次 | 前端自己调 `Deallocate2` 拆分配 | [推断] |
 | 复用 `panvk_FreeMemory`、`panvk_MapMemory2KHR`、`panvk_UnmapMemory2KHR` | 地址堆、BO 与内存对象的销毁次序只有一处实现，两个驱动不分叉 | 在 D3D12 一侧另写一套释放与映射 | [推断] |
-| GPU 地址由 `panvk_as_alloc` 取、对齐由调用方给 | 地址必须落在逻辑设备的整窗里；4 MiB 对齐的堆要与堆描述一致 | 交给 kmod 选地址（只有带 `AUTO_VA` 的 VM 才这样） | [推断] |
+| GPU 地址由 PanVK 的地址分配器取（应用堆数据窗、其余首窗）、对齐由调用方给 | 地址必须落在逻辑设备的首窗或数据窗里；4 MiB 对齐的堆要与堆描述一致 | 交给 kmod 选地址（只有带 `AUTO_VA` 的 VM 才这样） | [推断] |
 | 内存类型取第一个属性位包含全部要求位的类型 | 满足要求即可；x86/amd64 多出的 `HOST_CACHED` 类型不影响正确性 | 要求属性位完全相等 | [推断] |
 | 映射一次覆盖整块 | D3D12 按堆映射，没有子区间映射 | 按偏移分段映射 | [推断] |
 | 缓冲的用途位一次给全 | D3D12 的缓冲在建的时候不声明用途，视图与应用才决定；PanVK 的绑定用途不改变存储 | 按视图逐个加用途位（缓冲已经建好，改不了） | [推断] |

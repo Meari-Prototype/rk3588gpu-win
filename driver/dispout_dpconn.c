@@ -20,7 +20,7 @@
 //   * Rundown 保护的是"接口表提供方"：调用包装先 ExAcquireRundownProtection，再在 Conn->Lock 内抄本代的
 //     Bound 与接口表，锁外调用，结束后 ExReleaseRundownProtection。解绑先在锁内清 Bound/File/Device，放锁后才
 //     ExWaitForRundownProtectionRelease，因此未完成调用要么没拿到 Bound、要么把这次调用做完；不存在用已释放接口。
-//   * rundown 只管接口表内存，不管 DP 状态机。解绑在清 Bound 之后、清 Dp->Conn 与链路状态之前，先取得一次
+//   * rundown 只管接口表内存，不管 DP 状态机。解绑在清 Bound 之后、清 Dp->Conn、Dp->PhyOps 与链路状态之前，先取得一次
 //     Dp->OpLock：已在进行的连接/训练/断开/系统 AUX 操作整次做完，新的慢操作被挡在状态切换之后。等待时
 //     Conn->Lock 已放开；持 OpLock 只再取 Dp->Lock，锁序仍是 DpOpLock → … → Conn->Lock 的方向，没有反向嵌套。
 //   * Start 初始化 rundown 后立刻把它等到关闭态；每次绑定发布之前才 ExReInitializeRundownProtection。上一次
@@ -157,7 +157,7 @@ RkgDpConnUnbind (_Inout_ RKG_DPCONN *Conn)
   // 已放开；持 OpLock 只再经 RkgDpSetConnector 取 Dp->Lock，不在它下面取 Conn->Lock。
   if (Conn->Dp != NULL) {
     RkgLockAcquire(&Conn->Dp->OpLock);
-    RkgDpSetConnector(Conn->Dp, NULL);
+    RkgDpSetConnector(Conn->Dp, NULL, NULL);
     RkgLockRelease(&Conn->Dp->OpLock);
   }
   // 再让已经进入接口调用的线程离开；从此 ExAcquireRundownProtection 不再放行新调用。等待不持 Conn->Lock。
@@ -198,6 +198,9 @@ RkgDpConnBindCleanup (_In_ RK3588USBC_DP_INTERFACE *Interface, _In_ BOOLEAN Inte
     ObDereferenceObject(File);
   }
 }
+
+// 交给 DP 控制器的 PHY 接口表：绑定时与连接器对象成对登记（RkgDpSetConnector），控制器只经它调下面三个包装。
+static const RKG_DP_PHY_OPS RkgDpConnPhyOps = { RkgDpConnPhyPower, RkgDpConnPhySetRate, RkgDpConnPhySetVoltages };
 
 // 绑定：按符号链接名打开连接器设备，取接口表，登记事件回调；没有活着的目标移除通知时同时登记。
 // 真正的硬件动作全部在锁外做；发布只在 Started=1、仍无 Bound 且 BindSeq 未变时发生。Busy 的并发取消移除
@@ -345,11 +348,11 @@ RkgDpConnBind (_Inout_ RKG_DPCONN *Conn, _In_ PUNICODE_STRING LinkName)
                            eventHeld, Conn, targetNotify, file);
       finalStatus = status;
     } else {
-      // Conn 指针只是控制器找到包装入口的优化：接口是否真的可用由 Bound+rundown 在每次调用时复核。
+      // Conn 指针（与成对登记的 PhyOps）只是控制器找到包装入口的优化：接口是否真的可用由 Bound+rundown 在每次调用时复核。
       // 因此它不必与 Bound 的发布同一把锁写出；即使与紧随其后的解绑交错，旧指针也只能调到包装后得到
       // STATUS_DEVICE_NOT_READY，不会访问到已释放的接口表。Conn->Lock 保持叶子锁，不再反向嵌进 Dp->Lock。
       if (Conn->Dp != NULL) {
-        RkgDpSetConnector(Conn->Dp, Conn);
+        RkgDpSetConnector(Conn->Dp, Conn, &RkgDpConnPhyOps);
       }
       Conn->Binds++;
       finalStatus = STATUS_SUCCESS;

@@ -50,9 +50,6 @@
 
 #define VOP2_REG(off)   (RKG_DISP_VOP2_PHYS + (off))
 
-// dispout_core.c 的实体；头文件里没有声明，device.c 同样就地声明
-VOID RkgDispSetParams(ULONG GpuDisplay, ULONG Vop2Irq);
-
 // 开发板实测（见开头）
 #define BACK_TEST_SWITCH       5u              // DispTestCommitFail
 #define BACK_FAIL_W            1280u           // 失败的请求：1280x720 clk 74250 khz
@@ -131,39 +128,39 @@ static PRKG_DISP BackRigUp(PGPU_DEVICE *OutDev)
   Disp->GpuDisplay = 1;
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
   Disp->FirstPortModeset = 1;
-  Disp->FwScanPa = BACK_FW_SCAN_PA;
-  Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
-  InterlockedExchange(&Disp->Port0LeftOff, 0);
-  InterlockedExchange(&Disp->Port0VpStandby, 0);
-  Disp->DeskCluster = BACK_DESK_CLUSTER;
-  Disp->DeskWin[RKG_DISP_PORT1] = RKG_DISP_WIN_CLUSTER1;
+  Disp->Post.FwScanPa = BACK_FW_SCAN_PA;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+  InterlockedExchange(&Disp->Port0.Port0LeftOff, 0);
+  InterlockedExchange(&Disp->Port0.Port0VpStandby, 0);
+  Disp->Desk.DeskCluster = BACK_DESK_CLUSTER;
+  Disp->Desk.DeskWin[RKG_DISP_PORT1] = RKG_DISP_WIN_CLUSTER1;
   // 接管时搬过一次：->cluster2 tries 1 ok 1
-  InterlockedExchange(&Disp->DeskSwTries[0], BACK_SW_TRIES);
-  InterlockedExchange(&Disp->DeskSwOk[0], BACK_SW_TRIES);
+  InterlockedExchange(&Disp->Desk.DeskSwTries[0], BACK_SW_TRIES);
+  InterlockedExchange(&Disp->Desk.DeskSwOk[0], BACK_SW_TRIES);
   // 接管快照：有效，Cluster 与混合器各项取到；ESMART2 的 REGION0_CTRL（窗口块槽 3）按项表的偏移取到。它的值不参与
   // 搬窗口的判定，只看这一项在不在。
   RKG_DISP_SNAP_ITEM It;
   RtlZeroMemory(&It, sizeof It);
   uint32_t found = RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_WIN, 3u, &It);
-  Disp->Port0Snap.Valid = 1;
-  Disp->Port0Snap.ClusterValid = 1;
-  Disp->Port0Snap.Win[3].Off = It.Off;
-  Disp->Port0Snap.Win[3].Val = 0;
-  if (Disp->Port0Snap.WinCount < 4u) Disp->Port0Snap.WinCount = 4u;
+  Disp->Post.Port0Snap.Valid = 1;
+  Disp->Post.Port0Snap.ClusterValid = 1;
+  Disp->Post.Port0Snap.Win[3].Off = It.Off;
+  Disp->Post.Port0Snap.Win[3].Val = 0;
+  if (Disp->Post.Port0Snap.WinCount < 4u) Disp->Post.Port0Snap.WinCount = 4u;
   // 固件时序（接管时读的 VP2 时序与快照时钟）；PHY0 已回到快照的样子
-  Disp->Timing.Valid = 1;
-  Disp->Timing.HTotalHsEnd = BACK_FW_HT;
-  Disp->Timing.HactStEnd = BACK_FW_HACT;
-  Disp->Timing.VTotalVsEnd = BACK_FW_VT;
-  Disp->Timing.VactStEnd = BACK_FW_VACT;
-  Disp->Timing.DspCtrl = BACK_FW_DSP_CTRL;
-  Disp->Port0SnapClockKhz = BACK_FW_KHZ;
-  Disp->Port0PhyTouched = 0;
+  Disp->Post.Timing.Valid = 1;
+  Disp->Post.Timing.HTotalHsEnd = BACK_FW_HT;
+  Disp->Post.Timing.HactStEnd = BACK_FW_HACT;
+  Disp->Post.Timing.VTotalVsEnd = BACK_FW_VT;
+  Disp->Post.Timing.VactStEnd = BACK_FW_VACT;
+  Disp->Post.Timing.DspCtrl = BACK_FW_DSP_CTRL;
+  Disp->Port0.Port0SnapClockKhz = BACK_FW_KHZ;
+  Disp->Port0.Port0PhyTouched = 0;
   // 按快照写回之后：没有生效模式、几何记录作废、窗口描述不知道，桌面记录被带回 ESMART2
-  Disp->Port0AppliedValid = 0;
-  Disp->Port0GeomValid = 0;
-  InterlockedExchange64(&Disp->Port0Win, 0);
-  Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  Disp->Port0.Port0AppliedValid = 0;
+  Disp->Port0.Port0GeomValid = 0;
+  InterlockedExchange64(&Disp->Port0.Port0Win, 0);
+  Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
   // 源 1 接目标 0，它的提交序号是窗口描述所属的提交
   Disp->Tgt[RKG_DISP_PORT0].Feed = BACK_FEED_SOURCE;
   InterlockedExchange(&Disp->Src[BACK_FEED_SOURCE].CommitSeq, BACK_COMMIT_SEQ);
@@ -194,34 +191,34 @@ static RKG_DISP_EDID_MODE FwMode(VOID)
 // 调用之前的三个前提读数（开发板黑屏时的 gpudiag desk 行）与调用之后的核对共用
 static VOID CheckBefore(PRKG_DISP Disp)
 {
-  ULONG w0 = Disp->DeskWin[RKG_DISP_PORT0];
-  ULONG w1 = Disp->DeskWin[RKG_DISP_PORT1];
+  ULONG w0 = Disp->Desk.DeskWin[RKG_DISP_PORT0];
+  ULONG w1 = Disp->Desk.DeskWin[RKG_DISP_PORT1];
   KCHECK(w0 == RKG_DISP_WIN_ESMART2 && RkgDispCalcDeskMstOff(RKG_DISP_PORT0, w0) == BACK_MST_ESMART2 &&
-    RkgDispCalcDeskMstOff(RKG_DISP_PORT1, w1) == BACK_MST_PORT1 && Disp->DeskCluster == BACK_DESK_CLUSTER &&
-    Disp->DeskSwTries[0] == BACK_SW_TRIES && Disp->DeskSwOk[0] == BACK_SW_TRIES,
+    RkgDispCalcDeskMstOff(RKG_DISP_PORT1, w1) == BACK_MST_PORT1 && Disp->Desk.DeskCluster == BACK_DESK_CLUSTER &&
+    Disp->Desk.DeskSwTries[0] == BACK_SW_TRIES && Disp->Desk.DeskSwOk[0] == BACK_SW_TRIES,
     "before: port0 desktop %lu (mst 0x%04x, want ESMART2 mst 0x%04x), port1 desktop %lu (mst 0x%04x, want 0x%04x), "
     "DeskCluster %lu (want %u), ->cluster2 tries %ld ok %ld (want %d and %d)", w0,
     (UINT)RkgDispCalcDeskMstOff(RKG_DISP_PORT0, w0), BACK_MST_ESMART2, w1, (UINT)RkgDispCalcDeskMstOff(RKG_DISP_PORT1, w1),
-    BACK_MST_PORT1, Disp->DeskCluster, BACK_DESK_CLUSTER, Disp->DeskSwTries[0], Disp->DeskSwOk[0], BACK_SW_TRIES,
+    BACK_MST_PORT1, Disp->Desk.DeskCluster, BACK_DESK_CLUSTER, Disp->Desk.DeskSwTries[0], Disp->Desk.DeskSwOk[0], BACK_SW_TRIES,
     BACK_SW_TRIES);
 }
 
 // 调用之后桌面记录与计数：搬回 CLUSTER2，->cluster2 的次数与成功次数各加 1，层 0 几何作废
 static VOID CheckReclaimed(PRKG_DISP Disp, LONG Tries0, LONG Ok0, ULONG Mark, const char *Label)
 {
-  ULONG w0 = Disp->DeskWin[RKG_DISP_PORT0];
+  ULONG w0 = Disp->Desk.DeskWin[RKG_DISP_PORT0];
   KCHECK(w0 == RKG_DISP_WIN_CLUSTER2 && RkgDispCalcDeskMstOff(RKG_DISP_PORT0, w0) == BACK_MST_CLUSTER2,
     "%s: port0 desktop %lu mst 0x%04x (want CLUSTER2 %u mst 0x%04x, the board reading after the reboot)", Label, w0,
     (UINT)RkgDispCalcDeskMstOff(RKG_DISP_PORT0, w0), RKG_DISP_WIN_CLUSTER2, BACK_MST_CLUSTER2);
-  KCHECK(Disp->DeskSwTries[0] == Tries0 + 1 && Disp->DeskSwOk[0] == Ok0 + 1 && Disp->DeskSwLastDir == 0 &&
-    Disp->DeskSwLastResult == (LONG)RKG_DISP_DESK_R_OK,
+  KCHECK(Disp->Desk.DeskSwTries[0] == Tries0 + 1 && Disp->Desk.DeskSwOk[0] == Ok0 + 1 && Disp->Desk.DeskSwLastDir == 0 &&
+    Disp->Desk.DeskSwLastResult == (LONG)RKG_DISP_DESK_R_OK,
     "%s: ->cluster2 tries %ld ok %ld (want %ld and %ld), last dir %ld result %ld (want 0 and ok %u)", Label,
-    Disp->DeskSwTries[0], Disp->DeskSwOk[0], Tries0 + 1, Ok0 + 1, Disp->DeskSwLastDir, Disp->DeskSwLastResult,
+    Disp->Desk.DeskSwTries[0], Disp->Desk.DeskSwOk[0], Tries0 + 1, Ok0 + 1, Disp->Desk.DeskSwLastDir, Disp->Desk.DeskSwLastResult,
     RKG_DISP_DESK_R_OK);
-  KCHECK(Disp->DeskL0[RKG_DISP_PORT0].Valid == 0u && KmdLogFind(Mark, "moved back to cluster2") != NULL &&
+  KCHECK(Disp->Desk.DeskL0[RKG_DISP_PORT0].Valid == 0u && KmdLogFind(Mark, "moved back to cluster2") != NULL &&
     KmdLogFind(Mark, "port 0 desktop stays on esmart2") == NULL,
     "%s: layer 0 geometry record %u (want 0: the next flip writes the whole cluster2 table), 'moved back to cluster2' "
-    "logged, no 'stays on esmart2' line", Label, (UINT)Disp->DeskL0[RKG_DISP_PORT0].Valid);
+    "logged, no 'stays on esmart2' line", Label, (UINT)Disp->Desk.DeskL0[RKG_DISP_PORT0].Valid);
 }
 
 // ---- 1. 提交前的模式就是固件时序 --------------------------------------------------------------------------------------
@@ -256,8 +253,8 @@ static VOID TestBackFwRecord(ULONG Scaling, const char *ScalingName)
     BACK_DESK_W, BACK_DESK_H, BACK_DESK_PITCH, BACK_FW_W, BACK_FW_H, Scaling, ScalingName, geomOk,
     (UINT)PrevGeom.Plan.DstW, (UINT)PrevGeom.Plan.DstH, (UINT)PrevGeom.Plan.FactorX);
   CheckBefore(Disp);
-  LONG tries0 = Disp->DeskSwTries[0];
-  LONG ok0 = Disp->DeskSwOk[0];
+  LONG tries0 = Disp->Desk.DeskSwTries[0];
+  LONG ok0 = Disp->Desk.DeskSwOk[0];
   ULONG mark = KmdLogMark();
 
   uint32_t res = RkgDispCommitPort0Back(Disp, &Prev, 1, 0, BACK_DESK_PITCH, PrevWin, &PrevGeom, 1u);
@@ -272,22 +269,22 @@ static VOID TestBackFwRecord(ULONG Scaling, const char *ScalingName)
     (ULONG)STATUS_GRAPHICS_VIDPN_MODALITY_NOT_SUPPORTED == BACK_COMMIT_STATUS,
     "RkgDispCommitPort0Back: %u (want BACK %u); commit fails %u (want 1), back mask 0x%x (want 0), status 0x%08lx (want 0x%08x)",
     res, RKG_DISP_MODESET_BACK, fail, backMask, (ULONG)STATUS_GRAPHICS_VIDPN_MODALITY_NOT_SUPPORTED, BACK_COMMIT_STATUS);
-  KCHECK(Disp->Port0AppliedValid == 1 && Disp->Port0Applied.HDisplay == BACK_FW_W && Disp->Port0Applied.VDisplay == BACK_FW_H &&
-    Disp->Port0Applied.ClockKhz == BACK_FW_KHZ && Disp->Port0AppliedPitch == BACK_DESK_PITCH &&
+  KCHECK(Disp->Port0.Port0AppliedValid == 1 && Disp->Port0.Port0Applied.HDisplay == BACK_FW_W && Disp->Port0.Port0Applied.VDisplay == BACK_FW_H &&
+    Disp->Port0.Port0Applied.ClockKhz == BACK_FW_KHZ && Disp->Port0.Port0AppliedPitch == BACK_DESK_PITCH &&
     KmdLogFind(mark, "is the firmware timing the snapshot write back restored") != NULL,
     "applied mode recorded again: valid %lu, %ux%u clk %u khz pitch %lu (want %ux%u clk %u khz pitch %u), "
-    "'firmware timing the snapshot write back restored' logged", Disp->Port0AppliedValid, (UINT)Disp->Port0Applied.HDisplay,
-    (UINT)Disp->Port0Applied.VDisplay, (UINT)Disp->Port0Applied.ClockKhz, Disp->Port0AppliedPitch, BACK_FW_W, BACK_FW_H,
+    "'firmware timing the snapshot write back restored' logged", Disp->Port0.Port0AppliedValid, (UINT)Disp->Port0.Port0Applied.HDisplay,
+    (UINT)Disp->Port0.Port0Applied.VDisplay, (UINT)Disp->Port0.Port0Applied.ClockKhz, Disp->Port0.Port0AppliedPitch, BACK_FW_W, BACK_FW_H,
     BACK_FW_KHZ, BACK_DESK_PITCH);
   CheckReclaimed(Disp, tries0, ok0, mark, "after the change back");
   // 窗口描述记成待写：下一笔翻页按 CLUSTER2 写 1920x1080 行距 7680，属于源 1 的提交 #4
-  LONG64 win = InterlockedCompareExchange64(&Disp->Port0Win, 0, 0);
-  KCHECK(win == PrevWin && Disp->Port0GeomValid == 1 && InterlockedCompareExchange(&Disp->Port0WantDone, 0, 0) == 0 &&
-    InterlockedCompareExchange(&Disp->Port0WantSeq, 0, 0) == BACK_COMMIT_SEQ,
+  LONG64 win = InterlockedCompareExchange64(&Disp->Port0.Port0Win, 0, 0);
+  KCHECK(win == PrevWin && Disp->Port0.Port0GeomValid == 1 && InterlockedCompareExchange(&Disp->Port0.Port0WantDone, 0, 0) == 0 &&
+    InterlockedCompareExchange(&Disp->Port0.Port0WantSeq, 0, 0) == BACK_COMMIT_SEQ,
     "window description 0x%016llx (want %ux%u pitch %u = 0x%016llx), geometry valid %lu, written %ld (want 0: the next flip "
     "writes it), commit #%ld (want #%d)", (ULONGLONG)win, BACK_DESK_W, BACK_DESK_H, BACK_DESK_PITCH, (ULONGLONG)PrevWin,
-    Disp->Port0GeomValid, InterlockedCompareExchange(&Disp->Port0WantDone, 0, 0),
-    InterlockedCompareExchange(&Disp->Port0WantSeq, 0, 0), BACK_COMMIT_SEQ);
+    Disp->Port0.Port0GeomValid, InterlockedCompareExchange(&Disp->Port0.Port0WantDone, 0, 0),
+    InterlockedCompareExchange(&Disp->Port0.Port0WantSeq, 0, 0), BACK_COMMIT_SEQ);
   BackRigDown(Dev);
   KmdCaseEnd();
 }
@@ -306,16 +303,16 @@ static VOID TestBackNoApplied(VOID)
   }
   RKG_DISP_EDID_MODE Prev = FwMode();
   CheckBefore(Disp);
-  LONG tries0 = Disp->DeskSwTries[0];
-  LONG ok0 = Disp->DeskSwOk[0];
+  LONG tries0 = Disp->Desk.DeskSwTries[0];
+  LONG ok0 = Disp->Desk.DeskSwOk[0];
   ULONG mark = KmdLogMark();
 
   uint32_t res = RkgDispCommitPort0Back(Disp, &Prev, 0, 0, 0, 0, NULL, 0u);
 
-  KCHECK(res == RKG_DISP_MODESET_BACK && Disp->Port0AppliedValid == 0 &&
+  KCHECK(res == RKG_DISP_MODESET_BACK && Disp->Port0.Port0AppliedValid == 0 &&
     KmdLogFind(mark, "no applied mode before this commit") != NULL,
     "RkgDispCommitPort0Back without a pre-commit mode: %u (want BACK %u), applied valid %lu (want 0), "
-    "'no applied mode before this commit' logged", res, RKG_DISP_MODESET_BACK, Disp->Port0AppliedValid);
+    "'no applied mode before this commit' logged", res, RKG_DISP_MODESET_BACK, Disp->Port0.Port0AppliedValid);
   CheckReclaimed(Disp, tries0, ok0, mark, "no pre-commit mode");
   BackRigDown(Dev);
   KmdCaseEnd();
@@ -340,7 +337,7 @@ static VOID TestLinkCapsLog(VOID)
 
   Disp->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1) | RKG_DISP_PORT_BIT(RKG_DISP_TGT_DP);
   Disp->FirstPortModeset = 1;
-  Disp->HdrCaps = 1;
+  Disp->Output.HdrCaps = 1;
   Disp->Tgt[RKG_DISP_PORT0].EdidValid = 0;
   Disp->Tgt[RKG_DISP_PORT0].EdidLen = 0;
   Disp->Tgt[RKG_DISP_PORT0].EdidInfoValid = 1;
@@ -505,63 +502,63 @@ static VOID TestPwrClusterDown(VOID)
   // 1. PwrPdOff 0：直接放行，不读寄存器、不计数
   ULONG t0 = kshim_mmio_trace_count();
   BOOLEAN b = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, "selftest");
-  KCHECK(!b && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 0 && kshim_mmio_trace_count() == t0,
+  KCHECK(!b && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 0 && kshim_mmio_trace_count() == t0,
          "ClusterDown with PwrPdOff 0: ret %u, skips %ld (want 0), %lu access(es) (want 0)", (UINT)b,
-         InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0), kshim_mmio_trace_count() - t0);
+         InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0), kshim_mmio_trace_count() - t0);
 
   // 2. PwrPdOff 1，SYS_STATUS0 为开发板读数（Cluster 域都开着）：放行，不计数
-  (VOID)InterlockedExchange(&Disp->PwrPdOff, 1);
+  (VOID)InterlockedExchange(&Disp->Pwr.PwrPdOff, 1);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_SYS_STATUS0), BOARD_SYS_STATUS0);
   b = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, "selftest");
-  KCHECK(!b && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 0 &&
-           InterlockedCompareExchange64(&Disp->PwrWinSkipSeen, 0, 0) == 0,
+  KCHECK(!b && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 0 &&
+           InterlockedCompareExchange64(&Disp->Pwr.PwrWinSkipSeen, 0, 0) == 0,
          "ClusterDown with PwrPdOff 1, SYS_STATUS0 0x%08x (cluster domains on): ret %u, skips %ld, seen 0x%llx (want 0, 0, 0)",
-         BOARD_SYS_STATUS0, (UINT)b, InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0),
-         (ULONGLONG)InterlockedCompareExchange64(&Disp->PwrWinSkipSeen, 0, 0));
+         BOARD_SYS_STATUS0, (UINT)b, InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0),
+         (ULONGLONG)InterlockedCompareExchange64(&Disp->Pwr.PwrWinSkipSeen, 0, 0));
 
   // 3. 父域 CLUSTER0 关着（bit8）：CLUSTER2 被挡、计数，原因只写一次（第 5 位 = RKG_DISP_PWR_SKIP_STOP）
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_SYS_STATUS0), BOARD_SYS_STATUS0 | (1u << 8));
   ULONG mark = KmdLogMark();
   BOOLEAN b1 = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, "selftest");
   BOOLEAN b2 = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, "selftest");
-  KCHECK(b1 && b2 && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 2 &&
-           (InterlockedCompareExchange64(&Disp->PwrWinSkipSeen, 0, 0) & (1ll << 5)) != 0 &&
+  KCHECK(b1 && b2 && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 2 &&
+           (InterlockedCompareExchange64(&Disp->Pwr.PwrWinSkipSeen, 0, 0) & (1ll << 5)) != 0 &&
            KmdLogCount(mark, "window block access skipped (stop and write back, selftest)") == 1 &&
            KmdLogFind(mark, "CLUSTER2") != NULL && KmdLogFind(mark, "is in a power domain that is off") != NULL &&
            KmdLogFind(mark, "PwrPdOff 1") != NULL,
          "ClusterDown parent off: ret %u %u, skips %ld (want 2), seen 0x%llx (want bit5), reason lines %lu (want 1)",
-         (UINT)b1, (UINT)b2, InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0),
-         (ULONGLONG)InterlockedCompareExchange64(&Disp->PwrWinSkipSeen, 0, 0),
+         (UINT)b1, (UINT)b2, InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0),
+         (ULONGLONG)InterlockedCompareExchange64(&Disp->Pwr.PwrWinSkipSeen, 0, 0),
          KmdLogCount(mark, "window block access skipped (stop and write back, selftest)"));
 
   // 4. 不是 Cluster 的窗口：始终放行、不计数
   b = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_ESMART2, "selftest");
-  KCHECK(!b && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 2,
+  KCHECK(!b && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 2,
          "ClusterDown on ESMART2 (not a cluster window): ret %u (want 0), skips %ld (want 2)", (UINT)b,
-         InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0));
+         InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0));
 
   // 5. CLUSTER0 自己关着（bit8）：被挡、继续计数，原因已写过不再写
   b = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER0, "selftest");
-  KCHECK(b && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 3 &&
+  KCHECK(b && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 3 &&
            KmdLogCount(mark, "window block access skipped (stop and write back") == 1,
          "ClusterDown CLUSTER0 self off: ret %u (want 1), skips %ld (want 3), reason lines %lu (want 1)", (UINT)b,
-         InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0), KmdLogCount(mark, "window block access skipped (stop and write back"));
+         InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0), KmdLogCount(mark, "window block access skipped (stop and write back"));
 
   // 6. 父域开着、CLUSTER2 自己关着（bit10）：被挡、计数
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_SYS_STATUS0), BOARD_SYS_STATUS0 | (1u << 10));
   b = RkgDispPwrClusterDown(Disp, RKG_DISP_WIN_CLUSTER2, "selftest");
-  KCHECK(b && InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 4 &&
+  KCHECK(b && InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 4 &&
            KmdLogCount(mark, "window block access skipped (stop and write back") == 1,
          "ClusterDown CLUSTER2 self off: ret %u (want 1), skips %ld (want 4), reason lines %lu (want 1)", (UINT)b,
-         InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0), KmdLogCount(mark, "window block access skipped (stop and write back"));
+         InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0), KmdLogCount(mark, "window block access skipped (stop and write back"));
 
   // 7. 空上下文与不是窗口的编号：放行
   KCHECK(!RkgDispPwrClusterDown(NULL, RKG_DISP_WIN_CLUSTER2, "selftest") &&
            !RkgDispPwrClusterDown(Disp, 200u, "selftest") &&
-           InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0) == 4,
-         "ClusterDown NULL context / window 200: ret 0, skips %ld (want 4)", InterlockedCompareExchange(&Disp->PwrWinSkips, 0, 0));
+           InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0) == 4,
+         "ClusterDown NULL context / window 200: ret 0, skips %ld (want 4)", InterlockedCompareExchange(&Disp->Pwr.PwrWinSkips, 0, 0));
 
-  (VOID)InterlockedExchange(&Disp->PwrPdOff, 0);
+  (VOID)InterlockedExchange(&Disp->Pwr.PwrPdOff, 0);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_SYS_STATUS0), BOARD_SYS_STATUS0);
   BackRigDown(Dev);
   KmdCaseEnd();
@@ -597,8 +594,8 @@ static VOID TestAudioPort0AndStatus(VOID)
   AudioEdidFill(Edid);
 
   Disp->FirstPortModeset = 1;
-  Disp->Port0AppliedValid = 1;
-  Disp->PortPowerOff[RKG_DISP_PORT0] = 0;
+  Disp->Port0.Port0AppliedValid = 1;
+  Disp->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
   Disp->Tgt[RKG_DISP_PORT0].Connected = 1;
   Disp->Tgt[RKG_DISP_PORT0].EdidValid = 1;
   Disp->Tgt[RKG_DISP_PORT0].EdidLen = 256;
@@ -806,12 +803,12 @@ static VOID TestFlipTdrDeskReset(VOID)
   }
   // 普通翻页（源 0 接目标 0，1080p）的上下文与光圈：窗口不归本驱动描述（FirstPortModeset 0、没有窗口描述），翻页只写地址
   Disp->FirstPortModeset = 0;
-  Disp->FwScanPa = BOARD_FW_SCAN_PA;
-  Disp->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  Disp->DeskCluster = 0;
-  Disp->Mpo = BOARD_MPO;
+  Disp->Post.FwScanPa = BOARD_FW_SCAN_PA;
+  Disp->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  Disp->Desk.DeskCluster = 0;
+  Disp->Plane.Mpo = BOARD_MPO;
   Disp->HwCursor = RKG_DISP_DEF_HW_CURSOR;
-  InterlockedExchange(&Disp->MpoCapsOn, 1);
+  InterlockedExchange(&Disp->Plane.MpoCapsOn, 1);
   RKG_DISP_SOURCE *S = &Disp->Src[0];
   S->TargetMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0);
   S->Mode.Width = BOARD_FLIP_WIDTH;
@@ -832,26 +829,26 @@ static VOID TestFlipTdrDeskReset(VOID)
          "flip rig: ControlInterrupt 0x%08lx, vop_mmu table build %u, ready %u", (ULONG)ctl, build, RkgVopMmuReady());
 
   // 第一段复位：标记 OLD，翻页写新地址并开窗，写一行 #1
-  (VOID)InterlockedExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], (LONG)RKG_DISP_TDRDESK_OLD);
+  (VOID)InterlockedExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], (LONG)RKG_DISP_TDRDESK_OLD);
   ULONG mark = KmdLogMark();
   NTSTATUS st = FlipSource0(Dev, BOARD_FLIP_AP_ADDR);
   const char *line = KmdLogFind(mark, "port 0 desktop window 8 after the tdr reset: opened");
   KCHECK(NT_SUCCESS(st) && line != NULL && strstr(line, "#1)") != NULL && strstr(line, "flip, address only") != NULL &&
            strstr(line, "pa 0000000040000000") != NULL &&
-           InterlockedCompareExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], 0, 0) == (LONG)RKG_DISP_TDRDESK_NONE,
+           InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], 0, 0) == (LONG)RKG_DISP_TDRDESK_NONE,
          "first flip after a tdr reset: status 0x%08lx, line %s, TdrDeskHold %ld (want 0)", (ULONG)st,
-         line ? line : "(none)", InterlockedCompareExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], 0, 0));
+         line ? line : "(none)", InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], 0, 0));
 
   // 停止设备的清零之后（RkgDispFlipTdrDeskReset）：下一段复位的第一次翻页又从 #1 数起
   RkgDispFlipTdrDeskReset();
-  (VOID)InterlockedExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], (LONG)RKG_DISP_TDRDESK_OLD);
+  (VOID)InterlockedExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], (LONG)RKG_DISP_TDRDESK_OLD);
   mark = KmdLogMark();
   st = FlipSource0(Dev, BOARD_FLIP_AP_ADDR_PREV);
   line = KmdLogFind(mark, "port 0 desktop window 8 after the tdr reset: opened");
   KCHECK(NT_SUCCESS(st) && line != NULL && strstr(line, "#1)") != NULL &&
-           InterlockedCompareExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], 0, 0) == (LONG)RKG_DISP_TDRDESK_NONE,
+           InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], 0, 0) == (LONG)RKG_DISP_TDRDESK_NONE,
          "flip after RkgDispFlipTdrDeskReset: status 0x%08lx, line %s (want #1 again), TdrDeskHold %ld (want 0)", (ULONG)st,
-         line ? line : "(none)", InterlockedCompareExchange(&Disp->TdrDeskHold[RKG_DISP_PORT0], 0, 0));
+         line ? line : "(none)", InterlockedCompareExchange(&Disp->Reset.TdrDeskHold[RKG_DISP_PORT0], 0, 0));
 
   RkgVopMmuSetReady(0);
   if (Dev->Disp) RkgDispDestroy(Dev);
@@ -955,28 +952,28 @@ static BOOLEAN ModeRigBase(MODE_RIG *R)
   D->GpuDisplay = 1;
   D->PortMask = RKG_DISP_PORT_BIT(RKG_DISP_PORT0) | RKG_DISP_PORT_BIT(RKG_DISP_PORT1);
   D->FirstPortModeset = 1;
-  D->FirstPortModesetRead = 1;
-  D->PortPowerOff[RKG_DISP_PORT0] = 0;
-  (VOID)InterlockedExchange(&D->Port0LeftOff, 0);
-  (VOID)InterlockedExchange(&D->Port0VpStandby, 0);
-  D->FwScanPa = MODE_FW_SCAN_PA;
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  D->DeskWin[RKG_DISP_PORT1] = RKG_DISP_WIN_CLUSTER1;
+  D->Port0.FirstPortModesetRead = 1;
+  D->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+  (VOID)InterlockedExchange(&D->Port0.Port0LeftOff, 0);
+  (VOID)InterlockedExchange(&D->Port0.Port0VpStandby, 0);
+  D->Post.FwScanPa = MODE_FW_SCAN_PA;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Desk.DeskWin[RKG_DISP_PORT1] = RKG_DISP_WIN_CLUSTER1;
   D->HwCursor = RKG_DISP_DEF_HW_CURSOR;
   // VP2 的现行时序（1080p60 一组）：快照按它与 PHY0 读数判时钟；这里只要求快照时钟不为 0 之外的副作用稳定
-  D->Timing.Valid = 1;
-  D->Timing.HTotalHsEnd = (2200u << 16) | 32u;
-  D->Timing.HactStEnd = (32u << 16) | 1952u;
-  D->Timing.VTotalVsEnd = (1125u << 16) | 5u;
-  D->Timing.VactStEnd = (41u << 16) | 1080u;
-  D->Timing.DspCtrl = 0u;
-  D->Port0AppliedValid = 1;
-  RtlZeroMemory(&D->Port0Applied, sizeof(D->Port0Applied));
-  D->Port0Applied.HDisplay = (uint16_t)MODE_DESK_W;
-  D->Port0Applied.VDisplay = (uint16_t)MODE_DESK_H;
-  D->Port0Applied.ClockKhz = 148500u;
-  (VOID)InterlockedExchange64(&D->Port0Win, 0);
-  (VOID)InterlockedExchange(&D->Port0WantDone, 1);
+  D->Post.Timing.Valid = 1;
+  D->Post.Timing.HTotalHsEnd = (2200u << 16) | 32u;
+  D->Post.Timing.HactStEnd = (32u << 16) | 1952u;
+  D->Post.Timing.VTotalVsEnd = (1125u << 16) | 5u;
+  D->Post.Timing.VactStEnd = (41u << 16) | 1080u;
+  D->Post.Timing.DspCtrl = 0u;
+  D->Port0.Port0AppliedValid = 1;
+  RtlZeroMemory(&D->Port0.Port0Applied, sizeof(D->Port0.Port0Applied));
+  D->Port0.Port0Applied.HDisplay = (uint16_t)MODE_DESK_W;
+  D->Port0.Port0Applied.VDisplay = (uint16_t)MODE_DESK_H;
+  D->Port0.Port0Applied.ClockKhz = 148500u;
+  (VOID)InterlockedExchange64(&D->Port0.Port0Win, 0);
+  (VOID)InterlockedExchange(&D->Port0.Port0WantDone, 1);
   return TRUE;
 }
 
@@ -995,7 +992,7 @@ static VOID ModeRigRestoreWindows(MODE_RIG *R)
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_YRGB_MST_OFF), MODE_SCAN_PA);
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_VIR_OFF), MODE_DESK_VIR);
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_ACT_INFO_OFF), MODE_DESK_ACT);
-  D->Port0Snap.Valid = 0;
+  D->Post.Port0Snap.Valid = 0;
 }
 
 static VOID ModeRigDown(MODE_RIG *R)
@@ -1113,7 +1110,7 @@ static VOID SnapshotPokeFirmwareValues(MODE_RIG *R)
   PRKG_DISP D = R->Disp;
   PokeItems(FALSE);
   // 第一个口一次快照：走真实入口填 Port0Snap（逐项读 PHY0/接口位/VP2/HDMI0/窗口/GRF）
-  D->VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
+  D->InfoFrame.VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
   RkgDispSnapshotPort0(D);
 }
 
@@ -1145,50 +1142,50 @@ static VOID TestModeRestoreSnapshot(VOID)
   // 0/1 项就是 3D 表控制项，见 dispout_calc.c 的 RkgDispCalcSnapCtmSet），再按存值数组容量 RKG_DISP_SNAP_VP2_MAX
   // 加一道上限。
   uint32_t ctmExtra = RkgDispCalcSnapItemCount() - RKG_DISP_SNAP_ITEM_COUNT;
-  KCHECK(D->Port0Snap.Valid == 1 && D->Port0Snap.PhyCount == RKG_DISP_SNAP_PHY_COUNT &&
-           D->Port0Snap.Vp2Count == vp2Want && (ULONG)vp2Want == RKG_DISP_SNAP_VP2_COUNT + (ULONG)ctmExtra &&
+  KCHECK(D->Post.Port0Snap.Valid == 1 && D->Post.Port0Snap.PhyCount == RKG_DISP_SNAP_PHY_COUNT &&
+           D->Post.Port0Snap.Vp2Count == vp2Want && (ULONG)vp2Want == RKG_DISP_SNAP_VP2_COUNT + (ULONG)ctmExtra &&
            (ULONG)vp2Want <= RKG_DISP_SNAP_VP2_MAX &&
-           D->Port0Snap.HdmiCount == RKG_DISP_SNAP_HDMI_COUNT &&
-           D->Port0Snap.WinCount == RKG_DISP_SNAP_WIN_COUNT && D->Port0Snap.IfValid == 0xFu &&
-           D->Port0Snap.ClusterValid == 1u,
+           D->Post.Port0Snap.HdmiCount == RKG_DISP_SNAP_HDMI_COUNT &&
+           D->Post.Port0Snap.WinCount == RKG_DISP_SNAP_WIN_COUNT && D->Post.Port0Snap.IfValid == 0xFu &&
+           D->Post.Port0Snap.ClusterValid == 1u,
          "snapshot counts: valid %lu (want 1), phy %lu (want %u), vp2 %lu (want %lu = %u + ctm %lu, max %u), hdmi %lu "
-         "(want %u), win %lu (want %u), if valid 0x%lx (want 0xf), cluster valid %lu (want 1)", D->Port0Snap.Valid,
-         D->Port0Snap.PhyCount, RKG_DISP_SNAP_PHY_COUNT, D->Port0Snap.Vp2Count, (ULONG)vp2Want,
-         RKG_DISP_SNAP_VP2_COUNT, (ULONG)ctmExtra, RKG_DISP_SNAP_VP2_MAX, D->Port0Snap.HdmiCount,
-         RKG_DISP_SNAP_HDMI_COUNT, D->Port0Snap.WinCount, RKG_DISP_SNAP_WIN_COUNT, D->Port0Snap.IfValid,
-         D->Port0Snap.ClusterValid);
-  KCHECK(fVp2 && fHdmi && fVir && fGrf && D->Port0Snap.Vp2[8].Val == ItemSnapBits(&Vp2) &&
-           D->Port0Snap.Hdmi[6].Val == ItemSnapBits(&Hdmi) && D->Port0Snap.Win[4].Val == MODE_DESK_VIR &&
-           D->Port0Snap.Win[5].Val == MODE_DESK_ACT && (D->Port0Snap.IfValid & 0xFu) == 0xFu &&
-           D->Port0Snap.DspIfEn != 0u && D->Port0Snap.DspIfCtrl != 0u,
+         "(want %u), win %lu (want %u), if valid 0x%lx (want 0xf), cluster valid %lu (want 1)", D->Post.Port0Snap.Valid,
+         D->Post.Port0Snap.PhyCount, RKG_DISP_SNAP_PHY_COUNT, D->Post.Port0Snap.Vp2Count, (ULONG)vp2Want,
+         RKG_DISP_SNAP_VP2_COUNT, (ULONG)ctmExtra, RKG_DISP_SNAP_VP2_MAX, D->Post.Port0Snap.HdmiCount,
+         RKG_DISP_SNAP_HDMI_COUNT, D->Post.Port0Snap.WinCount, RKG_DISP_SNAP_WIN_COUNT, D->Post.Port0Snap.IfValid,
+         D->Post.Port0Snap.ClusterValid);
+  KCHECK(fVp2 && fHdmi && fVir && fGrf && D->Post.Port0Snap.Vp2[8].Val == ItemSnapBits(&Vp2) &&
+           D->Post.Port0Snap.Hdmi[6].Val == ItemSnapBits(&Hdmi) && D->Post.Port0Snap.Win[4].Val == MODE_DESK_VIR &&
+           D->Post.Port0Snap.Win[5].Val == MODE_DESK_ACT && (D->Post.Port0Snap.IfValid & 0xFu) == 0xFu &&
+           D->Post.Port0Snap.DspIfEn != 0u && D->Post.Port0Snap.DspIfCtrl != 0u,
          "snapshot values: vp2 htotal 0x%08lx (want 0x%08lx), hdmi avi0 0x%08lx (want 0x%08lx), vir 0x%08lx act 0x%08lx "
          "(want 0x%08lx/0x%08lx), if valid 0x%lx (want 0xf), if en 0x%08lx ctrl 0x%08lx",
-         D->Port0Snap.Vp2[8].Val, ItemSnapBits(&Vp2), D->Port0Snap.Hdmi[6].Val, ItemSnapBits(&Hdmi),
-         D->Port0Snap.Win[4].Val, D->Port0Snap.Win[5].Val, MODE_DESK_VIR, MODE_DESK_ACT, D->Port0Snap.IfValid,
-         D->Port0Snap.DspIfEn, D->Port0Snap.DspIfCtrl);
+         D->Post.Port0Snap.Vp2[8].Val, ItemSnapBits(&Vp2), D->Post.Port0Snap.Hdmi[6].Val, ItemSnapBits(&Hdmi),
+         D->Post.Port0Snap.Win[4].Val, D->Post.Port0Snap.Win[5].Val, MODE_DESK_VIR, MODE_DESK_ACT, D->Post.Port0Snap.IfValid,
+         D->Post.Port0Snap.DspIfEn, D->Post.Port0Snap.DspIfCtrl);
 
   // 逐项翻掉掩码位；扫描地址改成固件帧缓冲（写回判定回"已经在扫它"，不再写 MST）；桌面记录留在 ESMART2。
   PokeItems(TRUE);
   kshim_mmio_poke32(MODE_MST_REG, MODE_FW_SCAN_PA);
   kshim_mmio_poke32(VOP2_REG(RKG_DISP_VOP2_OVL_CTRL), 0x40000000u | RKG_DISP_VOP2_OVL_CTRL_YUV_BIT(RKG_DISP_VP2));
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  D->CursorLayer[RKG_DISP_PORT0].Bound = 1u;
-  D->CursorPort[RKG_DISP_PORT0].WinOn = 1u;
-  D->VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP | RKG_DISP_VP_ST_IF;
-  D->VpEntry[RKG_DISP_PORT0].DspIfEn = 0xDEADBEEFu;
-  D->VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound = 1u;
+  D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn = 1u;
+  D->Desk.VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP | RKG_DISP_VP_ST_IF;
+  D->Desk.VpEntry[RKG_DISP_PORT0].DspIfEn = 0xDEADBEEFu;
+  D->InfoFrame.VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
   // 写回之前把这些记录摆成非缺省值：写回条目把线路/立体/输出时钟与待机、左关记账归零，待写描述与几何记录
   // 按快照重发。不摆前值时"归零"与"从来没写过"分不开。
-  D->Wire.Port[RKG_DISP_PORT0].Valid = 1u;
-  D->Wire.Port[RKG_DISP_PORT0].Encoding = RKG_DISP_WIRE_YUV422;
-  D->Wire.Port[RKG_DISP_PORT0].Bits = 12u;
-  D->PortAppliedStereo[RKG_DISP_PORT0] = 1u;
-  D->PortOutClockKhz[RKG_DISP_PORT0] = 594000u;
-  (VOID)InterlockedExchange(&D->Port0LeftOff, 1);
-  (VOID)InterlockedExchange(&D->Port0VpStandby, 1);
-  (VOID)InterlockedExchange(&D->Port0WantDone, 0);
-  D->Port0GeomValid = 1u;
-  D->DeskGeomValid[RKG_DISP_PORT0] = 1u;
+  D->Output.Wire.Port[RKG_DISP_PORT0].Valid = 1u;
+  D->Output.Wire.Port[RKG_DISP_PORT0].Encoding = RKG_DISP_WIRE_YUV422;
+  D->Output.Wire.Port[RKG_DISP_PORT0].Bits = 12u;
+  D->Output.PortAppliedStereo[RKG_DISP_PORT0] = 1u;
+  D->Output.PortOutClockKhz[RKG_DISP_PORT0] = 594000u;
+  (VOID)InterlockedExchange(&D->Port0.Port0LeftOff, 1);
+  (VOID)InterlockedExchange(&D->Port0.Port0VpStandby, 1);
+  (VOID)InterlockedExchange(&D->Port0.Port0WantDone, 0);
+  D->Port0.Port0GeomValid = 1u;
+  D->Desk.DeskGeomValid[RKG_DISP_PORT0] = 1u;
 
   ULONG mark = kshim_mmio_trace_count();
   BOOLEAN ok = RkgDispRestorePort0(D, "selftest-restore");
@@ -1217,40 +1214,40 @@ static VOID TestModeRestoreSnapshot(VOID)
   KCHECK(CountWritesTo(mark, MODE_MST_REG) == 0u && kshim_mmio_peek32(MODE_MST_REG) == MODE_FW_SCAN_PA,
          "restore scan address: %lu write(s) to the mst register (want 0: already the firmware framebuffer 0x%08x), value "
          "0x%08x", CountWritesTo(mark, MODE_MST_REG), MODE_FW_SCAN_PA, kshim_mmio_peek32(MODE_MST_REG));
-  KCHECK(D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 && D->DeskState[RKG_DISP_PORT0] ==
+  KCHECK(D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 && D->Desk.DeskState[RKG_DISP_PORT0] ==
            RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888) &&
-           InterlockedCompareExchange64(&D->Port0Win, 0, 0) == (LONG64)RkgDispCalcPort0WinPack(MODE_DESK_W, MODE_DESK_H,
-           MODE_DESK_PITCH) && InterlockedCompareExchange(&D->Port0WantDone, 0, 0) == 1 && D->Port0GeomValid == 0u &&
-           D->DeskGeomValid[RKG_DISP_PORT0] == 0u,
+           InterlockedCompareExchange64(&D->Port0.Port0Win, 0, 0) == (LONG64)RkgDispCalcPort0WinPack(MODE_DESK_W, MODE_DESK_H,
+           MODE_DESK_PITCH) && InterlockedCompareExchange(&D->Port0.Port0WantDone, 0, 0) == 1 && D->Port0.Port0GeomValid == 0u &&
+           D->Desk.DeskGeomValid[RKG_DISP_PORT0] == 0u,
          "restore desktop record: win %lu (want esmart2 %u), layout state 0x%lx (want 0x%lx), window description "
          "0x%016llx (want %ux%u pitch %u), want done %ld (want 1: was 0), geometry valid %lu/%lu (want 0/0: were 1/1)",
-         D->DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2, D->DeskState[RKG_DISP_PORT0],
+         D->Desk.DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2, D->Desk.DeskState[RKG_DISP_PORT0],
          RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888),
-         (ULONGLONG)InterlockedCompareExchange64(&D->Port0Win, 0, 0), MODE_DESK_W, MODE_DESK_H, MODE_DESK_PITCH,
-         InterlockedCompareExchange(&D->Port0WantDone, 0, 0), D->Port0GeomValid, D->DeskGeomValid[RKG_DISP_PORT0]);
-  KCHECK(D->Wire.Port[RKG_DISP_PORT0].Valid == 0u && D->Wire.Port[RKG_DISP_PORT0].Encoding == RKG_DISP_WIRE_RGB &&
-           D->Wire.Port[RKG_DISP_PORT0].Bits == 0u && D->PortAppliedStereo[RKG_DISP_PORT0] == 0u &&
-           D->PortOutClockKhz[RKG_DISP_PORT0] == 0u &&
-           InterlockedCompareExchange(&D->Port0LeftOff, 0, 0) == 0 && InterlockedCompareExchange(&D->Port0VpStandby, 0, 0) == 0,
+         (ULONGLONG)InterlockedCompareExchange64(&D->Port0.Port0Win, 0, 0), MODE_DESK_W, MODE_DESK_H, MODE_DESK_PITCH,
+         InterlockedCompareExchange(&D->Port0.Port0WantDone, 0, 0), D->Port0.Port0GeomValid, D->Desk.DeskGeomValid[RKG_DISP_PORT0]);
+  KCHECK(D->Output.Wire.Port[RKG_DISP_PORT0].Valid == 0u && D->Output.Wire.Port[RKG_DISP_PORT0].Encoding == RKG_DISP_WIRE_RGB &&
+           D->Output.Wire.Port[RKG_DISP_PORT0].Bits == 0u && D->Output.PortAppliedStereo[RKG_DISP_PORT0] == 0u &&
+           D->Output.PortOutClockKhz[RKG_DISP_PORT0] == 0u &&
+           InterlockedCompareExchange(&D->Port0.Port0LeftOff, 0, 0) == 0 && InterlockedCompareExchange(&D->Port0.Port0VpStandby, 0, 0) == 0,
          "restore bookkeeping: wire valid %lu encoding %lu bits %lu (want 0/rgb 0/0 bits: were 1/yuv422/12), stereo %lu "
          "(want 0: was 1), out clock %lu (want 0: was 594000), left off %ld, vp standby %ld (want 0/0: both were 1)",
-         D->Wire.Port[RKG_DISP_PORT0].Valid, D->Wire.Port[RKG_DISP_PORT0].Encoding,
-         D->Wire.Port[RKG_DISP_PORT0].Bits, D->PortAppliedStereo[RKG_DISP_PORT0], D->PortOutClockKhz[RKG_DISP_PORT0],
-         InterlockedCompareExchange(&D->Port0LeftOff, 0, 0), InterlockedCompareExchange(&D->Port0VpStandby, 0, 0));
-  KCHECK(D->VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_OFF && D->VsiRepeat[RKG_DISP_PORT0] == 0u &&
+         D->Output.Wire.Port[RKG_DISP_PORT0].Valid, D->Output.Wire.Port[RKG_DISP_PORT0].Encoding,
+         D->Output.Wire.Port[RKG_DISP_PORT0].Bits, D->Output.PortAppliedStereo[RKG_DISP_PORT0], D->Output.PortOutClockKhz[RKG_DISP_PORT0],
+         InterlockedCompareExchange(&D->Port0.Port0LeftOff, 0, 0), InterlockedCompareExchange(&D->Port0.Port0VpStandby, 0, 0));
+  KCHECK(D->InfoFrame.VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_OFF && D->InfoFrame.VsiRepeat[RKG_DISP_PORT0] == 0u &&
            (kshim_mmio_peek32(MODE_HDMI(RKG_DISP_HDMIQP_PKT_EN)) & RKG_DISP_HDMIQP_VSI_TX_EN) == 0u,
          "restore vsi shutdown: state %lu (want off %u), repeats %lu (want 0), pkt_en 0x%08lx (vsi_tx_en must be off)",
-         D->VsiState[RKG_DISP_PORT0], RKG_DISP_VSI_STATE_OFF, D->VsiRepeat[RKG_DISP_PORT0],
+         D->InfoFrame.VsiState[RKG_DISP_PORT0], RKG_DISP_VSI_STATE_OFF, D->InfoFrame.VsiRepeat[RKG_DISP_PORT0],
          kshim_mmio_peek32(MODE_HDMI(RKG_DISP_HDMIQP_PKT_EN)));
-  KCHECK(D->VpEntry[RKG_DISP_PORT0].Stage == 0u && D->VpEntry[RKG_DISP_PORT0].DspIfEn == 0u &&
-           D->VpEntry[RKG_DISP_PORT0].DspIfCtrl == 0u,
-         "restore vp record: stage 0x%lx (want 0), saved if en/ctrl 0x%lx/0x%lx (want 0/0)", D->VpEntry[RKG_DISP_PORT0].Stage,
-         D->VpEntry[RKG_DISP_PORT0].DspIfEn, D->VpEntry[RKG_DISP_PORT0].DspIfCtrl);
-  KCHECK(D->CursorLayer[RKG_DISP_PORT0].Bound == 0u && D->CursorLayer[RKG_DISP_PORT0].Failed == 0u &&
-           D->CursorPort[RKG_DISP_PORT0].WinOn == 0u && D->CursorPort[RKG_DISP_PORT0].Slot == 0u,
+  KCHECK(D->Desk.VpEntry[RKG_DISP_PORT0].Stage == 0u && D->Desk.VpEntry[RKG_DISP_PORT0].DspIfEn == 0u &&
+           D->Desk.VpEntry[RKG_DISP_PORT0].DspIfCtrl == 0u,
+         "restore vp record: stage 0x%lx (want 0), saved if en/ctrl 0x%lx/0x%lx (want 0/0)", D->Desk.VpEntry[RKG_DISP_PORT0].Stage,
+         D->Desk.VpEntry[RKG_DISP_PORT0].DspIfEn, D->Desk.VpEntry[RKG_DISP_PORT0].DspIfCtrl);
+  KCHECK(D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0u && D->Pointer.CursorLayer[RKG_DISP_PORT0].Failed == 0u &&
+           D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn == 0u && D->Pointer.CursorPort[RKG_DISP_PORT0].Slot == 0u,
          "restore cursor step: bound %lu failed %lu (want 0/0), port window on %lu slot %lu (want 0/0)",
-         D->CursorLayer[RKG_DISP_PORT0].Bound, D->CursorLayer[RKG_DISP_PORT0].Failed, D->CursorPort[RKG_DISP_PORT0].WinOn,
-         D->CursorPort[RKG_DISP_PORT0].Slot);
+         D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, D->Pointer.CursorLayer[RKG_DISP_PORT0].Failed, D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn,
+         D->Pointer.CursorPort[RKG_DISP_PORT0].Slot);
   KCHECK(RkgDispPort0NotScanning(D) == FALSE, "restore left port 0 scanning: Port0NotScanning %u (want 0)",
          (UINT)RkgDispPort0NotScanning(D));
   ModeRigDown(&R);
@@ -1271,9 +1268,9 @@ static VOID TestModeRestoreClusterDesk(VOID)
   SnapshotPokeFirmwareValues(&R);
   PokeItems(TRUE);
   kshim_mmio_poke32(MODE_MST_REG, 0xE0000000u);
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
-  D->DeskCluster = RKG_DISP_DESK_CL_VP0;
-  D->VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_OFF;   // 停止设备路径的"没进过立体"那一支：VsiShutdown 直接回
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
+  D->Desk.DeskCluster = RKG_DISP_DESK_CL_VP0;
+  D->InfoFrame.VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_OFF;   // 停止设备路径的"没进过立体"那一支：VsiShutdown 直接回
   ULONG mark = kshim_mmio_trace_count();
   BOOLEAN ok = RkgDispRestorePort0(D, "selftest-cluster");
   ULONG cfg = CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE));
@@ -1284,12 +1281,12 @@ static VOID TestModeRestoreClusterDesk(VOID)
          "(want 1: the snapshot item table opens esmart2 and the address goes with it), mst 0x%08x (want the firmware "
          "framebuffer 0x%08x)", (UINT)ok, cfg, badItems, CountWritesTo(mark, MODE_MST_REG),
          kshim_mmio_peek32(MODE_MST_REG), MODE_FW_SCAN_PA);
-  KCHECK(D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
-           D->DeskState[RKG_DISP_PORT0] == RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888) &&
-           D->VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_OFF,
+  KCHECK(D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
+           D->Desk.DeskState[RKG_DISP_PORT0] == RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888) &&
+           D->InfoFrame.VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_OFF,
          "restore cluster2 record moves back: win %lu (want esmart2 %u), layout state 0x%lx (want 0x%lx), vsi state %lu "
-         "(want off %u left as it was)", D->DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2, D->DeskState[RKG_DISP_PORT0],
-         RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888), D->VsiState[RKG_DISP_PORT0],
+         "(want off %u left as it was)", D->Desk.DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2, D->Desk.DeskState[RKG_DISP_PORT0],
+         RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888), D->InfoFrame.VsiState[RKG_DISP_PORT0],
          RKG_DISP_VSI_STATE_OFF);
   ModeRigDown(&R);
   KmdCaseEnd();
@@ -1310,7 +1307,7 @@ static VOID TestModeRestoreHdmiOff(VOID)
   PokeItems(TRUE);
   // CMU_STATUS 的 off 位（与开发板待机读数 0x25a 同一组低位）：高于 0xB0 的偏移一个都不访问
   kshim_mmio_poke32(MODE_HDMI(RKG_DISP_HDMIQP_CMU_STATUS), 0x2Au);
-  D->VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
+  D->InfoFrame.VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
   ULONG hdmiBefore = kshim_mmio_peek32(MODE_HDMI(0xBE0u));
   ULONG mark = kshim_mmio_trace_count();
   BOOLEAN ok = RkgDispRestorePort0(D, "selftest-hdmi-off");
@@ -1320,10 +1317,10 @@ static VOID TestModeRestoreHdmiOff(VOID)
   uint32_t fVp2 = RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_VP2, 8u, &Vp2);
   uint32_t fGrf = RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_GRF, 1u, &Grf);
   KCHECK(cfg == 2u && kshim_mmio_peek32(MODE_HDMI(0xBE0u)) == hdmiBefore &&
-           D->VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_UNKNOWN,
+           D->InfoFrame.VsiState[RKG_DISP_PORT0] == RKG_DISP_VSI_STATE_UNKNOWN,
          "restore with the hdmi clocks off: cfg_done %lu (want 2), avi0 0x%08lx (want the perturbed 0x%08lx untouched), "
          "vsi state %lu (want unknown: the guard skipped)", cfg, kshim_mmio_peek32(MODE_HDMI(0xBE0u)), hdmiBefore,
-         D->VsiState[RKG_DISP_PORT0]);
+         D->InfoFrame.VsiState[RKG_DISP_PORT0]);
   KCHECK(!ok, "restore with the hdmi clocks off: ret %u (want 0: the clock-off branch skips the hdmi0 block, so the "
          "write back is incomplete)", (UINT)ok);
   KCHECK(fVp2 && fGrf && kshim_mmio_peek32(VOP2_REG(Vp2.Off)) == ItemSnapBits(&Vp2) &&
@@ -1351,29 +1348,29 @@ static VOID TestModeRestorePartialSnap(VOID)
   PokeItems(FALSE);
   ULONG oldLen = D->Vop2Len;
   D->Vop2Len = 0x800u;                    // VP2（0xC00 起）与窗口块都读不到；接口位 0x28/0x2C 读得到
-  D->VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
+  D->InfoFrame.VsiState[RKG_DISP_PORT0] = RKG_DISP_VSI_STATE_UNKNOWN;
   RkgDispSnapshotPort0(D);
   D->Vop2Len = oldLen;
   uint32_t vp2Want = Vp2ItemCount();
-  KCHECK(D->Port0Snap.Valid == 1 && D->Port0Snap.Vp2Count > 0u &&
-           D->Port0Snap.Vp2Count != (ULONG)vp2Want &&
-           D->Port0Snap.WinCount > 0u && D->Port0Snap.WinCount < RKG_DISP_SNAP_WIN_COUNT &&
-           D->Port0Snap.PhyCount == RKG_DISP_SNAP_PHY_COUNT && D->Port0Snap.HdmiCount == RKG_DISP_SNAP_HDMI_COUNT &&
-           D->Port0Snap.IfValid == 0xFu && D->Port0Snap.ClusterValid == 0u,
+  KCHECK(D->Post.Port0Snap.Valid == 1 && D->Post.Port0Snap.Vp2Count > 0u &&
+           D->Post.Port0Snap.Vp2Count != (ULONG)vp2Want &&
+           D->Post.Port0Snap.WinCount > 0u && D->Post.Port0Snap.WinCount < RKG_DISP_SNAP_WIN_COUNT &&
+           D->Post.Port0Snap.PhyCount == RKG_DISP_SNAP_PHY_COUNT && D->Post.Port0Snap.HdmiCount == RKG_DISP_SNAP_HDMI_COUNT &&
+           D->Post.Port0Snap.IfValid == 0xFu && D->Post.Port0Snap.ClusterValid == 0u,
          "partial snapshot: valid %lu, vp2 %lu of %lu win %lu of %u (want fewer than the full table), phy %lu hdmi %lu (want "
-         "%u/%u), if valid 0x%lx (want 0xf), cluster valid %lu (want 0)", D->Port0Snap.Valid, D->Port0Snap.Vp2Count,
-         (ULONG)vp2Want, D->Port0Snap.WinCount, RKG_DISP_SNAP_WIN_COUNT,
-         D->Port0Snap.PhyCount, D->Port0Snap.HdmiCount, RKG_DISP_SNAP_PHY_COUNT, RKG_DISP_SNAP_HDMI_COUNT,
-         D->Port0Snap.IfValid, D->Port0Snap.ClusterValid);
+         "%u/%u), if valid 0x%lx (want 0xf), cluster valid %lu (want 0)", D->Post.Port0Snap.Valid, D->Post.Port0Snap.Vp2Count,
+         (ULONG)vp2Want, D->Post.Port0Snap.WinCount, RKG_DISP_SNAP_WIN_COUNT,
+         D->Post.Port0Snap.PhyCount, D->Post.Port0Snap.HdmiCount, RKG_DISP_SNAP_PHY_COUNT, RKG_DISP_SNAP_HDMI_COUNT,
+         D->Post.Port0Snap.IfValid, D->Post.Port0Snap.ClusterValid);
   PokeItems(TRUE);
   kshim_mmio_poke32(MODE_MST_REG, 0xE0000000u);
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
   // 上一个有效窗口描述（1280x720 行距 5120）与布局（0x150000 = 线性 ARGB8888：0x15 是 A8R8G8B8）：
   // 快照没取到窗口几何时写回不换它们；有前值才分得开"没换"与"本来就是 0"。
   LONG64 priorWin = (LONG64)RkgDispCalcPort0WinPack(1280u, 720u, 5120u);
-  (VOID)InterlockedExchange64(&D->Port0Win, priorWin);
-  (VOID)InterlockedExchange(&D->DeskState[RKG_DISP_PORT0], 0x150000);
-  (VOID)InterlockedExchange(&D->Port0WantDone, 0);
+  (VOID)InterlockedExchange64(&D->Port0.Port0Win, priorWin);
+  (VOID)InterlockedExchange(&D->Desk.DeskState[RKG_DISP_PORT0], 0x150000);
+  (VOID)InterlockedExchange(&D->Port0.Port0WantDone, 0);
   RKG_DISP_SNAP_ITEM Vp2 = {0};
   RKG_DISP_SNAP_ITEM Grf = {0};
   RKG_DISP_SNAP_ITEM IfEn = {0};
@@ -1395,14 +1392,14 @@ static VOID TestModeRestorePartialSnap(VOID)
          kshim_mmio_peek32(MODE_GRF(Grf.Off)), (Grf.Mask << 16) | ItemSnapBits(&Grf),
          kshim_mmio_peek32(VOP2_REG(IfEn.Off)) & IfEn.Mask, ItemSnapBits(&IfEn), CountWritesTo(mark, MODE_MST_REG),
          kshim_mmio_peek32(MODE_MST_REG), MODE_FW_SCAN_PA);
-  KCHECK(InterlockedCompareExchange64(&D->Port0Win, 0, 0) == priorWin &&
-           InterlockedCompareExchange(&D->Port0WantDone, 0, 0) == 1 &&
-           D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 && D->DeskState[RKG_DISP_PORT0] == 0x150000,
+  KCHECK(InterlockedCompareExchange64(&D->Port0.Port0Win, 0, 0) == priorWin &&
+           InterlockedCompareExchange(&D->Port0.Port0WantDone, 0, 0) == 1 &&
+           D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 && D->Desk.DeskState[RKG_DISP_PORT0] == 0x150000,
          "partial restore window description: win 0x%016llx (want 0x%016llx unchanged: the snapshot has no geometry), want "
          "done %ld (want 1: already in the window, was 0), desktop win %lu (want esmart2 %u), layout 0x%lx (want 0x150000 "
-         "unchanged)", (ULONGLONG)InterlockedCompareExchange64(&D->Port0Win, 0, 0), (ULONGLONG)priorWin,
-         InterlockedCompareExchange(&D->Port0WantDone, 0, 0), D->DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2,
-         (ULONG)(D->DeskState[RKG_DISP_PORT0]));
+         "unchanged)", (ULONGLONG)InterlockedCompareExchange64(&D->Port0.Port0Win, 0, 0), (ULONGLONG)priorWin,
+         InterlockedCompareExchange(&D->Port0.Port0WantDone, 0, 0), D->Desk.DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2,
+         (ULONG)(D->Desk.DeskState[RKG_DISP_PORT0]));
   ModeRigDown(&R);
   KmdCaseEnd();
 }
@@ -1520,8 +1517,8 @@ static VOID TestPort0EdidRead(VOID)
          (ULONG)st, (ULONG)STATUS_INVALID_PARAMETER, kshim_mmio_trace_count() - mark, plan, RKG_DISP_P0EDID_REFUSE);
 
   // 快照无效、VP2 没点亮：REFUSE，一笔寄存器访问都没有
-  D->Port0Snap.Valid = 0;
-  D->VpEntry[RKG_DISP_PORT0].Stage = 0u;
+  D->Post.Port0Snap.Valid = 0;
+  D->Desk.VpEntry[RKG_DISP_PORT0].Stage = 0u;
   plan = 0xDEADBEEFu;
   why = (PCSTR)0x1;
   mark = kshim_mmio_trace_count();
@@ -1533,15 +1530,15 @@ static VOID TestPort0EdidRead(VOID)
          why ? why : "(null)", kshim_mmio_trace_count() - mark);
 
   // VP2 点亮着（DIRECT），热插拔低：NO_SINK，读数只计数
-  D->VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
+  D->Desk.VpEntry[RKG_DISP_PORT0].Stage = RKG_DISP_VP_ST_VP;
   kshim_mmio_poke32(MODE_SYSGRF(RKG_DISP_SYS_GRF_SOC_STATUS1_OFF), 0u);
   plan = 0xDEADBEEFu;
   why = NULL;
   mark = kshim_mmio_trace_count();
   st = RkgDispPort0EdidRead(D, &plan, &why);
-  LONG sink1 = InterlockedCompareExchange(&D->Port0EdidNoSinkCount, 0, 0);
+  LONG sink1 = InterlockedCompareExchange(&D->Hpd.Port0EdidNoSinkCount, 0, 0);
   st = RkgDispPort0EdidRead(D, &plan, &why);
-  LONG sink2 = InterlockedCompareExchange(&D->Port0EdidNoSinkCount, 0, 0);
+  LONG sink2 = InterlockedCompareExchange(&D->Hpd.Port0EdidNoSinkCount, 0, 0);
   KCHECK(st == STATUS_DEVICE_NOT_CONNECTED && plan == RKG_DISP_P0EDID_NO_SINK && why != NULL && sink1 == 1 && sink2 == 2 &&
            CountWritesTo(mark, MODE_HDMI(0x0F4u)) == 0u && CountWritesTo(mark, MODE_HDMI(0x10Cu)) == 0u,
          "edid read with hpd low: status 0x%08lx (want not connected 0x%08lx), plan %u (want no sink %u), no-sink count "
@@ -1554,8 +1551,8 @@ static VOID TestPort0EdidRead(VOID)
   D->Tgt[RKG_DISP_PORT0].EdidValid = 0;
   D->Tgt[RKG_DISP_PORT0].EdidLen = 0;
   D->Tgt[RKG_DISP_PORT0].EdidInfoValid = 0;
-  (VOID)InterlockedExchange64(&D->Port0SnapEdid, 0);
-  (VOID)InterlockedExchange(&D->DdcI2cmReady[RKG_DISP_PORT0], 0);
+  (VOID)InterlockedExchange64(&D->Port0.Port0SnapEdid, 0);
+  (VOID)InterlockedExchange(&D->Ddc.DdcI2cmReady[RKG_DISP_PORT0], 0);
   Sim.Resets = 0u;
   Sim.Ops = 0u;
   plan = 0xDEADBEEFu;
@@ -1563,17 +1560,17 @@ static VOID TestPort0EdidRead(VOID)
   st = RkgDispPort0EdidRead(D, &plan, &why);
   KCHECK(NT_SUCCESS(st) && plan == RKG_DISP_P0EDID_DIRECT && D->Tgt[RKG_DISP_PORT0].EdidValid == 1 &&
            D->Tgt[RKG_DISP_PORT0].EdidLen == 128u && D->Tgt[RKG_DISP_PORT0].EdidInfoValid == 1 &&
-           D->Tgt[RKG_DISP_PORT0].EdidModeCount != 0u && D->DdcI2cmReady[RKG_DISP_PORT0] == 1 &&
+           D->Tgt[RKG_DISP_PORT0].EdidModeCount != 0u && D->Ddc.DdcI2cmReady[RKG_DISP_PORT0] == 1 &&
            Sim.Resets >= 1u && memcmp(D->Tgt[RKG_DISP_PORT0].Edid, Sim.Edid, 128u) == 0,
          "edid read direct: status 0x%08lx (want success), plan %u (want direct %u), cache valid/len/info %lu/%lu/%lu "
          "(want 1/128/1), mode count %lu (want != 0), i2cm ready %ld, resets %lu, bytes match the sink %u", (ULONG)st, plan,
          RKG_DISP_P0EDID_DIRECT, D->Tgt[RKG_DISP_PORT0].EdidValid, D->Tgt[RKG_DISP_PORT0].EdidLen,
-         D->Tgt[RKG_DISP_PORT0].EdidInfoValid, D->Tgt[RKG_DISP_PORT0].EdidModeCount, D->DdcI2cmReady[RKG_DISP_PORT0],
+         D->Tgt[RKG_DISP_PORT0].EdidInfoValid, D->Tgt[RKG_DISP_PORT0].EdidModeCount, D->Ddc.DdcI2cmReady[RKG_DISP_PORT0],
          Sim.Resets, (UINT)(memcmp(D->Tgt[RKG_DISP_PORT0].Edid, Sim.Edid, 128u) == 0));
 
   uint32_t has = 0u, maxKhz = 0u, scdc = 0u;
   RkgDispModeLinkInfo(D, RKG_DISP_PORT0, &has, &maxKhz, &scdc);
-  uint64_t frozen = (uint64_t)InterlockedCompareExchange64(&D->Port0SnapEdid, 0, 0);
+  uint64_t frozen = (uint64_t)InterlockedCompareExchange64(&D->Port0.Port0SnapEdid, 0, 0);
   uint32_t fpLen;
   uint32_t fpHash;
   fpLen = RKG_DISP_EDID_PACK_LEN(frozen);
@@ -1616,16 +1613,16 @@ static VOID SwitchRigSetup(MODE_RIG *R)
   PRKG_DISP D = R->Disp;
   RKG_DISP_SNAP_ITEM It = {0};
 
-  D->Port0Snap.Valid = 1u;
-  D->Port0Snap.ClusterValid = 1u;
+  D->Post.Port0Snap.Valid = 1u;
+  D->Post.Port0Snap.ClusterValid = 1u;
   if (RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_WIN, 3u, &It) != 0u) {
-    D->Port0Snap.Win[3].Off = It.Off;
-    D->Port0Snap.Win[3].Val = It.Mask;                 // 格式位与 WIN_EN 都置 1（回 ESMART2 时按它写）
+    D->Post.Port0Snap.Win[3].Off = It.Off;
+    D->Post.Port0Snap.Win[3].Val = It.Mask;                 // 格式位与 WIN_EN 都置 1（回 ESMART2 时按它写）
   }
-  D->DeskCluster = RKG_DISP_DESK_CL_VP0;
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  D->DeskState[RKG_DISP_PORT0] = 0;
-  D->OvlValid = 0u;
+  D->Desk.DeskCluster = RKG_DISP_DESK_CL_VP0;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Desk.DeskState[RKG_DISP_PORT0] = 0;
+  D->Vop2Io.OvlValid = 0u;
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_YRGB_MST_OFF), MODE_SCAN_PA);
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_VIR_OFF), MODE_DESK_VIR);
   kshim_mmio_poke32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_ACT_INFO_OFF), MODE_DESK_ACT);
@@ -1672,16 +1669,16 @@ static VOID TestPort0DeskSwitch(VOID)
          "switch to cluster2 registers: ctrl0 0x%08lx (win_en bit must be set), mst 0x%08x vir 0x%08x act 0x%08x (want "
          "0x%08x/0x%08x/0x%08x), ovl_layer_sel 0x%08lx (want the order's 0x%08lx)", clCtrl0, clMst, clVir, clAct, MODE_SCAN_PA,
          MODE_DESK_VIR, MODE_DESK_ACT, kshim_mmio_peek32(VOP2_REG(RKG_DISP_VOP2_OVL_LAYER_SEL)), Ord.NewLayerSel);
-  KCHECK(D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_CLUSTER2 &&
-           D->DeskState[RKG_DISP_PORT0] == RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888) &&
-           InterlockedCompareExchange(&D->DeskSwTries[0], 0, 0) == 1 && InterlockedCompareExchange(&D->DeskSwOk[0], 0, 0) == 1 &&
-           InterlockedCompareExchange(&D->DeskSwLastDir, 0, 0) == 0 &&
-           InterlockedCompareExchange(&D->DeskSwLastResult, 0, 0) == RKG_DISP_DESK_R_OK,
+  KCHECK(D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_CLUSTER2 &&
+           D->Desk.DeskState[RKG_DISP_PORT0] == RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888) &&
+           InterlockedCompareExchange(&D->Desk.DeskSwTries[0], 0, 0) == 1 && InterlockedCompareExchange(&D->Desk.DeskSwOk[0], 0, 0) == 1 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwLastDir, 0, 0) == 0 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwLastResult, 0, 0) == RKG_DISP_DESK_R_OK,
          "switch to cluster2 record: win %lu (want cluster2 %u), layout 0x%lx (want 0x%lx), tries %ld ok %ld last dir %ld "
-         "result %ld (want 1/1/0/%u)", D->DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_CLUSTER2, D->DeskState[RKG_DISP_PORT0],
+         "result %ld (want 1/1/0/%u)", D->Desk.DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_CLUSTER2, D->Desk.DeskState[RKG_DISP_PORT0],
          RKG_DISP_DESK_LAYFMT(RKG_DISP_LAYOUT_LINEAR, RKG_DISP_DESK_FMT_ARGB8888),
-         InterlockedCompareExchange(&D->DeskSwTries[0], 0, 0), InterlockedCompareExchange(&D->DeskSwOk[0], 0, 0),
-         InterlockedCompareExchange(&D->DeskSwLastDir, 0, 0), InterlockedCompareExchange(&D->DeskSwLastResult, 0, 0),
+         InterlockedCompareExchange(&D->Desk.DeskSwTries[0], 0, 0), InterlockedCompareExchange(&D->Desk.DeskSwOk[0], 0, 0),
+         InterlockedCompareExchange(&D->Desk.DeskSwLastDir, 0, 0), InterlockedCompareExchange(&D->Desk.DeskSwLastResult, 0, 0),
          RKG_DISP_DESK_R_OK);
   // ESMART2 的 WIN_EN 已被这一笔关掉
   RKG_DISP_SNAP_ITEM E2Ctrl = {0};
@@ -1703,7 +1700,7 @@ static VOID TestPort0DeskSwitch(VOID)
   KCHECK(opened && enN == 2u && enBad == 0u && CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE)) == 1u,
          "desk open: ret %u (want 1), enable writes %lu (want 2), mismatched enable bits %lu (want 0), cfg_done %lu (want 1)",
          (UINT)opened, enN, enBad, CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE)));
-  D->DeskWin[RKG_DISP_PORT0] = 99u;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = 99u;
   mark = kshim_mmio_trace_count();
   opened = RkgDispDeskOpen(D, RKG_DISP_PORT0, &why);
   KCHECK(!opened && why != NULL && WritesFrom(mark) == 0u,
@@ -1711,9 +1708,9 @@ static VOID TestPort0DeskSwitch(VOID)
          why ? why : "(null)", WritesFrom(mark));
 
   // 反向、端口 0 不出帧：地址取固件帧缓冲、不等提交位，记录搬回 ESMART2
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
-  D->OvlValid = 0u;
-  (VOID)InterlockedExchange(&D->Port0VpStandby, 1);
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
+  D->Vop2Io.OvlValid = 0u;
+  (VOID)InterlockedExchange(&D->Port0.Port0VpStandby, 1);
   RkgDispCalcSnapFind(RKG_DISP_SNAP_BLK_WIN, 3u, &E2Ctrl);
   RKG_DISP_WIN_WRITE BackW[8];
   uint32_t backN = RkgDispCalcPort0DeskBackWrites(MODE_FW_SCAN_PA, E2Ctrl.Mask, E2Ctrl.Mask, BackW, 8u);
@@ -1723,57 +1720,57 @@ static VOID TestPort0DeskSwitch(VOID)
   for (uint32_t i = 0; i < backN; i++) {
     if ((kshim_mmio_peek32(VOP2_REG(BackW[i].Off)) & BackW[i].Mask) != (BackW[i].Val & BackW[i].Mask)) backBad++;
   }
-  KCHECK(backOk && backBad == 0u && D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
-           InterlockedCompareExchange(&D->DeskSwTries[1], 0, 0) == 1 && InterlockedCompareExchange(&D->DeskSwOk[1], 0, 0) == 1 &&
-           InterlockedCompareExchange(&D->DeskSwLastDir, 0, 0) == 1 &&
+  KCHECK(backOk && backBad == 0u && D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwTries[1], 0, 0) == 1 && InterlockedCompareExchange(&D->Desk.DeskSwOk[1], 0, 0) == 1 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwLastDir, 0, 0) == 1 &&
            CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE)) == 1u,
          "switch back, port 0 not scanning: ret %u, mismatched back write(s) %lu (want 0), win %lu (want esmart2 %u), tries "
-         "%ld ok %ld last dir %ld (want 1/1/1), cfg_done %lu (want 1)", (UINT)backOk, backBad, D->DeskWin[RKG_DISP_PORT0],
-         RKG_DISP_WIN_ESMART2, InterlockedCompareExchange(&D->DeskSwTries[1], 0, 0),
-         InterlockedCompareExchange(&D->DeskSwOk[1], 0, 0), InterlockedCompareExchange(&D->DeskSwLastDir, 0, 0),
+         "%ld ok %ld last dir %ld (want 1/1/1), cfg_done %lu (want 1)", (UINT)backOk, backBad, D->Desk.DeskWin[RKG_DISP_PORT0],
+         RKG_DISP_WIN_ESMART2, InterlockedCompareExchange(&D->Desk.DeskSwTries[1], 0, 0),
+         InterlockedCompareExchange(&D->Desk.DeskSwOk[1], 0, 0), InterlockedCompareExchange(&D->Desk.DeskSwLastDir, 0, 0),
          CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE)));
 
   // 反向、端口 0 在出帧（CLUSTER2 的 MST 可读）：地址取读回的 CLUSTER2 MST，读回确认之后改记录
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
-  D->OvlValid = 0u;
-  (VOID)InterlockedExchange(&D->Port0VpStandby, 0);
-  D->PortPowerOff[RKG_DISP_PORT0] = 0;
-  (VOID)InterlockedExchange(&D->Port0LeftOff, 0);
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_CLUSTER2;
+  D->Vop2Io.OvlValid = 0u;
+  (VOID)InterlockedExchange(&D->Port0.Port0VpStandby, 0);
+  D->Mon.PortPowerOff[RKG_DISP_PORT0] = 0;
+  (VOID)InterlockedExchange(&D->Port0.Port0LeftOff, 0);
   kshim_mmio_poke32(VOP2_REG(MODE_CLUSTER2_BASE + RKG_DISP_MPO_CL_YRGB_MST_OFF), MODE_CL_SCAN_PA);
   mark = kshim_mmio_trace_count();
   BOOLEAN backScan = RkgDispPort0DeskSwitchTo(D, RKG_DISP_WIN_ESMART2, "selftest-back-live");
-  KCHECK(backScan && D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
-           InterlockedCompareExchange(&D->DeskSwTries[1], 0, 0) == 2 && InterlockedCompareExchange(&D->DeskSwOk[1], 0, 0) == 2 &&
+  KCHECK(backScan && D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwTries[1], 0, 0) == 2 && InterlockedCompareExchange(&D->Desk.DeskSwOk[1], 0, 0) == 2 &&
            (kshim_mmio_peek32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_YRGB_MST_OFF)) == MODE_CL_SCAN_PA),
          "switch back, port 0 scanning: ret %u (want 1), win %lu (want esmart2 %u), tries %ld ok %ld (want 2/2), esmart2 "
-         "mst 0x%08x (want the live cluster2 mst 0x%08x)", (UINT)backScan, D->DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2,
-         InterlockedCompareExchange(&D->DeskSwTries[1], 0, 0), InterlockedCompareExchange(&D->DeskSwOk[1], 0, 0),
+         "mst 0x%08x (want the live cluster2 mst 0x%08x)", (UINT)backScan, D->Desk.DeskWin[RKG_DISP_PORT0], RKG_DISP_WIN_ESMART2,
+         InterlockedCompareExchange(&D->Desk.DeskSwTries[1], 0, 0), InterlockedCompareExchange(&D->Desk.DeskSwOk[1], 0, 0),
          kshim_mmio_peek32(VOP2_REG(MODE_ESMART2_BASE + RKG_DISP_WIN_YRGB_MST_OFF)), MODE_CL_SCAN_PA);
 
   // 读回不一致：CLUSTER2 的 CTRL2 写被吞掉，GroupCheck 报不一致 → 当场按快照回滚、记录留 ESMART2
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
-  D->OvlValid = 0u;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Vop2Io.OvlValid = 0u;
   kshim_mmio_poke32(VOP2_REG(E2Ctrl.Off), 0x0000033Fu);
   g_Vop2LiePa = VOP2_REG(E2Ctrl.Off);
   (VOID)InterlockedExchange(&g_Vop2LieHits, 0);
-  LONG tries0 = InterlockedCompareExchange(&D->DeskSwTries[0], 0, 0);
-  LONG ok0 = InterlockedCompareExchange(&D->DeskSwOk[0], 0, 0);
+  LONG tries0 = InterlockedCompareExchange(&D->Desk.DeskSwTries[0], 0, 0);
+  LONG ok0 = InterlockedCompareExchange(&D->Desk.DeskSwOk[0], 0, 0);
   mark = kshim_mmio_trace_count();
   BOOLEAN lied = RkgDispPort0DeskSwitchTo(D, RKG_DISP_WIN_CLUSTER2, "selftest-lie");
   LONG lieHits = InterlockedCompareExchange(&g_Vop2LieHits, 0, 0);
   ULONG lieWrites = CountWritesTo(mark, VOP2_REG(E2Ctrl.Off));
   g_Vop2LiePa = 0;
-  KCHECK(!lied && lieHits >= 1 && lieWrites >= 1 && D->DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
-           InterlockedCompareExchange(&D->DeskSwTries[0], 0, 0) == tries0 + 1 &&
-           InterlockedCompareExchange(&D->DeskSwOk[0], 0, 0) == ok0 &&
-           InterlockedCompareExchange(&D->DeskSwLastResult, 0, 0) == RKG_DISP_DESK_R_MISMATCH &&
+  KCHECK(!lied && lieHits >= 1 && lieWrites >= 1 && D->Desk.DeskWin[RKG_DISP_PORT0] == RKG_DISP_WIN_ESMART2 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwTries[0], 0, 0) == tries0 + 1 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwOk[0], 0, 0) == ok0 &&
+           InterlockedCompareExchange(&D->Desk.DeskSwLastResult, 0, 0) == RKG_DISP_DESK_R_MISMATCH &&
            (kshim_mmio_peek32(VOP2_REG(E2Ctrl.Off)) & RKG_DISP_LAYER_WIN_EN) != 0u,
          "switch with a readback mismatch: ret %u (want 0), swallowed %ld write(s) of %lu (want >= 1 each), win %lu (want "
          "esmart2 %u), tries %ld (want %ld), ok %ld (want %ld unchanged), last result %ld (want mismatch %u), esmart2 "
-         "region0_ctrl 0x%08lx (win_en must be back)", (UINT)lied, lieHits, lieWrites, D->DeskWin[RKG_DISP_PORT0],
-         RKG_DISP_WIN_ESMART2, InterlockedCompareExchange(&D->DeskSwTries[0], 0, 0), tries0 + 1,
-         InterlockedCompareExchange(&D->DeskSwOk[0], 0, 0), ok0,
-         InterlockedCompareExchange(&D->DeskSwLastResult, 0, 0), RKG_DISP_DESK_R_MISMATCH,
+         "region0_ctrl 0x%08lx (win_en must be back)", (UINT)lied, lieHits, lieWrites, D->Desk.DeskWin[RKG_DISP_PORT0],
+         RKG_DISP_WIN_ESMART2, InterlockedCompareExchange(&D->Desk.DeskSwTries[0], 0, 0), tries0 + 1,
+         InterlockedCompareExchange(&D->Desk.DeskSwOk[0], 0, 0), ok0,
+         InterlockedCompareExchange(&D->Desk.DeskSwLastResult, 0, 0), RKG_DISP_DESK_R_MISMATCH,
          kshim_mmio_peek32(VOP2_REG(E2Ctrl.Off)));
 
   // 目标不是 CLUSTER2/ESMART2：拒绝，一笔不写
@@ -1798,26 +1795,26 @@ static VOID TestDeskGeomAndScanBase(VOID)
   PRKG_DISP D = R.Disp;
   RKG_DISP_WIN_GEOM G;
   RKG_DISP_WIN_GEOM Out;
-  LONG seq0 = InterlockedCompareExchange(&D->DeskGeomSeq[RKG_DISP_PORT0], 0, 0);
+  LONG seq0 = InterlockedCompareExchange(&D->Desk.DeskGeomSeq[RKG_DISP_PORT0], 0, 0);
 
   RkgDispCalcGeomIdentity(MODE_DESK_W, MODE_DESK_H, MODE_DESK_PITCH, &G);
   RkgDispDeskGeomPublish(D, RKG_DISP_PORT0, &G);
   uint32_t got = RkgDispDeskGeomReadOk(D, RKG_DISP_PORT0, &Out);
-  KCHECK(InterlockedCompareExchange(&D->DeskGeomSeq[RKG_DISP_PORT0], 0, 0) == seq0 + 2 &&
-           D->DeskGeomValid[RKG_DISP_PORT0] == 1u && got == 1u && Out.SrcW == G.SrcW && Out.SrcH == G.SrcH &&
+  KCHECK(InterlockedCompareExchange(&D->Desk.DeskGeomSeq[RKG_DISP_PORT0], 0, 0) == seq0 + 2 &&
+           D->Desk.DeskGeomValid[RKG_DISP_PORT0] == 1u && got == 1u && Out.SrcW == G.SrcW && Out.SrcH == G.SrcH &&
            Out.Pitch == G.Pitch && Out.Plan.DstW == G.Plan.DstW,
          "desk geom publish/read: seq %ld (want %ld), valid %lu, read ok %u, src %ux%u pitch %lu (want %ux%u/%lu)",
-         InterlockedCompareExchange(&D->DeskGeomSeq[RKG_DISP_PORT0], 0, 0), seq0 + 2, D->DeskGeomValid[RKG_DISP_PORT0], got,
+         InterlockedCompareExchange(&D->Desk.DeskGeomSeq[RKG_DISP_PORT0], 0, 0), seq0 + 2, D->Desk.DeskGeomValid[RKG_DISP_PORT0], got,
          Out.SrcW, Out.SrcH, Out.Pitch, G.SrcW, G.SrcH, G.Pitch);
   RkgDispDeskGeomPublish(D, RKG_DISP_PORT0, NULL);
   got = RkgDispDeskGeomReadOk(D, RKG_DISP_PORT0, &Out);
-  KCHECK(D->DeskGeomValid[RKG_DISP_PORT0] == 0u && got == 0u &&
-           InterlockedCompareExchange(&D->DeskGeomSeq[RKG_DISP_PORT0], 0, 0) == seq0 + 4,
-         "desk geom withdraw: valid %lu (want 0), read ok %u (want 0), seq %ld (want %ld)", D->DeskGeomValid[RKG_DISP_PORT0],
-         got, InterlockedCompareExchange(&D->DeskGeomSeq[RKG_DISP_PORT0], 0, 0), seq0 + 4);
+  KCHECK(D->Desk.DeskGeomValid[RKG_DISP_PORT0] == 0u && got == 0u &&
+           InterlockedCompareExchange(&D->Desk.DeskGeomSeq[RKG_DISP_PORT0], 0, 0) == seq0 + 4,
+         "desk geom withdraw: valid %lu (want 0), read ok %u (want 0), seq %ld (want %ld)", D->Desk.DeskGeomValid[RKG_DISP_PORT0],
+         got, InterlockedCompareExchange(&D->Desk.DeskGeomSeq[RKG_DISP_PORT0], 0, 0), seq0 + 4);
 
   // 只写扫描地址：桌面记在 ESMART2，MST 落在 ESMART2 的偏移上并读回确认
-  D->DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
+  D->Desk.DeskWin[RKG_DISP_PORT0] = RKG_DISP_WIN_ESMART2;
   kshim_mmio_poke32(MODE_MST_REG, MODE_SCAN_PA);
   BOOLEAN rb = TRUE;
   ULONG mark = kshim_mmio_trace_count();
@@ -1875,7 +1872,7 @@ static VOID TestVpStandbyRestore(VOID)
          "vp standby again: ret %u (want 0), %lu write(s) (want 0: already in standby), cfg_done %lu (want 0)", (UINT)held,
          WritesFrom(mark), CountWritesTo(mark, VOP2_REG(RKG_DISP_VOP2_CFG_DONE)));
 
-  RKG_DISP_VP_ENTRY *E = &D->VpEntry[RKG_DISP_PORT0];
+  RKG_DISP_VP_ENTRY *E = &D->Desk.VpEntry[RKG_DISP_PORT0];
   uint32_t prmOk = RkgDispCalcVpPortParam(RKG_DISP_PORT0, &Prm);
   E->Stage = RKG_DISP_VP_ST_VP | RKG_DISP_VP_ST_IF;
   E->VopCon2 = 0x00000004u;
@@ -1905,21 +1902,21 @@ static VOID TestVpStandbyRestore(VOID)
          "vp restore again: stage 0x%lx (want 0), %lu access(es) (want 0)", E->Stage, kshim_mmio_trace_count() - mark);
 
   // 光标图层记录撤回：Bound 清 0、本口窗口记录整组清 0
-  D->CursorLayer[RKG_DISP_PORT0].Bound = 1u;
-  D->CursorLayer[RKG_DISP_PORT0].Failed = 1u;
-  D->CursorPort[RKG_DISP_PORT0].WinOn = 1u;
-  D->CursorPort[RKG_DISP_PORT0].Slot = 3u;
+  D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound = 1u;
+  D->Pointer.CursorLayer[RKG_DISP_PORT0].Failed = 1u;
+  D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn = 1u;
+  D->Pointer.CursorPort[RKG_DISP_PORT0].Slot = 3u;
   RkgDispCursorLayerForget(D, RKG_DISP_PORT0);
-  KCHECK(D->CursorLayer[RKG_DISP_PORT0].Bound == 0u &&
-           D->CursorPort[RKG_DISP_PORT0].WinOn == 0u && D->CursorPort[RKG_DISP_PORT0].Slot == 0u,
+  KCHECK(D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 0u &&
+           D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn == 0u && D->Pointer.CursorPort[RKG_DISP_PORT0].Slot == 0u,
          "cursor layer forget: bound %lu (want 0), window on %lu slot %lu (want 0/0)",
-         D->CursorLayer[RKG_DISP_PORT0].Bound, D->CursorPort[RKG_DISP_PORT0].WinOn,
-         D->CursorPort[RKG_DISP_PORT0].Slot);
-  D->CursorLayer[RKG_DISP_PORT0].Bound = 1u;
+         D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound, D->Pointer.CursorPort[RKG_DISP_PORT0].WinOn,
+         D->Pointer.CursorPort[RKG_DISP_PORT0].Slot);
+  D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound = 1u;
   RkgDispCursorLayerForget(D, RKG_DISP_PORT_COUNT);
-  KCHECK(D->CursorLayer[RKG_DISP_PORT0].Bound == 1u, "cursor layer forget with a bad port leaves the record alone: bound %lu "
-         "(want 1)", D->CursorLayer[RKG_DISP_PORT0].Bound);
-  D->CursorLayer[RKG_DISP_PORT0].Bound = 0u;
+  KCHECK(D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound == 1u, "cursor layer forget with a bad port leaves the record alone: bound %lu "
+         "(want 1)", D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound);
+  D->Pointer.CursorLayer[RKG_DISP_PORT0].Bound = 0u;
   ModeRigDown(&R);
   KmdCaseEnd();
 }

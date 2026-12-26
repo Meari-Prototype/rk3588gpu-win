@@ -88,10 +88,10 @@ CLUSTER3 的 `WIN_CTRL0` 在 `0x1600`、`CLUSTER_CTRL` 在 `0x1700`。
 关窗口那一刻的 `REGION0_CTRL` 现值没有板上读数，用例取 `WIN_EN` = 1、格式码 0 的 `0x00000001` 并标
 `[推断]`；另一组用 `0x00000241` 核"格式位留在现值里"，这个数同样是设想的值，也标 `[推断]`。掩码仅有 `WIN_EN` 这一点
 与板上无关。清单的 `Port` 取自调用方：写点按它判本口，端口对不上一笔都不写，因此两个口各输入自己的口名
-（`ESMART1` → 1、`ESMART3` → 0）并核对清单里带回来的口（`TestMpoClose`，`test/hosttest_mpo.c`）。
+（`ESMART1` → 1、`ESMART3` → 0）并核对清单里带回来的口（`TestMpoClose`，`test/disp/mpo_flip.c`）。
 第 3 版那一版的同名核对（`dispout_calc.c` 的 `RkgDispCalcMpoCheck3`）
 在 `hosttest_mpo` 里声明不出来：`dispout_mpo.h` 用同一个名字放了核对 DDI 的纯函数。它的"没有开着的平面"由
-`hosttest_disp` 的 `DSP-MPO-FLIP mpo3` 覆盖（`TestMpoWin`，`test/hosttest_mpo.c`）。
+`hosttest_disp` 的 `DSP-MPO-FLIP mpo3` 覆盖（`TestMpoWin`，`test/disp/mpo_win.c`）。
 
 ### 内核状态机测试
 
@@ -146,13 +146,27 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_disp
 9. 缺省配置（不设 `Mpo` 与 `DeskCluster`，只接第一个口）运行 `d3d11probe -dflip`。判：
    - `RESULT pass=3 fail=0`，没有 `E tdr: ResetFromTimeout`；
    - 层 0 关、层 1 开的那一笔（集合变化行 `overlay layers 0x0 -> 0x1`，层 0 `enabled 0`）之后翻页继续，没有等待行。
-10. 复位关窗（超时恢复一路，切片 `tdr-close`）：经 PnP 重启 GPU 设备时系统先送"全部平面关闭"再停设备，
+10. 复位关窗（超时恢复一路，切片 `tdr-close` 与 `tdr-close-hwsch0`）：经 PnP 重启 GPU 设备时系统先送"全部平面关闭"再停设备，
     停止路径上已经没有打开的叠加窗口，`(stop)` 这一项走不到，因此改走超时恢复（`ResetFromTimeout` 的
     `(tdr reset)` 与 `RestartFromTimeout` 的 `(tdr restart)` 两个调用点）。整卡复位按
     [造整卡复位](../../../kmd/recovery/tdr/testing.md#造整卡复位)的做法造：开关 `EngineReset` = 0（设备启动时读，
     切片的开关组首由运行器重启一次 GPU 设备），复位核心对系统的单引擎复位回 `STATUS_UNSUCCESSFUL`，系统升级整卡复位；
     `d3d12probe -hang`（`RK_D3D12` = 1）在每个渲染适配器上各挂起一次，开发板上有两个，一次运行整卡复位两次。
-    软件调度与硬件调度都适用，不要求 `HwSch` 的取值。`Mpo` 取缺省值 1，不写开关。显示器接哪个口不限：叠加平面落在
+    两种调度走到复位 DDI 的路不同，前提各写各的，所以按 `HwSch` 拆成两片；场景一步相同，判据只在 `closed` 一项上不同
+    （`tdr-close` 另认情形 B，`tdr-close-hwsch0` 只认情形 A，见下文判读表）：
+    - `tdr-close`：`HwSch` 取缺省 1（硬件调度，不写开关）。系统不判单个上下文的超时，挂死由驱动的作业超时抓到
+      （[故障检测](../../../kmd/recovery/fault-detection/design.md#3.7%20硬件调度下作业超时到期的改判)）：杀组后报
+      `hwq: GPU_ENGINE_TIMEOUT (node 0 engine 0): group killed by the driver (<原因>)`，系统随后调 `ResetHwEngine`（每次一行
+      `hwq: reset hw engine node 0: <n> group(s) terminated, …`，开关为 0 时以 `escalate to adapter reset` 结尾），系统升级
+      整卡复位。前提 `recovered` 要这两种行至少一行。硬件调度下驱动上报 `GPU_ENGINE_TIMEOUT` 后，系统把挂死进程的设备标成
+      挂死，DWM 重新合成，自己在复位前约 300 ms 发一笔 flip 关掉叠加层（12-26 19:17 实例见下文判读表）；复位时叠加层已
+      不在屏上，`(tdr reset)` 行报 `overlay windows closed: none … 1 overlay record(s) cleared`，因此这一片的 `closed` 除
+      原来的复位关窗名单（情形 A）外还认复位前被 close flip 关掉（情形 B）。软件调度 `tdr-close-hwsch0` 没有这一步，
+      只认情形 A。
+    - `tdr-close-hwsch0`：另写开关 `HwSch` = 0（软件调度），系统按节点的 `TdrDelay` 判超时、调 `ResetEngine`，前提
+      `recovered` 要 `E tdr: ResetFromTimeout:` 行。
+
+    `Mpo` 取缺省值 1，不写开关。显示器接哪个口不限：叠加平面落在
     哪个源、哪个口、哪个窗口随接线与窗口分配变（开发板实测：主显示器在源 0、第二个口，叠加窗口是 ESMART0；更早的
     接线是源 1、第一个口、CLUSTER3），切片从日志里读，不写死。场景一步：
     1. 运行 `d3d11probe -mpo -size 960x540 -hold 40`，从内核日志文件 `C:\rock5t\gpu\logs\rk3588gpu-kernel.log`
@@ -170,19 +184,24 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_disp
        两行（驱动当时报的口与叠加窗口，只记读数，与 `overlay` 一行对照）；随后运行 `d3d12probe -hang`，每秒读一次日志，
        等到 `-hang` 之后的 `tdr: RestartFromTimeout done` 行数达到挂起的适配器数（`D12P-HANG a<n> step=hang_submit PASS`
        的行数），至多 65 秒；写一行
-       `MPO-TDR d3d12probe -hang exit <e>, <n> hung adapter(s); after <s> s: <a> ResetFromTimeout line(s), <b> RestartFromTimeout done line(s), <c> ResetEngine escalated to adapter reset, <d> single-engine reset(s) done`
+       `MPO-TDR d3d12probe -hang exit <e>, <n> hung adapter(s); after <s> s: <a> ResetFromTimeout line(s), <b> RestartFromTimeout done line(s), <g> GPU_ENGINE_TIMEOUT or ResetHwEngine line(s) (<g1> GPU_ENGINE_TIMEOUT, <g2> ResetHwEngine), <c> ResetEngine escalated to adapter reset, <d> single-engine reset(s) done`
        与 `-hang` 的结果行，然后结束探针，不等它的静止段走完。
     等叠加平面与超时恢复都读日志文件而不读 `gpudiag log`：`gpudiag` 经 `[Console]::Out` 直接写标准输出，同一进程里
     经管道取不到（开发板实测：日志全文进了场景输出，比较用的变量为空）；`gpudiag disp` 在子进程里运行是同一个原因。
     判：
     - 场景输出有 `D12P-HANG a<n> step=hang_submit PASS`；内核日志有 `tdr: ResetFromTimeout done`；
-    - 有 `disp.mpo: planes reset (tdr reset): overlay windows closed: …`，关掉的窗口清单（`port <口> <窗口>[, …]`）里有
-      场景记下的 `port <p> <窗口>`，桌面窗口一项是当时的桌面窗口；
+    - 有 `disp.mpo: planes reset (tdr reset): overlay windows closed: …`，并满足下面任一情形：
+      - 情形 A（`tdr-close` 与 `tdr-close-hwsch0` 都认；`tdr-close-hwsch0` 只认这一种）：关掉的窗口清单
+        （`port <口> <窗口>[, …]`）里有场景记下的 `port <p> <窗口>`，桌面窗口一项是当时的桌面窗口；
+      - 情形 B（仅 `tdr-close`）：复位前叠加层已被同一口的 close flip 关掉，close flip 行
+        `disp.mpo: flip3 source <n> set #<m> (Mpo 1): overlay layers 0x<…> -> 0x0, … port <p>,` 在前提行之后、
+        `planes reset (tdr reset)` 行之前，且复位行报至少一条 `overlay record(s) cleared`（`[1-9]\d*`）；
     - 之后有 `disp.mpo: planes reset (tdr restart): overlay windows closed: …` 与 `tdr: RestartFromTimeout done`，
       Linkr 截图是桌面、不是整屏黑。
-    三种情形不判 FAIL：叠加平面被拒判 `SKIP`，原文接被拒的那一行；探针的叠加平面没有上屏，或注入之后没有
-    `E tdr: ResetFromTimeout:` 行（注入没有生效），由场景一步的两个前提判 `INVALID`，原文接场景输出的读数；没有
-    显示路径由前提核对判 `INVALID`。
+    三种情形不判 FAIL：叠加平面被拒判 `SKIP`，原文接被拒的那一行；探针的叠加平面没有上屏，或注入之后没有走到前提要的
+    那一路（`tdr-close`：没有 `GPU_ENGINE_TIMEOUT` 行也没有 `ResetHwEngine` 总结行；`tdr-close-hwsch0`：没有
+    `E tdr: ResetFromTimeout:` 行），由场景一步的两个前提判 `INVALID`，原文接场景输出的读数；没有显示路径由前提核对判
+    `INVALID`。
     画面：`d3d11probe -mpo` 在屏幕正中开一个 960×540 的深灰窗口，窗口里一个 48×48 的青绿方块缓慢平移；叠加平面
     上屏后数秒内注入，1 秒内的大面积变化少于 3 次，不闪烁。每次整卡复位屏幕黑一次（约 1～2 秒，两次相隔数秒），
     随后桌面回来。判据见[画面安全的测试](../../../testing/display-safety.md)。
@@ -235,17 +254,22 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_disp
 
 ### 复位关窗切片的判读
 
-第 10 条的切片 `tdr-close` 的结果行（编号前缀 `DSP-MPO-FLIP:tdr-close.`）按下表对照。切片的前提核对至少一个显示路径，不成立时不运行。开关组的 `switch.EngineReset` 与 `restart.on` 两行是运行器写开关、重启 GPU 设备的结果。`overlay` 一行（INFO）是场景记下的源、口、窗口与认出的那一笔，`disp` 一行（INFO）是注入前 `gpudiag disp` 读回的口与叠加窗口，`flip3` 一行（INFO）是内核日志里第一行 `pass` 或 `set` 首行的原文，`tdr` 一行（INFO）是场景的 `MPO-TDR` 读数，`escalate` 一行（INFO）是第一行升级整卡复位的原文；`closed` 判的口与窗口取自 `overlay` 一行，`closed` 的 FAIL 原文里的正则写出了这两个值。
+第 10 条的两片 `tdr-close` 与 `tdr-close-hwsch0` 的结果行（编号前缀 `DSP-MPO-FLIP:tdr-close.` 与 `DSP-MPO-FLIP:tdr-close-hwsch0.`）按下表对照。切片的前提核对至少一个显示路径，不成立时不运行。开关组的 `switch.EngineReset` 与 `restart.on` 两行是运行器写开关、重启 GPU 设备的结果。`overlay` 一行（INFO）是场景记下的源、口、窗口与认出的那一笔，`disp` 一行（INFO）是注入前 `gpudiag disp` 读回的口与叠加窗口，`flip3` 一行（INFO）是内核日志里第一行 `pass` 或 `set` 首行的原文，`tdr` 一行（INFO）是场景的 `MPO-TDR` 读数，`escalate` 一行（INFO）是第一行升级整卡复位的原文；`closed` 判的口与窗口取自 `overlay` 一行，`closed` 的 FAIL 原文里的正则与条件写出了这两个值。`tdr-close-hwsch0` 只认复位行里的关窗名单（情形 A），`tdr-close` 认情形 A 或复位前叠加层已被同一口的 close flip 关掉（情形 B）；区分 `closed` FAIL 的三种原因还要看 `overlay`、`flip3` 两行与内核日志（`scene-klog`）里的前提行、关窗 flip 行、复位行与其中的 `overlay record(s) cleared` 读数。
 
 | 读数 | 结论 |
 |---|---|
 | `rejected` SKIP，原文接 `no hang injected: the overlay plane was rejected: …` | 探针的叠加平面被多平面核对拒绝，没有开着的叠加窗口可关，没有注入。接的那一行写出被拒的平面、层、窗口、字段与原因；AFBC 平面分到没有 Cluster 窗口的口（`an afbc plane needs a cluster window`）属设计行为，显示器接到有 Cluster 窗口的口再跑 |
 | `premise.onscreen` INVALID，场景输出是 `no hang injected: no flip3 pass or set line …` | 30 秒内探针的叠加平面没有上屏、也没有拒绝行，没有注入。`premise.recovered` 随之同样 INVALID；查内核日志的 `flip3 … rejected` 行与系统是否把探针的窗口交给桌面合成 |
-| `premise.recovered` INVALID，原文的 `MPO-TDR` 读数是 `0 ResetFromTimeout line(s)` | 注入没有引出超时恢复，关窗代码没有被测到。读数里 `single-engine reset(s) done` 不为 0 时开关 `EngineReset` 没有生效（看 `switch.EngineReset` 一行与开关组重启的内核日志里 `start device: engine reset <n>` 一行）；`hung adapter(s)` 为 0 时 `-hang` 没有提交成挂死作业，看场景输出的 `D12P-HANG` 行 |
+| `tdr-close` 的 `premise.recovered` INVALID，原文的 `MPO-TDR` 读数是 `0 GPU_ENGINE_TIMEOUT or ResetHwEngine line(s)` | 硬件调度下驱动没有把挂死报给系统，关窗代码没有被测到。开发板实测（2026-12-26）：作业超时的抢占探测挂起期间各 CS 报 `CS_FAULT` 0x69、驱动判 `job timeout probe passed`，应用的围栏照样完成（探测判定漏看了挂起在途期间已被应答的 `CS_FAULT`，后来的修正改的就是这一处）；读数里 `ResetEngine escalated` 不为 0 时板上其实是软件调度（看 `HwSch`） |
+| `tdr-close-hwsch0` 的 `premise.recovered` INVALID，原文的 `MPO-TDR` 读数是 `0 ResetFromTimeout line(s)` | 注入没有引出超时恢复，关窗代码没有被测到。读数里 `single-engine reset(s) done` 不为 0 时开关 `EngineReset` 没有生效（看 `switch.EngineReset` 一行与开关组重启的内核日志里 `start device: engine reset <n>` 一行）；`hung adapter(s)` 为 0 时 `-hang` 没有提交成挂死作业，看场景输出的 `D12P-HANG` 行 |
 | `overlay` 与 `disp` 两行的口或窗口不同 | 只记读数，不改变判定：`closed` 按 `overlay`（内核日志里放行那一笔的窗口）判。两行不同说明 `gpudiag disp` 读到的是注入前另一时刻的分配，按 [design.md](design.md#复位时关掉全部叠加窗口) 对照池的启用记录 |
 | `reset` FAIL | 有超时恢复的 `E tdr: ResetFromTimeout:` 行，但整卡复位没有做完：看 `tdr:` 行与设备状态 |
-| `closed` FAIL，内核日志的 `(tdr reset)` 一行是 `none (no overlay window was open)` | 超时恢复时叠加窗口已经关了：查超时恢复之前有没有 `disp.flip: mpo… all planes off` 一行。系统在超时恢复之前同样先关叠加层时，本项平时走不到，写进模块的限制并删去本切片 |
-| `closed` FAIL，`(tdr reset)` 一行关掉的是别的口或窗口 | 复位清单的候选（池启用记录与翻页记录）与上屏时的窗口不一致：对照 `overlay`、`flip3` 两行与 `(tdr reset)` 一行的窗口，按 [design.md](design.md#复位时关掉全部叠加窗口) 的清单排法查 |
+| `closed` PASS（情形 A，`tdr-close` 与 `tdr-close-hwsch0` 都认） | 内核日志的 `disp.mpo: planes reset (tdr reset): overlay windows closed: …` 一行的关窗名单（`port <口> <窗口>[, …]`，以逗号或分号结束）里有 `overlay` 记下的 `port <口> <窗口>`；桌面窗口一项是当时的桌面窗口。软件调度 `tdr-close-hwsch0` 只认这一情形，不放宽。开发板实测（12-26 19:17 同批 `tdr-close-hwsch0`）：`scene.txt:2` 是 `overlay on screen: source 0 port 1 window CLUSTER0 (flip3 pass #1)`，`scene-klog.txt:2139` 30292.371 是 `disp.mpo: planes reset (tdr reset): overlay windows closed: port 1 CLUSTER0; 7 write(s), CFG_DONE on port mask 0x2; 3 overlay record(s) cleared, …` |
+| `closed` PASS（情形 B，仅 `tdr-close`） | 情形 A 没命中（`(tdr reset)` 一行常是 `overlay windows closed: none (no overlay window was open)`，也可能是别的口或窗口），但复位前叠加层已由同一口的 close flip 关掉，且三条都成立：同一口有 `disp.mpo: flip3 source \d+ set #\d+ \(Mpo 1\): overlay layers 0x[0-9a-f]+ -> 0x0, .* port <口>,`；这一行在前提行（`hwq: GPU_ENGINE_TIMEOUT (node N engine N): ` 或 `hwq: reset hw engine node N: …`）之后、`planes reset (tdr reset)` 行之前；复位行报 `[1-9]\d* overlay record\(s\) cleared`（至少清掉 1 条叠加记录）。硬件调度下驱动上报 `GPU_ENGINE_TIMEOUT` 后约 41 ms 系统把挂死进程的设备标成挂死，DWM 重新合成并发这笔 flip 关掉叠加层，比复位早约 300 ms。12-26 19:17 实例（证据目录 `tdr-close/`）：`scene.txt:2` 是 `overlay on screen: source 0 port 1 window CLUSTER0 (flip3 pass #1)`；`scene-klog.txt:693～694` 30244.281 是前提行 `sched: group 4106 killed … report GPU_ENGINE_TIMEOUT` 与 `hwq: GPU_ENGINE_TIMEOUT (node 0 engine 0): group killed by the driver (firmware progress timer) (engine timeout #1)`；`698～701` 30244.322 是 `disp.mpo: flip3 source 0 port 1: overlay CLUSTER0 closed, no layer lands on it …` 与 close flip `disp.mpo: flip3 source 0 set #2 (Mpo 1): overlay layers 0x1 -> 0x0, 2 plane(s) in the call, port 1, … layer 1 closed …`，plane 1 是 `enabled 0 … window none`（B 认的是 `set #2` 这一行，`port 1` 与 `overlay` 的口一致）；`704～719` 30244.573 是 `ResetHwEngine` 与 `ResetEngine node 0 engine 0 -> STATUS_UNSUCCESSFUL (escalate to adapter reset)`；`728` 30244.619 是 `tdr: ResetFromTimeout: engine 1`；`730` 30244.623 是复位行 `disp.mpo: planes reset (tdr reset): overlay windows closed: none (no overlay window was open); 0 write(s), CFG_DONE on port mask 0x0; 1 overlay record(s) cleared, …` |
+| `closed` FAIL，叠加层在复位时还开着却没被关掉（复位行没把它列入关闭清单，也没有复位前关掉它的 flip） | `closed` 的 FAIL 原文指出情形 A 的正则没有命中、情形 B 的 close flip 行没有命中；`overlay`、`flip3` 两行与内核日志里这扇窗仍是开着的（平面行 `enabled 1 … window <窗口>`，其后没有同一口把它关掉的 `overlay layers 0x… -> 0x0` flip 行，`disp` 行也读到 `overlay <窗口> (enabled 1)`），而 `(tdr reset)` 一行是 `none (no overlay window was open)` 或关掉的是别的口或窗口（名单不含本口窗口）。对照 `overlay`、`flip3` 与 `(tdr reset)` 一行的窗口，按 [design.md](design.md#复位时关掉全部叠加窗口) 的清单排法查复位清单的候选（池启用记录与翻页记录）为何与上屏时的窗口不一致 |
+| `closed` FAIL，复位前已被 flip 关掉，但 B 的某条件不满足（仅 `tdr-close`；`tdr-close-hwsch0` 不放宽） | `overlay`、`flip3` 行与内核日志里有同一口关掉这扇窗的 `flip3 source <n> set #<m> (Mpo 1): overlay layers 0x… -> 0x0 … port <口>,`，但 `closed` 的 FAIL 原文指出 B 的那一条没满足：关窗行不在前提行（`hwq: GPU_ENGINE_TIMEOUT (node N engine N): ` 或 `hwq: reset hw engine node N: …`）之后、`planes reset (tdr reset)` 行之前（次序项报 `order violated: Before did not precede After` 或 `no line matching Before`/`After`），或 `(tdr reset)` 行的 `overlay record(s) cleared` 是 0（`0 overlay record(s) cleared`，`[1-9]\d*` 不命中）；`tdr-close-hwsch0` 只认情形 A，见到这种关窗行也判 FAIL。前者对照前提行与复位行的行号/时刻，看关窗行是否夹在两者之间；后者查复位前有没有别的一笔把叠加记录先清掉（[design.md](design.md#复位时关掉全部叠加窗口) 的记录清法）。12-26 实例里 `698` 行 `disp.mpo: flip3 source 0 port 1: overlay CLUSTER0 closed, no layer lands on it` 只是旁注，B 认的是 `699` 行 `set #2` 那一笔 |
+| `closed` FAIL，从头就没打开（没有打开记录或证据） | `closed` 的 FAIL 原文里 A、B 都未命中；`overlay`、`flip3` 读数与内核日志里没有这扇窗的打开记录（平面行没有 `enabled 1 … window <窗口>`，也没有 `overlay layers 0x0 -> 0x1` 一笔），`(tdr reset)` 一行是 `none (no overlay window was open)` 且 `0 overlay record(s) cleared`（没有 `[1-9]\d*`），日志里也没有同一口的关窗 flip。多半是内核日志在注入前被截断或轮转、场景记的窗口并非驱动放行过的叠加层：核对 `overlay` 行与 `premise.onscreen` 行出自的 `flip3` 行及 `scene-klog` 的开头。不按"开着未关"处理 |
+| `tdr-close-hwsch0` 的 `closed` FAIL，`(tdr reset)` 一行是 `none (no overlay window was open)` | 软件调度下这一片只认情形 A：超时恢复时叠加窗口已经关了，复位时没有关窗名单。查超时恢复之前有没有 `disp.flip: mpo… all planes off` 一行。系统在超时恢复之前同样先关叠加层时，本项平时走不到，写进模块的限制并删去本切片 |
 | `restart` 或 `recovery` FAIL | 没有走到 `RestartFromTimeout` 的关窗一段或没有做完：整卡复位没有做完，看 `tdr:` 行与设备状态 |
 | 以上各项 PASS，Linkr 截图是整屏黑 | 关窗的写入没有生效：按[排障](troubleshooting.md)"超时恢复之后整屏全黑"一行，对照 `gpudiag vop2` 的 `win_en` |
 
@@ -255,13 +279,14 @@ pwsh -NoProfile -File test/run-kshim.ps1 -Only test_kmd_disp
 
 `源码` 行只列本模块的两个实现文件。`driver/dispout_flip.c` 的翻页本体归[翻页](../../scanout/flip/README.md)，`driver/dispout_hwfq.c`、`driver/ddi.c`、`driver/qai.c` 还有别的模块的代码，都不写进来。`driver/dispout_mpo_calc.c` 同时含[YUV 平面](../yuv-planes/README.md)的实现，两个模块的改动互相让对方的读数变旧，这一层无法再细分。
 
-判据文件 `board-checks.psd1` 现有两片：`tdr-close` 判开发板判据第 10 条（超时恢复时关掉叠加窗口），`dp-source` 判第 16 条（源只接 DP 输出时只有桌面一层、全程合成）。开发板判据的其余各条在判据文件里还没有切片。
+判据文件 `board-checks.psd1` 现有三片：`tdr-close`（硬件调度）与 `tdr-close-hwsch0`（软件调度）判开发板判据第 10 条（超时恢复时关掉叠加窗口），`dp-source` 判第 16 条（源只接 DP 输出时只有桌面一层、全程合成）。开发板判据的其余各条在判据文件里还没有切片。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
 | `code` | 源码 | `gpu-win:driver/dispout_mpo.c`、`gpu-win:driver/dispout_mpo_calc.c` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test/run-disp.ps1` | `^SELFTEST-DISP: PASS$` |
 | `tdr-close` | 切片 | `DSP-MPO-FLIP:tdr-close` | — |
+| `tdr-close-hwsch0` | 切片 | `DSP-MPO-FLIP:tdr-close-hwsch0` | — |
 | `dp-source` | 切片 | `DSP-MPO-FLIP:dp-source` | — |
 
 ## 验证记录

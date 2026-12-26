@@ -8,10 +8,10 @@
 
 ```
 pwsh -NoProfile -File mesa\build.ps1 -D3d12 -Arch x64 -Src <mesa 工作树> -BuildDir <构建目录> -DriverDir driver -Target "d3d12_present_test d3d12_present_rules_test"
-<构建目录>\src\panfrost\d3d12\d3d12_present_test.exe
+<构建目录>\src\panfrost\d3d12\tests\d3d12_present_test.exe
 ```
 
-拷贝程序的编译与排版另有 `pan_present_kit_test`（`src/panfrost/lib/kmod/pan_present_kit_test.c`，末行 `pan_present_kit_test: PASS (0 checks failed)`）：板上 gpu_id 与 CSIF 取值的排版与登记载荷；编译一步在不给分配时就放弃架构不是 v10 与 CSIF 保留寄存器不足两种；排版一步放弃分配放不下、没有分配与没有编译结果三种。
+拷贝程序的编译与排版另有 `pan_present_kit_test`（`src/panfrost/present_kit/pan_present_kit_test.c`，末行 `pan_present_kit_test: PASS (0 checks failed)`）：板上 gpu_id 与 CSIF 取值的排版与登记载荷；编译一步在不给分配时就放弃架构不是 v10 与 CSIF 保留寄存器不足两种；排版一步放弃分配放不下、没有分配与没有编译结果三种。
 
 | 名称 | 文件 | 覆盖 |
 |---|---|---|

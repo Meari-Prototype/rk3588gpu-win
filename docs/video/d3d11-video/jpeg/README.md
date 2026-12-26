@@ -6,11 +6,12 @@ paths:
   - mesa:src/rockchip/vcore/VideoCaps.h
   - mesa:src/rockchip/vcore/VideoDecoderState.h
   - mesa:src/rockchip/vcore/vcore_decode.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_jpeg.cpp
   - mesa:src/rockchip/vcore/vcore_decode.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoDecoder.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoSubmit.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoDecoder.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoSubmit.cpp
   - mesa:src/rockchip/vcore/VideoJpegState_test.cpp
-  - mesa:src/rockchip/vcore/vcore_decode_test.cpp
+  - mesa:src/rockchip/vcore/vcore_decode_jpeg_test.cpp
 ---
 # JPEG 解码
 
@@ -37,11 +38,12 @@ rkjpegd 的六个 MJPEG/JPEG profile：霍夫曼表缓冲，直接写 NV12 与 Y
 | `src/rockchip/vcore/VideoJpegState.h` | 纯逻辑：缓冲集合规则 `JpegBufferSetRule`、采样 `JpegSampling`、输出描述 `JpegOutputDesc`、组库输入 `PrepareJpegBuild`、落点容量 `JpegSubmitBufferCapacity` |
 | `src/rockchip/vcore/VideoCaps.h` | 表尾六个 profile 行：GUID、四类缓冲、尺寸界 16～4096、码流按 4096 × 4096 的固定上界 |
 | `src/rockchip/vcore/VideoDecoderState.h` | 共用的缓冲集合核对 `CheckBufferSet`，与规则里本格式另用的 `huffSize`、`noSlice` 两项 |
-| `src/rockchip/vcore/vcore_decode.cpp` | 建解码器 `core_build_jpeg`（四个作业槽各一块码流与一块 4,096 字节辅助块）、结束帧 `core_end_frame_jpeg_body`、色度填充的调用 |
+| `src/rockchip/vcore/vcore_decode.cpp` | 建解码器 `core_build_jpeg`（四个作业槽各一块码流与一块 4,096 字节辅助块） |
+| `src/rockchip/vcore/vcore_decode_jpeg.cpp` | 结束帧 `core_end_frame_jpeg_body`、色度填充的调用 |
 | `src/rockchip/vcore/vcore_decode.h` | 回调表 `VideoCoreOps` 的色度填充项 `chroma_fill` |
-| `src/gallium/frontends/d3d10umd/VideoDecoder.cpp` | 收缓冲：按解码器的格式判类型与落点 |
-| `src/gallium/frontends/d3d10umd/VideoSubmit.cpp` | 输出视图（NV12 与 YUY2）、输出目标与按单元的栅栏 |
-| `src/rockchip/vcore/VideoJpegState_test.cpp`、`src/rockchip/vcore/vcore_decode_test.cpp` | 主机单测，见 [测试](testing.md) |
+| `src/gallium/frontends/d3d10umd/video/VideoDecoder.cpp` | 收缓冲：按解码器的格式判类型与落点 |
+| `src/gallium/frontends/d3d10umd/video/VideoSubmit.cpp` | 输出视图（NV12 与 YUY2）、输出目标与按单元的栅栏 |
+| `src/rockchip/vcore/VideoJpegState_test.cpp`、`src/rockchip/vcore/vcore_decode_jpeg_test.cpp` | 主机单测，见 [测试](testing.md) |
 
 - 来源与许可：按 MIT 新写。
 
@@ -66,7 +68,7 @@ rkjpegd 的六个 MJPEG/JPEG profile：霍夫曼表缓冲，直接写 NV12 与 Y
 | 级别 | 组名或切片 | 覆盖内容 | 命令 |
 |---|---|---|---|
 | L2 | `d3d10umd_video_jpeg_state` | 规则、缓冲集合、采样、输出描述的布局、组库输入 | `pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -BuildDir <x64 构建目录> -Target d3d10umd_video_jpeg_state_test` |
-| L2 | `rkvcore_decode` | 建块与结束帧的次序，含 JPEG 一帧、缺色度填充回调的拒绝与填充回调的次数 | `pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -BuildDir <x64 构建目录> -Target rkvcore_decode_test` |
+| L2 | `rkvcore_decode_jpeg` | 建块与结束帧的次序，含 JPEG 一帧、缺色度填充回调的拒绝与填充回调的次数 | `pwsh -NoProfile -File mesa\build.ps1 -Arch x64 -Test -Src <mesa 源码树> -BuildDir <x64 构建目录> -Target rkvcore_decode_jpeg_test` |
 | L3 | `vdecprobe-arm64.exe -d3d11caps -d3d11jpeg` | 十四项：经 D3D11 解十张图与两种输出，读回与直接提交逐字节相同 | 见[解码探针的测试](../../testing/vdecprobe/testing.md) |
 
 两组的构建与运行步骤、判据与开发板上的读法见[测试](testing.md)。

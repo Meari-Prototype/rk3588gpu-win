@@ -3,6 +3,7 @@ id: KMD-MEM-VM
 title: 进程地址空间
 paths:
   - driver/vm.c
+  - driver/vmfault.h
   - driver/vamap.c
   - driver/vamap.h
   - driver/paging.c
@@ -37,7 +38,7 @@ paths:
 | AS 槽 | `KMD-MEM-VM-AS` | 分配、启用、复用、回收 AS 槽；下槽进 LRU；挂起与恢复 | `driver/vm.c` 的 `RkgVmActive`、`RkgVmIdle`、`RkgVmAsAvailable`、`RkgVmReleaseAsLocked`、`RkgVmSuspendAllAs`、`RkgVmResumeAllAs`、`RkgVmReleaseAllAs` |
 | 根表与 AS 刷新 | `KMD-MEM-VM-ROOT` | 记根表物理地址与项数、DDI 与观察值的优先级、写 PTE 后刷新 AS | `driver/vm.c` 的 `RkgVmSetRoot`、`RkgVmFlushRange`、`RkgVmAsFlushLocked` |
 | 内核对象映射 | `KMD-MEM-VM-KMAP` | 把内核 BO 映射进进程预留区或 MCU 窗口，以及解除映射 | `driver/vm.c` 的 `RkgVmMapKernel`、`RkgVmUnmapKernel`、`RkgVmResvWrite` |
-| 页错误 | `KMD-MEM-VM-FAULT` | 读 MMU 故障寄存器、关出错 AS、把现场交给调度线程 | `driver/vm.c` 的 `RkgVmHandleFaults` |
+| 页错误 | `KMD-MEM-VM-FAULT` | 读 MMU 故障寄存器、关出错 AS、把现场交给调度线程 | `driver/vm.c` 的分段入口 `RkgVmFaultsTake`、`RkgVmFaultDiag` 等（原型在 `driver/vmfault.h`；处置次序在 `driver/group.c` 的 `RkgSchedHandleMmuFaults`） |
 | 地址区间纯逻辑 | `KMD-MEM-VM-VAMAP` | 区间树、最低地址首次适配的区间分配器 | `driver/vamap.c`、`driver/vamap.h` |
 
 ## 代码位置
@@ -46,8 +47,9 @@ paths:
 |---|---|
 | `driver/vm.c` | VM 对象、AS 槽、根表、AS 刷新、内核映射、页错误、VM_GET_STATE |
 | `driver/vamap.c`、`driver/vamap.h` | 区间树、区间分配器；纯逻辑，不访问硬件 |
-| `driver/paging.c` | 进程对象与内核对象预留区；建/毁 VM、`SetRootPageTable` 的调用点 |
+| `driver/paging.c` | 进程对象与内核对象预留区；建 VM（`RkgDxgkCreateProcess`）、`SetRootPageTable` 的调用点；毁 VM 由 `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess` 在锁外调 `RkgVmProcessDestroy`，前半在本文件的 `RkgPgDestroyBegin`（原型在 `driver/pgproc.h`） |
 | `driver/render.h` | `RKG_VM`、`RKG_PROCESS`、`RKG_AS_SLOT` 与导出原型 |
+| `driver/vmfault.h` | 页错误的处置入口（`group.c`）与 `vm.c` 分段入口的原型、锁与 IRQL 前提 |
 
 ## 依赖
 
@@ -58,7 +60,7 @@ paths:
 <!-- docs-tree:deps:end -->
 
 - 依赖：`driver/paging.c` 的进程对象与预留区；`driver/mcupt.c` 的 `McuPtAttr` 与 `McuPtLockRegion`；`driver/gem.c` 的表页缓存；`driver/hw.c` 的寄存器读写与轮询；`driver/reset.c` 的复位请求。
-- 被依赖：`driver/paging.c` 建毁进程与根表；`driver/group.c` 绑槽与页错误杀组；`driver/gem.c` 内核 BO 映射；`driver/escape.c` 的 VM_GET_STATE；`driver/ddi.c`、`driver/reset.c` 的 AS 全部收回。
+- 被依赖：`driver/paging.c` 建毁进程与根表；`driver/group.c` 绑槽与页错误杀组；`driver/gem.c` 内核 BO 映射；`driver/escape.c` 的 VM_GET_STATE；`driver/ddi_tdr.c`、`driver/reset.c` 的 AS 全部收回。
 
 ## 本目录的文件
 

@@ -86,7 +86,7 @@ CLUSTER0 是目标 2 的桌面窗口，第二个口的叠加窗口之下只剩�
 
 其余规则：
 
-- 桌面按"当前桌面窗口"的记录算：池的入参带 `DeskWin`，它取自 `RKG_DISP.DeskWin[Port]`。
+- 桌面按"当前桌面窗口"的记录算：池的入参带 `DeskWin`，它取自 `RKG_DISP.Desk.DeskWin[Port]`。
   第一个口的记录在换窗成功之后才写成 CLUSTER2，失败时留在 ESMART2，因此能力跟着记录走，不跟着开关位走。
   没有记录的老调用方退回按 `DeskCluster` bit1 推导第二个口，再退回缺省布局（`RkgDispMpoLayoutOf`，池与层序计划共用）。
   位定义见[注册表参数的参考](../../../kmd/diagnostics/registry/reference.md)。
@@ -228,13 +228,13 @@ CLUSTER0 是目标 2（DP）的桌面窗口，也是"第二个口能不能用 AF
   只能有一个 CLUSTER0）；层序排不出来（`RKG_DISP_CL0_ORDER`，`OrderResult` 给出哪一步）。四种都一笔不写、一个窗口
   不动，由调用方写一行 W（对象 CLUSTER0、字段 `OVL_LAYER_SEL`/`OVL_PORT_SEL`、取值是现值与目标值）。
 - 执行步骤时的失败（关窗口的提交位没自清或读回使能位还是 1、port mux 读回不符、层序那一笔提交超时或读回不符、按池核对
-  没把 CLUSTER0 认成第二个口的叠加窗口）各写一行 W 并按原因记数（`RKG_DISP.Cl0MoveRejects`），同一种只写第一次；
+  没把 CLUSTER0 认成第二个口的叠加窗口）各写一行 W 并按原因记数（`RKG_DISP.Desk.Cl0MoveRejects`），同一种只写第一次；
   失败时没有写 CLUSTER0 的窗口，窗口交给后续的翻页或收尾路径。
 - 步骤走不完时两个共享寄存器的状态：`OVL_PORT_SEL` 在 port mux 那一步已经写过（`OVL_CTRL` 写成本口那个 VP，两笔连同本口
   `CFG_DONE` 经中断同步提交，再等读回）；`OVL_LAYER_SEL` 与层 1 的混合器排进层序那一组写，随那一笔 `CFG_DONE` 提交。因此层序
   那一笔提交超时或读回不符、也就是层序没有提交时，两笔都可能生效、也可能还是旧值，所以两笔的记录一并丢掉（`OvlValid`
   的低两位），池与混合器按硬件值重算，不按计划值算。
-- `RKG_DISP.Cl0Vp` 记"CLUSTER0 现归谁"：启动的划分、搬口成功与整组写回之后按读回值写；关窗口、port mux、层序三步任一
+- `RKG_DISP.Desk.Cl0Vp` 记"CLUSTER0 现归谁"：启动的划分、搬口成功与整组写回之后按读回值写；关窗口、port mux、层序三步任一
   失败时也重读 `OVL_PORT_SEL` 并按读回值写（`RkgDispCluster0MoveRecordOwner`），归属不能停在旧值——还给第二个口之后，目标 2
   的桌面窗口能不能拿回第二个口靠 `Cl0Vp == RKG_DISP_VP0` 判，读回值已经换主时那个判断必须跟着换。
 - 启动的划分（`RkgDispVpSlotsSplitApply`）按"目标 2 不在拓扑"写：port mux 保持固件的 8、3、7、7，`cluster0_sel_port`
@@ -250,7 +250,7 @@ CLUSTER0 是目标 2（DP）的桌面窗口，也是"第二个口能不能用 AF
 
 | 位置 | 值 | 有效位 |
 |---|---|---|
-| `RKG_DISP.MpoFlipWin[源][层]`（翻页与关窗写下的"这一层用哪个窗口"） | 窗口编号（可以是 CLUSTER0） | `RKG_DISP.MpoFlipWinOn[源]` 的位 1、位 2 |
+| `RKG_DISP.Plane.MpoFlipWin[源][层]`（翻页与关窗写下的"这一层用哪个窗口"） | 窗口编号（可以是 CLUSTER0） | `RKG_DISP.Plane.MpoFlipWinOn[源]` 的位 1、位 2 |
 | 翻页表与关窗表的 `CloseWin` / `OvWin`（`RKG_DISP_MPO_FLIP_IN`、`_FLIP`、`_CLOSE_IN`） | 窗口编号（可以是 CLUSTER0） | `CloseOn` 的位 0/1；`OverOn`（关一个窗口）；`OvWin` 由 `OvPresent[]` 与 `Layer`/`Layer2` 给 |
 | 复位与蓝屏清单的 `Win` / `Closed`（`RKG_DISP_MPO_RESET_IN`、`_RESET`） | 窗口编号（可以是 CLUSTER0） | `WinOn[口]`、`DeskOn`、`ClosedOn[口]` |
 
@@ -262,7 +262,7 @@ CLUSTER0 是目标 2（DP）的桌面窗口，也是"第二个口能不能用 AF
 `layer <L> is open and no window is recorded for it`），不留第二套"没有窗口"。
 
 立体源右视图借的"第一个叠加窗口"按同一套判：CLUSTER0 当第二个口的层 1 时，借来的第一个叠加窗口就是 CLUSTER0（编号 0）。
-借到没有看池的平面数（`RKG_DISP_MPO_POOL.Planes >= 2`）与借用记录（`RKG_DISP.StereoRightOwner`），不看窗口编号；归还、
+借到没有看池的平面数（`RKG_DISP_MPO_POOL.Planes >= 2`）与借用记录（`RKG_DISP.Plane.StereoRightOwner`），不看窗口编号；归还、
 "桌面窗口回右视图"与复位同步清借用同样只按记录判，`0` 只当窗口编号用（`RkgDispMpoStereoBorrow` 另回窗口号）。
 
 立体这两处（借用与右视图写表）算池时按寄存器现值的两笔（`RkgDispMpoPoolCalcAs` 的 `NoTopology` 为 0），不按"目标 2
@@ -315,7 +315,7 @@ CLUSTER0 是目标 2（DP）的桌面窗口，也是"第二个口能不能用 AF
   `RkgDispCursorAfterRestore` 里启用与撤回（`driver/dispout_vop2.c`、`driver/dispout_cursor.c`）。
 - `DeskCluster` bit0 换到 CLUSTER2 桌面后，`HwCursor` = 1 的第一个口没有启用调用点。翻页的写表本身带全部身份
   （Cluster 的 13 笔里就有 `CTRL2` 与 `CLUSTER_CTRL`），窗口仍然能打开；中断确认与关窗按"这一层翻页写过的窗口"
-  的记录（`RKG_DISP.MpoFlipWin`）找窗口，不经过本模块的启用记录（`RkgDispMpoFlipEmit`，`driver/dispout_mpo.c`）。
+  的记录（`RKG_DISP.Plane.MpoFlipWin`）找窗口，不经过本模块的启用记录（`RkgDispMpoFlipEmit`，`driver/dispout_mpo.c`）。
 - 停设备时在 `RkgDispStop` 的关表那一步之前关两个口的叠加窗口。理由：那一步排在两条线程退出之后，而随后的整组写回
   会按快照重写窗口块；`HwCursor` = 0 时光标那一步不走，第一个口没有别的关窗机会。
 - 整组写回按快照重写了所有窗口项，叠加窗口因此是关的。写回那一笔确认自清后，`RkgDispCursorAfterRestore`

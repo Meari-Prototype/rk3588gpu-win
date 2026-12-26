@@ -17,6 +17,12 @@ paths:
   - test/disp/test_power.c
   - test/edid_test.c
   - test/hosttest_mpo.c
+  - test/disp/hosttest_mpo.h
+  - test/disp/mpo_pool.c
+  - test/disp/mpo_check.c
+  - test/disp/mpo_win.c
+  - test/disp/mpo_flip.c
+  - test/disp/mpo_cluster.c
   - test/hosttest_ctm.c
   - test/hosttest_ddcci.c
   - test/hosttest_s3d.c
@@ -43,7 +49,7 @@ paths:
 |---|---|---|---|
 | `hosttest_disp` | `test/hosttest_disp.c`、`test/disp/test_*.c` | `dispout_calc.c`、`dispout_ctm_calc.c`、`dispout_pll.c`、`dispout_edid.c`、`dispout_s3d_calc.c`、`dispout_diag_calc.c` | 显示输出的纯函数，按子系统分节 |
 | `edid_test` | `test/edid_test.c` | `dispout_edid.c`、`dispout_s3d_calc.c` | EDID 校验、解析与确定性模糊循环 |
-| `hosttest_mpo` | `test/hosttest_mpo.c` | `dispout_mpo_calc.c`、`dispout_calc.c` | 多平面叠加：图层池规划、能力与配置核对、窗口、翻页与完成上报、YUV 平面、滤波与合成后缩放 |
+| `hosttest_mpo` | `test/hosttest_mpo.c`、`test/disp/mpo_*.c` | `dispout_mpo_calc.c`、`dispout_calc.c` | 多平面叠加：图层池规划、能力与配置核对、窗口、翻页与完成上报、YUV 平面、滤波与合成后缩放 |
 | `hosttest_ctm` | `test/hosttest_ctm.c` | `dispout_ctm_calc.c`、`dispout_calc.c` | 色彩变换矩阵 |
 | `hosttest_ddcci` | `test/hosttest_ddcci.c` | 无（纯函数在 `dispout_ddcci.h`） | DDC/CI 传输 |
 | `hosttest_s3d` | `test/hosttest_s3d.c` | `dispout_s3d_calc.c`、`dispout_calc.c` | 立体 3D |
@@ -69,7 +75,10 @@ paths:
 | `test/disp/hosttest_disp.h` | `test/disp/` 各源文件共用的 SDK 与驱动头包含、常量、类型、辅助函数与各节入口的原型 |
 | `test/disp/test_*.c` | `hosttest_disp` 各节的用例，按子系统分 10 份：`test_vop.c`、`test_path.c`、`test_port0.c`、`test_hdmi.c`、`test_link.c`、`test_irq.c`、`test_flip.c`、`test_cursor.c`、`test_color.c`、`test_power.c` |
 | `test/edid_test.c` | EDID 校验、解析、VIC 查表与模糊循环 |
-| `test/hosttest_mpo.c`、`test/hosttest_ctm.c`、`test/hosttest_ddcci.c`、`test/hosttest_s3d.c`、`test/hosttest_hwfq.c`、`test/hosttest_vrr.c` | 其余 6 个程序，各自带一套 `Section`/`Check` 与 `main` |
+| `test/hosttest_mpo.c` | `hosttest_mpo` 的骨架：检查骨架（`Check`、`Section`、分节小计）、影子寄存器夹具与 `main`；`main` 的调用顺序就是输出顺序 |
+| `test/disp/hosttest_mpo.h` | `hosttest_mpo` 各源文件共用的包含、板上读数宏、影子寄存器的外部声明、跨文件辅助与各节入口的原型（头名照 `hosttest_disp.h` 的先例） |
+| `test/disp/mpo_*.c` | `hosttest_mpo` 各节的用例，按主题分 5 份：`mpo_pool.c`（图层池、层序、槽划分、能力与缺省值、池寄存器）、`mpo_check.c`（配置核对、源端口、合成后缩放、图层分配与层窗口）、`mpo_win.c`（窗口、使能、路径映射、YUV 格式与窗口、滤波与翻页质量）、`mpo_flip.c`（翻页、关闭、垂直同步、DDI 计数、提交与等待、拒绝、桌面层与复位）、`mpo_cluster.c`（簇窗口与 AFBC、桌面层、CLUSTER0 与 DP HDR 桌面）；文件名不用 `test_` 前缀，免得被 `hosttest_disp` 的 `test\disp\test_*.c` 收进去 |
+| `test/hosttest_ctm.c`、`test/hosttest_ddcci.c`、`test/hosttest_s3d.c`、`test/hosttest_hwfq.c`、`test/hosttest_vrr.c` | 其余 5 个程序，各自带一套 `Section`/`Check` 与 `main` |
 | `driver/dispout_*calc.c`、`driver/dispout_pll.c`、`driver/dispout_edid.c` | 被测的纯函数实现，见上表 |
 | `driver/dispout_regs.h`、`driver/dispout_hdptx.h`、`driver/dispout_hpd.h`、`driver/dispout_hdmiqp.h`、`driver/dispout_edid.h`、`driver/dispout_ddcci.h` 等 | 被测的常量、结构与纯头函数 |
 | `idd/test/` | 虚拟显示器的单测，见[测试 › 虚拟显示器的单测](testing.md#虚拟显示器的单测) |

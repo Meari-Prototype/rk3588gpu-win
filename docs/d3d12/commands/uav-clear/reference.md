@@ -14,7 +14,7 @@
 原型的参数次序与 D3D12 API 相同，`D3D12DDI_RECT` 就是 Win32 的 `RECT`（四个 `LONG`）[SDK: um/d3d12umddi.h:2005-2021、:806]。
 
 - GPU 句柄不用：它指当前着色器可见堆里的描述符，本驱动按 CPU 句柄取回 16 字节视图参数（`d3d12_descriptor_view_from_cpu_handle`，见[描述符堆的参考](../../binding/descriptor-heaps/reference.md)）。声明里以 `(void)` 显式忽略，日志行不写它。
-- 参数不合法写一行原因、忽略这一次调用，不进入出错态；后端缺失与后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（公共入口在 `d3d12_cmd_list.c`，见[命令列表的参考](../command-lists/reference.md)）。
+- 参数不合法写一行原因、忽略这一次调用，不进入出错态；后端缺失与后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（公共入口在 `d3d12_cmd_list_state.c`，见[命令列表的参考](../command-lists/reference.md)）。
 - 矩形个数为 0 表示清整个视图；个数非 0 而数组为空时写原因、不清。
 - 浮点清除只收类型化视图，四个值经 `util_format_pack_rgba` 按 pipe 格式换算；原始与结构化视图、纯整数格式写原因拒绝。
 
@@ -25,7 +25,7 @@
 | `d3d12_uav_clear_rects_check`、`d3d12_uav_clear_element_uint`、`d3d12_uav_clear_element_float`、`d3d12_uav_clear_view_plan`、`d3d12_uav_clear_rect_plan` | `d3d12_uav_clear_rules.h` | 判定规则（纯函数）：矩形数组、元素图案、整个视图与一个矩形的录制计划（两个计划函数收视图起点在资源里的字节偏移） |
 | `d3d12_descriptor_view_from_cpu_handle` | `d3d12_descriptor_heap.c` | 由 CPU 句柄取堆、下标与视图参数；任一步不成立返回空 |
 | `d3d12_resource_is_created`、`d3d12_resource_desc`、`d3d12_resource_address`、`d3d12_resource_backend_buffer` | `d3d12_resource.c` | 资源的建成标记、描述（`ResourceType`、`Width`）、GPU 地址与后端缓冲 |
-| `cmd_fill_buffer` | 设备后端表（`d3d12_device.h`） | 用 32 位图案填一段缓冲；PanVK 一侧经 `vk_meta` |
+| `cmd_fill_buffer` | 设备后端表的 cmd 子表（`d3d12_cmd_backend.h`） | 用 32 位图案填一段缓冲；PanVK 一侧经 `vk_meta` |
 | `d3d12_internal_shader_groups`、`d3d12_internal_shader_dispatch_clear` | `d3d12_internal_shader.h` | 按字数算工作组数、派发 `clear_buffer` |
 
 ## 日志行

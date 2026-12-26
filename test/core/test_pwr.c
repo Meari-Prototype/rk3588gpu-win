@@ -1609,7 +1609,7 @@ TestGpuThermal (void)
 // DSP-TOP-PWR comp：显示控制器组件的合表、取值与查询入参（header-only video_rtpm_calc.h；qai.c 的建表、两种查询
 //   与视频模块分派 F 状态用同一份）
 // =====================================================================================================================
-// 真实输入：节点表按 qai.c 的 RkgVidNodesSet 的写法填（按引擎号的"已上电"数组），用开发板实测的两个视频节点
+// 真实输入：节点表按 video_hw.c 的 RkgVidNodeTableBuild 的写法填（按引擎号的"已上电"数组），用开发板实测的两个视频节点
 //   （VDPU381 与 VDPU981，11-16 的包日志 "vdec: jobs: nodes 2"），即 vdec0 与 AV1 起来的节点表。开关取值覆盖
 //   0、1、2 与"值不存在"（调用方按 0 传入）。
 static int
@@ -1759,7 +1759,7 @@ TestDispRtpmComp (void)
 // =====================================================================================================================
 // 真实输入与上一节同一份节点表（开发板实测的两个视频节点）。qai.c 的 RkgVidNodesSet 把 DisplayRtpm 的原值直接交给
 // RkgRtpmCompBuildAll，因此五格换算与 Invalid 在这里按合表函数核对；显示组件序上的请求按 RkgFStateRequestPlan 核对，
-// 与 video_rtpm.c 的 RkgDxgkSetPowerComponentFState 分派用同一份函数。
+// 与 rtpm_hub.c 的 RkgDxgkSetPowerComponentFState 分派用同一份函数。
 void
 TestDispRtpmHook (void)
 {
@@ -1938,6 +1938,47 @@ TestGpuRtpmCalc (void)
         RKG_GPU_RTPM_MODE_WDDM == RKG_VID_RTPM_MODE_WDDM && RKG_GPU_RTPM_MODE_DRIVER == RKG_VID_RTPM_MODE_DRIVER,
         "engine READY %u, SUSPENDED %u, HwState FW_RUNNING %u, OFF_KEPT %u match the driver constants",
         RKG_GPU_RTPM_ENG_READY, RKG_GPU_RTPM_ENG_SUSPENDED, RKG_GPU_RTPM_HW_FW_RUNNING, RKG_GPU_RTPM_HW_OFF_KEPT);
+
+  // 5. 与视频无关的公共部分（rtpm_common.h）与视频头留下的旧名 RKG_VID_RTPM_*：取值逐项相同；组件项与 F 状态的结构是
+  //    同一个类型（typedef 别名），本模块按公共类型写、视频的组件表按旧名传，两边交换指针不用转换（类型不同时
+  //    /W4 /WX 报 C4133）。gpu_rtpm_calc.h 只依赖 rtpm_common.h 与 vid_ids.h，补建组件 0 照样写进视频的组件表。
+  {
+    RKG_VID_RTPM_COMP     VidComp[2] = { { 7u, 7u, 7u, 7u, 7u, 7u, 7u } };
+    RKG_RTPM_COMP        *Common = VidComp;
+    RKG_RTPM_FSTATE      *CommonF = &V;
+    RKG_RTPM_DISPLAY_COMP Disp;
+    uint32_t              N = 0u;
+    uint32_t              R = 0u;
+
+    Check(RKG_VID_RTPM_MODE_OFF == RKG_RTPM_MODE_OFF && RKG_VID_RTPM_MODE_WDDM == RKG_RTPM_MODE_WDDM &&
+          RKG_VID_RTPM_MODE_DRIVER == RKG_RTPM_MODE_DRIVER && RKG_GPU_RTPM_MODE_OFF == RKG_RTPM_MODE_OFF &&
+          RKG_VID_RTPM_F0 == RKG_RTPM_F0 && RKG_VID_RTPM_F1 == RKG_RTPM_F1 &&
+          RKG_VID_RTPM_FLAG_DRIVER_COMPLETES == RKG_RTPM_FLAG_DRIVER_COMPLETES &&
+          RKG_VID_RTPM_FLAG_F0_ON_DX == RKG_RTPM_FLAG_F0_ON_DX && RKG_VID_RTPM_VIDEO_FLAGS == RKG_RTPM_ENGINE_FLAGS &&
+          RKG_RTPM_ENGINE_FLAGS == (RKG_RTPM_FLAG_DRIVER_COMPLETES | RKG_RTPM_FLAG_F0_ON_DX) &&
+          RKG_GPU_RTPM_COMP0_FLAGS == RKG_RTPM_ENGINE_FLAGS && RKG_VID_RTPM_NAME_3D == RKG_RTPM_NAME_3D &&
+          RKG_RTPM_DISPLAY_FLAGS == RKG_RTPM_FLAG_DRIVER_COMPLETES &&
+          sizeof(RKG_VID_RTPM_COMP) == sizeof(RKG_RTPM_COMP) && sizeof(RKG_VID_RTPM_FSTATE) == sizeof(RKG_RTPM_FSTATE),
+          "rtpm_common.h names equal the RKG_VID_RTPM_* aliases: engine flags 0x%x, name 3D %u, display flags 0x%x",
+          RKG_RTPM_ENGINE_FLAGS, RKG_RTPM_NAME_3D, RKG_RTPM_DISPLAY_FLAGS);
+    RkgGpuRtpmCompMerge(RKG_GPU_RTPM_MODE_WDDM, &N, &R, Common);
+    Check(N == 1u && R == 1u && VidComp[0].Kind == RKG_RTPM_KIND_ENGINE && VidComp[0].Node == RKG_VID_NODE_3D &&
+          VidComp[0].EngIx == RKG_VID_ENGINE_COUNT && VidComp[0].Name == RKG_RTPM_NAME_3D &&
+          VidComp[0].StateCount == 1u && VidComp[0].Flags == 0u && VidComp[0].Cur == RKG_RTPM_F0,
+          "component 0 built through RKG_RTPM_COMP into the video table: count %u, reported %u, node %u, engine %u, name %u",
+          N, R, VidComp[0].Node, VidComp[0].EngIx, VidComp[0].Name);
+    RkgVidRtpmFState(RKG_RTPM_F1, CommonF);
+    Check(V.TransitionLatency == RKG_VID_RTPM_F1_TRANSITION_LATENCY && V.ResidencyRequirement == RKG_VID_RTPM_F1_RESIDENCY,
+          "video F1 through RKG_RTPM_FSTATE: TransitionLatency %llu, ResidencyRequirement %llu", V.TransitionLatency,
+          V.ResidencyRequirement);
+    RkgDispPwrComp(&Disp);
+    Check(Disp.Flags == RKG_RTPM_FLAG_DRIVER_COMPLETES && Disp.StateCount == 2u &&
+          Disp.State[RKG_RTPM_F0].NominalPower == RKG_RTPM_DISPLAY_F0_POWER_UW &&
+          Disp.State[RKG_RTPM_F1].TransitionLatency == RKG_RTPM_DISPLAY_F1_TRANSITION_LATENCY &&
+          Disp.State[RKG_RTPM_F1].ResidencyRequirement == RKG_RTPM_DISPLAY_F1_RESIDENCY,
+          "display component from rtpm_common.h: flags 0x%x, F0 power %u uW, F1 latency %llu", Disp.Flags,
+          Disp.State[RKG_RTPM_F0].NominalPower, Disp.State[RKG_RTPM_F1].TransitionLatency);
+  }
 }
 
 // =====================================================================================================================
@@ -2035,7 +2076,7 @@ TestGpuRtpmPlan (void)
 
 // =====================================================================================================================
 // KMD-PWR-RTPM comp：组件 0 的报告数调整、系统请求的入参与能力位（header-only gpu_rtpm_calc.h；qai.c 的 RkgVidNodesSet
-//   与 video_rtpm.c 的 F 状态 DDI 用同一份）
+//   与 rtpm_hub.c 的 F 状态 DDI 用同一份）
 // =====================================================================================================================
 // 真实输入：节点表与 DSP-TOP-PWR comp 同一份（开发板实测的 VDPU381 与 VDPU981 两个视频节点，"vdec: jobs: nodes 2"）。
 //   开关取 GpuRtpm ∈ {0,1,2,3} × VideoRtpm ∈ {0,1,2} × DisplayRtpm ∈ {0,1}，GpuRtpm 先按 RkgVidRtpmModePlan 换算。
@@ -2194,6 +2235,9 @@ TestGpuRtpmIdle (void)
   Check(RKG_GPU_RTPM_TDR_WAIT_MS == ((5000u - 1600u) / 1000u) * 1000u,
         "the wait limit is TdrDdiDelay 5000 ms minus the reset steps 1600 ms, rounded down to 1 s");
   Check(RKG_GPU_RTPM_TDR_WAIT_MS + 1600u <= 5000u, "the wait limit plus the reset steps stays within TdrDdiDelay");
+  Check(RKG_TDR_RTPM_QUIESCE_MS == RKG_GPU_RTPM_TDR_WAIT_MS,
+        "the component 0 wait limit is the adapter reset quiesce budget shared with the video wait: %u ms",
+        RKG_TDR_RTPM_QUIESCE_MS);
 }
 
 // =====================================================================================================================

@@ -32,7 +32,7 @@
 | 条目 | 一条 `DXGK_CONNECTION_CHANGE`：64 位编号、目标号（24 位）、状态（4 位）、保留（4 位）、接口类型（32 位）`[SDK: d3dkmddi.h:9012-9033]` |
 | 纯函数段的结构 | `driver/dispout_calc.c`／`dispout_calc.h` 里不含内核头，用本项目自己的同形结构，字段与位宽照 SDK |
 | 大小核对 | `C_ASSERT` 核对镜像结构的 16 字节大小、编号的偏移、接口类型的偏移与宽度（位域取不到偏移，用接口类型的偏移反过来核对那一个 32 位字），放在含内核头的一侧（`driver/dispout.h`）；SDK 的 `DXGK_CONNECTION_CHANGE` 本身 24 字节，不在断言之列 |
-| 队列状态 | `driver/dispout.h` 里的队列结构：容量 8 的数组、入队序号、待取计数 |
+| 队列状态 | `driver/dispout_state.h` 里的队列结构（`RKG_DISP` 的 `ConnChg` 子结构）：容量 8 的数组、入队序号、待取计数 |
 | 每目标记录 | 每个目标两项：最后给出的显示器状态与其编号、最后给出的链路状态与其编号 |
 
 ### 编号
@@ -55,7 +55,7 @@
 
 ### 加锁与上下文
 
-- 队列与每目标记录放在一把叶级自旋锁 `Disp->CchgLock` 下，锁内只做纯函数的入队与出队。
+- 队列与每目标记录放在一把叶级自旋锁 `Disp->ConnChg.CchgLock` 下，锁内只做纯函数的入队与出队。
 - 锁内不调系统回调、不取别的锁、不写日志；日志在放锁后写。
 - 可以持 `Disp->Lock` 时取 `CchgLock`（叶级），持 `CchgLock` 时不得取 `Disp->Lock`。
 - `DxgkCbIndicateConnectorChange` 只在放锁之后调用；它自己可以从 DISPATCH_LEVEL 调，也会把自己排到系统工作项上，查询总在 PASSIVE（依据见[通知回调](../../../external/dxgkrnl/connection-change.md#通知回调-dxgkcbindicateconnectorchange)）。
@@ -178,7 +178,7 @@ PASSIVE 级（`[SDK: d3dkmddi.h:9389-9396]`）。判定次序：
 
 | 项 | 内容 |
 |---|---|
-| 队列 | `RKG_DISP` 的 `Cchg`（`RKG_DISP_CCHG_QUEUE`：条目数组、待取计数、下一个编号、每目标两类的最后状态与编号） |
+| 队列 | `RKG_DISP` 的 `ConnChg.Cchg`（`RKG_DISP_CCHG_QUEUE`：条目数组、待取计数、下一个编号、每目标两类的最后状态与编号） |
 | 锁 | `CchgLock`，叶级 `KSPIN_LOCK`，与 `Port0DiscLock` 同一写法在 `RkgDispCreate` 里初始化 |
 | 开关 | `CchgHooked`（启动时由 `ddi.c` 的结论写进 `RKG_DISP`，之后只读）、`CchgHpdOn`（系统的通知开关）、`CchgPendingMask`（关闭期间有待报的目标位）、`CchgPendingStatus[]`（同号的待报状态，与待报位同在 `CchgLock` 下读写） |
 | 轮询 | `CchgPollReq` 与事件 `HpdPollEvent`（`NotificationEvent`，`RkgDispCreate` 初始化、`RkgDispHpdStart` 清一次） |

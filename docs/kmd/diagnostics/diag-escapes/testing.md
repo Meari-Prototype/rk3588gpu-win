@@ -12,7 +12,7 @@
 | `hosttest_core` 的 `KMD-DIAG-DESC calc` 组 | `driver/escape_calc.h` 的三条规则：0xE03 追加块容得下一整块才写（缓冲 200、440、952、1000、1032、1096、1120 与各短一字节）；接口查询日志的去重表（同键、异键、表满）；0xE05 的端口号（0、1 合法，2、`0xFFFFFFFF` 拒绝） | `pwsh -NoProfile -File test\run-core.ps1` |
 | `hosttest_core` 的 `KMD-DIAG-DESC escape-policy` 组 | `driver/escape_calc.h` 的两条规则：管理级码的放行判定 `RkgEscAdmit`（设备位 → 设备的管理员位 → 调用线程的有效令牌 → 虚拟机进程 → 开关；开发板实测的管理员设备与现场令牌、渲染级与公开级码不受后四项影响、0x811 与 0x812 的三种关状态）与开关的读回判定 `RkgEscPhysSwitch`（只有 `REG_DWORD` 1 才算开，缺值、类型不对、取值是别的分开） | `pwsh -NoProfile -File test\run-core.ps1` |
 | `run-kshim` 的 `test_kmd_mem` | 0x80F 的整段读取持 `Eng->McuWinLock`：一条线程持这把锁时查询停在等锁上，放锁之后才返回，主机上没有页表时回 `STATUS_INVALID_PARAMETER` 且不写出参；锁序图核对 `Dev->CtlLock` → `Eng->McuWinLock`。0x80E 的走表要先过 `HwRundown`，主机上没有上电，这条路径在 kshim 里走不到，按代码核对 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_mem` |
-| `test-tools` 的 DISPLINK 组（mock 单测，不随本仓库发布） | `gpudiag link` 的两种出参长度：按头文件偏移造的 272 B 第 1 版出参逐字段核对打印、392 B 第 2 版（段首 272、每段 40 B）多打三行诊断；出参短 1 字节、272 B 上写 `Version 2`、392 B 上写 `Version 1` 三条都回错且不出半截（mock，不碰板） | — |
+| `test-tools` 的 DISPLINK 组（`tools/test/cases/tools/06-gpudiag-disp.ps1`；mock 单测，不随本仓库发布） | `gpudiag link` 的两种出参长度：按头文件偏移造的 272 B 第 1 版出参逐字段核对打印、392 B 第 2 版（段首 272、每段 40 B）多打三行诊断；出参短 1 字节、272 B 上写 `Version 2`、392 B 上写 `Version 1` 三条都回错且不出半截（mock，不碰板） | — |
 
 内核侧的编译期核对在 `driver/escape.c` 里，编过就成立：共享头的用户态结构与内核第 0 段结构逐个比大小和偏移，码表里的渲染段大小与第 1 段结构比，DDI 计数下标与 `wddmif.h` 的枚举逐项比。
 
@@ -75,7 +75,7 @@
 | `escape-policy` | 切片 | `KMD-DIAG-DESC:escape-policy` | — |
 | `log-acl` | 切片 | `KMD-DIAG-DESC:log-acl` | — |
 
-- `源码` 只写 `driver/escape.c`（信封、码表查找、权限与各码的分发）与 `driver/escape_calc.h`（文件头写明归本模块：放行判定 `RkgEscAdmit`、开关读回 `RkgEscPhysSwitch` 与 0xE03 追加块等规则，只有本模块的提交改过它）。码表与结构所在的 `driver/rk3588gpu_wddm.h`、令牌判法 `RkgCallerThreadIsElevatedAdmin` 所在的 `driver/ddi.c`、每笔重读开关的 `driver/device.c` 与诊断工具 `tools/gpudiag.ps1` 都是各模块共用的文件，写进这一行之后别的模块一改就让本模块的读数变旧；码表与工具的一致由 `check-abi` 判，放行与开关读回的纯函数由 `unit` 判。
+- `源码` 只写 `driver/escape.c`（信封、码表查找、权限与各码的分发）与 `driver/escape_calc.h`（文件头写明归本模块：放行判定 `RkgEscAdmit`、开关读回 `RkgEscPhysSwitch` 与 0xE03 追加块等规则，只有本模块的提交改过它）。码表与结构所在的 `driver/rk3588gpu_wddm.h`、令牌判法 `RkgCallerThreadIsElevatedAdmin` 所在的 `driver/ddi_ctx.c`、每笔重读开关的 `driver/device.c` 与诊断工具 `tools/gpudiag.ps1` 都是各模块共用的文件，写进这一行之后别的模块一改就让本模块的读数变旧；码表与工具的一致由 `check-abi` 判，放行与开关读回的纯函数由 `unit` 判。
 - `unit` 运行整份核心主机自测，本模块的是 `KMD-DIAG-DESC calc` 与 `KMD-DIAG-DESC escape-policy` 两组（判定表 23 组输入、开关读回 6 组与拒绝次序）；别的组失败时这一项同样不通过。
 - `kshim` 把整份驱动编进 kshim 运行 `test_kmd_diag`，走 `escape.c` 的真实分发：开关缺省时 0x811 按 `diag phys access` 拒绝，0xE10 缺 `hDevice` 拒绝，0x811 的两个 HDMI 只读窗口按许可表与时钟守卫判。同一份用例另有注册表开关与画面回读的组，它们失败时这一项同样不通过。
 - `check-abi` 判 `gpudiag.ps1` 的码表、结构与 `C_ASSERT` 与共享头逐项一致（含 0x811、0x812 的管理级属性）：工具与驱动不同步时，两个切片的拒绝行与放行行都无从判读。

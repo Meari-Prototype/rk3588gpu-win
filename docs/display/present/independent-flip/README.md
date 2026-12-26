@@ -7,6 +7,7 @@ paths:
   - driver/alloc.c
   - driver/dispout_flip.c
   - driver/dispout.h
+  - driver/dispout_diagout.h
   - driver/ddi.c
   - test/hosttest_core.c
 ---
@@ -56,7 +57,9 @@ paths:
 | `driver/dispout_calc.c` | 能力位组合、段标志、段长门槛、提交模式、可显示分配的段选择、翻页分类与核对、降级原因名与计数键、诊断记录填充 |
 | `driver/alloc.c` | `RkgDxgkCreateAllocation` 的段选择与 `CpuVisible` 填报；`RkgAllocQueryFlip` 在 DIRQL 下只读分配记录快照 |
 | `driver/dispout_flip.c` | 每帧翻页与模式切换的核对、降级、写硬件；翻页诊断的记录与转储 |
-| `driver/dispout.h` | `RKG_DISP_FLIP_ALLOC`、`RKG_DISP_DFLIP_MODE`、`RKG_DISP_FLIP_TRACE_ENTRY`、`RKG_DISP_FLIP_TRANS`、`RKG_DISP_DFLIP_CAPS`；门槛常量、诊断条数、开关名 |
+| `driver/dispout.h` | 开关名 |
+| `driver/dispout_diagout.h` | 翻页诊断：诊断条数 `RKG_DISP_FLIP_TRACE_N` 等、`RkgDispFlipTraceRecord`、`RkgDispFlipTraceDump` 的原型；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_calc.h` | `RKG_DISP_FLIP_ALLOC`、`RKG_DISP_DFLIP_MODE`、`RKG_DISP_FLIP_TRACE_ENTRY`、`RKG_DISP_FLIP_TRANS`、`RKG_DISP_DFLIP_CAPS`；门槛常量 |
 | `driver/ddi.c` | 停设备时的 `disp present counts`、`disp flip counts` 与翻页诊断转储 |
 | `test/hosttest_core.c` | H22 门槛与段选择、DSP-PRES-IFLIP 翻页核对、DSP-PRES-IFLIP 诊断记录、按层的转变与计数行 |
 

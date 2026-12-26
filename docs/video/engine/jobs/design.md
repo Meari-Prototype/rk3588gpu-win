@@ -6,7 +6,7 @@
 
 每个视频引擎一次只执行一个作业。`GPU_VIDEO` 的 `Eng[RKG_VID_ENGINE_COUNT]`（`driver/video.h`）给每个引擎各一套队列、锁与计数：0 是 vdec0（VDPU381），1 是 AV1（VDPU981），2 是编码核 0（VEPU580），3 是 vdec1（VDPU381 的第二个解码核，节点 1 的第二引擎——它的分派与按序上报见[两核调度的设计](../multicore/design.md)，本文件写各引擎共用的队列与上报机制），4 是编码核 1（编码节点的第二引擎），5 是 VDPU121（旧格式解码单元），6 是 rkjpegd（JPEG 解码），7～10 是 VEPU121 的四个编码核，11、12 是 RGA3 的两核，13 是 IEP2（去隔行单元）。vdec0 与 AV1 的节点序固定是 1 与 2；编码核 0 的节点序由节点表按在运行的单元给出（1、2 或 3），VDPU121 与 rkjpegd 依次接在编码节点之后。每套队列的队首是正在执行的作业，其后是等待的作业；同一个节点上系统可能连续提交多次，队列按先来先执行处理。各套队列的队首、锁与计数互不影响。
 
-提交按上下文的节点序选队列：`driver/video_calc.h` 的 `RkgVidJobEngineOfNode` 把节点序换成引擎号（vdec0 是 0、AV1 是 1、编码核 0 是 2，节点 1 的第二引擎 vdec1 是 3，VDPU121 是 5，rkjpegd 是 6），其余节点序没有视频引擎；完成与抢占上报按 `RkgVidJobNodeOfEngine` 换回节点序，每个节点各自的最后上报值不与节点 0 混用。引擎描述表（`vidEngDesc`，`driver/vdec.c`，十四个引擎都有一项、表是常量）给每个引擎的单元号、"在运行"标志、窗口、作业描述、切换页目录、故障解码、页错误的读回诊断、访存用的影子格式（提交时按它取第 2 版目录或 VSI 的 PTA 页），以及复位与下电用的几项（见[超时与单引擎复位](../engine-reset/design.md)的"按引擎"一节）；节点序由节点表按引擎号换算。
+提交按上下文的节点序选队列：`driver/video_node_calc.h` 的 `RkgVidJobEngineOfNode` 把节点序换成引擎号（vdec0 是 0、AV1 是 1、编码核 0 是 2，节点 1 的第二引擎 vdec1 是 3，VDPU121 是 5，rkjpegd 是 6），其余节点序没有视频引擎；完成与抢占上报按 `RkgVidJobNodeOfEngine` 换回节点序，每个节点各自的最后上报值不与节点 0 混用。引擎描述（描述对象在各单元文件，vdec0 的在 `driver/vdec.c`；`driver/vdec.c` 的指针表 `vidEngDesc` 按引擎号排，十四个引擎都有一项、都是常量）给每个引擎的单元号、"在运行"标志、窗口、作业描述、切换页目录、故障解码、页错误的读回诊断、访存用的影子格式（提交时按它取第 2 版目录或 VSI 的 PTA 页），以及复位与下电用的几项（见[超时与单引擎复位](../engine-reset/design.md)的"按引擎"一节）；节点序由节点表按引擎号换算。
 
 作业路径（提交、启动、DPC 判定、页错误、完成）的函数四个引擎各只有一份，函数体里不按引擎号分支，按引擎不同的部分都取自引擎描述：
 
@@ -30,12 +30,12 @@
 | 接口 | 取的项 | 用途 |
 |---|---|---|
 | `RkgDxgkQueryEngineStatus` | `RkgVidEngRunning`（本引擎单元的"在运行"标志）；`RkgVidEngSys`（描述的 `Sys`） | 引擎状态的判定；日志行里的编解码字样与节点序之后要不要写单元名 |
-| `RkgErRunReset`（单引擎复位） | `RkgVidEngSys` | 复位行里的编解码字样 |
+| `RkgErResetVideoNode`（`ddi_tdr.c`，单引擎复位的视频节点一支） | `RkgVidEngSys` | 复位行里的编解码字样 |
 | `RkgCreateVideoContext` | `RkgVidEngHasResultRing`（描述带 `ResultPut`） | 上下文要不要挂结果环；影子表的失败行按建的是哪一种影子表（`RkgVidNodeShadowSet`）选 |
 
-`Sys` 的三份在 `driver/video_calc.h`（`RKG_VID_ENG_SYS`：vdec0 与 AV1 写 `decode`、编码核 0 写 `encode`；`QueryEngineStatus` 一行 vdec0 不写单元名，另两个写 `RkgVidJobUnitName` 给的名字）。
+`Sys` 的三份在 `driver/video_node_calc.h`（`RKG_VID_ENG_SYS`：vdec0 与 AV1 写 `decode`、编码核 0 写 `encode`；`QueryEngineStatus` 一行 vdec0 不写单元名，另两个写 `RkgVidJobUnitName` 给的名字）。
 
-作业描述 `RKG_VID_JOB_DESC`（`driver/video_calc.h`）是每个引擎的作业步骤与判定所需的全部数据：第二段的固定笔、要写 0 的地址高半（只有 AV1）、用户条目的窗口前缀、启动位、结束作业的位、就绪位、错误掩码与硬件超时位。逐笔生成、补写与完成判定各只有一份（`RkgVidJobSteps`、`RkgVidJobStep`、`RkgVidJobDumpLines`、`RkgVidJobDumpLine`、`RkgVidJobJudge`），以描述为参数。描述是 vdec0 的 `RkgVidJobVdec0`（`driver/video_calc.h`）、AV1 的 `RkgVidJobAv1`（`driver/video_av1_calc.h`）、编码核 0 的 `RkgVidJobVenc`（`driver/video_venc_calc.h`）、VDPU121 的两份（`RkgVidJobV121`、`RkgVidJobV121NoClr`，`driver/video_v121_calc.h`，见下面"VDPU121 的两份作业描述"）、rkjpegd 的 `RkgVidJobJpgd`（`driver/video_jpgd_calc.h`，见下面"rkjpegd 的作业描述"）RGA3 的 `RkgVidJobRga3`（`driver/video_rga3_calc.h`，见下面"RGA3 的作业描述"）与 IEP2 的 `RkgVidJobIep2`（`driver/video_iep2_calc.h`，见下面"IEP2 的作业描述"）。切换页目录是按引擎的执行体：`vidEngVdec0Switch`、`vidEngAv1Switch`（内部执行 VSI 的切换目录表）与 `vidEngVencSwitch`（内部执行编码核两组 IOMMU 的切换目录表），VDPU121 是 `vidEngV121Switch`（一组 `RkgVidMmuBankV121` 的切换表）、rkjpegd 是 `RkgVidJpgdSwitch`（一组 `RkgVidMmuBankJpgd` 的切换表，`driver/video_jpgd_hw.c`），IEP2 是 `RkgVidIep2Switch`（一组 `RkgVidMmuBankIep2` 的切换表，`driver/video_iep2_hw.c`），其余在 `driver/vdec.c`。
+作业描述 `RKG_VID_JOB_DESC`（`driver/video_job_calc.h`）是每个引擎的作业步骤与判定所需的全部数据：第二段的固定笔、要写 0 的地址高半（只有 AV1）、用户条目的窗口前缀、启动位、结束作业的位、就绪位、错误掩码与硬件超时位。逐笔生成、补写与完成判定各只有一份（`RkgVidJobSteps`、`RkgVidJobStep`、`RkgVidJobDumpLines`、`RkgVidJobDumpLine`、`RkgVidJobJudge`），以描述为参数。描述是 vdec0 的 `RkgVidJobVdec0`（`driver/video_job_calc.h`）、AV1 的 `RkgVidJobAv1`（`driver/video_av1_calc.h`）、编码核 0 的 `RkgVidJobVenc`（`driver/video_venc_calc.h`）、VDPU121 的两份（`RkgVidJobV121`、`RkgVidJobV121NoClr`，`driver/video_v121_calc.h`，见下面"VDPU121 的两份作业描述"）、rkjpegd 的 `RkgVidJobJpgd`（`driver/video_jpgd_calc.h`，见下面"rkjpegd 的作业描述"）RGA3 的 `RkgVidJobRga3`（`driver/video_rga3_calc.h`，见下面"RGA3 的作业描述"）与 IEP2 的 `RkgVidJobIep2`（`driver/video_iep2_calc.h`，见下面"IEP2 的作业描述"）。切换页目录是按引擎的执行体：`vidEngVdec0Switch`、`vidEngAv1Switch`（内部执行 VSI 的切换目录表）与 `vidEngVencSwitch`（内部执行编码核两组 IOMMU 的切换目录表），VDPU121 是 `vidEngV121Switch`（一组 `RkgVidMmuBankV121` 的切换表）、rkjpegd 是 `RkgVidJpgdSwitch`（一组 `RkgVidMmuBankJpgd` 的切换表，`driver/video_jpgd_hw.c`），IEP2 是 `RkgVidIep2Switch`（一组 `RkgVidMmuBankIep2` 的切换表，`driver/video_iep2_hw.c`）；`vidEngVdec0Switch` 在 `driver/vdec.c`，其余在各自的单元文件（`vidEngAv1Switch` 在 `driver/video_av1_hw.c`、`vidEngVencSwitch` 在 `driver/video_venc_hw.c`、`vidEngV121Switch` 在 `driver/video_v121_hw.c`）。
 
 ### 启动寄存器取用户值与作业后补软复位
 
@@ -145,7 +145,7 @@ IEP2 的作业按厂商每个作业的写法：固定三笔先写内核定的三
 - 三个固定寄存器由内核写：`WORK_MODE` 固定 IEP2 模式（厂商在 RK3588 上只用这一种），`TIMEOUT_CFG` 保证每个作业都会结束（页错误之后要等它收尾），`INT_EN` 与上电链、单元复位入口写的是同一个值 `0x33`。用户写表里没有这三个偏移，写不到它们 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iep2.c:394、:465-466、:626-630]`。
 - 判定只看 ISR 存下的 `INT_STS` 读数与一组 IOMMU 的故障位：`0x1`、`0x3` 完成；`0x10`、`0x11` 失败（总线错）；`0x20`、`0x21`、`0x30` 硬件超时；`0x2`（只有 OSD 区超限）与 0 不结束，等软件超时。OSD 区超限不在结束位里：厂商的中断处理对它回应 `IRQ_NONE` `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/rockchip_iep2_regs.h:43-58][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iep2.c:649-664]`。
 - 页错误之后不立刻复位（照厂商）：ISR 屏蔽一组 IOMMU 的中断，作业由硬件超时收尾之后再复位，与编码核同一支（`PfMasked`、`PfWaitEnd` 都为真）。
-- 结果环：与编码、解码同一套环仓库（`Dev->Vid.EncRes` 的链表、锁与 `RingSeq`/VM 核对），每个 IEP2 上下文一个 16 项的环，环项是 `rkgpu_video_iep_result`（264 字节的检测寄存器原值）。`UserSeqOff` 是 `RKG_VID_SUB_ENC_PRIV.UserSeq` 的偏移（16400，单元 8 与编码共用提交私有数据），`ResultPut` 是 `vidEngIep2ResultPut`：判定之后、上报之前由 `RkgVidIepResultSnap` 读回检测寄存器（IEP2 在运行、窗口已映射且本次判定了正在执行的作业时；否则只填判定、`ReadOk` = 0）。环的类型由单元的类别决定（编码、解码、IEP2 三类），建上下文时按节点的单元号选中其中一类，查找与写入都核对类别，三类不会串槽。用户态经 Escape `VIDEO_IEP_RESULT`（0xE0C）按用户序号取回，字段与读的次序见[诊断的接口](../../../kmd/diagnostics/diag-escapes/reference.md)的 0xE0C 一节。
+- 结果环：与编码、解码同一套环仓库（`Dev->Vid->EncRes` 的链表、锁与 `RingSeq`/VM 核对），每个 IEP2 上下文一个 16 项的环，环项是 `rkgpu_video_iep_result`（264 字节的检测寄存器原值）。`UserSeqOff` 是 `RKG_VID_SUB_ENC_PRIV.UserSeq` 的偏移（16400，单元 8 与编码共用提交私有数据），`ResultPut` 是 `vidEngIep2ResultPut`：判定之后、上报之前由 `RkgVidIepResultSnap` 读回检测寄存器（IEP2 在运行、窗口已映射且本次判定了正在执行的作业时；否则只填判定、`ReadOk` = 0）。环的类型由单元的类别决定（编码、解码、IEP2 三类），建上下文时按节点的单元号选中其中一类，查找与写入都核对类别，三类不会串槽。用户态经 Escape `VIDEO_IEP_RESULT`（0xE0C）按用户序号取回，字段与读的次序见[诊断的接口](../../../kmd/diagnostics/diag-escapes/reference.md)的 0xE0C 一节。
 - 中断使能不在作业之外另定：`0x020` 是固定三笔的最后一笔，与 `EndMask` 同一张位图。
 
 | 环节 | 谁执行 | IRQL |
@@ -154,7 +154,7 @@ IEP2 的作业按厂商每个作业的写法：固定三笔先写内核定的三
 | 启动下一个作业 | 提交入口（队列空闲时）、DPC | `PASSIVE`、`DISPATCH` |
 | 读状态、清源、上报完成 | ISR | `DIRQL` |
 | 启动下一个、写日志 | DPC | `DISPATCH` |
-| 超时与复位 | 系统工作项（`driver/vdec.c` 的复位工作项） | `PASSIVE` |
+| 超时与复位 | 系统工作项（`driver/vid_reset.c` 的复位工作项） | `PASSIVE` |
 
 ## 提交分流
 
@@ -177,7 +177,7 @@ IEP2 的作业按厂商每个作业的写法：固定三笔先写内核定的三
 
 ## 启动作业
 
-前提是该进程的影子页目录已建立（见[影子页表](../../iommu/shadow-tables/design.md)），本引擎在运行，本引擎的队列空闲。五道判定按固定顺序做（纯函数 `RkgVidJobStartCheck`，`driver/video_calc.h`）：第一道读的是引擎描述的"在运行"标志与窗口，"在运行"是本引擎单元（描述的 `PwrUnit`）的 `Running`；窗口 vdec0 就是 `Vdec0`，引擎 1 就是 `Av1`，引擎 2 就是编码核窗口（两块窗口都映射齐才算有窗口）；启动序列的笔数与逐笔生成按该引擎的作业描述，切换页目录取自引擎描述（vdec0 的 `vidEngVdec0Switch` 内部执行 `RkgVidMmuSwitchRun`）。
+前提是该进程的影子页目录已建立（见[影子页表](../../iommu/shadow-tables/design.md)），本引擎在运行，本引擎的队列空闲。五道判定按固定顺序做（纯函数 `RkgVidJobStartCheck`，`driver/video_job_calc.h`）：第一道读的是引擎描述的"在运行"标志与窗口，"在运行"是本引擎单元（描述的 `PwrUnit`）的 `Running`；窗口 vdec0 就是 `Vdec0`，引擎 1 就是 `Av1`，引擎 2 就是编码核窗口（两块窗口都映射齐才算有窗口）；启动序列的笔数与逐笔生成按该引擎的作业描述，切换页目录取自引擎描述（vdec0 的 `vidEngVdec0Switch` 内部执行 `RkgVidMmuSwitchRun`）。
 
 | 序 | 判定 | 不满足时 |
 |---|---|---|
@@ -203,7 +203,7 @@ IEP2 的作业按厂商每个作业的写法：固定三笔先写内核定的三
 | 8 | 起动本作业的超时计时 | 每作业 1.2 s（严格早于 TDR 假设 2 s），见[超时与单引擎复位](../engine-reset/design.md) |
 
 - 第 1 步失败（停顿命令没有应答，或 `DTE_ADDR` 读回与写值的 `[31:4]` 不同）时不写启动位、不起动计时：作业出队，按失败报完成，计 `VidJobFail` 与 `VidSwFail`，前 16 次写一行 `E vdec: job <N> failed (page directory switch): ...`（行文见 [reference.md](reference.md) 第 7 节），然后推下一个作业，下一个作业从头再切换一次。不置"等复位"、不排复位：启动位没有写，单元没有执行这个作业，没有要靠复位才能清掉的状态；停顿命令可以重发，下一个作业从头再切换一次。排复位反而会让复位体清队列，连带清掉排在后面、本可正常执行的作业。
-- 第 1 步由 `driver/video_calc.h` 的 `RkgVidMmuSwitchRun` 执行；第 2～7 步由 `RkgVidJobStep` 按 vdec0 的作业描述逐笔生成（固定的 8 笔、用户条目、屏障、启动位），这张表不含 IOMMU 的寄存器。
+- 第 1 步由 `driver/rk_iommu_v2.h` 的 `RkgVidMmuSwitchRun` 执行；第 2～7 步由 `RkgVidJobStep` 按 vdec0 的作业描述逐笔生成（固定的 8 笔、用户条目、屏障、启动位），这张表不含 IOMMU 的寄存器。
 - 第 2 步的取值 `0x01000062` 与 MPP、主线相同：MPP 在三种格式上都置 `dec_clkgate_e`（bit1）`[参考: ext-src/rockchip-mpp/mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c:480][参考: ext-src/rockchip-mpp/mpp/hal/rkdec/h265d/hal_h265d_vdpu34x.c:1044][参考: ext-src/rockchip-mpp/mpp/hal/rkdec/vp9d/hal_vp9d_vdpu34x.c:794]`，三种格式的统计设置都置 `pix_range_detection_e`（bit24）`[参考: ext-src/rockchip-mpp/mpp/hal/rkdec/common/vdpu34x_com.c:177]`；`dec_timeout_e` 与 `buf_empty_en` 置 1、`dec_irq_dis` 为 0。软复位时同一寄存器写 `0x00100000`（bit20 `softrst_en_p`），见[复位](../../platform/reset/design.md)。
 - 第 2 步的两位里 `buf_empty_en` 仍未验证；`dec_timeout_e`（bit5）已上板验证——切片 `VID-VKV-DEC:cts-video`（包 `30.26.1214.2315`，HwSch 1）出现 36 条 `E vdec: job <N> failed (timeout)`，签名逐字相同（`0x380 = 0x00000023`、`fail bits 0x00000020`、`0x384/0x388/0x38C = 0/0/0`、两组 IOMMU 干净），而驱动侧 2 秒预算一次都没到（`timed out after … us` 0 行；该包对应旧预算 2 s，现行每作业软件预算 1.2 s）。阈值是**调用方**写表里的 reg032（公共段 `0x080`，四档，内核不写，见[公共层的接口](../../decode-regs/common/reference.md)第 1 节）：失败作业的实测时限 26637 µs（首档 `0x00EFFFFF`）与 80153 µs（第二档 `0x02CFFFFF`）反推都是 590 MHz，即恰好等于 reg032 个核周期——超时位是"到点"置起来的，不是被提前掐断；同一时段的成功作业最慢 13656 µs。因此没有按原来的退路清掉 bit5：清掉之后这 36 条会变成等满 2 秒再失败（该读数来自旧预算；现行 1.2 s），既掩盖"单元真停住"那一类，也让每次失败多花 1.9 秒。归属由失败行后面的一行 `W` 给出（`vdec: engine <n> (node <n>): job <N> hardware timeout ownership: …`，判据 `RkgVidJobTmoVerdict` 的四档 late / no threshold / cold / stalled，行文见 [reference.md](reference.md) 第 7 节）。
 - reg032 的下限钳制：驱动不写这一格时，调用方给的档位同时是"一帧最多能跑多久"。切片 `VID-VKV-DEC:cts-video`（请求 `20261215-1537-board-run`）的 21 条硬件超时给出取值分布：12 条 `0x00EFFFFF`（实测 26545～26950 µs）、9 条 `0x02CFFFFF`（79962～81704 µs），反推 577～592 MHz 各行一致；同一切片 183 个完成作业最慢 14545 µs。四档里的前三档（`0x00EFFFFF` ≈ 26 ms、`0x02CFFFFF` ≈ 79 ms、`0x04FFFFFF` ≈ 140 ms 按 600 MHz 折算）都短于驱动自己的每作业软件预算 1.2 秒，于是合法而慢的一帧在预算之前就被单元掐断。改动是钳制而不是改判定：低于下限的取值不采用、改写下限（`RKG_VID_JOB_TMO_AXI_MHZ` 600 MHz 折算的 1.0 s 下限 = `0x23C34600`；12-15 那一版起采用的旧下限是 2 s = `0x47868C00`），高于下限（第四档 `0xFFFFFFFF` ≈ 7.2 s）照用，写表里没有这一格时用下限补写一格（不补写会留着上一个作业的值，那可能正是被钳掉的小阈值）。下限取 600 MHz 的理由：主线用 AXI 时钟把这一格折成时间（`rkvdec.c` 的 `rkvdec_schedule_watchdog`：watchdog = 2 × 阈值 ÷ axi_rate），板上反推最多 592 MHz，故下限在硬件侧折回约 1.0135 s（592 MHz）～1.0399 s（577 MHz），严格早于 1.2 s 的软件预算与 TDR 假设 2 s（Floor < 预算 < TDR；旧下限 2 s 在板上折回 2.03 s，与预算、TDR 同窗）——驱动的每作业定时器先到，硬件这一档只作为最后的处理。只对 VDPU381 的两个解码核做（单元 1、2 的公共段最后一格），AV1 与编码核的同偏移不是这个意思。行文见 [reference.md](reference.md) 第 7 节的两行（启动作业处的"调用方给的值 / 实际用的值"与硬件超时的归属读数）。未修的部分：这 21 条是不是"真慢"仍要板上读数回答——钳到下限之后它们要么在 1.2 秒内完成，要么由驱动的软件超时收尾（每条多花约 1.2 秒（旧预算下约 1.9 秒），21 条约 25 秒）；若仍然超时，方向在码流与访存一侧。
@@ -214,15 +214,15 @@ IEP2 的作业按厂商每个作业的写法：固定三笔先写内核定的三
 - 第 1 步的每一笔都有界：轮询超时之后停在失败步，原因行写出组、步号、寄存器、期望值与最后读数，因此不需要逐笔日志来定位卡在哪一步。
 - SRAM 行缓冲（见 [SRAM 行缓冲](../../iommu/sram-rcb/design.md)的"提交与启动的替换"）：作业带替换标志、且本引擎的描述有窗口时（vdec0 与 vdec1），第 5 步的用户条目里固定表那八类行缓冲写成窗口内的地址（窗口 IOVA 加块内偏移），INTER_ROW 与 FILT_COL 保留用户态给的地址；只改写值，笔数、笔序与偏移不变。没有窗口的引擎（AV1、编码核 0 与编码核 1）一笔都不替换。失败作业补写写表时仍写用户态的原值，替换的笔数与窗口另写一行。每个解码核在每次启动设备之后，第一个替换过且判为完成的作业读回十个行缓冲寄存器写一行 `I`。
 
-引擎 1（AV1）的启动分两段。第一段是 VSI 的切换目录（`vidEngAv1Switch`，`driver/vdec.c`）：关闭分页，写 `0x38C` ← 本进程 PTA 页的物理地址，再按打开分页的整张表重新打开、刷 TLB、读回 `0x388` 的 bit0 为 1（PTA 基址只在分页由关到开时生效）。VSI 没有停顿与命令寄存器，只在单元空闲时切换（队首作业开始之前，上一个作业已报完成）。第二段由 `RkgVidJobStep` 按 AV1 的作业描述生成：`swreg1` ← 0、作业校验的地址表（65 条，`driver/video_wtab.h` 的 `RkgVidValidVdpu981Address`）里每个地址的高半寄存器 ← 0、用户条目、内存屏障、`swreg1` ← bit0。AV1 的寄存器号就是窗口内的字节偏移，没有 vdec0 的 `0x100` 前缀；地址寄存器成对排列，高半在低半之前 4 字节。完成判定只看 `swreg1`：bit12 为就绪、bit13～18 为错误掩码（`0x7E000`）、bit18 为硬件超时。逐笔与判定表见 [reference.md](reference.md) 第 10 节。
+引擎 1（AV1）的启动分两段。第一段是 VSI 的切换目录（`vidEngAv1Switch`，`driver/video_av1_hw.c`）：关闭分页，写 `0x38C` ← 本进程 PTA 页的物理地址，再按打开分页的整张表重新打开、刷 TLB、读回 `0x388` 的 bit0 为 1（PTA 基址只在分页由关到开时生效）。VSI 没有停顿与命令寄存器，只在单元空闲时切换（队首作业开始之前，上一个作业已报完成）。第二段由 `RkgVidJobStep` 按 AV1 的作业描述生成：`swreg1` ← 0、作业校验的地址表（65 条，`driver/video_wtab.h` 的 `RkgVidValidVdpu981Address`）里每个地址的高半寄存器 ← 0、用户条目、内存屏障、`swreg1` ← bit0。AV1 的寄存器号就是窗口内的字节偏移，没有 vdec0 的 `0x100` 前缀；地址寄存器成对排列，高半在低半之前 4 字节。完成判定只看 `swreg1`：bit12 为就绪、bit13～18 为错误掩码（`0x7E000`）、bit18 为硬件超时。逐笔与判定表见 [reference.md](reference.md) 第 10 节。
 
-引擎 2（编码核 0）的启动分两段。第一段与 vdec0 是同一张切换目录的表（`RkgVidMmuSwitchTable`），组基址换成编码核 IOMMU 组窗口的 `+0x00` 与 `+0x40`（`RkgVidVencMmuBank`），执行体是 `vidEngVencSwitch`（`driver/vdec.c`）：分页打开时进入停顿，在停顿中写两组的 `DTE_ADDR`、读回核对 `[31:4]`、清整表 TLB，再退出停顿。任一组失败、或组窗口没有映射时，第二段一笔都不写，作业按失败完成。第二段由 `RkgVidJobStep` 按编码核 0 的作业描述生成：`0x014` ← 2 → 延时 5 µs → `0x014` ← 0 → `0x5300` ← 2 → `0x020` ← `0x1F7`、`0x024` ← 0、`0x028` ← `0xFFFFFFFF` → `0x304` ← 0 → 用户条目 → 内存屏障 → `0x010` ← `0x100`。编码核的寄存器号也是窗口内的字节偏移（没有 `0x100` 前缀）；启动位永远是最后一笔，它之前必有一笔屏障；`0x014` 的两笔之间是一笔纯延时，不能插别的寄存器写。完成判定只看 `0x02C`：bit0 完成、bit8 看门狗（判定名写 `timeout`）、bit4～bit7 与 bit9 是错误位；页错误由两组的 `INT_STATUS` 给出，排在最前。只有完成位与错误位结束作业：链表节点完成、安全清除完成与片完成（bit1～bit3）单独置起时作业继续，与厂商的中断处理相同 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvenc2.c:1766-1796]`。码流溢出（bit4）判失败：厂商在溢出时移动写指针继续编码，本驱动不做。逐笔与判定表见 [reference.md](reference.md) 第 11 节。
+引擎 2（编码核 0）的启动分两段。第一段与 vdec0 是同一张切换目录的表（`RkgVidMmuSwitchTable`），组基址换成编码核 IOMMU 组窗口的 `+0x00` 与 `+0x40`（`RkgVidVencMmuBank`），执行体是 `vidEngVencSwitch`（`driver/video_venc_hw.c`）：分页打开时进入停顿，在停顿中写两组的 `DTE_ADDR`、读回核对 `[31:4]`、清整表 TLB，再退出停顿。任一组失败、或组窗口没有映射时，第二段一笔都不写，作业按失败完成。第二段由 `RkgVidJobStep` 按编码核 0 的作业描述生成：`0x014` ← 2 → 延时 5 µs → `0x014` ← 0 → `0x5300` ← 2 → `0x020` ← `0x1F7`、`0x024` ← 0、`0x028` ← `0xFFFFFFFF` → `0x304` ← 0 → 用户条目 → 内存屏障 → `0x010` ← `0x100`。编码核的寄存器号也是窗口内的字节偏移（没有 `0x100` 前缀）；启动位永远是最后一笔，它之前必有一笔屏障；`0x014` 的两笔之间是一笔纯延时，不能插别的寄存器写。完成判定只看 `0x02C`：bit0 完成、bit8 看门狗（判定名写 `timeout`）、bit4～bit7 与 bit9 是错误位；页错误由两组的 `INT_STATUS` 给出，排在最前。只有完成位与错误位结束作业：链表节点完成、安全清除完成与片完成（bit1～bit3）单独置起时作业继续，与厂商的中断处理相同 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvenc2.c:1766-1796]`。码流溢出（bit4）判失败：厂商在溢出时移动写指针继续编码，本驱动不做。逐笔与判定表见 [reference.md](reference.md) 第 11 节。
 
 编码核 0 的作业只在"编码在运行"为真时启动：`VideoEnc` 为 0 时编码节点不在节点表里，引擎 2 不会收到提交；编码单元的 `Running` 为假时第一道判定不通过，一笔寄存器都不写。重启之后 `EncState` 为"失效"时第二道判定不通过，一直到设备重新启动。
 
 ## ISR
 
-`RkgDxgkInterruptRoutine` 在显示分支之后、`HwOn` 判断之前调用 `RkgVidIsr`，这个调用点与它的实现（`driver/video_hw.c`）在第二批已经就位，本模块一处都不改：ISR 不认识作业，"视频在运行"为假时立即返回、不读视频寄存器，认领的判据也只有两处读数非 0。
+`RkgDxgkInterruptRoutine` 在显示分支之后、`HwOn` 判断之前调用 `driver/video_hw.c` 的 `RkgVidIsrAll`，它按 `RkgVidIsrOrder` 经单元描述第一个调到 `RkgVidIsr`；这个调用点与它的实现（`driver/video_hw.c`）本模块一处都不改：ISR 不认识作业，"视频在运行"为假时立即返回、不读视频寄存器，认领的判据也只有两处读数非 0。
 
 ISR 只做四件事，都在 `DIRQL` 且不等待、不分配、不写日志：
 
@@ -235,7 +235,7 @@ ISR 只做四件事，都在 `DIRQL` 且不等待、不分配、不写日志：
 
 ## DPC
 
-`RkgDxgkDpcRoutine` 里加一行 `RkgVidJobDpc`（本模块），排在已有的 `RkgVidDpc` 之前：前者判作业、上报、启动下一个，后者照旧按位计数并写第一行日志。`RkgVidJobDpc` 取走 `0x380` 与两组 `INT_STATUS` 的待处理位，交接给 vdec0（引擎 0）的 `VidJobTakeVdec0` 与 `VidJobTakeMmu[]`，再按 vdec0 的作业描述判定（`RkgVidJobJudge`）。AV1 的读数与判定在 `RkgVidAv1Dpc` 里接入：它取走 `swreg1` 与 VSI `0x384` 的待处理位之后调用 `RkgVidAv1JobDpc`（本模块），后者把 `swreg1`、由三个 VSI 状态位映射出的故障位与 `0x384` 的原值交给同一个 `vidJobDpcRun`（引擎 1；`0x384` 的原值由 `RkgVidVsiFault` 解出种类与地址，故障归属到节点 2）。随后的 `RkgVidDpc` 只计这两个交接字段，逐位计数与"同一原因只写第一次"因此不重复也不遗漏。判定表如下：
+`RkgDxgkDpcRoutine` 调 `driver/video_hw.c` 的 `RkgVidDpcAll`，它先调 `RkgVidJobDpc`（本模块），再按 `RkgVidDpcOrder` 调各单元的 DPC（`RkgVidDpc` 排第一）：前者判作业、上报、启动下一个，后者照旧按位计数并写第一行日志。`RkgVidJobDpc` 取走 `0x380` 与两组 `INT_STATUS` 的待处理位，交接给 vdec0（引擎 0）的 `VidJobTakeVdec0` 与 `VidJobTakeMmu[]`，再按 vdec0 的作业描述判定（`RkgVidJobJudge`）。AV1 的读数与判定在 `RkgVidAv1Dpc` 里接入：它取走 `swreg1` 与 VSI `0x384` 的待处理位之后调用 `RkgVidAv1JobDpc`（本模块），后者把 `swreg1`、由三个 VSI 状态位映射出的故障位与 `0x384` 的原值交给同一个 `vidJobDpcRun`（引擎 1；`0x384` 的原值由 `RkgVidVsiFault` 解出种类与地址，故障归属到节点 2）。随后的 `RkgVidDpc` 只计这两个交接字段，逐位计数与"同一原因只写第一次"因此不重复也不遗漏。判定表如下：
 
 vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`video_vdec1_hw.c` 的 ISR 并进来）也由 `RkgVidJobDpc` 取走（经 `vidJobDpcRun` 之前的 `vidVdec1JobDpc`），它是这三个字段唯一的取走者，DPC 里没有 vdec1 自己的入口：同一份位在这里交给引擎 3 的判定（`vidJobDpcRun`，行义与 vdec0 完全相同——位义、判定表与页错误的处置都是 vdec0 的那一份，窗口与故障读数是 vdec1 自己的），随后按 vdec0 的同一张解码表逐位计数并写第一行。取走之后到达的位留给下一次 DPC（ISR 每次认领都排 DPC），与 vdec0 同一规则。没有正在执行的作业时（例如 `VideoEnable` 为 0 而 `VideoDec1` 为 1）`vidJobDpcRun` 不动队列、不报完成，读数只计数；故障按"没有作业"计数并写一行 `W`（只写第一次），页错误另排一次引擎 3 的复位（重新打开分页并补写屏蔽）。
 
@@ -250,7 +250,7 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 - bit3～bit8 是总线错、错误、超时、缓冲空、colmv 参考错、cabac 结束 [参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvdec2.h:60-69]。厂商驱动把 `0xf0`（bit4～bit7）当作错误掩码触发复位 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvdec2_link.c:82]`。
 - 缓冲空的位（bit6）不在错误掩码里：随就绪位一起置起时判完成。MPP 的用户态把缓冲空当作帧错误 `[参考: ext-src/rockchip-mpp/mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c:930-932]`；是否把它并进错误掩码，要用一致性码流上板核对。
 - 开发板实测：正常完成的读数是 `0x00000107`（两个中断位、就绪与 cabac 结束），硬件超时是 `0x00000023`。
-- 上报完成走全驱动共用的每节点上报器（`driver/ddi.c` 的 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted`）：经同步例程调用 `DxgkCbNotifyInterrupt`，之后 `DxgkCbQueueDpc`。`vdec.c` 直接调用它们，载荷里的节点序按引擎的节点表换算（`vidJobNodeOf`），单调性只看该节点自己的最后上报值；页错误的载荷由 `vdec.c` 的 `vidPfReport` 填好再交给 `RkgReportPageFaulted`。
+- 上报完成走全驱动共用的每节点上报器（`driver/ddi.c` 的 `RkgReportCompleted`、`RkgReportPreempted`、`RkgReportPageFaulted`）：经同步例程调用 `DxgkCbNotifyInterrupt`，之后 `DxgkCbQueueDpc`。`vdec.c` 直接调用它们，载荷里的节点序按引擎的节点表换算（`vidJobNodeOf`），单调性只看该节点自己的最后上报值；页错误的载荷由 `vid_reset.c` 的 `vidPfReport` 填好再交给 `RkgReportPageFaulted`。
 - 上报器每个节点一把最低层自旋锁：读最后上报值、判单调、上报、写回在锁内一步完成。同一引擎有几条路径会上报完成：DPC 在锁内出队、放锁之后才上报；提交泵在另一个处理器上把不执行或被拒的作业出队上报；清队列在锁外逐个上报摘下的作业；超时收尾。没有这把锁时，DPC 的 5 可能在清队列报出 6、7 之后才报出（两边都读到旧值 4），系统判 `0x119` 子类型 1。有了锁，晚到的 5 判为不超前、不报，写一行 `W`：报出 7 时 5 已经出队并结束，系统按 7 推进完成值时 5 也算完成。
 - 两引擎节点的上报多一层"按提交次序"的闸门（[两核调度的设计](../multicore/design.md)的 ORDER 一节）：作业受理时挂进节点的上报表链表，完成判定把它的结果栏标定，然后从表头起把连续的、已有结果的作业依次上报并移出；后完成而排在别的作业后面的，结果先暂存，等它之前的作业上报时跟着报出。判过故障的作业不在这里报：它按[页错误的现行做法](../../iommu/page-faults/design.md)留在引擎队列里等复位，复位清队列按失败报出它的完成，随后页错误的上报跟着补报。单引擎节点不经这一层，逐笔与起点相同。
 - 启动下一个作业在 DPC 里做：`DISPATCH` 下可以调用启动作业的那一段代码，它只用自旋锁与写寄存器，不等待。
@@ -281,7 +281,7 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 
 因此应答之后，应答时还没有开始的作业既不能再启动，也不能再上报：系统已经撤回它们的栅栏号，报出这样的栅栏号判蓝屏 `0x119`（子类型 1，"驱动上报的栅栏号无效"）。开发板实测：应答（最后完成 2295）之后仍然启动了排在后面的 2296，它完成上报时蓝屏，`Arg2` = `0x8F8`。
 
-判定写成 `driver/video_calc.h` 的纯函数 `RkgVidPreemptPlan`，单引擎节点与两引擎节点同一份。入参：有没有等着的请求、有没有作业在执行（含已经出队、还没有上报完成的作业）、是否在等复位、队列里还没有开始的作业数。判定次序：
+判定写成 `driver/video_rst_calc.h` 的纯函数 `RkgVidPreemptPlan`，单引擎节点与两引擎节点同一份。入参：有没有等着的请求、有没有作业在执行（含已经出队、还没有上报完成的作业）、是否在等复位、队列里还没有开始的作业数。判定次序：
 
 | 次序 | 条件 | 动作 |
 |---|---|---|
@@ -329,13 +329,13 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 | 时机 | 调用方 | 清什么 | 之后 |
 |---|---|---|---|
 | 下电（停设备、D3、关机、启动设备失败撤销） | `driver/video_hw.c` 的 `RkgVidLifeDown`：编码核 1、编码核 0、vdec1、AV1、vdec0 的下电链在关闭分页之前各经一次 `RkgVidEngPowerDownStop`（清本引擎的整队，清掉了已经启动的队首或本引擎还有扣留时先复位单元），`RkgVidLifeDown` 再清一次各引擎的队列（没有上电的单元排着的作业） | 各自的 `VidJobBusy` 归 0；清掉了已经启动的队首时 `VidJobBlocked` 置 2（下电与整卡复位的整队清遗留：单元随后被复位或断电，重新上电之后可以安全放开），下一次上电由 `RkgVidRstInit` 在队列干净时放开，第二引擎另在每次提交之前由 `vidRstPrepare` 只放开值为 2 的那一份（比较交换，期间被改成 1 时不动）；本引擎影子目录的扣留在关闭分页之后归还 | 下一次上电沿用同一组队列，不重新初始化（`VidJobReady` 不动）；等着的抢占请求按引擎各应答一次 |
-| 进程销毁 | `driver/paging.c` 的 `RkgDxgkDestroyProcess`，还影子页表之前（`PagingLock` 之内） | 归属键等于该进程 VM 序号的作业（没有就什么都不改；判定是 `video_calc.h` 的 `RkgVidJobInPurge`） | 若清的正是正在执行的队首，置"等复位"、**扣住**那份影子页表（见下），并排一次本引擎的复位：复位成功之后才放开队列。这里的"等复位"置 1（单元没有被复位，必须等那一次复位成功） |
+| 进程销毁 | `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`），还影子页表之前（`PagingLock` 之内） | 归属键等于该进程 VM 序号的作业（没有就什么都不改；判定是 `video_job_calc.h` 的 `RkgVidJobInPurge`） | 若清的正是正在执行的队首，置"等复位"、**扣住**那份影子页表（见下），并排一次本引擎的复位：复位成功之后才放开队列。这里的"等复位"置 1（单元没有被复位，必须等那一次复位成功） |
 
 `VidJobBlocked` 的两个值：1 = 作业的错误位、超时或页错误置起的，以及进程销毁清掉正在执行的队首时置起的，必须等复位成功才放开；2 = 下电与整卡复位的整队清在清掉正在执行的队首时置起的，单元随后被复位或断电，重新上电之后可以安全放开。`RkgVidJobStartCheck` 按非 0 判，两个值同等挡启动。上电时由各引擎上电链的 `RkgVidRstInit` 在队列干净时清一次（单元已经断电，两个值都可以清）；第二引擎（vdec1、编码核 1）另在每次提交之前由 `vidRstPrepare` 只放开值为 2 的那一份：用 `InterlockedCompareExchange(&VidJobBlocked, 0, 2)`，读到 2 与放开之间没有持锁，期间被改成 1 时交换不成功、什么都不做，那个 1 等复位成功放开。值 1 在那里一律不动。
 
-`RkgVidJobPurge` 对每个引擎各做一次 `vidJobPurgeRun`（`driver/vdec.c`）：五个引擎（vdec0、AV1、编码核 0、vdec1、编码核 1）各有自己的队列，`RKG_VID_ENGINE_COUNT` 是遍历的上界；vdec0 的队列带影子页表的扣留与归还，AV1 的队列不涉及 vdec0 的影子页表。五个单元的下电链（vdec0、AV1、编码核 0、vdec1、编码核 1）在关闭分页之前各调一次 `RkgVidEngPowerDownStop`（只清本引擎）：清队列要等"正在写寄存器的那一次启动"归 0，被中止的作业按失败上报；清掉的若是已经启动的队首，先复位单元，关闭分页时单元上已经没有作业。编码核已失效时的下电链只调 `RkgVidJobPurgeOne`（核 0 清引擎 2、核 1 清引擎 4，都不复位）。返回值是各引擎清掉的作业数之和。下面的判定对每一套队列分别成立。
+`RkgVidJobPurge` 对每个引擎各做一次 `vidJobPurgeRun`（`driver/vid_reset.c`）：五个引擎（vdec0、AV1、编码核 0、vdec1、编码核 1）各有自己的队列，`RKG_VID_ENGINE_COUNT` 是遍历的上界；vdec0 的队列带影子页表的扣留与归还，AV1 的队列不涉及 vdec0 的影子页表。五个单元的下电链（vdec0、AV1、编码核 0、vdec1、编码核 1）在关闭分页之前各调一次 `RkgVidEngPowerDownStop`（只清本引擎）：清队列要等"正在写寄存器的那一次启动"归 0，被中止的作业按失败上报；清掉的若是已经启动的队首，先复位单元，关闭分页时单元上已经没有作业。编码核已失效时的下电链只调 `RkgVidJobPurgeOne`（核 0 清引擎 2、核 1 清引擎 4，都不复位）。返回值是各引擎清掉的作业数之和。下面的判定对每一套队列分别成立。
 
-- 摘作业之前先判"正在写寄存器的那一次启动"与本次清理的关系（纯函数 `RkgVidPurgeStartPlan`，`driver/video_calc.h`）。启动在锁外读它自己那个作业里的写表副本（3.2 KB 非分页），那个作业被释放就是释放后使用：
+- 摘作业之前先判"正在写寄存器的那一次启动"与本次清理的关系（纯函数 `RkgVidPurgeStartPlan`，`driver/video_job_calc.h`）。启动在锁外读它自己那个作业里的写表副本（3.2 KB 非分页），那个作业被释放就是释放后使用：
 
 | 情况 | 处理 | 理由 |
 |---|---|---|
@@ -348,12 +348,12 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 - 不设固定的短上限：短上限会在启动偏慢时误判。开发板实测：进程 `0x26E0` 销毁时进程 `0x2678` 的作业正在逐笔落盘写寄存器（174 笔约 550 ms），清队列等满 50 ms 后把队列标为"等复位"；那个作业正常完成，下一个作业停在"等复位"，没有任何一方排复位，节点 1 约 3 秒后被系统判超时并做单引擎复位，提交它的设备之后每次提交都回 `0xC01E0200`。
 - 只清别的进程排在后面的作业时不撤销超时计时：队首那个作业还在执行，撤销会让它失去每作业 1.2 秒的超时。撤销在 `VidJobLock` 内做，放锁之后另一个处理器启动的下一个作业布置的是它自己的计时。
 - 清出来又不补报的作业（进程销毁里不在队首连续段的那一段）同时离开两引擎节点的上报表：它们不会再有完成判定，留在表里就是悬挂项；上下文的在途数随之减一。摘出用节点的上报表锁（此刻不持引擎的 `VidJobLock`）。
-- 两引擎节点的作业分在节点的两个引擎上：清队列对节点的每个引擎各做一次（`RkgVidJobPurge` 按引擎号遍历全部有描述的引擎）；每套队列各自只补报从它的队首起连续属于本次清理的那一段（`RkgVidPurgeReports`，`driver/video_calc.h`），两个引擎的上报表按提交次序排：一套队列的中止者不会越过另一套队列还在执行的栅栏号。节点复位（系统要求的 `ResetEngine`）同样对节点的全部引擎各清一次，见[超时与单引擎复位](../engine-reset/design.md)的"系统要求的单引擎复位"。
+- 两引擎节点的作业分在节点的两个引擎上：清队列对节点的每个引擎各做一次（`RkgVidJobPurge` 按引擎号遍历全部有描述的引擎）；每套队列各自只补报从它的队首起连续属于本次清理的那一段（`RkgVidPurgeReports`，`driver/video_rst_calc.h`），两个引擎的上报表按提交次序排：一套队列的中止者不会越过另一套队列还在执行的栅栏号。节点复位（系统要求的 `ResetEngine`）同样对节点的全部引擎各清一次，见[超时与单引擎复位](../engine-reset/design.md)的"系统要求的单引擎复位"。
 - 清出来的作业里只补报**从队首起连续的那一段**的完成：中间隔着别的进程的作业时补报会越过还在执行的栅栏号，那个号之后的真实完成会被单调性检查判 `SKIP` 丢掉，而单元还在为它写内存。剩下那些只释放、不报，交给下电与复位路径收尾。
 - 补报的判定名按作业自己的标志：空提交报 `done`，校验拒绝与被执行到一半被丢掉的报 `fail`。
 - 不这么做会怎样：下电之后 DPC 不会再到来，队首的 `VidJobBusy` 永远是 1，下一次上电之后每个提交都只入队、都不启动（`vidJobPump` 在第一处判定就返回），而队列不设上限，非分页池随每一次提交无界增长。"停用再启用 20 次"那条板上判据正是踩在这里。
 - 进程销毁那一处不是可选的：目录页还回表页缓存之后可能已经分给别的进程的 KMD 叶表，单元按存下来的物理地址访存就会写到别人的页表上。
-- 因此清掉的若是正在执行的队首，还要**扣住那份影子页表**：`RkgVidJobPurge` 在摘下队首的同一段 `VidJobLock` 里经 `RkgVidShadHoldPut`（`driver/vmmu.c`，扣留项在取锁之前分配）在设备的扣留链 `Dev->Vid.VidShadHeldList` 上登记一项 {引擎、影子格式、归属键、进程号、栅栏号}，链不设上限，同一进程在几个引擎上各有一项。进程销毁时 `driver/paging.c` 对它的每一份影子各自判断（`RkgVidShadHandOver`）：凡是这一份的格式（第 2 版对应 vdec0 与编码核 0，VSI 对应 AV1）、本进程归属键、未交出的项都取得这一份、不还页，改写一行 `W`；一项都没有才正常归还。进程号只进日志。宁可多留一份，也不还一张单元还在按 `DTE_ADDR` 用的页。
+- 因此清掉的若是正在执行的队首，还要**扣住那份影子页表**：`RkgVidJobPurge` 在摘下队首的同一段 `VidJobLock` 里经 `RkgVidShadHoldPut`（`driver/vmmu.c`，扣留项在取锁之前分配）在设备的扣留链 `Dev->Vid->VidShadHeldList` 上登记一项 {引擎、影子格式、归属键、进程号、栅栏号}，链不设上限，同一进程在几个引擎上各有一项。进程销毁时 `driver/paging.c` 对它的每一份影子各自判断（`RkgVidShadHandOver`）：凡是这一份的格式（第 2 版对应 vdec0 与编码核 0，VSI 对应 AV1）、本进程归属键、未交出的项都取得这一份、不还页，改写一行 `W`；一项都没有才正常归还。进程号只进日志。宁可多留一份，也不还一张单元还在按 `DTE_ADDR` 用的页。
 - 这一份的量级：目录页 4 KiB + 该进程已分配的页表页（每张 4 KiB，最多 1024 张 = 4 MiB）+ 外壳对象约 32 KiB（四级走表缓冲占大头）。
 - 扣留不是永久的：复位成功、单元已经停下之后，复位路径（`VID-ENG-RST`）调用 `RkgVidShadReleaseHeldEng(Dev, 引擎)` 只摘这个引擎的项：已交出、链上没有别的项再拿着的那一份用它自带的 `Ops` 把目录与页表页还回表页缓存、释放外壳对象（共用第 2 版影子的另一个引擎还拿着时由它停下之后还），未交出的只撤掉登记；vdec0、AV1、编码核 0 与 vdec1 的下电链在关闭分页之后各摘自己引擎的项。进程对象那时可能已经销毁，因此摘链只用登记项里记下的指针。规则的纯函数在 `driver/vidshadhold.h`。
 - 复位之前不得还影子页表：`driver/reset.c` 的复位动作清单里有这一条（见[超时与单引擎复位](../engine-reset/design.md)）。
@@ -398,7 +398,7 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 - 切换页目录失败的作业在仍持有"正在启动"的计数时出队：清队列等这个计数归 0 之后才摘作业，因此这时它一定还是队首，出队之后清队列看不到它。
 - **DPC 会写视频寄存器**：完成之后启动下一个作业就在 DPC 里，第一笔是切换页目录的停顿命令。切换页目录有轮询点，正常时停顿在数微秒内应答；最坏耗时见[瑞芯微 IOMMU 第 2 版的设计](../../iommu/rk-iommu/design.md)的"切换页目录"。这与[中断分派的设计](../../platform/interrupts/design.md)原先"DPC 不访问视频寄存器"的说法不同，那一处已按本模块改正。由此有两个假定与一个窗口：
   - 假定一：下电（D3、停设备、关机）之前节点 1 上没有正在执行的作业。下电链先写两组 `INT_MASK` 为 0、经同步例程清"视频在运行"，再清队列（`RkgVidJobPurge`）。
-  - 假定二：进程销毁之前该进程的作业已经清掉。`driver/paging.c` 在还影子页表之前清这个进程的作业。
+  - 假定二：进程销毁之前该进程的作业已经清掉。`driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`（前半在 `driver/paging.c` 的 `RkgPgDestroyBegin`）在还影子页表之前清这个进程的作业。
   - 启动在锁外写寄存器，而它读的是作业里的写表副本，因此"正在写寄存器的那一次启动"必须有引用计数：`vidJobPump` 在 `VidJobLock` 内写 `VidJobStartVmSeq`（启动所属进程的归属键）与 `VidJobStartPid`（只进日志）、把 `VidJobStartRef` 加一，写完减一；`RkgVidJobPurge` 在摘作业之前于同一把锁内按 `RkgVidPurgeStartPlan` 判定：启动在本次范围里时等它归 0（不设上限），属于别的进程时不等（见"下电与进程销毁时的清队列"）。清队列不靠"先把 `VidJobBusy` 归 0 来关门"——那只挡住新的启动，挡不住已经进入写寄存器的那一次，也不能抹掉别的进程正在执行的作业的"在执行"标志。
   - 等待不会死等：启动路径不取 `PagingLock`、`CtlLock` 与 `HwGate`（清队列的调用者持其中之一），它的每一个轮询都有超时，因此启动总会写完。等待在锁外进行，忙等约 50 ms 之后改为睡眠，不占用自旋锁。
   - `VidJobBusy` 与队首绑定：只有原始队首属于本次清理范围（`All`，或队首的归属键等于要清的进程的归属键）时才清它、才置"等复位"。清别的进程的作业不动这两个标志。
@@ -438,7 +438,7 @@ vdec1（引擎 3）的待处理位（`IrqPendVdec1` 与 `IrqPendVdec1Mmu[]`，`v
 | 抢占在作业结束时应答 | 解码不可中途停下 | 立即打断并复位单元 | [超时与单引擎复位](../engine-reset/design.md) |
 | 队列用自旋锁，ISR 不参与 | ISR 在 `DIRQL`，与提交入口互锁会拖长中断延迟 | ISR 也持有同一把锁 | — |
 | 作业队列按引擎参数化 | 三个单元的窗口、页表格式与作业步骤不同，各自一套队列与锁才能互不干扰 | 给 AV1 另写一份队列逻辑，到多核调度时再合并 | `driver/video.h` 的 `RKG_VID_JOB_ENG`、`driver/vdec.c` 的 `vidEngDesc` |
-| 作业步骤与判定按描述执行、实现只留一份 | 三个引擎的步骤与判定同形，差别只在数据；每个引擎一份描述，逐笔生成、补写与判定各一份，改判定规则时三个引擎一起改 | 每个引擎各写一份 Steps / Step / DumpLine / Judge | `driver/video_calc.h` 的 `RKG_VID_JOB_DESC` |
+| 作业步骤与判定按描述执行、实现只留一份 | 三个引擎的步骤与判定同形，差别只在数据；每个引擎一份描述，逐笔生成、补写与判定各一份，改判定规则时三个引擎一起改 | 每个引擎各写一份 Steps / Step / DumpLine / Judge | `driver/video_job_calc.h` 的 `RKG_VID_JOB_DESC` |
 | 两引擎节点的完成经节点上报表按序上报 | 两个引擎的完成通知必须按提交次序到达系统（节点只有一个单调推进的完成值）；先完成的作业排在别的作业后面时结果先暂存，等它之前的作业上报时跟着报出 | 各引擎直接上报，越序的由单调性检查作为最后的处理拒绝 | [两核调度的设计](../multicore/design.md)的 ORDER 一节 |
 | 两引擎节点的抢占请求记在节点上 | 节点只有一个抢占应答：只在一个引擎空闲时应答，系统会认为节点已停而另一引擎还在写内存；最后一个空闲的引擎应答一次 | 请求与应答都按引擎各一份 | 本文件"抢占"一节 |
 | 应答抢占时摘下未开始的作业，有请求时不启动 | 系统要求取消还没有开始的 DMA 缓冲，并把 `LastCompletedFenceId` 之后的提交当作已被抢占、以新栅栏号重新提交；应答之后再启动并上报它们，报出的是被撤回的栅栏号（开发板实测蓝屏 `0x119` 子类型 1） | 应答之后仍然启动队列里的作业，靠上报段跳过被撤回的栅栏号（单元仍会在系统认为已撤回的作业上写内存） | 本文件"抢占"一节 |

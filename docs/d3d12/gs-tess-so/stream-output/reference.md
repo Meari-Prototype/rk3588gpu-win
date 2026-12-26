@@ -58,7 +58,7 @@ pfnCreateGeometryShaderWithStreamOutput: shader <地址> created: no program, so
 
 ## PanVK 一侧的入口
 
-入口在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` 的"变换反馈"一节，实现在 `panvk_d3d12_draw.c`、`panvk_d3d12_device.c` 与 `panvk_d3d12_xfb.c`。
+入口在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_draw.h`）的"变换反馈"一节，实现在 `panvk_d3d12_draw.c`、`panvk_d3d12_device.c` 与 `panvk_d3d12_xfb.c`。
 
 | 入口 | 前提与返回 |
 |---|---|

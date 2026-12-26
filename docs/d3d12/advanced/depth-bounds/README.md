@@ -2,7 +2,7 @@
 id: D12-ADV-DBND
 title: 深度范围测试
 paths:
-  - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_depth_stencil_vk.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_draw.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_bundle.c
@@ -31,7 +31,7 @@ paths:
 
 | 文件 | 内容 |
 |---|---|
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1006 的 `DepthBoundsTestSupported` |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps_options.c` | 1006 的 `DepthBoundsTestSupported` |
 | mesa 的 `src/panfrost/d3d12/d3d12_depth_stencil_vk.c`、`.h` | 深度模板状态的开关收下 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_draw.c`、`.h` | `pfnOMSetDepthBounds`、界限的列表状态与绘制前的刷新 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_bundle.c`、`.h` | Bundle 的命令包与重放 |

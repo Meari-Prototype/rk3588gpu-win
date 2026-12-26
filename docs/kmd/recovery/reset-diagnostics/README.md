@@ -3,6 +3,7 @@ id: KMD-RCV-DIAG
 title: 复位诊断信息
 paths:
   - driver/ddi.c
+  - driver/ddi_tdr.c
   - driver/device.c
   - driver/rk3588gpu.h
   - driver/log.c
@@ -37,7 +38,7 @@ Windows 在 TDR 的第一阶段调 `DxgkDdiCollectDbgInfo`。驱动把内核日�
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkCollectDbgInfo` 与 `RkgDxgkCollectDbgInfo2` 两个入口、共用的本体 `RkgCollectDbgInfoBody`、包装 `RkgLogCollectDbgInfo`、DDI 表项。 |
+| `driver/ddi_tdr.c`、`driver/ddi.c` | `RkgDxgkCollectDbgInfo` 与 `RkgDxgkCollectDbgInfo2` 两个入口、共用的本体 `RkgCollectDbgInfoBody`（`ddi_tdr.c`）；包装 `RkgLogCollectDbgInfo` 与 DDI 表项（`ddi.c`）。 |
 | `driver/device.c` | 暂存区的分配与三处释放（StartDevice 失败、StopDevice、RemoveDevice）。 |
 | `driver/rk3588gpu.h` | `GPU_DEVICE.DbgInfoStage` 字段。 |
 | `driver/log.c` | `GpuLogRead`、`GpuLogTotal`：环尾读取与总长度。 |

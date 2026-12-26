@@ -16,7 +16,7 @@ paths:
 
 ## 职责
 
-- 接收提交入口：提交 DDI 在 `driver/ddi.c` 调 `RkgWddmSubmit`，由本模块把作业登记进待发表。
+- 接收提交入口：提交 DDI 在 `driver/ddi_submit.c` 调 `RkgWddmSubmit`，由本模块把作业登记进待发表。
 - 管每队列的命令环、接口页和同步对象。环 4～64 KiB，接口页 8 KiB，同步对象每队列 16 B。三者都常驻，环与同步对象在用户进程的内核对象预留区，接口页在 MCU 窗口。
 - 生成作业指令：11 条有效指令，补齐到 16 条，共 128 B（`driver/jobseq.c` 的 `JsPrepare`）。
 - 推入作业：写入这个作业后，“插入点 − 取出点所在作业的起点”严格小于环长时写环；判定与环满的写法见[记账与流控](design.md#记账与流控)。一批写完后一次屏障、抄 extract、写 insert、写队列门铃寄存器（`RkgQueuePushLocked`）。

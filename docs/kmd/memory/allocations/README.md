@@ -4,6 +4,8 @@ title: 分配与共享
 paths:
   - driver/alloc.c
   - driver/surfdesc.h
+  - driver/rk_yuv420_layout.h
+  - driver/rk_yuv420_vectors.h
   - driver/ddi.c
   - driver/rk3588gpu_wddm.h
   - driver/rk3588gpu.h
@@ -54,7 +56,7 @@ WDDM 分配在本驱动里的簿记：建、开、关、毁、描述，共享表
 | `driver/escape.c` | 0xE01 的 `alloc` 计数块 |
 | `driver/dispout_calc.c` | 段选择的纯函数 `RkgDispCalcAllocSegPlan`（按布局判定 10 位格式能不能扫描） |
 | `driver/ddilevel.h` | 3.0 起主表面报不报 `CpuVisible` 的判定 |
-| `driver/paging.c` | 调 `RkgAllocQuery` 与 `RkgAllocNoteResidency` 的位置 |
+| `driver/paging.c` | 经 `RKG_PG_HOOKS.AllocQuery` / `AllocResidency` 调 `RkgAllocQuery` 与 `RkgAllocNoteResidency` 的位置（`driver/device.c` 登记） |
 
 ## 依赖
 

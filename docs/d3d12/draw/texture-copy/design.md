@@ -9,7 +9,7 @@
 | 层 | 做什么 | 位置 |
 |---|---|---|
 | 前端 | 按两端的布局分派纹理到缓冲、缓冲到纹理、纹理到纹理三种组合；把 `D3D12DDIARG_PLACED_RESOURCE` 的三种布局解成格式、尺寸、行距、片距与起点，展开子资源，按块对齐方框，算缓冲偏移，行距不能整除时按行拆成多段，片距不能被行距整除时按片拆段，核对缓冲偏移的对齐与缓冲的区间；纹理之间按块换算两端偏移与大小，核对两端格式相容。缓冲足迹的格式只用来取块几何，与纹理格式不另核相容（vkd3d-proton 同样不核） | `src/panfrost/d3d12/d3d12_tcopy_rules.h` 与 `d3d12_cmd_tcopy.c` |
-| 后端表 | 三项入口，参数是前端结构：缓冲、缓冲偏移、行距、图像高度、aspect、mip、层范围、图像偏移与尺寸 | `src/panfrost/d3d12/d3d12_device.h` 的"绘制"一节 |
+| 后端表 | 三项入口，参数是前端结构：缓冲、缓冲偏移、行距、图像高度、aspect、mip、层范围、图像偏移与尺寸 | `src/panfrost/d3d12/d3d12_cmd_backend.h` 的"绘制"一节 |
 | 转接 | 把前端结构换成 `VkBufferImageCopy2` 与 `VkImageCopy2`，图像布局写 `VK_IMAGE_LAYOUT_GENERAL`，`VkResult` 折算成 `HRESULT` | `src/panfrost/d3d12/d3d12_draw_panvk.c` |
 | PanVK 一侧 | 核对参数后经设备分发表录 `CmdCopyImageToBuffer2`、`CmdCopyBufferToImage2` 与 `CmdCopyImage2` | `src/panfrost/vulkan/panvk_d3d12_draw.c` |
 

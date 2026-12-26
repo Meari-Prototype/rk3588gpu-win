@@ -5,8 +5,11 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_tcopy_rules.h
   - mesa:src/panfrost/d3d12/d3d12_cmd_tcopy.c
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
   - mesa:src/panfrost/d3d12/d3d12_draw_panvk.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_present.h
 ---
 # 纹理拷贝
 

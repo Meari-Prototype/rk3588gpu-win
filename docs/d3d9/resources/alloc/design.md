@@ -115,11 +115,11 @@
 
 ### 为什么另起一条建法
 
-NV12、P010、YUY2、AYUV 的平面在一个分配内按固定偏移排列：D3D9 运行时按 `SetDecodeRenderTarget` 交给驱动一张表面，程序与视频处理入口按子资源号引用层，`Lock` 只返回一个指针与一个行距。这与呈现用表面的"一张面一个资源"不同，也与屏建资源"panfrost 自己选布局"不同，因此由 `D3D9VideoResource.cpp` 单独建：一次 `pfnAllocateCb` 建整份分配，按 `VideoFormat.h` 的布局把每个平面导入一个 pipe 资源。
+NV12、P010、YUY2、AYUV 的平面在一个分配内按固定偏移排列：D3D9 运行时按 `SetDecodeRenderTarget` 交给驱动一张表面，程序与视频处理入口按子资源号引用层，`Lock` 只返回一个指针与一个行距。这与呈现用表面的"一张面一个资源"不同，也与屏建资源"panfrost 自己选布局"不同，因此由 `D3D9VideoResource.cpp` 单独建：一次 `pfnAllocateCb` 建整份分配，按 `VideoFormatLayout.h` 的布局把每个平面导入一个 pipe 资源。
 
 ### 布局只有一处
 
-行距、对齐高度、平面偏移、层大小、层距与紧凑区全部经 `VideoFormat.h` 的 `vfmtComputeLayout` 取，本模块不另算偏移；平面别名的尺寸经 `vfmtPlaneExtent` 取，输入是资源的 `Height`（逻辑高度），不是对齐高度。这与 D3D11 一侧的视频格式资源同一个函数，两侧同尺寸资源的行距、色度偏移、层距与分配大小逐值相同。D3D9 侧的换算（格式值、`DecodeRenderTarget` 与 `VideoProcessRenderTarget` 两位、子资源数）在纯逻辑头 `D3D9VideoState.h`，单测 `D3D9VideoState_test.cpp` 按两侧逐值对照。
+行距、对齐高度、平面偏移、层大小、层距与紧凑区全部经 `VideoFormatLayout.h` 的 `vfmtComputeLayout` 取，本模块不另算偏移；平面别名的尺寸经 `VideoFormat.h` 的 `vfmtPlaneExtent` 取，输入是资源的 `Height`（逻辑高度），不是对齐高度。这与 D3D11 一侧的视频格式资源同一个函数，两侧同尺寸资源的行距、色度偏移、层距与分配大小逐值相同。D3D9 侧的换算（格式值、`DecodeRenderTarget` 与 `VideoProcessRenderTarget` 两位、子资源数）在纯逻辑头 `D3D9VideoState.h`，单测 `D3D9VideoState_test.cpp` 按两侧逐值对照。
 
 ### 对齐高度的分界
 
@@ -156,6 +156,6 @@ VDPU381 的色度起点按 64 行对齐，解码目标按这一支排；MF 与�
 | 打开的分配按分配级私有标志判 CPU 映射，与建资源一侧共用一条规则 | 分配级私有数据是内核定 `CpuVisible` 时读的输入，运行时原样交给打开方；资源级私有数据没有放置信息 | 按资源级 `BIND_PRESENT` 判；在私有数据里加字段 | `driver/alloc.c` 的 `RkgDxgkCreateAllocation`、`RkgAllocParsePriv` |
 | 依据定不下的打开按 CPU 映射不了处理 | GPU `blit` 对映射得了的分配同样正确，只多一次拷贝；按映射得了处理时 CPU 拷贝静默失败，目的面全 0 | 按映射得了处理 | 开发板实测：全屏主表面按映射得了处理时读回全 0 |
 | 格式映射写死在纯逻辑头并配 static_assert | `D3D9Alloc.h` 不引 WDK 头即可单测；契约头的值改动时 `D3D9Resource.cpp` 先编不过 | 运行时查表换算 | `D3D9Resource.cpp` 文件头的对齐断言 |
-| 视频格式资源与 D3D11 一侧共用布局函数 | 两侧的共享表面要能互开、解码目标要与 D3D11 的同一尺寸资源逐值相同；偏移多算一份就会分叉 | D3D9 自写一套行距与色度偏移 | `VideoFormat.h` 的 `vfmtComputeLayout`；`D3D9VideoState_test.cpp` 逐值对照 |
+| 视频格式资源与 D3D11 一侧共用布局函数 | 两侧的共享表面要能互开、解码目标要与 D3D11 的同一尺寸资源逐值相同；偏移多算一份就会分叉 | D3D9 自写一套行距与色度偏移 | `VideoFormatLayout.h` 的 `vfmtComputeLayout`；`D3D9VideoState_test.cpp` 逐值对照 |
 | 视频格式资源不进 `own_path`，在建资源入口早分流 | `own_path` 只认呈现用表面，视频格式的共享表面带 `SharedResource` 到达，晚分流会被共享拒绝判定挡掉 | 让 `own_path` 也认视频格式 | `D3D9Resource.cpp` 的 `D3D9CreateResourceImpl` 分流位置 |
 | 打开的共享视频表面放宽层数校验 | 解码目标的表面数组层数大于 1，`surf_priv_check` 按单层写；其余阈值仍与呈现用表面同一套 | 共用 `surf_priv_check` | `D3D9VideoState.h` 的 `CheckSharedPriv` |

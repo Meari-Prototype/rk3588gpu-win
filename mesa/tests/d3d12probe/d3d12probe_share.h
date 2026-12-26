@@ -110,6 +110,13 @@
  * 的输出逐行 "    child: " 前缀转印，再把关键行折进自己的 TEST 行；起不来得 step=spawn、
  * 限时未退得 step=child_timeout、没有关键行得 step=child_exit。
  *
+ * -rtpriv（与 -share 同用）：取运行时私有数据的样本。第一次建出设备之后打一行
+ * D12P-RTPRIV-RUNTIME（本进程装载的 D3D12Core.dll 的架构、Agility SDK 版本、路径与
+ * 版本）；父进程每取到一个 NT 句柄（各子测试、各例都算），在同一 LUID 的适配器上经
+ * D3DKMT 读回运行时私有数据与资源级私有数据，按双字打一行 D12P-RTPRIV；十二项之后
+ * 追加只取样、不起子进程的 share_rtpriv_tex64。读回失败只写返回码，不影响判定；不给
+ * -rtpriv 时本组的输出逐字节不变。行的格式与用途见下面"-rtpriv"一节。
+ *
  * 明细行的前缀是 D12P-SHARE；每个子测试一行 TEST（share_cross_adapter 恒 PASS），
  * 末行 RESULT 由 main 打印。
  */
@@ -298,17 +305,328 @@ d12p_share_upload_footprints(ID3D12Device *dev, UINT64 bytes, unsigned nsub,
    return hr;
 }
 
-/* 可继承的 NT 句柄：GENERIC_ALL，句柄随 CreateProcess 的继承表交给子进程（数值相同） */
+/* ---- -rtpriv：运行时私有数据的取样 ---------------------------------------------
+ * -share -rtpriv 时，父进程每取到一个 NT 句柄（d12p_share_handle 成功之后，各子测试、
+ * 各例都算），就在同一 LUID 的适配器上经 D3DKMT 读回这个共享对象的运行时私有数据
+ * （D3D12 运行时自己写的，D3D12 自建对象 280 字节）与资源级私有数据（本项目的 D3D12
+ * 用户态驱动写的 56 字节头部加描述块），按双字打一行：
+ *   D12P-RTPRIV test=<子测试> item=<例名> query_nt=0x… open_nt=0x… rt_bytes=<n>
+ *   dwords= %08x … res_bytes=<n> res_dwords= %08x …
+ * 运行开始（第一次建出设备之后）另打一行本进程装载的 D3D12Core.dll：
+ *   D12P-RTPRIV-RUNTIME arch=<arm64|x64|x86> sdk=<0|620> path="…" ver=a.b.c.d
+ *   ms=0x… ls=0x…
+ * 这两种行是 kmod 比对规则（mesa 的 pan_wddm_rt_priv.h 的 pan_wddm_rt_priv_compare）
+ * 的样本来源：贴进 pan_wddm_rt_priv_samples.h。
+ * D3DKMT 的步骤照 vkinterop 的 vki_kmt_inspect_nt_priv：D3DKMTOpenAdapterFromLuid、
+ * D3DKMTCreateDevice 各做一次（LUID 变了时重开），每个句柄
+ * D3DKMTQueryResourceInfoFromNtHandle 加 D3DKMTOpenResourceFromNtHandle，三块缓冲按
+ * Query 报的长度给，打完按资源关掉这次打开（D3DKMTDestroyAllocation2，只关句柄、
+ * 不销毁对方的分配），-share 跑完时销毁设备、关适配器。只读回、不写；读回失败只
+ * 写这一行的返回码，不影响子测试的判定。D3DKMT 入口经 GetProcAddress 从 gdi32 取。
+ * 版本照 mesa 的 pan_wddm_rt_version.c（read_loaded）：读已映射模块的版本资源
+ * （FindResourceW、LoadResource、VerQueryValueW），不用 GetFileVersionInfoW（未声明
+ * 清单的进程读系统文件时主版本交回 6.2）。 */
+#pragma comment(lib, "version.lib")
+
+static int g_share_rtpriv; /* -rtpriv（与 -share 同用）：取运行时私有数据的样本 */
+
+static struct {
+   int tried;          /* 按 luid 试过一次（成败都记，失败不重试） */
+   int ready;
+   LUID luid;
+   const char *step;   /* 失败的那一步 */
+   NTSTATUS nt;
+   D3DKMT_HANDLE hadapter, hdevice;
+   PFND3DKMT_CREATEDEVICE CreateDevice;
+   PFND3DKMT_DESTROYDEVICE DestroyDevice;
+   PFND3DKMT_QUERYRESOURCEINFOFROMNTHANDLE QueryResourceInfoFromNtHandle;
+   PFND3DKMT_OPENRESOURCEFROMNTHANDLE OpenResourceFromNtHandle;
+   PFND3DKMT_DESTROYALLOCATION2 DestroyAllocation2;
+} g_rtpriv_kmt;
+
+/* 本进程的架构名与编进去的 Agility SDK 版本（d3d12probe-agility 为 620，其余 0；
+ * 给了 -agility 时取 -agilityver） */
+static const char *
+d12p_rtpriv_arch(void)
+{
+#if defined(_M_ARM64) || defined(__aarch64__)
+   return "arm64";
+#elif defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+   return "x64";
+#elif defined(_M_IX86) || defined(__i386__)
+   return "x86";
+#else
+   return "unknown";
+#endif
+}
+
+static unsigned
+d12p_rtpriv_sdk(void)
+{
+#ifdef D12P_AGILITY
+   return D12P_AGILITY;
+#else
+   return g_agility_path != NULL ? g_agility_ver : 0u;
+#endif
+}
+
+/* D12P-RTPRIV-RUNTIME 一行，只打一次。D3D12Core.dll 在第一次建设备时由 d3d12.dll
+ * 装载，所以在子测试里（设备已经建出）调用 */
+static void
+d12p_rtpriv_runtime_line(void)
+{
+   static int printed;
+   wchar_t path[MAX_PATH];
+   HMODULE mod;
+   HRSRC res;
+   HGLOBAL data;
+   const void *src;
+   DWORD size, n;
+   void *block;
+   VS_FIXEDFILEINFO *ffi = NULL;
+   UINT len = 0;
+   const char *step = NULL;
+   DWORD gle = 0;
+
+   if (!g_share_rtpriv || printed)
+      return;
+   printed = 1;
+   path[0] = L'\0';
+   mod = GetModuleHandleW(L"D3D12Core.dll");
+   if (mod == NULL) {
+      step = "GetModuleHandleW";
+      gle = GetLastError();
+   } else {
+      n = GetModuleFileNameW(mod, path, MAX_PATH);
+      if (n == 0 || n >= MAX_PATH) {
+         path[0] = L'\0';
+         step = "GetModuleFileNameW";
+         gle = GetLastError();
+      }
+   }
+   if (step == NULL) {
+      /* 版本资源的名字恒为 1（VS_VERSION_INFO），类型 RT_VERSION（16）；映射的资源
+       * 只读，复制一份交 VerQueryValueW */
+      res = FindResourceW(mod, MAKEINTRESOURCEW(VS_VERSION_INFO), MAKEINTRESOURCEW(16));
+      size = res != NULL ? SizeofResource(mod, res) : 0;
+      data = res != NULL ? LoadResource(mod, res) : NULL;
+      src = data != NULL ? LockResource(data) : NULL;
+      block = (size != 0 && src != NULL) ? malloc(size) : NULL;
+      if (res == NULL) {
+         step = "FindResourceW";
+         gle = GetLastError();
+      } else if (size == 0 || src == NULL) {
+         step = "LoadResource";
+         gle = GetLastError();
+      } else if (block == NULL) {
+         step = "malloc";
+         gle = ERROR_NOT_ENOUGH_MEMORY;
+      } else {
+         memcpy(block, src, size);
+         if (!VerQueryValueW(block, L"\\", (void **)&ffi, &len) || ffi == NULL || len < sizeof(*ffi)) {
+            step = "VerQueryValueW";
+            gle = GetLastError();
+         } else if (ffi->dwSignature != VS_FFI_SIGNATURE) {
+            step = "VS_FIXEDFILEINFO.dwSignature";
+            gle = ffi->dwSignature;
+         } else {
+            printf("D12P-RTPRIV-RUNTIME arch=%s sdk=%u path=\"%ls\" ver=%u.%u.%u.%u ms=0x%08lx ls=0x%08lx\n",
+                   d12p_rtpriv_arch(), d12p_rtpriv_sdk(), path, (unsigned)(ffi->dwFileVersionMS >> 16),
+                   (unsigned)(ffi->dwFileVersionMS & 0xffffu), (unsigned)(ffi->dwFileVersionLS >> 16),
+                   (unsigned)(ffi->dwFileVersionLS & 0xffffu), (unsigned long)ffi->dwFileVersionMS,
+                   (unsigned long)ffi->dwFileVersionLS);
+         }
+         free(block);
+      }
+   }
+   if (step != NULL)
+      printf("D12P-RTPRIV-RUNTIME arch=%s sdk=%u path=\"%ls\" ver=unknown step=%s error=%lu\n",
+             d12p_rtpriv_arch(), d12p_rtpriv_sdk(), path, step, (unsigned long)gle);
+}
+
+/* 关掉 -rtpriv 的 D3DKMT 设备与适配器（-share 跑完、或换 LUID 时） */
+static void
+d12p_rtpriv_kmt_close(void)
+{
+   if (g_rtpriv_kmt.hdevice != 0 && g_rtpriv_kmt.DestroyDevice != NULL) {
+      D3DKMT_DESTROYDEVICE dd;
+
+      memset(&dd, 0, sizeof(dd));
+      dd.hDevice = g_rtpriv_kmt.hdevice;
+      (void)g_rtpriv_kmt.DestroyDevice(&dd);
+   }
+   if (g_rtpriv_kmt.hadapter != 0) {
+      D3DKMT_CLOSEADAPTER ca;
+
+      memset(&ca, 0, sizeof(ca));
+      ca.hAdapter = g_rtpriv_kmt.hadapter;
+      (void)D3DKMTCloseAdapter(&ca);
+   }
+   memset(&g_rtpriv_kmt, 0, sizeof(g_rtpriv_kmt));
+}
+
+/* 按 LUID 开适配器与设备；同一 LUID 只试一次 */
+static int
+d12p_rtpriv_kmt_open(const LUID *luid)
+{
+   HMODULE gdi;
+   D3DKMT_OPENADAPTERFROMLUID oa;
+   D3DKMT_CREATEDEVICE cd;
+
+   if (g_rtpriv_kmt.tried && g_rtpriv_kmt.luid.LowPart == luid->LowPart &&
+       g_rtpriv_kmt.luid.HighPart == luid->HighPart)
+      return g_rtpriv_kmt.ready;
+   d12p_rtpriv_kmt_close();
+   g_rtpriv_kmt.tried = 1;
+   g_rtpriv_kmt.luid = *luid;
+   gdi = GetModuleHandleA("gdi32.dll");
+   if (gdi == NULL) {
+      g_rtpriv_kmt.step = "gdi32";
+      return 0;
+   }
+   g_rtpriv_kmt.CreateDevice = (PFND3DKMT_CREATEDEVICE)(void *)GetProcAddress(gdi, "D3DKMTCreateDevice");
+   g_rtpriv_kmt.DestroyDevice = (PFND3DKMT_DESTROYDEVICE)(void *)GetProcAddress(gdi, "D3DKMTDestroyDevice");
+   g_rtpriv_kmt.QueryResourceInfoFromNtHandle = (PFND3DKMT_QUERYRESOURCEINFOFROMNTHANDLE)(void *)GetProcAddress(
+      gdi, "D3DKMTQueryResourceInfoFromNtHandle");
+   g_rtpriv_kmt.OpenResourceFromNtHandle =
+      (PFND3DKMT_OPENRESOURCEFROMNTHANDLE)(void *)GetProcAddress(gdi, "D3DKMTOpenResourceFromNtHandle");
+   g_rtpriv_kmt.DestroyAllocation2 =
+      (PFND3DKMT_DESTROYALLOCATION2)(void *)GetProcAddress(gdi, "D3DKMTDestroyAllocation2");
+   if (g_rtpriv_kmt.CreateDevice == NULL || g_rtpriv_kmt.DestroyDevice == NULL ||
+       g_rtpriv_kmt.QueryResourceInfoFromNtHandle == NULL || g_rtpriv_kmt.OpenResourceFromNtHandle == NULL ||
+       g_rtpriv_kmt.DestroyAllocation2 == NULL) {
+      g_rtpriv_kmt.step = "GetProcAddress";
+      return 0;
+   }
+   memset(&oa, 0, sizeof(oa));
+   oa.AdapterLuid = *luid;
+   g_rtpriv_kmt.nt = D3DKMTOpenAdapterFromLuid(&oa);
+   if (g_rtpriv_kmt.nt != 0 || oa.hAdapter == 0) {
+      g_rtpriv_kmt.step = "D3DKMTOpenAdapterFromLuid";
+      return 0;
+   }
+   g_rtpriv_kmt.hadapter = oa.hAdapter;
+   memset(&cd, 0, sizeof(cd));
+   cd.hAdapter = oa.hAdapter;
+   g_rtpriv_kmt.nt = g_rtpriv_kmt.CreateDevice(&cd);
+   if (g_rtpriv_kmt.nt != 0 || cd.hDevice == 0) {
+      g_rtpriv_kmt.step = "D3DKMTCreateDevice";
+      return 0;
+   }
+   g_rtpriv_kmt.hdevice = cd.hDevice;
+   g_rtpriv_kmt.ready = 1;
+   return 1;
+}
+
+/* 缓冲按双字打进 line（" %08x" 逐个），末尾不足 4 字节的不打 */
+static void
+d12p_rtpriv_dwords(char *line, size_t cap, const void *buf, UINT bytes)
+{
+   size_t n = 0;
+
+   line[0] = '\0';
+   for (UINT i = 0; buf != NULL && i + 4u <= bytes && n + 10u < cap; i += 4u) {
+      uint32_t v;
+
+      memcpy(&v, (const unsigned char *)buf + i, sizeof(v));
+      n += (size_t)snprintf(line + n, cap - n, " %08x", (unsigned)v);
+   }
+}
+
+/* 一个 NT 句柄的 D12P-RTPRIV 行 */
+static void
+d12p_rtpriv_dump(const LUID *luid, const char *test, const char *item, HANDLE h)
+{
+   D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE qr;
+   D3DKMT_OPENRESOURCEFROMNTHANDLE orr;
+   D3DDDI_OPENALLOCATIONINFO2 oi[4];
+   void *rt_buf = NULL, *res_buf = NULL, *tot_buf = NULL;
+   NTSTATUS qnt, ont = (NTSTATUS)-1;
+   char rt_line[1024], res_line[4096];
+
+   if (!g_share_rtpriv || h == NULL)
+      return;
+   d12p_rtpriv_runtime_line();
+   if (!d12p_rtpriv_kmt_open(luid)) {
+      printf("D12P-RTPRIV test=%s item=%s kmt=%s nt=0x%08lx\n", test, item,
+             g_rtpriv_kmt.step != NULL ? g_rtpriv_kmt.step : "?", (unsigned long)g_rtpriv_kmt.nt);
+      return;
+   }
+   memset(&qr, 0, sizeof(qr));
+   qr.hDevice = g_rtpriv_kmt.hdevice;
+   qr.hNtHandle = h;
+   qnt = g_rtpriv_kmt.QueryResourceInfoFromNtHandle(&qr);
+   if (qnt != 0 || qr.NumAllocations == 0 || qr.NumAllocations > 4) {
+      printf("D12P-RTPRIV test=%s item=%s query_nt=0x%08lx allocations=%u\n", test, item, (unsigned long)qnt,
+             (unsigned)qr.NumAllocations);
+      return;
+   }
+   rt_buf = qr.PrivateRuntimeDataSize ? calloc(1, qr.PrivateRuntimeDataSize) : NULL;
+   res_buf = qr.ResourcePrivateDriverDataSize ? calloc(1, qr.ResourcePrivateDriverDataSize) : NULL;
+   tot_buf = qr.TotalPrivateDriverDataSize ? calloc(1, qr.TotalPrivateDriverDataSize) : NULL;
+   if ((qr.PrivateRuntimeDataSize && rt_buf == NULL) || (qr.ResourcePrivateDriverDataSize && res_buf == NULL) ||
+       (qr.TotalPrivateDriverDataSize && tot_buf == NULL)) {
+      printf("D12P-RTPRIV test=%s item=%s query_nt=0x%08lx open_nt=n/a reason=out_of_memory\n", test, item,
+             (unsigned long)qnt);
+   } else {
+      memset(oi, 0, sizeof(oi));
+      memset(&orr, 0, sizeof(orr));
+      orr.hDevice = g_rtpriv_kmt.hdevice;
+      orr.hNtHandle = h;
+      orr.NumAllocations = qr.NumAllocations;
+      orr.pOpenAllocationInfo2 = oi;
+      orr.pPrivateRuntimeData = rt_buf;
+      orr.PrivateRuntimeDataSize = qr.PrivateRuntimeDataSize;
+      orr.pResourcePrivateDriverData = res_buf;
+      orr.ResourcePrivateDriverDataSize = qr.ResourcePrivateDriverDataSize;
+      orr.pTotalPrivateDriverDataBuffer = tot_buf;
+      orr.TotalPrivateDriverDataBufferSize = qr.TotalPrivateDriverDataSize;
+      ont = g_rtpriv_kmt.OpenResourceFromNtHandle(&orr);
+      if (ont == 0) {
+         d12p_rtpriv_dwords(rt_line, sizeof(rt_line), rt_buf, qr.PrivateRuntimeDataSize);
+         d12p_rtpriv_dwords(res_line, sizeof(res_line), res_buf, qr.ResourcePrivateDriverDataSize);
+         printf("D12P-RTPRIV test=%s item=%s query_nt=0x%08lx open_nt=0x%08lx rt_bytes=%u dwords=%s "
+                "res_bytes=%u res_dwords=%s\n",
+                test, item, (unsigned long)qnt, (unsigned long)ont, (unsigned)qr.PrivateRuntimeDataSize,
+                rt_buf != NULL ? rt_line : " none", (unsigned)qr.ResourcePrivateDriverDataSize,
+                res_buf != NULL ? res_line : " none");
+         if (orr.hResource != 0) {
+            D3DKMT_DESTROYALLOCATION2 da;
+
+            memset(&da, 0, sizeof(da));
+            da.hDevice = g_rtpriv_kmt.hdevice;
+            da.hResource = orr.hResource;
+            (void)g_rtpriv_kmt.DestroyAllocation2(&da);
+         }
+      } else {
+         printf("D12P-RTPRIV test=%s item=%s query_nt=0x%08lx open_nt=0x%08lx rt_bytes=%u res_bytes=%u\n", test,
+                item, (unsigned long)qnt, (unsigned long)ont, (unsigned)qr.PrivateRuntimeDataSize,
+                (unsigned)qr.ResourcePrivateDriverDataSize);
+      }
+   }
+   free(tot_buf);
+   free(res_buf);
+   free(rt_buf);
+}
+
+/* 可继承的 NT 句柄：GENERIC_ALL，句柄随 CreateProcess 的继承表交给子进程（数值相同）。
+ * 给了 -rtpriv 时取到句柄之后另打一行 D12P-RTPRIV（luid、test、item 只用于这一行；
+ * luid 为空时不取样，-d3d11 的环境门与 -sharefence 这样传） */
 static HRESULT
-d12p_share_handle(ID3D12Device *dev, ID3D12DeviceChild *obj, HANDLE *out)
+d12p_share_handle(ID3D12Device *dev, ID3D12DeviceChild *obj, const LUID *luid, const char *test,
+                  const char *item, HANDLE *out)
 {
    SECURITY_ATTRIBUTES sa;
+   HRESULT hr;
 
    memset(&sa, 0, sizeof(sa));
    sa.nLength = (DWORD)sizeof(sa);
    sa.bInheritHandle = TRUE;
    *out = NULL;
-   return dev->lpVtbl->CreateSharedHandle(dev, obj, &sa, GENERIC_ALL, NULL, out);
+   hr = dev->lpVtbl->CreateSharedHandle(dev, obj, &sa, GENERIC_ALL, NULL, out);
+   if (SUCCEEDED(hr) && *out != NULL && g_share_rtpriv && luid != NULL)
+      d12p_rtpriv_dump(luid, test, item, *out);
+   return hr;
 }
 
 /* 目标适配器的 LUID（ctx 里的适配器描述），子进程按它自建设备 */
@@ -634,6 +952,7 @@ d12p_share_caps(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx)
    char why[128] = "";
 
    (void)ctx;
+   d12p_rtpriv_runtime_line(); /* -rtpriv：运行开始打本进程装载的运行时（设备已建出） */
    memset(&opts, 0, sizeof(opts));
    memset(&opts4, 0, sizeof(opts4));
    opts_hr = dev->lpVtbl->CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS, &opts, (UINT)sizeof(opts));
@@ -709,7 +1028,7 @@ d12p_share_heap(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx)
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && p0 != NULL && p1 != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)heap, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)heap, &luid, "share_heap", "heap", &sh);
    printf(D12P_SHARE_TAG " a%u test=share_heap heap_hr=0x%08lx place_hr=0x%08lx,0x%08lx up_hr=0x%08lx "
                          "close_hr=0x%08lx wait=%lu handle_hr=0x%08lx\n",
           idx, (unsigned long)heap_hr, (unsigned long)p0_hr, (unsigned long)p1_hr, (unsigned long)up_hr,
@@ -783,7 +1102,7 @@ d12p_share_buffer(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx)
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && buf != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)buf, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)buf, &luid, "share_buffer", "buffer", &sh);
    printf(D12P_SHARE_TAG " a%u test=share_buffer bytes=%llu create_hr=0x%08lx up_hr=0x%08lx "
                          "close_hr=0x%08lx wait=%lu handle_hr=0x%08lx\n",
           idx, (unsigned long long)D12P_SHARE_BUF_BYTES, (unsigned long)create_hr, (unsigned long)up_hr,
@@ -877,7 +1196,7 @@ d12p_share_tex_case(unsigned idx, ID3D12Device *dev, const LUID *luid, const cha
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, luid, test, item, &sh);
    printf(D12P_SHARE_TAG " a%u test=%s item=%s %ux%u mips=%u fmt=%s flags=0x%x bytes=%llu "
                          "create_hr=0x%08lx up_hr=0x%08lx close_hr=0x%08lx wait=%lu handle_hr=0x%08lx\n",
           idx, test, item, w, h, mips, d12p_tex_format_name(fmt), flags, (unsigned long long)total,
@@ -1312,7 +1631,7 @@ d12p_share_ds_case(unsigned idx, ID3D12Device *dev, const LUID *luid, const char
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, luid, "share_tex_ds", item, &sh);
    printf(D12P_SHARE_TAG " a%u test=share_tex_ds item=%s 64x64 fmt=%s depth=%s stencil=%u create_hr=0x%08lx "
                          "dsv_heap_hr=0x%08lx close_hr=0x%08lx wait=%lu handle_hr=0x%08lx\n",
           idx, item, d12p_tex_format_name(fmt), d12p_share_ds_clears[D12P_SHARE_DS_PARENT].depth_text,
@@ -1516,7 +1835,7 @@ d12p_share_tex_shape_case(unsigned idx, ID3D12Device *dev, const LUID *luid, con
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, luid, test, item, &sh);
    printf(D12P_SHARE_TAG " a%u test=%s item=%s %llux%ux%u mips=%u fmt=%s flags=0x%x subs=%u bytes=%llu "
                          "create_hr=0x%08lx up_hr=0x%08lx close_hr=0x%08lx wait=%lu handle_hr=0x%08lx\n",
           idx, test, item, (unsigned long long)shape->Width, shape->Height, shape->DepthOrArraySize,
@@ -1601,7 +1920,7 @@ d12p_share_msaa_case(unsigned idx, ID3D12Device *dev, const LUID *luid, unsigned
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
    if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, &sh);
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, luid, "share_tex_msaa", "msaa", &sh);
    printf(D12P_SHARE_TAG " a%u test=share_tex_msaa item=msaa 64x64 samples=%u fmt=%s clear=%u,%u,%u,%u "
                          "create_hr=0x%08lx rtv_heap_hr=0x%08lx close_hr=0x%08lx wait=%lu "
                          "handle_hr=0x%08lx\n",
@@ -3047,7 +3366,7 @@ d12p_share12_11_probe(ID3D12Device *dev, ID3D11Device1 *dev11, DXGI_FORMAT fmt, 
                                          (D3D12_RESOURCE_FLAGS)flags, D3D12_TEXTURE_LAYOUT_UNKNOWN,
                                          &tex12);
       if (SUCCEEDED(hr) && tex12 != NULL) {
-         hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex12, &nt);
+         hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex12, NULL, NULL, NULL, &nt); /* 环境门不取样 */
          if (SUCCEEDED(hr) && nt != NULL) {
             *probe_hr = dev11->lpVtbl->OpenSharedResource1(dev11, nt, &IID_ID3D11Texture2D,
                                                            (void **)&tex11);
@@ -3151,8 +3470,11 @@ d12p_share12_11_case(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx, const
       close_hr = cl->lpVtbl->Close(cl);
       d12p_cmd_execute_wait(dev, pass.queue, cl, &run);
    }
-   if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex12 != NULL)
-      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex12, &nt);
+   if (SUCCEEDED(close_hr) && run.wait == WAIT_OBJECT_0 && tex12 != NULL) {
+      const LUID luid = d12p_share_luid(ctx);
+
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex12, &luid, test, item, &nt);
+   }
    if (SUCCEEDED(handle_hr) && nt != NULL) {
       open11_hr = dev11->lpVtbl->OpenSharedResource1(dev11, nt, &IID_ID3D11Texture2D, (void **)&tex11);
       if (SUCCEEDED(open11_hr) && tex11 != NULL) {
@@ -3291,6 +3613,45 @@ d12p_share12_11_mips(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx)
       d12p_test("share12_to_11_mips", r == 1, r == 1 ? "" : why);
 }
 
+/* share_rtpriv_tex64（只在 -rtpriv 时运行，追加在十二项之后）：提交纹理 64×64
+ * R8G8B8A8_UNORM，不带资源标志，堆标志 SHARED，布局 UNKNOWN，与样本库（mesa 的
+ * pan_wddm_rt_priv_samples.h）的 tex_plain64 同一建法。-share 现有的纹理都带渲染目标、
+ * UAV、多级或特殊格式，不一定落在比对规则的纹理类里，这一项专门取纹理类的样本：取句柄
+ * （d12p_share_handle 打 D12P-RTPRIV 行）之后释放，不写内容、不起子进程。PASS 要求建出
+ * 纹理与取到句柄 */
+static void
+d12p_share_rtpriv_tex64(unsigned idx, ID3D12Device *dev, const D12P_CTX *ctx)
+{
+   ID3D12Resource *tex = NULL;
+   HANDLE sh = NULL;
+   const LUID luid = d12p_share_luid(ctx);
+   HRESULT create_hr, handle_hr = E_FAIL;
+   char why[96];
+   int ok;
+
+   d12p_rtpriv_runtime_line();
+   create_hr = d12p_share_tex_create(dev, 64u, 64u, 1u, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE,
+                                     D3D12_TEXTURE_LAYOUT_UNKNOWN, &tex);
+   if (SUCCEEDED(create_hr) && tex != NULL)
+      handle_hr = d12p_share_handle(dev, (ID3D12DeviceChild *)tex, &luid, "share_rtpriv_tex64", "tex64", &sh);
+   printf(D12P_SHARE_TAG " a%u test=share_rtpriv_tex64 item=tex64 64x64 fmt=%s flags=0x0 create_hr=0x%08lx "
+                         "handle_hr=0x%08lx\n",
+          idx, d12p_tex_format_name(DXGI_FORMAT_R8G8B8A8_UNORM), (unsigned long)create_hr,
+          (unsigned long)handle_hr);
+   ok = SUCCEEDED(create_hr) && tex != NULL && SUCCEEDED(handle_hr) && sh != NULL;
+   if (!SUCCEEDED(create_hr) || tex == NULL)
+      snprintf(why, sizeof(why), "step=create hr=0x%08lx", (unsigned long)create_hr);
+   else if (!ok)
+      snprintf(why, sizeof(why), "step=handle hr=0x%08lx", (unsigned long)handle_hr);
+   else
+      why[0] = '\0';
+   if (sh != NULL)
+      CloseHandle(sh);
+   if (tex != NULL)
+      tex->lpVtbl->Release(tex);
+   d12p_test("share_rtpriv_tex64", ok, why);
+}
+
 /* ---- 组 ---------------------------------------------------------------------- */
 
 /* -share 的十二个子测试，按运行次序 */
@@ -3348,13 +3709,37 @@ static const D12P_GROUP d12p_share_all_group = {
    NULL,
 };
 
+/* -rtpriv 追加的一项 */
+static const D12P_SUBTEST d12p_share_rtpriv_test = { "share_rtpriv_tex64", NULL, d12p_share_rtpriv_tex64 };
+
 /* 运行 -share：经图形组的运行器跑十二个子测试；带 -d3d11 时在十二项之后追加六项 D3D11
- * 与 D3D12 互开的子测试。设备建在 11_0 上，换设备与整组 SKIP 的规则与 -present 相同
- * （适配器最高只到核心级或给了 -core 时整组 SKIP reason=core_level） */
+ * 与 D3D12 互开的子测试；带 -rtpriv 时在十二项之后（-d3d11 的六项之前）插入
+ * share_rtpriv_tex64，跑完关掉 -rtpriv 的 D3DKMT 设备与适配器。设备建在 11_0 上，换设备
+ * 与整组 SKIP 的规则与 -present 相同（适配器最高只到核心级或给了 -core 时整组 SKIP
+ * reason=core_level） */
 static void
 d12p_share_run(PfnD3D12CreateDevice create12)
 {
-   d12p_gfx_run_group(create12, g_share_d3d11 ? &d12p_share_all_group : &d12p_share_group);
+   const D12P_GROUP *base = g_share_d3d11 ? &d12p_share_all_group : &d12p_share_group;
+   const unsigned twelve = (unsigned)(sizeof(d12p_share_tests) / sizeof(d12p_share_tests[0]));
+   static D12P_SUBTEST with_rtpriv[sizeof(d12p_share_all_tests) / sizeof(d12p_share_all_tests[0]) + 1];
+   D12P_GROUP grp;
+   unsigned n = 0;
+
+   if (!g_share_rtpriv) {
+      d12p_gfx_run_group(create12, base);
+      return;
+   }
+   for (unsigned i = 0; i < base->n; i++) {
+      with_rtpriv[n++] = base->tests[i];
+      if (i + 1u == twelve)
+         with_rtpriv[n++] = d12p_share_rtpriv_test;
+   }
+   grp.tests = with_rtpriv;
+   grp.n = n;
+   grp.gate = base->gate;
+   d12p_gfx_run_group(create12, &grp);
+   d12p_rtpriv_kmt_close();
 }
 
 #endif /* D12PROBE_SHARE_H */

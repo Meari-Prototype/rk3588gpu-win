@@ -1871,7 +1871,7 @@ def case_comment(built):
            describe_base(built["base"]), DIFF_TEXT[spec["diff"]], spec["old_error"]))
 
 
-HEADER_INTRO = """/* 自制多层 AV1 码流的帧头原样字节，供 vdecprobe_test.c 的 av1-layer-* 用例重放。
+HEADER_INTRO = """/* 自制多层 AV1 码流的帧头原样字节，供 vdecprobe_test_av1.c 的 av1-layer-* 用例重放。
  *
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Meari

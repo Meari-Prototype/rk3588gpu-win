@@ -68,7 +68,7 @@ rast 段画哪种图元、哪一面算正面，由外壳声明的输出拓扑（
 点输出拓扑的点大小固定 1 像素见方（`pan_tess_chain.h` 的 `PAN_TESS_POINT_SIZE`）：D3D 的外壳与域都没有点大小的声明，光栅化状态里也没有这一项（前端建状态时固定填 1.0，`Rasterizer.cpp` 的 `CreateRasterizerState`）。落到硬件的两条路都是 1：
 
 - 域硬件变体写点大小：点模式下 poly 补一条 `gl_PointSize` 的写（`poly_nir_lower_tess.c` 的 `poly_nir_lower_tes` 调 `nir_lower_default_point_size`，值是 1.0），编译产物的 `info.vs.writes_point_size` 置位，tiler 按 `PRIMITIVE_SIZE` 的大小数组取。
-- 程序不写点大小时取光栅化状态的固定值：rast 段把换入的那份状态副本的 `point_size` 也置成 1（`pan_cmdstream.c` 的 `panfrost_tess_single_draw`）。这一条在本路径不生效——点模式下第一条总成立（tiler 按 `cfg.size_array` 取），副本里的值读不到；两条路的值同为 1.0，它只作为程序不写点大小时的最后处理。
+- 程序不写点大小时取光栅化状态的固定值：rast 段把换入的那份状态副本的 `point_size` 也置成 1（`pan_cmdstream_tess.c` 的 `panfrost_tess_single_draw`）。这一条在本路径不生效——点模式下第一条总成立（tiler 按 `cfg.size_array` 取），副本里的值读不到；两条路的值同为 1.0，它只作为程序不写点大小时的最后处理。
 
 ### 换入绘制状态的方式
 
@@ -146,7 +146,7 @@ D3D 的阶段之间按**寄存器号**对接：上一阶段的输出寄存器 `o
 
 | 字段 | 累加者 | 落法 |
 |---|---|---|
-| `HSInvocations` | GPU，输入装配统计内核 | 补丁绘制在进细分链之前派发 libpan 的 `panlib_increment_ia`（`pan_cmdstream.c` 的 `panfrost_ia_stats`，路径 `PAN_IA_STATS_PATCHES`）：补丁数 × 实例数加进 `hs_invocations`。外壳每个补丁调用一次，与细分因子无关 |
+| `HSInvocations` | GPU，输入装配统计内核 | 补丁绘制在进细分链之前派发 libpan 的 `panlib_increment_ia`（`pan_cmdstream_gs.c` 的 `panfrost_ia_stats`，路径 `PAN_IA_STATS_PATCHES`）：补丁数 × 实例数加进 `hs_invocations`。外壳每个补丁调用一次，与细分因子无关 |
 | `IAPrimitives` | 同上 | 同一个数加进 `ia_primitives`：补丁拓扑按补丁数（顶点数 ÷ 每补丁控制点数）计图元 |
 | `DSInvocations` | GPU，细分器 | `poly_tess_params::statistic` 指向 `ds_invocations`；细分器每分配一个域点原子加一（`src/poly/cl/tessellator.h` 的 `poly_heap_alloc_points`），一次域着色器调用对应一个域点 |
 | `CInvocations`、`CPrimitives` | GPU，前缀和 | 前缀和内核的 `c_prims`、`c_invs` 两个参数指向同名两格，按细分输出的图元数累加（索引数 ÷ 每图元顶点数：点不除、线段除 2、三角形除 3） |

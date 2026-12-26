@@ -456,7 +456,7 @@ TestDiaginfo (void)
 //   mesa 编译时取的是 ABI 4 的共享头）；入口只给 0xE01 开旧版，于是它在 abi 这一关被
 //   STATUS_REVISION_MISMATCH 拒掉，设备建不起来。
 //   0xC00 的包：INPLACE，入参 16 B（rkgpu_panthor_dev_query）、出参 16 B，总长 ALIGN_POT(32+16+16, 8) = 64，
-//   与 mesa pan_wddm_kmod.c 的 wddm_dev_query 装法一致。
+//   与 mesa pan_wddm_kmod_util.c 的 pan_wddm_dev_query 装法一致。
 // =====================================================================================================================
 void
 TestEscAbi (void)
@@ -1613,7 +1613,7 @@ TestFeatureInterface (void)
       }
     }
   }
-  // 开关 HwFlipQueue 的规范化：写 1 报支持；写 2 与"没有这个值"都不报。ddi.c 读取时用 RkgHwfqCalcSwitch 归一
+  // 开关 HwFlipQueue 的规范化：写 1 报支持；写 2 与"没有这个值"都不报。feature.c 读取时用 RkgHwfqCalcSwitch 归一
   // 成 0 或 1（归一本身的用例在 hosttest_hwfq 的 DSP-SCAN-HWFQ-CAP 组），这里核对特性表这一层看到的三种取值。
   {
     static const uint32_t Switch[] = { 1u, 2u, 0u };      // 1 = 写 1，2 = 写了别的数（归一成 0），0 = 没有这个值
@@ -3982,7 +3982,7 @@ TestHwcCounters (void)
 // =====================================================================================================================
 // H71 DEV_QUERY 应答布局：Escape 的 RkgIo_PANTHOR_DEV_QUERY 与 QAI 的 UMDRIVERPRIVATE 都由 engine.c 的 RkgEngineQueryInfo
 //   给出应答，四类结构的尺寸、字段偏移与最小尺寸必须与 panthor 1.6 的 uapi 一致；mesa 的 Windows kmod 后端
-//   （pan_wddm_kmod.c 的 RKGPU_ESC_PANTHOR_DEV_QUERY）按这份布局解析，任何一项变化都会让用户态读错字段。
+//   （pan_wddm_kmod_util.c 的 RKGPU_ESC_PANTHOR_DEV_QUERY）按这份布局解析，任何一项变化都会让用户态读错字段。
 //   取值照 Linux include/uapi/drm/panthor_drm.h 的 drm_panthor_gpu_info、drm_panthor_csif_info、
 //   drm_panthor_timestamp_info、drm_panthor_group_priorities_info 与 drm_panthor_dev_query。
 // =====================================================================================================================
@@ -4104,7 +4104,7 @@ TestEscCalc (void)
   }
   Check(Bad == 0u, "0xE03 for a caller that is not an administrator: with a block count of 0 the reply is the 200-byte "
         "head at every capacity from 200 to 4096 and no block is written");
-  /* 中断块 RKG_DISP_IRQ_STATE 在带内核头的 dispout.h，本文件包含不了，按数值写 24（dispout.h 与 escape.c 各有一条静态断言） */
+  /* 中断块 RKG_DISP_IRQ_STATE 在带内核头的 dispout_diagout.h，本文件包含不了，按数值写 24（dispout_diagout.h 与 escape.c 各有一条静态断言） */
   Check(200u + 240u + 96u + 352u + 64u + 48u + 32u + 64u == 1096u && 1096u + 24u == 1120u,
         "the first seven block sizes add up to 1096 (the reply before the interrupt block) and the 24-byte VOP2 "
         "interrupt block makes the 1120-byte full reply that escape.c asserts");

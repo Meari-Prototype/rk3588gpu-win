@@ -176,7 +176,7 @@ D3D12 运行时在建设备时给驱动两张表：设备回调表 `D3DDDI_DEVIC
 
 本传输的建上下文走核心层回调，但交回的运行时上下文句柄经 `pan_wddm_xport_d3dddi_ctx_insert` 登记进内嵌回调传输的那张组句柄表（见"首参不是同一个句柄"）。按组号取运行时上下文句柄因此查这张表：`pan_wddm_xport_d3d12_ctx_lookup` 取内嵌回调传输的上下文，再调 `pan_wddm_xport_d3dddi_ctx_lookup`。本函数只读那张表，锁沿用表自己的。
 
-- `pan_wddm_kmod_group_runtime_handle` 按传输分派：回调传输查它自己那一份，本传输查上面这一份。其余情形（`NULL`、非 WDDM 后端、KMT 传输）返回空。
+- `pan_wddm_kmod_group_runtime_handle` 按传输表的 `ctx_lookup` 槽查：回调传输填它自己那一份，本传输填上面这一份。其余情形（`NULL`、非 WDDM 后端、表里没填这一项的 KMT、dxcore 与离线传输）返回空。
 - `pan_wddm_kmod_group_hw_queue` 不按传输分派：硬件队列记录按组号索引，两条回调路线共用同一套记录。本传输建的设备因此与回调传输的设备一样能取到组的硬件队列，取法仅与系统是否打开硬件调度、组有没有队列记录有关。
 - 呈现路径取这两项：队列与组的两个句柄填进呈现回调的出参（见[呈现句柄](../../queues/command-queues/design.md)）。本模块建的设备不登记呈现表（回调传输里的 `rt_devs`），这两个查询不经过那张表。
 

@@ -10,7 +10,7 @@
 |---|---|---|
 | 入口 | `DxgkDdiSetVirtualMachineData`，WDDM 2.4 起可用，PASSIVE 调用 | `[SDK: shared/d3dkmddi.h:5583-5592]` |
 | 参数 | `hKmdVmWorkerProcess`（虚拟机工作者进程的 KMD 句柄）、`pVmGuid`（虚拟机 GUID）、`Flags`（位 0 `SecureVirtualMachine`、位 1 `LinuxVirtualMachine`） | `[SDK: shared/d3dkmddi.h:5562-5571]` |
-| 收下时回 | `STATUS_SUCCESS`。记录写进工作者进程对象 | `driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData` |
+| 收下时回 | `STATUS_SUCCESS`。记录写进工作者进程对象 | `driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData` |
 | 拒绝时回 | `STATUS_INVALID_PARAMETER`。四种原因见下面"拒绝日志" | `driver/vmpolicy.h` 的 `RkgPvSvmdReject` |
 | 同一工作者进程再设一次 | 保留第一次的记录；记录相同时不写日志，不同时写一行 `W`（只写第一次），都回 `STATUS_SUCCESS` | 见 [design.md](design.md) 的"同一个工作者进程再设一次" |
 
@@ -47,13 +47,13 @@ ddi: SetVirtualMachineData worker <工作者进程对象>: a different record is
 | 3 | 进程对象不带 `VirtualMachineWorkerProcess` | `ddi: SetVirtualMachineData: reject 3/4: process is not a VM worker process (args ...); ...` |
 | 4 | `pVmGuid` 为 NULL | `ddi: SetVirtualMachineData: reject 4/4: pVmGuid NULL (args ...); ...` |
 
-四种都返回 `STATUS_INVALID_PARAMETER`。同一个原因只写第一次，行尾的 `#<次数>` 是这一原因的累计拒绝次数（含记过的那一次），计数在 `driver/ddi.c` 的 `RkgSvmdRejCount`。
+四种都返回 `STATUS_INVALID_PARAMETER`。同一个原因只写第一次，行尾的 `#<次数>` 是这一原因的累计拒绝次数（含记过的那一次），计数在 `driver/ddi_misc.c` 的 `RkgSvmdRejCount`。
 
 ## 计数器
 
 | 计数器 | 位置 | 含义 |
 |---|---|---|
-| `RkgSvmdRejSeen` | `driver/ddi.c` 文件级 `static` | 位 1..4：对应原因已记过一行 |
+| `RkgSvmdRejSeen` | `driver/ddi_misc.c` 文件级 `static` | 位 1..4：对应原因已记过一行 |
 | `RkgSvmdRejCount[1..4]` | 同上 | 各原因的拒绝次数 |
 
 这些计数只进日志，不进适配器的诊断计数结构（0xE01 的布局与用户态共用，加字段要升 ABI）。驱动卸载时随映像清零；重启 GPU 设备不清零，因此重启后同一种拒绝不会再写第一次。

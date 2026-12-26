@@ -6,7 +6,7 @@
  * 文档：VID-TEST-VDEC
  *
  * 本文件把一段 AV1 向量的每一帧串起来。节点 2 的视频上下文在这里另建一份（Unit = 2），
- * 不改 vdecprobe.c 建节点 1 上下文的函数：组开始时把节点 1 的上下文句柄留在一边，
+ * 不改 vdecprobe_kmt.h 的 CreateVideoContext（建节点 1 的上下文）：组开始时把节点 1 的上下文句柄留在一边，
  * A->hContext 换成节点 2 的句柄；组结束时换回。设备重建之后节点 2 的上下文要重建，
  * 因为 VpDeviceRebuild 只建节点 1 的上下文。
  *
@@ -60,12 +60,12 @@
  * 也只写一行 SKIP、不再提交余下的帧。内置向量为空且没有 -file 时 -av1 组写一行 SKIP
  * 与原因。
  *
- * 本文件不是纯逻辑：它调用 vdecprobe.c 与 vdecprobe_dec.h 里的公用函数与常量
+ * 本文件不是纯逻辑：它调用 vdecprobe.c（含原位包含的 vdecprobe_kmt.h、vdecprobe_fault.h）与 vdecprobe_dec.h 里的公用函数与常量
  * （VpdBlockCreate、VpdFenceWait、VpdJobLine、VpdGuardCheck、VpdGuardFill、
  * VpdReservation、VpDeviceRebuild、VpFindUnmapped、VpWaitStepLine、VidSubmit、
  * VideoState、StepRead、LineFind、OneLine、Info、Test、VP_CMD_BYTES 等），因此只能由
  * vdecprobe.c 在 vdecprobe_dec.h、vdecprobe_av1.h、vdecprobe_av1_vectors.h 与
- * VpFindUnmapped 之后包含；-av1、-av1fault、-file、-md5 的参数解析与分派在 vdecprobe.c
+ * vdecprobe_fault.h（VpFindUnmapped）之后包含；-av1、-av1fault、-file、-md5 的参数解析与分派在 vdecprobe.c
  * 里。程序不开窗口，屏幕上不绘制任何内容。
  *
  * 纯逻辑一段（文件头部不涉及寄存器库与设备的类型，与 Vpda1Walk）另由别的程序定义
@@ -226,7 +226,7 @@ typedef int (*VPDA1_VISIT) (void *Ctx, const VPDA1_ITEM *Item, char *Why, size_t
 /* ---- 节点 2 的上下文 ------------------------------------------------------------------------------------------ */
 
 /* 建节点 2 的视频上下文（Unit = 2）。EngineAffinity 先 1，回 INVALID_PARAMETER 且还是 1
-   时换 0 再试一次，与 vdecprobe.c 建节点 1 上下文的做法相同。 */
+   时换 0 再试一次，与 vdecprobe_kmt.h 的 CreateVideoContext（建节点 1 的上下文）做法相同。 */
 static NTSTATUS
 Vpda1CtxCreate (APP *A, D3DKMT_HANDLE *hOut)
 {
@@ -2289,7 +2289,7 @@ Vpda1SegFromBuiltin (VPDA1_SEG *S, const VDVA1_SEGMENT *B)
   S->DisplayBase = 0u;
 }
 
-/* -av1：内置八段逐段解。-file 给的一份由 vdecprobe.c 的 RunAv1File 解（段由
+/* -av1：内置八段逐段解。-file 给的一份由 vdecprobe_filedec.h 的 RunAv1File 解（段由
    vdecprobe_conffile.h 的 VcfBuildAv1 建，输出按 I420 口径算 MD5 并对照，末尾写一行 CONF）。 */
 static void
 RunAv1Group (APP *A)

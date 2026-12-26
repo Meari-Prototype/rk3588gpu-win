@@ -2,7 +2,7 @@
 
 上级：[硬件资源表接入](README.md)。字段与理由见 [design.md](design.md)。
 
-声明在 `src/panfrost/vulkan/panvk_d3d12.h` 的绑定一节，实现在 `src/panfrost/vulkan/panvk_d3d12_bind.c`。路径相对 mesa 源码树的根目录。
+声明在 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_bind.h`）的绑定一节，实现在 `src/panfrost/vulkan/panvk_d3d12_bind.c`。路径相对 mesa 源码树的根目录。
 
 ## 入口
 

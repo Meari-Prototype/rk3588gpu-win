@@ -1,12 +1,12 @@
 # 单引擎复位的设计
 
-本文写单引擎复位的两个微模块：判定与快照、复位的执行。代码在 `driver/engreset_calc.c` 与 `driver/ddi.c` 的 `RkgErRunReset`，受害组终止在 `driver/group.c`，清表在 `driver/submit.c`。系统侧的规则见 [TDR 与引擎复位 › 单引擎复位](../../../external/dxgkrnl/tdr.md#单引擎复位)，硬件与固件的事实见 [CSF 固件格式与接口 › CSG 的终止与整卡复位](../../../external/mali-g610/firmware-csf.md#CSG%20的终止与整卡复位)。
+本文写单引擎复位的两个微模块：判定与快照、复位的执行。代码在 `driver/engreset_calc.c` 与 `driver/engreset.c` 的 `RkgEngineResetRun`（入口与视频节点的分派在 `driver/ddi_tdr.c` 的 `RkgDxgkResetEngine`），受害组终止在 `driver/group.c`，清表在 `driver/submit.c`。系统侧的规则见 [TDR 与引擎复位 › 单引擎复位](../../../external/dxgkrnl/tdr.md#单引擎复位)，硬件与固件的事实见 [CSF 固件格式与接口 › CSG 的终止与整卡复位](../../../external/mali-g610/firmware-csf.md#CSG%20的终止与整卡复位)。
 
 ## 概述
 
 - 收到 `ResetEngine` 时，只终止还有未完成包的任务组。没有未完成包的组（例如只在空闲的 dwm）不动。
 - 不停 MCU、不软复位、不重载固件，不动 AS 与页表。
-- 判定与执行分两层：`RkgErPlan` 是纯函数，输入是调用方在锁下取的快照，输出是结果、`LastAbortedFenceId` 与受害组表；`RkgErRunReset` 负责加锁、PING、终止与收尾。
+- 判定与执行分两层：`RkgErPlan` 是纯函数，输入是调用方在锁下取的快照，输出是结果、`LastAbortedFenceId` 与受害组表；`RkgEngineResetRun` 负责加锁、PING、终止与收尾。
 - 硬件调度下 `ResetHwEngine` 复用同一段执行，只在末尾对硬件上下文补失效。
 
 与整卡复位相比：
@@ -23,13 +23,13 @@
 
 ### 触发条件
 
-- 开关为非 0 时，`RkgErRunReset` 在第 2 步（不拿锁）与第 5 步之后（持快照）各调一次 `RkgErPlan`。
+- 开关为非 0 时，`RkgEngineResetRun` 在第 2 步（不拿锁）与第 5 步之后（持快照）各调一次 `RkgErPlan`。
 - 第 2 步的输入只有开关、`READY`、`Tdr.Active`、`Faulted` 与最后完成、最后提交两个 fence。距上一次成功的复位多久不是输入：两次单引擎复位之间不设最小间隔。
 - 第 5 步的输入另加快照：退役表项（fence、类型、组）、各组保留表的项、在册组编号、保留的分页包数；硬件调度下把“CS 队列有正在执行的作业”的组各补成一项。
 
 ### 流程
 
-1. 开关为 0、引擎不在 `READY`、`Tdr.Active` 为 1、`Faulted` 非 0 时返回失败，原因分别记 `RKG_ER_FAIL_OFF`、`_STATE`、`_TDR`、`_FAULTED`。判定结果是枚举 `RKG_ER_RESULT`（`driver/engreset.h`）；`RkgErRunReset` 按结果写失败原因的两个 `switch` 不写 `default`，那一段把 C4062 当错误，增删一个结果而漏写分支时编译不过。
+1. 开关为 0、引擎不在 `READY`、`Tdr.Active` 为 1、`Faulted` 非 0 时返回失败，原因分别记 `RKG_ER_FAIL_OFF`、`_STATE`、`_TDR`、`_FAULTED`。判定结果是枚举 `RKG_ER_RESULT`（`driver/engreset.h`）；`RkgEngineResetRun` 按结果写失败原因的两个 `switch` 不写 `default`，那一段把 C4062 当错误，增删一个结果而漏写分支时编译不过。
 2. 快照里有分页项或保留的分页包时回 `RKG_ER_FAIL_PAGING`：系统看到被丢弃的分页包会升级整卡复位，提前返回失败少一次无效的终止。
 3. 去重后的在册受害组超过 `RKG_ER_MAX_VICTIMS`（16）时回 `RKG_ER_FAIL_TOO_MANY`，一个都不终止；日志写实际数与上限。
 4. 有未完成包时回 `RKG_ER_OK`，受害组表按在册组去重。
@@ -45,7 +45,7 @@
 
 - `RkgErPlan` 是纯函数：不持锁、不访问寄存器、不解引用指针，只读快照。
 - 快照在 `SchedLock` 与 `RetireLock` 下取：先 `SchedLock`，再 `RetireLock`，取完立即放自旋锁。
-- 失败条件的日志由 `RkgErFailLog` 统一写：每个条件第一次写 `W`，之后写 `D` 并带次数。重复的条件不会刷屏。
+- 失败条件的日志由 `driver/engreset.c` 的 `RkgErFailLog` 统一写：每个条件第一次写 `W`，之后写 `D` 并带次数。重复的条件不会刷屏。
 
 ### 挂起等待的收尾判定
 
@@ -56,7 +56,7 @@
 
 ### 触发条件
 
-- 软件调度：`DxgkDdiResetEngine`（`RkgDxgkResetEngine`）计数后调 `RkgErRunReset`。
+- 软件调度：`DxgkDdiResetEngine`（`RkgDxgkResetEngine`）计数后按节点分派：节点表里有单元的视频节点交 `RkgErResetVideoNode`，其余调 `RkgEngineResetRun`。
 - 硬件调度：`DxgkDdiResetHwEngine`（`RkgDxgkResetHwEngine`）核节点与开关后调同一段，再对受害组的硬件上下文调 `DxgkCbInvalidateHwContext`；`DxgkDdiResumeHwEngine` 负责恢复。
 
 ### 流程
@@ -114,7 +114,7 @@
   `ENGINE_CTL`）不再被写穿拖住；锁内那一段（`reset: begin` 到复位结论）由落盘线程写，真停止响应时再由下一次开机
   按残留状态标记逐步写穿。另一种做法（持锁期间只置脏标记、完全不写）会把最后一段全押在落盘线程上，而它在开发板上
   还可能建不起来（`PsCreateSystemThread` 失败只留一行 `W`）。
-- 主机单测 `slow-reset-persist-not-under-ctllock`（`test\kshim\test_kmd_sched.c`）核对锁内没有同步写穿：
+- 主机单测 `slow-reset-persist-not-under-ctllock`（`test\kshim\test_kmd_sched_tdr.c`）核对锁内没有同步写穿：
   `Parameters\LiveLog` 置 1 之后，每次同步落盘都会试开写穿文件（`kmd_stub.c` 的 `ZwCreateFile` 桩记数），
   异步落盘只置位落盘事件、不试开。
 

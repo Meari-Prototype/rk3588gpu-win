@@ -62,7 +62,7 @@ paths:
 | `driver/dispout_child.c` | 子设备 UID 2 的三个查询与电源请求（D3 关输出、D0 重训开流，交 `RkgDispDpPowerRequest`）；`RkgDispChildName` |
 | `driver/dispout_vidpn.c` | 目标 2 的 VidPn 判定：断开时模式集为空，含目标 2 的路径判不支持，原因行只写一次；推荐拓扑的第三条路径；复制里含目标 2 时两条目标模式的核对；提交、可见性与复制枚举按已报告源与目标范围执行 |
 | `driver/dispout_calc.c` | 纯函数：已报告源区间（`RkgDispCalcSourceRange`）、DP 模式过滤、V0PLL 参数、槽位划分、推荐路径（`RkgDispCalcRecommendPaths`）与复制里含目标 2 时的目标模式核对（`RkgDispCalcCloneDpModeSame`） |
-| `driver/dispout.h`、`driver/dispout_regs.h` | 源与目标数、已报告源数与目标有效性的内联查询（`RkgDispSourceCount`、`RkgDispTargetValid`）、`PortMask` bit2（`RKG_DISP_TGT_BIT_DP`）、开关 `DpPort`、VP0 与 CLUSTER0 的偏移、`DSP_IF_EN` 的 DP0 字段；DP0 窗口的识别（`RkgDispCalcDpWinFromRes`）、DP 的状态与连接器绑定（`RKG_DP`、`RKG_DPCONN`） |
+| `driver/dispout.h`、`driver/dispout_regs.h` | 源与目标数、已报告源数与目标有效性的内联查询（`RkgDispSourceCount`、`RkgDispTargetValid`）、`PortMask` bit2（常量 `RKG_DISP_TGT_BIT_DP` 在 `driver/dispout_calc.h`）、开关 `DpPort`、VP0 与 CLUSTER0 的偏移、`DSP_IF_EN` 的 DP0 字段；DP0 窗口的识别（`RkgDispCalcDpWinFromRes`）、DP 的状态与连接器绑定（`RKG_DP`、`RKG_DPCONN`） |
 | `driver/dispout_child.c`、`dispout_hpd.c`、`dispout_flip.c`、`dispout_irq.c`、`dispout_mpo.c`、`dispout_cursor.c`、`dispout_color.c`、`dispout_post.c`、`dispout_core.c`、`dispout_vidpn.c`、`dispout_calc.c`、`qai.c` | 现有显示代码中接入目标 2 的分支与 `DpPort` 为 0 时的源/目标范围守卫；`dispout_core.c` 另有 DP0 窗口的映射与交付；`dispout_calc.c` 有子设备表、源数与目标 2 可用性的纯函数 |
 
 ## 依赖

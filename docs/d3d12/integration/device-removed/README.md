@@ -4,6 +4,7 @@ title: 设备移除与恢复
 paths:
   - mesa:src/panfrost/d3d12/d3d12_removed_rules.h
   - mesa:src/panfrost/d3d12/d3d12_device.h
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_queue.c
   - mesa:src/panfrost/d3d12/d3d12_queue_panvk.c
@@ -11,6 +12,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_residency.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_queue.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_device.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
   - mesa:src/panfrost/d3d12/tests/d3d12_removed_rules_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_device_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_test.c
@@ -43,8 +46,9 @@ GPU 复位之后报设备移除；移除之后提交、显存类回调与队列�
 | 后端表的 `queue_destroy` 与 `device_lost` | mesa 的 `src/panfrost/d3d12/d3d12_queue_panvk.c` |
 | 显存类回调失败分支的置位 | mesa 的 `src/panfrost/d3d12/d3d12_heap.c`、`d3d12_residency.c` |
 | CPU 等待之前的移除检查、拆队列的 `skip_wait` | mesa 的 `src/panfrost/vulkan/panvk_d3d12_queue.c` |
-| 接口声明与调用规则 | mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` 的"队列"一节 |
+| 接口声明与调用规则 | mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_device.h`、`panvk_d3d12_api_queue.h`）的"队列"一节 |
 | 单测 | mesa 的 `src/panfrost/d3d12/tests/d3d12_removed_rules_test.c`、`d3d12_device_test.c`、`d3d12_queue_test.c` |
+| 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `device_lost`、`queue_destroy` | mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` |
 
 ## 本目录的文件
 

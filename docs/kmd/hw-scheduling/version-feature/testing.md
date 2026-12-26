@@ -60,13 +60,13 @@ pwsh -NoProfile -File test\run-core.ps1
 
 本表列出本模块的源码范围与本机单测（`L2`）：`L2` 可直接在本机运行表中命令。
 
-`源码` 行只列本模块自己实现开关读取、握手判定与节点三个位的文件：`driver/ddi.c` 里的 `RkgHwSchReadSwitch`、`RkgHwSchLoadValue`、挂表与 `GetNodeMetadata`，`driver/hwq.h` 与 `driver/hwq_calc.c` 里的 `RkgHwSchRegMap`、`RkgHwSchNormalize`、`RkgHwSchPlan`、`RkgHwSchNodeFlags`；两份 INF 的缺省值也是本模块的输入。`driver/ddi.c` 同时含显示 DDI 与其余开关，别的模块改它时本模块的读数也会变旧，这一层无法再细分。
+`源码` 行只列本模块自己实现开关读取、握手判定与节点三个位的文件：`driver/feature.c` 里的 `RkgHwSchReadSwitch`、`RkgHwSchLoadValue`，`driver/ddi.c` 里的挂表、`driver/ddi_misc.c` 里的 `GetNodeMetadata` 与 `driver/ddi_ctx.c` 里的 `CreateContext` 拒绝，`driver/hwq.h` 与 `driver/hwq_calc.c` 里的 `RkgHwSchRegMap`、`RkgHwSchNormalize`、`RkgHwSchPlan`、`RkgHwSchNodeFlags`；两份 INF 的缺省值也是本模块的输入。`driver/ddi.c` 同时含显示 DDI 与其余开关，`driver/feature.c` 同时含特性接口与 `HwFlipQueue`、`Vrr` 两个开关，别的模块改它们时本模块的读数也会变旧，这一层无法再细分。
 
 同目录的 `board-checks.psd1` 登记切片 `default-on`（不写开关、不重启，45 秒预算）：读注册表缺省态、本次加载的握手段与 `kmtprobe -wddm27caps`，按"声明了就该 `HwSchEnabled=1`、节点 0 报 `sched 1/1/0`；系统不允许就该 `HwSchEnabled=0`、节点 0 报 `0/0/0`"推期望。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/ddi.c`、`gpu-win:driver/hwq.h`、`gpu-win:driver/hwq_calc.c`、`gpu-win:driver/rk3588gpu.inf`、`gpu-win:driver/rk3588gpu-mcdm.inf` | — |
+| `code` | 源码 | `gpu-win:driver/ddi.c`、`gpu-win:driver/ddi_ctx.c`、`gpu-win:driver/ddi_misc.c`、`gpu-win:driver/feature.c`、`gpu-win:driver/hwq.h`、`gpu-win:driver/hwq_calc.c`、`gpu-win:driver/rk3588gpu.inf`、`gpu-win:driver/rk3588gpu-mcdm.inf` | — |
 | `unit` | L2 | `pwsh -NoProfile -File test/run-core.ps1` | `^SELFTEST-CORE: PASS$` |
 | `default-on` | 切片 | `KMD-HWS-VER:default-on` | — |
 

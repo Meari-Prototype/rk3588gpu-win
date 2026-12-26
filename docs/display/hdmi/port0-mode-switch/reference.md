@@ -6,7 +6,7 @@
 
 | 函数 | 做什么 | IRQL | 返回 |
 |---|---|---|---|
-| `RkgDispSnapshotPort0` | 先读一次换模式的开关，再按项表读一次第一个口，存进 `RKG_DISP.Port0Snap`；判一次第一个口的时钟（三个候选与 PHY0 的 12 项核对，再判 PHY0 在不在出像素时钟），定下固件实际在出的时钟与写回重走 PHY0 用的时钟 | PASSIVE | 无 |
+| `RkgDispSnapshotPort0` | 先读一次换模式的开关，再按项表读一次第一个口，存进 `RKG_DISP.Post.Port0Snap`；判一次第一个口的时钟（三个候选与 PHY0 的 12 项核对，再判 PHY0 在不在出像素时钟），定下固件实际在出的时钟与写回重走 PHY0 用的时钟 | PASSIVE | 无 |
 | `RkgDispRestorePort0` | 先取消 10 秒重写回并等线程退出；然后调写回本体。只有停止设备调它 | PASSIVE，调用方不得持 `Disp->Lock` | TRUE = 该写的都写了；FALSE = 有块映射不到、有写失败、PHY0 没重走成，或重写回线程没等到退出（一笔不写） |
 | `RkgDispModeRestoreBody` | 换模式写过 PHY0 时最先按写回用的时钟重走 PHY0；再按项表倒序把其余四块写回，提交前把扫描地址写成 `FwScanPa`，发一笔 `CFG_DONE`，之后 `Port0Win` 记成快照的窗口 | PASSIVE，调用方持 `Disp->Lock`（或两条线程已停的停止路径） | TRUE = 写了；FALSE = 不完整 |
 | `RkgDispPort0SetMode` | Commit 路径的第一个口换模式：校验之后、拿锁之前先收掉上一次失败排上的重写回线程，再持 `Disp->Lock` 经内部纯尝试函数 `RkgDispPort0TryModeLocked` 执行第 0～6 步（第 0 步核对写回用的时钟、新窗口几何与固件一次性准备）；第 1 步起失败按快照写回并排 10 秒重写回。窗口几何由 `RKG_DISP_WIN_GEOM` 给（源宽高、行距、目标矩形与缩放计划） | PASSIVE；调用方不得持 `Disp->Lock`（显示器上电不经本入口，直接调 `RkgDispPort0TryModeLocked`，全路径无持锁例外） | TRUE = 六步都做了；FALSE = 校验没过、重写回线程没等到、写回用的时钟为 0 或某一步失败；`*Why` 给静态原因串。`*Result`（可空）：`RKG_DISP_MODESET_OK`、`_REFUSED`（第 1 步之前，一笔没写）、`_LOST`（第 1 步起失败，已按快照写回）；`TestFail` 非 0 时第 4 步按失败处理 |
@@ -213,7 +213,7 @@
 | `by group …` | 写回的差异行 | 各组不同的项数，加起来是 `T` |
 | `no-clock refusal(s)` | 写回的计数行 | 本次快照以来因重走用的时钟为 0（写回无从重走 PHY0）拒绝换模式（或写回跳过重走）的次数。核对通过时恒为 0 |
 | `refused` | DDC 的读后状态行 | 端口 0 被访问白名单拒掉的笔数。端口 1 恒为 0 |
-| `vsync count` | 重写回的三行 | 第一个口 `FS_FIELD` 的累计计数（`RKG_DISP.VsyncCount`） |
+| `vsync count` | 重写回的三行 | 第一个口 `FS_FIELD` 的累计计数（`RKG_DISP.Irq.VsyncCount`） |
 | `vsync(s)` | 重写回的两行 | 写回之后 10 秒里第一个口出了几帧 |
 
 - 快照没取到的数组项在写回时计入 `skipped`，不按偏移 0 写；接口位两项看 `IfValid` 的位判断取没取到。

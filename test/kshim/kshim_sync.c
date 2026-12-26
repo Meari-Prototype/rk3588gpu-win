@@ -935,3 +935,23 @@ VOID kshim_case_end(VOID)
   kshim_mmio_case_end();
   kshim_mem_case_end();
 }
+
+// ---- 生产代码的持锁断言（rk3588gpu.h 的 RkgLockAssertHeld、render.h 的 RkgHwGateAssert*） ----
+VOID kshim_lock_assert_held(const VOID *Lock, BOOLEAN Exclusive, const char *Func, const char *What)
+{
+  KSHIM_THREAD *t = kshim_self();
+  ULONG n = 0, sh = 0;
+  kshim_big_lock();
+  for (ULONG i = 0; i < t->Held; i++) {
+    if (t->Stack[i].Lock == Lock) { n++; if (t->Stack[i].Shared) sh++; }
+  }
+  if (n != 0 && !(Exclusive && sh == n)) { kshim_big_unlock(); return; }
+  LONG li = LockFind(Lock);
+  if (n == 0) {
+    kshim_fail("VERIFIER", "lock not held: %s requires %s (%s) held by the current thread; thread %lu holds %lu lock(s)%s%s",
+      Func, What, li >= 0 ? LockDesc(li) : "never acquired", t->Index, t->Held, t->Held ? ", last " : "",
+      t->Held ? LockDesc(LockFind(t->Stack[t->Held - 1].Lock)) : "");
+  }
+  kshim_fail("VERIFIER", "lock held shared: %s requires %s (%s) held exclusive; thread %lu holds it shared", Func, What,
+    LockDesc(li), t->Index);
+}

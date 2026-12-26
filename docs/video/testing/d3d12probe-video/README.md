@@ -3,6 +3,7 @@ id: VID-TEST-D12V
 title: D3D12 视频探针
 paths:
   - mesa/tests/d3d12probe/d3d12probe.c
+  - mesa/tests/d3d12probe/d3d12probe_core.c
   - mesa/tests/d3d12probe/d3d12probe_vpure.h
   - mesa/tests/d3d12probe/d3d12probe_vconf.h
   - mesa/tests/d3d12probe/d3d12probe_video.h
@@ -100,7 +101,7 @@ d3d12probe.exe -h264|-hevc|-vp9|-av1 -file <码流> -via d3d12 [-md5 <逐帧清�
 | `mesa\tests\d3d12probe\d3d12probe.c` | 开关、参数解析、互斥判断与分派 |
 | `mesa\tests\d3d12probe\d3d12probe_vpure.h` | 纯逻辑与 `-vpure` 的核对项（不调系统接口、不分配、不写输出）；包含解码探针的建段与共用帧循环的纯逻辑头 |
 | `mesa\tests\d3d12probe\d3d12probe_vconf.h` | `-via d3d12`：共用帧循环的 D3D12 后端、适配器的选法与 `CONF` 行 |
-| `mesa\tests\d3d12probe\d3d12probe_video.h` | 视频组的框架：运行参数（`-debuglayer` 的打开与 `D12P-DBG` 排空在 `d3d12probe.c`，与 `-sm6` 共用）、运行函数、判定的两层、`-vpure` 的运行函数、视频队列与命令列表、视频纹理的建立与按平面上传、读回 |
+| `mesa\tests\d3d12probe\d3d12probe_video.h` | 视频组的框架：运行参数（`-debuglayer` 的打开与 `D12P-DBG` 排空在 `d3d12probe_core.c`，与 `-sm6` 共用）、运行函数、判定的两层、`-vpure` 的运行函数、视频队列与命令列表、视频纹理的建立与按平面上传、读回 |
 | `mesa\tests\d3d12probe\d3d12probe_vcaps.h` | `-vcaps` 的八项 |
 | `mesa\tests\d3d12probe\d3d12probe_vres.h` | `-vres` 的五项：平面格式纹理的建立与足迹、图样与直接队列上的往返拷贝、自定义堆上的 CPU 读写、平面视图与一份计算着色器、参考专用的资源 |
 | `mesa\tests\d3d12probe\hlsl\vres_planes_cs.hlsl` | `-vres` 的计算着色器（容器在 `d3d12probe_vres_dxil.h`，由 `gen-pso-dxil.ps1 -Set vres` 生成） |

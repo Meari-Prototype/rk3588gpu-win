@@ -8,7 +8,7 @@
 
 | 小节 | 测什么 |
 |---|---|
-| `KMD-PWR-RTPM calc` | F 状态的取值（F 取 0、1、2、`0xFFFFFFFF`）；F1 的 `TransitionLatency` 等于开发板实测最长温重启 155475 µs 的 2 倍向上取整到 1 ms，`ResidencyRequirement` 等于各 342 次那组实测的 64100 µs 与 76608 µs 之和向上取整到 1 ms；组件 0 的应答（模式取 0～3 与 `0xFFFFFFFF`）；开关的换算与 `VideoRtpm` 同一张表 |
+| `KMD-PWR-RTPM calc` | F 状态的取值（F 取 0、1、2、`0xFFFFFFFF`）；F1 的 `TransitionLatency` 等于开发板实测最长温重启 155475 µs 的 2 倍向上取整到 1 ms，`ResidencyRequirement` 等于各 342 次那组实测的 64100 µs 与 76608 µs 之和向上取整到 1 ms；组件 0 的应答（模式取 0～3 与 `0xFFFFFFFF`）；开关的换算与 `VideoRtpm` 同一张表；公共头 `driver/rtpm_common.h` 的名字与视频头留下的旧名 `RKG_VID_RTPM_*` 同值、组件项与 F 状态的结构是同一个类型（组件 0 经 `RKG_RTPM_COMP` 补建进视频的组件表，视频 F1 的取值经 `RKG_RTPM_FSTATE` 填，显示组件的完整取值按公共状态序填） |
 | `KMD-PWR-RTPM plan` | 一次切换的九种动作与判定次序；开发板实测的正常状态（引擎 `READY` 1、`HwState` `FW_RUNNING` 3）与断电状态（`HwState` 5、引擎 4）；表外的 `Cur` 与 `Want`；动作名 |
 | `KMD-PWR-RTPM comp` | `GpuRtpm` 0～3 × `VideoRtpm` 0～2 × `DisplayRtpm` 0、1 的合表结果、报告数与能力位（节点表取开发板实测的那一份）；组件 0 的请求入参 |
 | `KMD-PWR-RTPM idle` | 空闲判定的全组合；布置的相对时间、等 F0 的上限与整卡复位的等待上限 |
@@ -22,7 +22,15 @@ pwsh -NoProfile -File test\run-core.ps1
 
 通过：倒数第二行 `hosttest_core: <N> ok, 0 FAIL, exit 0 (...)`，末行 `SELFTEST-CORE: PASS`；日志里五节各一行 `KMD-PWR-RTPM <节> <n> passed, 0 failed`。
 
-内核状态机单测（`test/kshim/test_kmd_sched.c` 的 `gpu-rtpm-state-machine`）：覆盖 `GpuRtpm` 缺省（0）与模式 2 初始化、200 ms 空闲计时器布置/取消/到期排工作项、活跃引用拒绝 F1、`HwResetAwait`/`Done` 保护、与整卡复位（`Tdr.Active` 拒绝 F1 / 推迟 F0、`RkgGpuRtpmTdrInF1` 不触硬件丢弃待发作业、复位后 `Kick` 回 F0）以及与停止设备（`RkgGpuRtpmSuspend` 取消计时器并同步唤醒 F1、`RkgGpuRtpmStopComplete` 在 `STARTED`/`STOPPED` 下补调或丢弃完成回调、`RkgGpuRtpmFree` 释放工作项）的交错。运行 `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched`，末行 `SELFTEST-KSHIM: PASS`。
+内核状态机单测（`test/kshim/test_kmd_sched_reset.c` 的 `gpu-rtpm-state-machine`）：覆盖 `GpuRtpm` 缺省（0）与模式 2 初始化、200 ms 空闲计时器布置/取消/到期排工作项、活跃引用拒绝 F1、`HwResetAwait`/`Done` 保护、与整卡复位（`Tdr.Active` 拒绝 F1 / 推迟 F0、`RkgGpuRtpmTdrInF1` 不触硬件丢弃待发作业、复位后 `Kick` 回 F0）以及与停止设备（`RkgGpuRtpmSuspend` 取消计时器并同步唤醒 F1、`RkgGpuRtpmStopComplete` 在 `STARTED`/`STOPPED` 下补调或丢弃完成回调、`RkgGpuRtpmFree` 释放工作项）的交错。
+
+切换路径不在持 `CtlLock` 时同步写穿（同一文件末尾四条；写穿文件在主机上打不开，同步写穿每次都试开一次，按 `ZwCreateFile` 桩的计数核对）：
+
+- `log-persist-deferred-for-this-thread`：推迟期内本线程的 `GpuLogPersist`、`GpuLogPersistIfOpen`、`GpuLogPersistStep` 都不试开；别的线程照常试开，也清不掉本线程的推迟；逐步落盘打开时期内照常试开；出期之后照常试开。
+- `gpu-rtpm-switch-persist-deferred-runtime` 与 `gpu-rtpm-switch-persist-sync-on-stop`：同一个温断电之后的现场（寄存器模型摆成 `OFF_KEPT`、固件段按保留记），运行时 F1 → F0（工作项 → `gpuRtpmDo`）与 `stop` 的同步唤醒各走一次温重启，都过了 P4、在 P5 的寄存器核对失败转冷 bringup。持 `CtlLock` 的同步写穿：运行时比 `stop` 少温重启那一段的几处（主机上 6 对 10），失败分支之后仍有（≥ 1）；工作项返回之后本线程已出推迟期。
+- `gpu-rtpm-switch-persist-sync-on-down-failure`：运行时 F0 → F1 在第 2 步（停 MCU）失败，失败分支先出推迟期，回退里的温重启照常同步写穿（不少于 `stop` 那一次）。
+
+运行 `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched`，末行 `SELFTEST-KSHIM: PASS`。
 
 ## 工具行为与离线校验
 
@@ -48,7 +56,7 @@ pwsh -NoProfile -File test\run-core.ps1
 1. 不设 `GpuRtpm`，重启 GPU 设备：内核日志没有 `gpu rtpm:` 行；`gpudiag state` 的运行时电源段与没有本模块时相同（组件 0 没有一行）。
 2. 设 `GpuRtpm` = 2，重启 GPU 设备：启动行 `gpu rtpm: start: mode 2 (GpuRtpm 2), component 0 reports F0 only, idle 200 ms`；`gpudiag state` 的 `video_rtpm` 头一行末尾为 `gpu_rtpm 2`，其后有组件 0 一行。
 3. 先运行一次 `d3d12probe -compute`，记下末行；之后不动鼠标与键盘，空闲 60 s：内核日志有 `gpu rtpm: component 0 F0 -> F1: ok in <us> us (idle)`，其前有温断电 `step 1/4` 到 `step 4/4` 与 `HwState OFF_KEPT`；没有 `engine: stop`、`mem: pool reset`、`E gpu rtpm` 行。`gpudiag state` 有 `video_rtpm comp 0 node 0 F1 to_f1 <n>`（`n` ≥ 1），`HwState` 为 `OFF_KEPT`；运行 `gpudiag state` 前后组件 0 都在 F1（诊断不唤醒：两次读之间的日志里没有来源为 `ref`、`stop` 或 `system` 的 `F1 -> F0` 行；来源为 `submit` 的是桌面或系统的提交，硬件调度打开时常见，不算诊断唤醒）。`<us>` 只记读数（与实测温断电 20229 µs 对照记录）。
-4. 再运行 `d3d12probe -compute`：末行与第 3 条记下的相同；内核日志有 `F1 -> F0: ok in <us> us (submit)` 或 `(ref …)`，随后 `engine: resumed for the runtime power on (SUSPENDED -> READY …)`。`<us>` 不大于 311000（组件 0 声明的 `TransitionLatency`；超过说明声明值偏小，记下读数）；本组全部 `F1 -> F0` 行的最大值与 `gpudiag state` 的 `max_up_us` 同样不大于 311000。耗时的构成见 [design.md](design.md)"温重启的耗时"：主要是 9 处日志写穿，随存储的负载变化。之后再空闲 60 s，组件 0 回到 F1（`to_f1` 加 1）。这一条同时在本功能下再验"挂起保留的组跨 MCU 重启接着执行"。
+4. 再运行 `d3d12probe -compute`：末行与第 3 条记下的相同；内核日志有 `F1 -> F0: ok in <us> us (submit)` 或 `(ref …)`，随后 `engine: resumed for the runtime power on (SUSPENDED -> READY …)`。`<us>` 不大于 311000（组件 0 声明的 `TransitionLatency`；超过说明声明值偏小，记下读数）；本组全部 `F1 -> F0` 行的最大值与 `gpudiag state` 的 `max_up_us` 同样不大于 311000。耗时的构成见 [design.md](design.md)"温重启的耗时"：运行时切换沿途的 9 处日志写穿只叫醒落盘线程，按修前读数扣掉写穿，正常上电应只剩约 2 ms 的硬件步骤；`stop` 的同步唤醒与 D0 温重启仍同步写穿，耗时随存储的负载变化。之后再空闲 60 s，组件 0 回到 F1（`to_f1` 加 1）。这一条同时在本功能下再验"挂起保留的组跨 MCU 重启接着执行"。
 5. `kmtsmoke-arm64.exe -idlegap 600 -rounds 10`：10 轮都 `PASS`、`errors=0`；日志里 `F0 -> F1 … (idle)` 与 `F1 -> F0 … (submit)` 各至少 9 次，`<k> group(s) kept` 不为 0。600 ms 的出处：空闲时长 200 ms 加实测最长温断电 64.1 ms，取 2 倍（528.2 ms）后向上取整到 100 ms，保证每轮空闲都够断电一次。
 6. F1 期间的停止响应与整卡复位：开关 `EngineReset` 缺省开时挂起只引出单引擎复位，先按 TDR 测试的[造整卡复位](../../recovery/tdr/testing.md#造整卡复位)把 `EngineReset` 写 0 并重启 GPU 设备（启动行 `start device: engine reset 0 (EngineReset; …)`），再按第 3 条运行一次 `d3d12probe -compute`、空闲 60 s，组件 0 回到 F1。之后运行 `d3d12probe -hang`（两个适配器各挂起一次，各整卡复位一次）：日志依次有 `F1 -> F0 … (submit)`、`tdr: ResetFromTimeout done`、`tdr: RestartFromTimeout done`，后两行各两行；没有 `E gpu rtpm` 行；复位之后 `d3d12probe -compute` 末行与第 3 条相同；再空闲 60 s 组件 0 回到 F1。做完把 `EngineReset` 改回 1（`reg add … /v EngineReset /t REG_DWORD /d 1 /f`）：开关在设备启动时读，第 7 条的重启让它生效。
 7. F1 期间重启 GPU 设备：组件 0 在 F1（第 3 条的状态）时运行 `pnputil /restart-device ACPI\RKCP3005\0`。停止设备的日志有且只有一行入口行 `gpu rtpm: stop device: component 0 …`，按"入口行的判读"判；停止设备的拆除正常收尾；重新启动的日志有 `fw: MCU booted after`、`start device: engine reset 1`、问题码 0，没有 `E fw:`、`BROKEN`；之后 `d3d12probe -compute` 末行与第 3 条相同。
@@ -132,9 +140,20 @@ pwsh -NoProfile -File test\run-core.ps1
 
 600 ms 的出处与第一组第 5 条相同。预算按实测单轮约 1.5 秒推（第一组 10 轮约 15 秒），128 轮约 192 秒，加上两次 `-compute`、两次 `gpudiag state` 与两份日志采集约 260 秒，切片写 `Seconds = 360`。
 
+### SD 卡写负载下的一组（`GpuRtpm` = 2，`HwSch` 不设）
+
+`KMD-PWR-RTPM:idlegap-sdload` 是运行时上电偶发约 2 秒这一问题的回归片。不加负载时慢上电很稀（20 次里 1 次、64 次里 1 次），上面三片修没修好都可能通过；只插 SD 卡的系统上加了写负载，修前 8 次上电里 7 次超过 311 ms、最长 4.92 s，过 2 s 的那次触发了真实的整卡复位（2026-12-24 开发板实测，见 [design.md](design.md)"温重启的耗时"）。切片在后台起一个写负载（另一个 `pwsh` 进程，16 MiB 一块、写穿、每块后刷盘，文件到 64 MiB 从头覆盖，放在 `C:\rock5t\tmp\idlegap-sdload\`，结束时删干净），同时每 100 ms 量一次 4 KiB 写加刷盘的用时，跑一次 `kmtsmoke-arm64.exe -idlegap 600 -rounds 32`，前后各读一次 `gpudiag state`。判据：
+
+1. `RESULT pass=32 fail=0 exit=0`。
+2. `GPU-SDLOAD` 一行 `lat_ok=1 idlegap_ok=1 ok=1`：`max_up_us` 不大于 311000，`to_f1` 与 `to_f0` 各至少加 31，`fail` 不变，前后都在 F1。
+3. 写负载真跑了：`SDLOAD-STRESS bytes=` 不为 0。`C:` 剩余不足 1 GiB 时不起负载，切片判 `INVALID`（不判 `PASS`）。
+4. 内核日志无 E 行、页错误与超时恢复。
+
+`SDLOAD-STRESS`（写负载的字节数、刷盘次数、写与刷盘的最长与 p99）与 `SDLOAD-SDLAT`（4 KiB 写加刷盘的 p50、p99、最长与超过 100 ms、500 ms 的次数）只记读数。开关与上面三片相同，分进同一组共用一次重启；`Seconds = 400` 大于 `idlegap-long` 的 360，运行器把它排在同组最后：它若失败（含整卡复位），不拖累同组别的片读 `max_up_us`。
+
 ## 判据汇总
 
-本表列出本模块的验收范围与通过条件：`源码` 行列出本模块涉及的代码路径，`L2` 在本机运行对应命令核对末行，`切片` 在开发板上运行 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module KMD-PWR-RTPM:default-on`（用法见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)）。开源版维持 `GpuRtpm` 缺省为 `0`（不翻为 2），三片切片通过 `Switches` 临时设 `GpuRtpm = 2` 验证驱动自管整域断电路径。
+本表列出本模块的验收范围与通过条件：`源码` 行列出本模块涉及的代码路径，`L2` 在本机运行对应命令核对末行，`切片` 在开发板上运行 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module KMD-PWR-RTPM:default-on`（用法见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)）。开源版维持 `GpuRtpm` 缺省为 `0`（不翻为 2），四片切片通过 `Switches` 临时设 `GpuRtpm = 2` 验证驱动自管整域断电路径。
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
@@ -144,6 +163,7 @@ pwsh -NoProfile -File test\run-core.ps1
 | `default-on` | 切片 | `KMD-PWR-RTPM:default-on` | — |
 | `hwsch-on` | 切片 | `KMD-PWR-RTPM:hwsch-on` | — |
 | `idlegap-long` | 切片 | `KMD-PWR-RTPM:idlegap-long` | — |
+| `idlegap-sdload` | 切片 | `KMD-PWR-RTPM:idlegap-sdload`（运行时上电偶发约 2 秒的回归片：SD 卡写负载下 32 轮） | — |
 
 ## 验证记录
 

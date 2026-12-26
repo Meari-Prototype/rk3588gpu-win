@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-- `vk_wddm_sync_fence`（`src/panfrost/vulkan/vk_wddm_sync_fence_test.exe`，套件 `panvk`）覆盖本模块的同步类型表次序、栅栏类型的奇偶编码与 Win32 回调、移动时记账随句柄移交；逐项内容见 [Win32 外部内存与同步的测试](../win32-external/testing.md#单测与覆盖)。
+- `vk_wddm_sync_fence`（`src/panfrost/vulkan/tests/vk_wddm_sync_fence_test.exe`，套件 `panvk`）覆盖本模块的同步类型表次序、栅栏类型的奇偶编码与 Win32 回调、移动时记账随句柄移交；逐项内容见 [Win32 外部内存与同步的测试](../win32-external/testing.md#单测与覆盖)。
 - 底座原语的单测归 [kmod Windows 后端 › 同步](../../../umd-common/kmod-win/sync/testing.md)（`UMC-KMOD`）：`pan_wddm_kmod_vm_sync`、`pan_wddm_kmod_paging`、`pan_wddm_fence_share` 覆盖监视栅栏的建毁、CPU 映射与 TDR 判定、分页栅栏、共享句柄、已排队信号值的记账与 `AllowFenceRewind` 的条件。
 - 本模块的提交顺序与等待换算由开发板测试覆盖。
 

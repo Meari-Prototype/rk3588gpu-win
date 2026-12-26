@@ -6,6 +6,8 @@ paths:
   - mesa:src/poly/cl/geometry.cl
   - mesa:src/gallium/drivers/panfrost/pan_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_gs.c
+  - mesa:src/gallium/drivers/panfrost/pan_cmdstream_tess.c
 ---
 # 几何着色器加流输出
 

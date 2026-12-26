@@ -11,7 +11,7 @@
 | `pan_wddm_kmod_create_fail` | `VK-DEV-MEM` | 建 BO 失败的原因（第 5 组用例）。用真的 wddm 后端，传输层与分配器是假的。主机分配失败：分配器在 `pan_wddm_kmod_bo` 对象这一次返回空指针，BO 是 0xa00000 字节，对象是 248 字节（开发板实测）；核对后端交回的原因、对象名与字节数，没有调用内核，错误码是 `VK_ERROR_OUT_OF_HOST_MEMORY`，原因行全文是 `out of host memory` 一行且不含 `out of device memory` 与 `OS status`。内核拒绝：建分配返回 `STATUS_NO_MEMORY`（`0xC0000017`）；核对原因、内核调用名与状态，已分到的对象还给分配器，错误码是 `VK_ERROR_OUT_OF_DEVICE_MEMORY`，原因行全文带 `D3DKMTCreateAllocation2 returned OS status 0xC0000017`。另有内核返回成功但没有给句柄、按缺页分配标志、0 字节三种，以及成功时原因全 0 | `meson test pan_wddm_kmod_create_fail` |
 | `panvk_memory_type` | `VK-DEV-MEM` | 内存类型表（`panvk_memory_type_rules.h` 的 `panvk_memory_type_table_fill`，`get_device_heaps` 用同一份）：本平台（设备不 IO 一致、内核两位能力位都报、kmod 报 `WB_MMAP` 与 `WB_MMAP_COHERENT`）是四项，第一项只有 `DEVICE_LOCAL`、第三项是 `HOST_VISIBLE | HOST_COHERENT | HOST_CACHED`（Vulkan 视频的码流缓冲正好落在这一项上，表里恰好一项同时带这三个位）、第四项是写合并的主机可见类型；旧内核（没有可缓存的能力位，或只有 `RKGPU_CAP_BO_WB_MMAP` 一项）两项，与改动前逐项相同；只有 `WB_MMAP` 时三项、带 `HOST_CACHED` 的那一项不承诺一致；IO 一致的设备三项；两种 WB 都报且不 IO 一致时四项；`NO_WB_MMAP` 调试开关去掉两种可缓存的类型；`COHERENT_BEFORE_CACHED` 只换第 2、3 项，第四项仍在末尾；每项的属性位唯一、堆号都是 0 | `meson test panvk_memory_type` |
 
-前两个测试注册在 `src/panfrost/vulkan/meson.build`，源文件在 `src/panfrost/vulkan/tests/` 下；第三个注册在 `src/panfrost/lib/kmod/meson.build`，源文件是同目录的 `pan_wddm_kmod_create_fail_test.c`，它的其余用例见 [设备枚举的测试](../enumeration/testing.md)。
+前两个测试注册在 `src/panfrost/vulkan/tests/meson.build`，源文件在 `src/panfrost/vulkan/tests/` 下；第三个注册在 `src/panfrost/lib/kmod/meson.build`，源文件是同目录的 `pan_wddm_kmod_create_fail_test.c`，它的其余用例见 [设备枚举的测试](../enumeration/testing.md)。
 
 `panvk_kmod_bo_alloc` 本身没有主机单测：它要一个建好的逻辑设备。它里面的三步判定（计数种类、错误码、原因行）是 `panvk_va_budget.h` 的纯函数，由上面两个测试覆盖；`errno` 的清零与空洞 BO 的错误码保存在开发板上看。
 

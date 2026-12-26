@@ -8,6 +8,9 @@ paths:
   - driver/dispout_vop2.c
   - driver/dispout_regs.h
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_diagout.h
+  - driver/dispout_diag.c
   - driver/escape.c
 ---
 # 翻页
@@ -54,8 +57,8 @@ paths:
 | `driver/dispout_vop2.c` | 每帧路径：窗口由本驱动描述时写整张表 `RkgDispIssueDeskTable`（排表 `RkgDispVop2DeskTableWrites`），窗口不归本驱动描述时只写地址 `RkgDispIssueBaseLayout`；慢路径 `RkgDispSwitchDesk`（整张表或只写地址，写、提交、等、读回经 `RkgDispVop2Settle`）与它的线性只写地址入口 `RkgDispSwitchScanBase`；读回 `RkgDispReadBase` |
 | `driver/dispout_calc.c` | 纯函数：选口 `RkgDispCalcFlipTargets`、整面长度 `RkgDispCalcFlipSpan`、可否直接扫描 `RkgDispCalcDirectFlipMode` |
 | `driver/dispout_regs.h` | 拒绝原因码 `RKG_DISP_FLIP_REJ_*`；核对的输入 `RKG_DISP_FLIP_DESC` |
-| `driver/dispout.h` | 源记录的 `PendingPa`、`ScanPa`、`AddrForm`；每口桌面窗口的布局与格式 `DeskState`；计数 `FlipCount`、`FlipReject`、`MpoCount`、`MpoOff`、`MpoReject`、`Mpo3Count`、`Mpo3Off`、`Mpo3Reject` |
-| `driver/escape.c` | 0xE03 `DISP_STATE` 的显示侧字段与末尾的追加块（含两版多平面叠加的计数） |
+| `driver/dispout_state.h` | 源记录的 `PendingPa`、`ScanPa`、`AddrForm`；每口桌面窗口的布局与格式 `DeskState`；计数 `FlipCount`、`FlipReject`、`MpoCount`、`MpoOff`、`MpoReject`、`Mpo3Count`、`Mpo3Off`、`Mpo3Reject` |
+| `driver/escape.c` | 0xE03 `DISP_STATE` 的显示侧字段与末尾的追加块；两版多平面翻页的计数块由 `driver/dispout_diag.c` 的 `RkgDispMpoCountStateFill` 填 |
 
 ## 依赖
 

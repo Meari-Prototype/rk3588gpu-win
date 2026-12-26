@@ -4,7 +4,9 @@ title: 主表面
 paths:
   - driver/alloc.c
   - driver/dispout_calc.c
-  - driver/dispout.h
+  - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
+  - driver/dispout_scan_k.h
   - driver/rk3588gpu_wddm.h
 ---
 # 主表面
@@ -45,7 +47,8 @@ I alloc <p> (#<n>): scanout primary: segment <n> only, <cpu visible|not cpu visi
 |---|---|
 | `driver/alloc.c` | `RkgDxgkCreateAllocation` 识别主表面、调用段选择纯函数、填 `PreferredSeg`、`SegSet`、`AllocationPriority`、`FlagsWddm2`，并输出 `scanout primary` 行 |
 | `driver/dispout_calc.c` | `RkgDispCalcAllocSegPlan` 按主表面、可显示、显示开关与 `vop_mmu` 就绪决定首选段与读/写集合 |
-| `driver/dispout.h` | `RKG_DISP_SEG_IN`、`RKG_DISP_SEG_PLAN` 与段集合常量 |
+| `driver/dispout_calc.h`、`driver/dispout_calc_decls.h` | `RKG_DISP_SEG_IN`、`RKG_DISP_SEG_PLAN` 与段集合常量（`RKG_DISP_SEG_APERTURE`、`RKG_DISP_SEG_APERTURE_SET`）在 `dispout_calc.h`；`RkgDispCalcAllocSegPlan` 的原型在生成的 `dispout_calc_decls.h` |
+| `driver/dispout_scan_k.h` | 内核侧对两个结构的大小（各 44 字节）与段集合常量的编译期核对 |
 | `driver/rk3588gpu_wddm.h` | `RKG_ALLOC_PRIV_F_SCANOUT` 的位定义 |
 
 ## 依赖

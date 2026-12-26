@@ -40,6 +40,6 @@
 | 线性扫描 | VOP2 逐行自上而下读线性缓冲，一行的读出时刻与扫描行对齐 | [AFBC 主表面](../afbc-primary/README.md) |
 | AFBC 布局 | 16×16 的超级块，头部（偏移与尺寸表）与数据区分开；本驱动主表面用 16×16、SPARSE、YTR 一种修饰符 | 同上 |
 | AFBC 解码 | 解码器按超级块取数，一行像素不按扫描行线性读出 | [Cluster 与 AFBC](../../../display/mpo/cluster-afbc/design.md)、[推断] |
-| 可扫描的格式 | 六个 32 位 RGB 格式线性即可扫描；`R10G10B10A2_UNORM` 只有按 AFBC 建才可扫描 | `src/panfrost/lib/kmod/pan_wddm_display.h` 的 `pan_wddm_display_format_scannable` |
+| 可扫描的格式 | 六个 32 位 RGB 格式线性即可扫描；`R10G10B10A2_UNORM` 只有按 AFBC 建才可扫描 | `src/panfrost/win32_umd_common/pan_wddm_display.h` 的 `pan_wddm_display_format_scannable` |
 | 窗口类别 | 能不能扫描还取决于资源落在哪个窗口：Esmart 窗口不接受 AFBC。这一判定在翻页的询问与内核核对里做，不在本模块 | [AFBC 主表面](../afbc-primary/README.md) |
 | 分配的布局在建资源时定 | 前端按内核报告的窗口类别选择线性或 AFBC，建好之后不再改 | 同上 |

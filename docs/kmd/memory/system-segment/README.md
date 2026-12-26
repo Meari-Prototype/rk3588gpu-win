@@ -4,6 +4,7 @@ title: 系统内存段
 paths:
   - driver/qai.c
   - driver/vopmmu.h
+  - driver/rk_seg.h
   - driver/alloc.c
 ---
 # 系统内存段
@@ -32,7 +33,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | `driver/qai.c` | `RkgQaiQuerySegment4`、`RkgQaiSegPreserve`、`RkgQaiApertureReady`、`RkgQaiSeg4Before`；`RkgQaiDriverCaps` 的 `ApertureSegmentCommitLimit`；QAI 日志 |
-| `driver/vopmmu.h` | 段号常量 `RKG_SEG_APERTURE`（光圈段段号 1） |
+| `driver/rk_seg.h` | 段号常量 `RKG_SEG_APERTURE`（光圈段段号 1）；`rk3588gpu.h` 与 `vopmmu.h` 包含它 |
 | `driver/alloc.c` | 光圈段的段号与段集合位号；默认分配放在光圈段 |
 
 ## 依赖

@@ -22,6 +22,7 @@
 | 记号行黏在一行消息后面，例如 `… process FFFF8A88436CB6--- rk3588gpu: 13037 log bytes overwritten …` | 写记号的路径没有在行首补换行 | 看记号是不是自成一行 | 记号前会补换行，总在行首；还黏着说明运行的不是当前驱动 |
 | `gpudiag log -Saved` 报 `no SavedLog` | 设备没走过停机或失败路径；服务键路径太长；调用时不在 `PASSIVE` | 看有没有 `remove device`、`StopDevice` 一类行；看设备是否正常在线 | 用 `gpudiag log` 或 `log -Kernel` 取；`SavedLog` 只在特定路径写 |
 | 停止响应或蓝屏后文件里没有最后一步 | 那一步在高于 `DISPATCH_LEVEL` 的上下文；或调用者没在风险点前落盘 | 看最后一行是哪一步，对着代码找下一个动作 | 在风险点前加落盘调用；中断里只改计数 |
+| 某个 fence 的 `hwq: submit to hw queue …`、`(push #N)`、`submit: fence … queued`、`paging record(s) executed` 一类行找不到，前后只隔很久才有一行，行尾带 `#n` | 正常：按提交、围栏、中断频率出现的 15 类 `D` 行限频，首次（或前 32 次）与每 1024 次才写一行，省掉的只计数（`rk3588gpu.h` 的 `GpuLogSampled`） | 看两条采样行行尾的 `#n` 之差，就是这段时间的事件数；清单与怎样取总数见 [reference.md](reference.md) 的“限频的行” | 无需处理。反常情形（执行数不等于记录数、有拒绝、TLB 失效没做成、重提交、AS 命令失败、带别的位的固件事件）照常每次写；`alloc …` 与 `pg upd#…` 行按原频率照写 |
 | 时间戳与实际时间对不上 | 时间是开机以来的时间，不是日期时间 | 与开机时刻相加 | 换算，不与事件日志的时间直接比 |
 | 日志目录里同时有 `.log.1` 与 `rk3588gpu-kernel.<时间戳>.log` | 一个是驱动轮转，一个是安装脚本在驱动未运行时改名 | 看文件时间与首行记号 | 两者都正常，取最新的看 |
 | 日志目录里只有 `.log.1`，没有 `.log.2`、`.log.3`；上一次开机的日志仍会被覆盖 | `LogFilesKeep` 是 2（或取值越界被夹回缺省值之前写成了 2），只保留当前文件与一份旧文件 | 看开机那一行 `log: live log file limit … bytes, keeping … file(s)` 的份数；`reg query HKLM\SYSTEM\CurrentControlSet\Services\rk3588gpu\Parameters /v LogFilesKeep` | 按需要把份数改成 3～8（与 `LogFileMaxMB` 一起决定留下的证据跨度），改完重载驱动 |

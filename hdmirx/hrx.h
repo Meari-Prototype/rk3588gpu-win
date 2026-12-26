@@ -875,7 +875,7 @@ NTSTATUS HrxHwDdcCtrlRead(PHRX_DEVICE Ctx, const HRX_SNAPSHOT *AccessSnap, uint3
 NTSTATUS HrxHwFiveVSample(PHRX_DEVICE Ctx, uint32_t *Samples, uint32_t *Valid);
 
 // ---- 信号描述与原始读数（HRX-CAP-CTRL-SIG）----
-// 两个结构的定义在 hrx_calc.h（纯函数头）：主机单测 test/hosttest_hrx.c 只包含纯函数头，
+// 两个结构的定义在 hrx_calc.h（纯函数头）：主机单测（共用头 test/hrx/hosttest_hrx.h）只包含纯函数头，
 // 内核侧经本文件包含 hrx_calc.h，两边看到的是同一份定义。
 // HRX_SIGNAL_RAW 是一次原始读数：三个锁定条件的寄存器（MAINUNIT_STATUS、DMA_STATUS10、
 // CMU_STATUS）、时序与色彩格式的寄存器（CMU_TMDSQPCLK_FREQ、DMA_STATUS2～DMA_STATUS5、

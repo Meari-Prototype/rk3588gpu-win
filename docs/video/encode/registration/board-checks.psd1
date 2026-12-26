@@ -40,7 +40,7 @@
         Steps  = @(
           @{ Name = 'gpu-device'; Action = 'pnp-check' }
           @{ Name = 'package'; Session = 'service'; Exe = 'C:\Program Files\PowerShell\7\pwsh.exe'; TimeoutSec = 60
-            Args = @('-NoProfile', '-Command', '$b = ''{pkg}\build-info.txt''; if (-not (Test-Path -LiteralPath $b)) { ''HMFTPKG missing '' + $b; return }; $l = @(Get-Content -LiteralPath $b | Where-Object { $_ -match ''^hmft addreg '' }); if ($l.Count) { ''HMFTPKG addreg=present'' } else { ''HMFTPKG addreg=absent (no line starts with hmft addreg: built without -WithHmft, or the build-info was written by an older tools\pkg\build.ps1 that joined these lines into one)'' }') }
+            Args = @('-NoProfile', '-Command', '$b = ''{pkg}\build-info.txt''; if (-not (Test-Path -LiteralPath $b)) { ''HMFTPKG missing '' + $b; return }; $l = @(Get-Content -LiteralPath $b | Where-Object { $_ -match ''^hmft addreg '' }); if ($l.Count) { ''HMFTPKG addreg=present'' } else { ''HMFTPKG addreg=absent (no line starts with hmft addreg: built without -WithHmft, or the build-info was written by an older tools\build.ps1 that joined these lines into one)'' }') }
         )
         Checks = @(
           @{ Id = 'device'; From = 'gpu-device'; Kind = 'match'; Pattern = 'PNPPROB 0 OK' }

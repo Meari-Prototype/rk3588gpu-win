@@ -104,7 +104,7 @@
 
 后端表三项在设备后端表的"绘制"与"命令"两节，转接在 `d3d12_draw_panvk.c` 与 `d3d12_cmd_panvk.c`。前端不引 Vulkan 头：补丁描述里的缓冲按不透明指针传。假后端把三项的调用记录下来，单测按记录核对补丁表、缓冲与偏移。
 
-补丁描述 `struct d3d12_istat_desc` 在转接处逐字段换成 PanVK 的一份，两份不要求布局相同。64 位目标上不透明指针与 `VkBuffer` 同宽。32 位目标上 `VkBuffer` 是 8 字节 [参考: mesa/src/mesa-26.0.8/include/vulkan/vulkan_core.h:29-58]，而指针是 4 字节。当两份描述要求同布局时，32 位目标上 `zero_vb` 之后的字段会错位。因此，转接处调用 `d3d12_panvk_istat_desc`（`d3d12_panvk_backend.h`）按字段名赋值，各目标上 PanVK 一侧都按 `panvk_d3d12.h` 的布局收到描述。
+补丁描述 `struct d3d12_istat_desc` 在转接处逐字段换成 PanVK 的一份，两份不要求布局相同。64 位目标上不透明指针与 `VkBuffer` 同宽。32 位目标上 `VkBuffer` 是 8 字节 [参考: mesa/src/mesa-26.0.8/include/vulkan/vulkan_core.h:29-58]，而指针是 4 字节。当两份描述要求同布局时，32 位目标上 `zero_vb` 之后的字段会错位。因此，转接处调用 `d3d12_panvk_istat_desc`（`d3d12_panvk_backend.h`）按字段名赋值，各目标上 PanVK 一侧都按 `panvk_d3d12_core.h`（由 `panvk_d3d12.h` 包含）的布局收到描述。
 
 按字节共用的仅有补丁项数组：前端填，PanVK 按同布局读。它的布局、四种项的取值、项数上限与取零格式的项数由编译期断言核对，清单见[参考](reference.md#补丁表的四种项)。限制：两份描述中的一侧新增字段时，要在 `d3d12_panvk_istat_desc` 里补上该字段的赋值。追加在末尾时，要求 `zero_formats` 是最后一个字段的断言使编译失败。插在 `zero_formats` 之前时，编译器不提醒。
 

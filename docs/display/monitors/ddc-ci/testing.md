@@ -23,7 +23,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 | DSP-MON-DDCCI read end | 自报总长 35、71（超过 64 字节缓冲）、130、3；定长 1 与 2 字节 | 只有最后一个字节送 NACK；超过缓冲时读到自报的最后一个字节才送 NACK |
 | DSP-MON-DDCCI bus clear | SDA 起始为高；第 1～10 个脉冲之后放开 | 起始为高不发脉冲；1～9 个脉冲内放开判放开，10 个及以上判拉住 |
 
-接口接入本身没有主机单测：`RkgDxgkQueryInterface` 在 `driver/ddi.c`，依赖 WDK 的 `QUERY_INTERFACE` 与适配器上下文，由内核编译与开发板上的查询日志核对。`driver/qiname.h` 的名表由 `test/hosttest_core.c` 的 `DSP-PROT-OPM qiname` 覆盖（`hosttest_core: 5161 ok, 0 FAIL`，其中 `DSP-PROT-OPM qiname 212 passed`）。
+接口接入本身没有主机单测：`RkgDxgkQueryInterface` 在 `driver/ddi_misc.c`，依赖 WDK 的 `QUERY_INTERFACE` 与适配器上下文，由内核编译与开发板上的查询日志核对。`driver/qiname.h` 的名表由 `test/hosttest_core.c` 的 `DSP-PROT-OPM qiname` 覆盖（`hosttest_core: 5161 ok, 0 FAIL`，其中 `DSP-PROT-OPM qiname 212 passed`）。
 
 ## 公共自测
 
@@ -31,7 +31,7 @@ pwsh -NoProfile -File test\run-disp.ps1
 |---|---|---|
 | 1 | `pwsh -NoProfile -File test\run-disp.ps1` | `SELFTEST-DISP: PASS`；`hosttest_ddcci: 52 ok, 0 FAIL`；其余程序 0 失败，条数不少于开工基线 |
 | 2 | `pwsh -NoProfile -File test\run-core.ps1` | `SELFTEST-CORE: PASS`；`DSP-PROT-OPM qiname` 通过（名表修改过，必须重新运行） |
-| 3 | `pwsh -NoProfile -File test\compile-kernel-one.ps1 driver\ddi.c driver\dispout_ddcci.c`；提交前 `pwsh -NoProfile -File tools\build.ps1` | 单文件 0 警告；正式构建 `SELFTEST: PASS`，两个变体 0 错误 0 警告 |
+| 3 | `pwsh -NoProfile -File test\compile-kernel-one.ps1 driver\ddi_misc.c driver\dispout_ddcci.c`；提交前 `pwsh -NoProfile -File tools\build.ps1` | 单文件 0 警告；正式构建 `SELFTEST: PASS`，两个变体 0 错误 0 警告 |
 | 10 | `pwsh -NoProfile -File tools\board\ddcci.ps1 -h` | 帮助完整，退出码 0；电脑上不调显示器配置接口 |
 
 ## 开发板判据第 8 步

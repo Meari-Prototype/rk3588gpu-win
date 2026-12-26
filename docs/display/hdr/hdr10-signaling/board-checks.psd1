@@ -53,7 +53,8 @@
         @{ Id = 'startup'; From = 'restart:klog'; Kind = 'match'; Pattern = 'disp: HdrCaps 1 \(default\): display driver caps extension bits 0x00000018 \(HdrARGB10ScanoutSupport 1, Hdr10MetadataSupport 1\); the hdr10 output path is on' }
         @{ Id = 'nowireformat'; From = 'restart:klog'; Kind = 'absent'; Pattern = 'disp: WireFormat 4 \(implied by HdrCaps 1\)' }
         # testing.md 第 2 条：Pixio 的位 1 与位 2 都报（0x6），Linkr 两块都没有（0x0）。
-        @{ Id = 'link1'; From = 'restart:klog'; Kind = 'match'; Pattern = 'link info: target {pixio} caps 0x6, stereo (yes|no) \(stereo3d \d+\), wide color yes \(colorimetry block 1: bt2020 1 xvycc 0\), hdr yes \(hdr static metadata block 1: st2084 1 hdr gamma 1\)' }
+        # xvycc 不钉：Pixio 的色度块声明字节 12-07 读到 0xE0，12-24 起读到 0xE3（多了 xvYCC601/709 两位，EDID 由显示器给出）。
+        @{ Id = 'link1'; From = 'restart:klog'; Kind = 'match'; Pattern = 'link info: target {pixio} caps 0x6, stereo (yes|no) \(stereo3d \d+\), wide color yes \(colorimetry block 1: bt2020 1 xvycc [01]\), hdr yes \(hdr static metadata block 1: st2084 1 hdr gamma 1\)' }
         @{ Id = 'link0'; From = 'restart:klog'; Kind = 'match'; Pattern = 'link info: target {linkr} caps 0x0, stereo (yes|no) \(stereo3d \d+\), wide color no \(colorimetry block 0' }
         @{ Id = 'adv.pixio'; From = 'adv'; Kind = 'match'; Count = 1; Pattern = '^ADV {pixio} .*supported=1 .*hdrSupported=1 .*hdrUserEnabled=0' }
         @{ Id = 'adv.linkr'; From = 'adv'; Kind = 'match'; Count = 1; Pattern = '^ADV {linkr} .*supported=0 .*hdrSupported=0 .*wideColorSupported=0' }

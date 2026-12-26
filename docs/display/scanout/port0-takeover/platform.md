@@ -9,7 +9,7 @@
 |---|---|---|
 | ESMART2 `REGION0_YRGB_MST` | `0x1C14` | 接管时读固件正在扫描的地址 |
 | VP2 `DSP_CTRL` | `0xE00` | 接管时读 bit31，判断是否 standby |
-| VP2 `DSP_HTOTAL_HS_END` | `0xE48` | 接管时读，存进 `Disp->Timing` |
+| VP2 `DSP_HTOTAL_HS_END` | `0xE48` | 接管时读，存进 `Disp->Post.Timing` |
 | VP2 `DSP_HACT_ST_END` | `0xE4C` | 同上 |
 | VP2 `DSP_VTOTAL_VS_END` | `0xE50` | 同上 |
 | VP2 `DSP_VACT_ST_END` | `0xE54` | 同上 |

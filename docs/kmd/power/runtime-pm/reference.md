@@ -29,7 +29,7 @@
 |---|---|---|
 | F0 的 `TransitionLatency`、`ResidencyRequirement` | 0、0 | 规则：F0 时为 0 |
 | F0 的 `NominalPower` | 996360 µW | Linux 能量模型 P = C·f·V²：C = 2982（`rk3588-base.dtsi` GPU 节点的 `dynamic-power-coefficient`）、f = 594 MHz（本驱动缺省频率）、V = 0.750 V（UEFI 设的电压），取整数部分 |
-| F1 的 `TransitionLatency` | 3110000（100 ns，即 311 ms） | 实测基线：驱动自管、内核态提交一组的 150 次温重启中的最大值 155475 µs（硬件调度一组最长 119695 µs），取 2 倍向上取整到 1 ms。声明值不得小于实际回到 F0 的时间；温重启的耗时主要是 9 处日志写穿，随存储的负载变化，2 倍是给它留的余量（耗时的构成见 [design.md](design.md)"温重启的耗时"） |
+| F1 的 `TransitionLatency` | 3110000（100 ns，即 311 ms） | 实测基线：驱动自管、内核态提交一组的 150 次温重启中的最大值 155475 µs（硬件调度一组最长 119695 µs），取 2 倍向上取整到 1 ms。声明值不得小于实际回到 F0 的时间；这组基线测于切换路径还同步写穿的时候，那时温重启的耗时主要是 9 处日志写穿、随存储的负载变化，2 倍是给它留的余量。运行时切换现在只叫醒落盘线程，`stop` 的同步唤醒与 D0 温重启仍同步写穿，取值不变（耗时的构成见 [design.md](design.md)"温重启的耗时"） |
 | F1 的 `ResidencyRequirement` | 1410000（100 ns，即 141 ms） | 实测基线：一次下电加一次上电的耗时，取温断电与温重启各 342 次的一组实测里的最长温断电 64100 µs 与最长温重启 76608 µs 之和，向上取整到 1 ms（两段期间不省电，停留短于它不值得） |
 | F1 的 `NominalPower` | 0 µW | 整卡断电 |
 | 组件 0 的标志（模式 1） | `0x6` | `DriverCompletesFStateTransition` 与 `TransitionTo_F0_OnDx` |
@@ -37,7 +37,7 @@
 | 模式 2 取引用时等 F0 的上限 | 622 ms | F1 的 `TransitionLatency` 的 2 倍 |
 | 工作项取 `CtlLock` 的上限 | 2 s | 与电源循环测试同一上限 |
 | 停止一侧等"已排队"归零的上限 | 1 s（每 1 ms 一轮） | 与视频组件同一上限 |
-| 整卡复位等切换的上限 `RKG_GPU_RTPM_TDR_WAIT_MS` | 3000 ms（每 1 ms 一轮） | `TdrDdiDelay` 缺省 5 s 减去复位自身的步骤约 1.6 s，向下取整到 1 s。切换全程超时的逐项求和 17000 ms（14150 ms 加互斥分支 840 ms、时钟节拍超出量约 1017 ms）只作对照记录；见 [design.md](design.md)"与整卡复位的互斥" |
+| 整卡复位等切换的上限 `RKG_GPU_RTPM_TDR_WAIT_MS` | 3000 ms（`RKG_TDR_RTPM_QUIESCE_MS` 的别名；按 `GpuNowUs` 截止时刻判，按静默事件醒） | `TdrDdiDelay` 缺省 5 s 减去复位自身的步骤约 1.6 s，向下取整到 1 s。与视频节点切换的一段（`RkgVidRtpmTdrWait`）在 `RkgRtpmHubTdrQuiesce` 里共用同一个截止时刻（本次整卡复位的 `Tdr.T0` + 3000 ms），两段合计不超过它。切换全程超时的逐项求和 17000 ms（14150 ms 加互斥分支 840 ms、时钟节拍超出量约 1017 ms）只作对照记录；见 [design.md](design.md)"与整卡复位的互斥" |
 | 乙类入口复核时取 `CtlLock` 的上限 | 2 s | 与工作项取 `CtlLock` 同一上限 |
 
 ## 空闲计时器（模式 2）
@@ -110,7 +110,7 @@
 | `W` | `gpu rtpm: <入口> refused while the GPU is powered off by the runtime power -> 0x<hex>: HwState <名> (<n>), RtpmOff <n>, engine <n>, mode <m>, component 0 F<n> ...` | 断电期间入口按拒绝返回；入口为 `CalibrateGpuClock`、乙类入口取引用失败与复核不成立（`<来由>` 为 `QAI DEV_QUERY TIMESTAMP_INFO`、`escape DEV_QUERY TIMESTAMP_INFO`、`engine_ctl`）；每个入口的每种原因各只写第一次 |
 | `I` | `gpu rtpm: GPU_ENGINE_TIMEOUT reported (mode <m>, component 0 F<n>): no runtime power off until ResumeHwEngine succeeds or RestartFromTimeout ends (later reports are only counted)` | 硬件调度下驱动向系统报引擎超时；之后到单引擎复位做完（或整卡复位结束）之前判定按"忙"拒绝 F1；只写第一次，模式 0 不写 |
 | `W` | `gpu rtpm: adapter reset waited <us> us for the component 0 switch to F<n> (<来源>) to end; now F<n>, HwState <名>, engine <n>` | 整卡复位等到了切换做完 |
-| `E` | `gpu rtpm: adapter reset waited <us> us (limit 3000 ms) and the component 0 switch to F<n> (<来源>) is still running (...): the reset continues` | 整卡复位等满上限 |
+| `E` | `gpu rtpm: adapter reset waited <us> us (shared adapter reset budget 3000 ms) and the component 0 switch to F<n> (<来源>) is still running (...): the reset continues` | 整卡复位等满上限 |
 | `W` | `gpu rtpm: adapter reset while component 0 is in F1 (engine <n>, HwState <名>): no register is touched, <n> kept group(s) are not terminated, <n> job(s) on <n> group(s) arrived in F1 are discarded (<n> taken from the hardware queue staged lists; ...) ...` | 整卡复位落在 F1 期间；丢弃的作业含从硬件队列待发表摘下的 |
 | `W` | `engine_ctl` 的 Escape 拒绝行：`the GPU is powered off by the runtime power and did not come back to F0 (status 0x<hex>, HwState <名>)` | `ENGINE_CTL` 取活跃引用失败 |
 | `W` | `DEV_QUERY` 的 Escape 拒绝行：`DEV_QUERY TIMESTAMP_INFO: the GPU is powered off by the runtime power and did not come back to F0 (status 0x<hex>, HwState <名>)` | Escape 的时间戳查询取活跃引用失败 |

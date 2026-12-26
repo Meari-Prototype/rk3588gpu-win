@@ -4,7 +4,7 @@
 
 ## 概述
 
-VDPU121 单元的 MPEG-1/2、MPEG-4 Part 2 与 VP8（下称三种旧格式）经 D3D11 视频接口与 D3D9 的 DXVA2 接入。两种接口的差别只在 DDI 一层（收缓冲、取输出目标、3D 拷贝回调的实现），格式的判定与状态在解码器公共层只有一份：纯逻辑在 `VideoLegacyState.h`（`src/rockchip/vcore/`，D3D11、D3D9 与 D3D12 三侧共用的目录），建块、提交与日志在 `vcore_decode.cpp`，3D 上下文上的拷贝在 `d3d10umd/VideoCore.cpp`。
+VDPU121 单元的 MPEG-1/2、MPEG-4 Part 2 与 VP8（下称三种旧格式）经 D3D11 视频接口与 D3D9 的 DXVA2 接入。两种接口的差别只在 DDI 一层（收缓冲、取输出目标、3D 拷贝回调的实现），格式的判定与状态在解码器公共层只有一份：纯逻辑在 `VideoLegacyState.h`（`src/rockchip/vcore/`，D3D11、D3D9 与 D3D12 三侧共用的目录），建块与日志在 `vcore_decode.cpp`，结束帧（组库输入、提交、N-VOP 的拷贝）在 `vcore_decode_legacy.cpp`，3D 上下文上的拷贝在 `d3d10umd/video/VideoCore.cpp`。
 
 VDPU121 没有行距与色度地址寄存器，输出与参考按"行距 = 宏块宽 × 16、色度紧接亮度"的隐含布局读写（[解码寄存器库：旧格式](../../decode-regs/legacy/design.md)）。解码因此写进按 DXVA 表面号的私有原生缓冲（`PIPE_BUFFER`，字节布局与隐含布局一一对应），作业完成之后由 3D 上下文把原生布局拷进应用的 NV12 表面。旧格式解码器的主上下文与作业上下文是同一个（VDPU121 单元的上下文）：32 位映射、作业槽环与输出栅栏都在它上面，不需要跨单元的接力栅栏。
 
@@ -59,7 +59,7 @@ MPEG-4 的 `VopType` 在作业提交成功之后由结束帧记到当前表面�
 
 ## 公共层的结束帧
 
-旧格式的结束帧（`vcore_decode.cpp` 的 `core_end_frame_legacy`）按下面的次序走，与四种已上板格式同一骨架（主体、外壳、置等待三个函数）：
+旧格式的结束帧（`vcore_decode_legacy.cpp` 的 `core_end_frame_legacy`）按下面的次序走，与四种已上板格式同一骨架（主体、外壳、置等待三个函数）：
 
 缓冲集合核对（`LegacyBufferSetRule` 与共用的 `CheckFrameBuffersRule`，`pic`、`qm`、`slices` 是两侧交来的本帧副本）→ 等关键帧判定（`LegacyAdmit`）→ 当前号有效 → 本帧尺寸不大于解码器 → N-VOP 分支 → 当前号的原生块（`VideoCoreDecLegacyNativeFor`）→ VP8 关键帧 CPU 等待 → 32 位地址与码流长度核对 → 映射 → 组库输入（`PrepareMpeg2Build`、`PrepareMpeg4Build`、`PrepareVp8Build`）→ 调库（`vcodec_mpeg2_build`、`vcodec_mpeg4_build`、`vcodec_vp8_build`）→ `sync_before` → 提交 → CPU 等本帧栅栏（见"公共层的结束帧"末段的分路说明）之后 `native_copy` → `record` → 表面表写回。辅助块取本作业槽的 `slot[i].priv`（CPU 指针经 `ops.map`，量化表与概率表放偏移 0）；MPEG-1/2 与 MPEG-4 不映射码流块（库只收码流的 32 位地址），VP8 另映射码流块（库在 CPU 上解帧头）与分段图（关键帧时库经 CPU 指针整块清 0）。
 
@@ -79,7 +79,7 @@ VDPU121 复位窗口内的延迟完成与原位补提：前序作业在硬件侧
 
 ## 拷贝的纯逻辑与着色器
 
-原生块到应用表面的拷贝（公共层经回调 `native_copy` 调起，3D 上下文画两次）的取样算式与绘制规划在 `VideoNativeState.h`（`src/rockchip/vcore/`），片元着色器的 NIR 在 `VideoNativeNir.h`（`src/gallium/frontends/d3d10umd/`），两者与 `VideoB10State.h`、`VideoB10Nir.h` 的分法相同：纯逻辑与 CPU 参照在 vcore 的纯头里，只依赖标准头；着色器只用 nir_builder。
+原生块到应用表面的拷贝（公共层经回调 `native_copy` 调起，3D 上下文画两次）的取样算式与绘制规划在 `VideoNativeState.h`（`src/rockchip/vcore/`），片元着色器的 NIR 在 `VideoNativeNir.h`（`src/gallium/frontends/d3d10umd/video/`），两者与 `VideoB10State.h`、`VideoB10Nir.h` 的分法相同：纯逻辑与 CPU 参照在 vcore 的纯头里，只依赖标准头；着色器只用 nir_builder。
 
 源的下标一律按线性字节算，不按二维坐标：原生块是 `PIPE_BUFFER`，字节排布与隐含布局逐字节一一对应（行距 = Pitch，色度紧接亮度），二维别名要另按分配句柄导入资源、还要处理对齐出来的行，线性下标与它一一对应就没有这两件事。`nativeByteIndex` 给出算式——亮度 `y × Pitch + x`、色度 `ChromaOffset + y × Pitch + 2x`（第 0 字节 Cb、其后一字节 Cr，色度的 x、y 是应用色度平面的坐标）；`nativeSample` 是同一算式的 CPU 参照（亮度回 1 字节、色度回 Cb 与 Cr 两个字节），只给单测与排障用。
 
@@ -91,7 +91,7 @@ VDPU121 复位窗口内的延迟完成与原位补提：前序作业在硬件侧
 
 ## 3D 上下文上的拷贝
 
-拷贝在公共层（`d3d10umd/VideoCore.cpp`）实现，入口 `VideoCoreNativeCopy`：一次拷贝的资源读数是 `VideoCoreNativeDesc`（源块资源、布局的 FrameSize、Pitch、ChromaOffset 与本帧的像素宽高，加两个目标平面别名——R8 亮度、R8G8 色度，D3D11 取输出视图层的平面别名、D3D9 取解码目标的平面别名，都由调用方给），画完 flush 并回 3D 上下文 VM 栅栏的提交点（调用方拿它记输出资源的栅栏）。写法与 10 位输出的转换（`VideoCoreB10Convert`）同构，状态对象与计数单独一份（`VideoCoreNative`）：两者的源（紧凑区纹理与 texel buffer）、目标格式（R16/R16G16 与 R8/R8G8）与着色器都不同，合一份要在每个分支判种类，计数也会混在一起。
+拷贝在公共层（`d3d10umd/video/VideoCore.cpp`）实现，入口 `VideoCoreNativeCopy`：一次拷贝的资源读数是 `VideoCoreNativeDesc`（源块资源、布局的 FrameSize、Pitch、ChromaOffset 与本帧的像素宽高，加两个目标平面别名——R8 亮度、R8G8 色度，D3D11 取输出视图层的平面别名、D3D9 取解码目标的平面别名，都由调用方给），画完 flush 并回 3D 上下文 VM 栅栏的提交点（调用方拿它记输出资源的栅栏）。写法与 10 位输出的转换（`VideoCoreB10Convert`）同构，状态对象与计数单独一份（`VideoCoreNative`）：两者的源（紧凑区纹理与 texel buffer）、目标格式（R16/R16G16 与 R8/R8G8）与着色器都不同，合一份要在每个分支判种类，计数也会混在一起。
 
 一次拷贝的次序：规划（`nativePlanLayer`，拒绝时写 `nativePlanFieldText` 的字段与取值，源装不下时另写需要的大小与源大小）→ 源块建 texel buffer 采样视图（`target` = `PIPE_BUFFER`、`format` = `R8_UINT`、`u.buf.offset` 0、`u.buf.size` = FrameSize）→ 着色器与五个状态对象（第一次要画时一次建齐，混合、深度模板、光栅化、顶点元素与采样器的参数和 10 位转换同一份；顶点着色器是只传位置的直通程序）→ `VideoPipeStateSave` → 绑定 0 号常量缓冲 `{Pitch, ChromaOffset}`（经上传器给 8 字节；panfrost 的视频状态快照含片元常量缓冲，还原时写回应用的绑定）→ 两次绘制（亮度画 R8 目标画宽 × 高、色度画 R8G8 目标画宽 / 2 × 高 / 2，两个三角形铺满平面，顶点经上传器交给 0 号顶点缓冲）→ 解绑顶点缓冲 → `VideoPipeStateRestore` → `flush` → 取提交点。
 

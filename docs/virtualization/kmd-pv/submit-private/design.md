@@ -55,7 +55,7 @@
 
 | 字段 | 取值 | 进程相关 | 来宾进程送来时 |
 |---|---|---|---|
-| `Magic`、`Version`、`Flags` | 常量与行为位 | 否 | `RkgSubmitUser` 校验，与宿主同一份代码（`driver/ddi.c`） |
+| `Magic`、`Version`、`Flags` | 常量与行为位 | 否 | `RkgSubmitUser` 校验，与宿主同一份代码（`driver/ddi_submit.c`） |
 | `QueueCount`、`Queues[].QueueIndex` | 个数与下标 | 否 | 按上下文的组的队列数核对 |
 | `Queues[].LatestFlush` | 缓存冲洗代号 | 否 | 位 24～30 必须为 0，与宿主相同 |
 | `Queues[].StreamAddr`、`StreamSize` | CS 流的 GPU VA 与长度 | 否（进程 GPU 地址空间内的值） | 内核把它写进调用进程自己的 GPU 地址空间；来宾进程的地址空间就是它的 VM，与宿主同一处理 |

@@ -11,7 +11,7 @@
   # 只离屏运行 vdecprobe 与 gpudiag state，不出画面。
   Visible = 'none'
   # 故障的归属与上报、复位与两个节点的作业路径。
-  Paths   = @('driver/vdec.c', 'driver/vmmu.c', 'driver/video_calc.h')
+  Paths   = @('driver/vdec.c', 'driver/vid_reset.c', 'driver/vmmu.c', 'driver/video_calc.h', 'driver/video_rst_calc.h', 'driver/video_life_calc.h', 'driver/rk_iommu_v2.h')
   Slices  = @(
     # node-isolation：testing.md"开发板测试"一节的第 11 条，从缺省状态验证（不写开关、不重启 GPU 设备）。
     # 前提（Preflight）：GPU 设备正常，Parameters\VideoEnable 与 VideoAv1 为缺省（absent 或 1）。

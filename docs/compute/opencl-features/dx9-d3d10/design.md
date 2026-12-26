@@ -154,7 +154,7 @@ D3D10 一侧的调用都在应用调用 acquire 或 release 的线程上做（�
 
 1. 平面 0 用 `R8_UNORM`、表面的宽高；平面 1 用 `R8G8_UNORM`、半宽半高。宽高取 `rusticl_dx9_plane_extent` 的输出，图像对象按它建。
 2. 两个平面共用一份分配、一次打开：kmod 的 `pan_wddm_kmod_bo_import_shared_global_handle` 在第二个平面打开时发现句柄表命中，立即关掉这次多余打开、复用同一块 BO；gallium 层按句柄去重，两个资源引用同一块 BO，引用计数由 BO 自己管（`src/gallium/drivers/panfrost/pan_resource.c` 的全局共享句柄导入）。rusticl 侧两个平面各自导入一次，不在 `core/dx9.rs` 缓存导入结果；代价是第二个平面多一次 `D3DKMTQueryResourceInfo` 与 `OpenResource` 的打开和立即关闭，不多一份分配。
-3. 色度平面的偏移 = 行距 × 对齐高度，由 gallium 从建侧私有数据算：`BindFlags` 带解码位（`D3D11_DDI_BIND_DECODER`）时对齐高度是 `align(Height, 64)`，否则是 `Height`；行距取私有数据的 `Pitch`。D3D9 视频格式资源写这一位的代码在 `D3D9VideoResource.cpp`，与 `VideoFormat.h` 的 `vfmtComputeLayout` 同一规则，见 [D3D9 资源与分配 › 对齐高度的分解](../../../d3d9/resources/alloc/design.md#对齐高度的分界)。
+3. 色度平面的偏移 = 行距 × 对齐高度，由 gallium 从建侧私有数据算：`BindFlags` 带解码位（`D3D11_DDI_BIND_DECODER`）时对齐高度是 `align(Height, 64)`，否则是 `Height`；行距取私有数据的 `Pitch`。D3D9 视频格式资源写这一位的代码在 `D3D9VideoResource.cpp`，与 `VideoFormatLayout.h` 的 `vfmtComputeLayout` 同一规则，见 [D3D9 资源与分配 › 对齐高度的分解](../../../d3d9/resources/alloc/design.md#对齐高度的分界)。
 4. 奇数宽高的 NV12 不按平面导：色度平面按半宽半高排不下，内核的 `RkgSurfValidate` 也只收偶数宽高。导入侧按这个原因拒绝并写日志。
 
 ### 共享句柄

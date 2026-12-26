@@ -4,6 +4,7 @@ title: 绑定层级 3 与动态资源
 paths:
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
   - mesa:src/panfrost/d3d12/d3d12_root_signature.h
   - mesa:src/panfrost/d3d12/d3d12_root_signature.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_root.c
@@ -33,7 +34,7 @@ paths:
 | 文件 | 内容 |
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_caps_rules.h` | `struct d3d12_caps_bind_tier_inputs`、判定函数 `d3d12_caps_bind_tier`、按架构号的表值函数 `d3d12_caps_bind_tier_inputs_for_arch` |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 1006 的入口 `caps_bind_tier`、层级 1 与层级 3 的原因行、摘要串里的 `ResourceBindingTier` |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`src/panfrost/d3d12/d3d12_caps_options.c` | 入口 `d3d12_caps_adapter_bind_tier`（原 `caps_bind_tier`，已避让 `d3d12_caps_rules.h` 同名纯函数）与层级 1、3 原因行（`d3d12_caps.c`）；1006 填写与摘要串里的 `ResourceBindingTier`（`d3d12_caps_options.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_root_signature.h` | 两个标志位的常量 `D3D12_RSIG_HEAP_INDEXED_VIEWS` 与 `_SAMPLERS`，查询函数声明 |
 | mesa 的 `src/panfrost/d3d12/d3d12_root_signature.c` | 本地根签名与直接索引标志同用的拒绝、`heap_indexing=` 的四种写法、查询函数 `d3d12_root_signature_heap_indexing` |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_root.c` | 上传入口里带标志而缺堆的原因行（计算与图形共用） |

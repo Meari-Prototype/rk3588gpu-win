@@ -4,7 +4,7 @@
 
 ## 主机单测
 
-`test/hosttest_mpo.c` 的 `DSP-MPO-FILT scl filter` 一节（`TestMpoSclFilter`）覆盖：
+`test/disp/mpo_win.c` 的 `DSP-MPO-FILT scl filter` 一节（`TestMpoSclFilter`）覆盖：
 
 | 用例 | 期望 |
 |---|---|

@@ -4,6 +4,7 @@ title: 硬件资源表接入
 paths:
   - mesa:src/panfrost/vulkan/panvk_d3d12_bind.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_bind.h
   - mesa:src/panfrost/d3d12/meson.build
   - mesa:src/panfrost/d3d12/tests/d3d12_bind_panvk_cases.c
   - mesa:src/panfrost/d3d12/tests/d3d12_panvk_device_test.c
@@ -12,6 +13,7 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_descriptor_heap.c
   - mesa:src/panfrost/vulkan/meson.build
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 硬件资源表接入
 
@@ -35,12 +37,13 @@ paths:
 | 内容 | 位置 |
 |---|---|
 | 外部描述符集的建立、销毁、绑定、推常量与单测读回 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_bind.c` |
-| 声明与调用规则 | mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` 的绑定一节 |
+| 声明与调用规则 | mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_bind.h`）的绑定一节 |
 | 编进带 `-DPAN_ARCH=10` 的静态库 `d3d12_panvk_dev_shader` | mesa 的 `src/panfrost/d3d12/meson.build` |
 | 内部逻辑设备上的用例 | mesa 的 `src/panfrost/d3d12/tests/d3d12_bind_panvk_cases.c`，由 `d3d12_panvk_device_test.c` 调用 |
 | 设备后端表的绑定四项 | mesa 的 `src/panfrost/d3d12/d3d12_bind_panvk.c` |
 | 四套布局的查找 | mesa 的 `src/panfrost/d3d12/d3d12_panvk_layouts.h`，实现在 `d3d12_shader_panvk.c` |
 | 描述符堆上的建拆 | mesa 的 `src/panfrost/d3d12/d3d12_descriptor_heap.c` |
+| 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `binding_layouts_create` | mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` |
 
 - 路径相对 mesa 源码树的根目录。
 - 本文件不进入 Vulkan 驱动那一档。`src/panfrost/vulkan/meson.build` 不列出它。

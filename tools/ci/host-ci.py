@@ -34,7 +34,8 @@
            fw 另含 tools/fwparse.py 与 firmware/mali_csffw.bin，uapi 另含 test/compat/。
            tools/env-dedup.ps1 与选测本身（test/run-changed.ps1、本文件）改动时选中全部主机自测。
            脚本按目录取、正文不写文件名的源文件记在 DIRECTORY_SOURCES 表：run-kshim.ps1 编 driver/ 下全部 .c（与
-           这些 .c 包含的 .h），driver/ 下任一 .c、.h 改动且该脚本存在时选中它：内核状态机测试直接编译生产源文件。
+           这些 .c 包含的 .h；common/ 下的纯头由这些 .c 包含），driver/ 下任一 .c、.h 或 common/ 下的 .h 改动且该脚本
+           存在时选中它：内核状态机测试直接编译生产源文件。
            脚本不存在时不出现在表里，对应的改动不选它，也不报错。
   build    编译检查：BUILD_CHECKS 表，写法同 tool；选中的项排在 host 与 tool 之前，后面的自测用到其中编出的程序。
   tool     工具自测：TOOL_TESTS 表。改动的文件匹配某行的路径前缀，或文件名等于该行的 leaf 时选中。tools/test/ 下
@@ -42,8 +43,9 @@
   py       tools/test/ 下的 Python 单测：PY_TESTS 表按路径前缀选；改动的 tools/test/test_*.py 选中它自己。
   compile  driver/ 下改动的 .c（仍存在的）：test/compile-kernel-one.ps1 一次编译这些文件（ARM64 /kernel /W4 /WX，
            缺省加 MSVC /analyze；给 --no-analyze 时关）。只改了 compile-kernel-one.ps1 本身、没有改动的 .c 时编
-           KERNEL_ONE_SAMPLE 一份。改动涉及 driver/ 下非文档文件且 driver/rk3588gpu.vcxproj 存在时，另选一项
-           kernel-ltcg（经 --kernel-ltcg-msbuild 增量运行 64 位 MSBuild Release|ARM64 LTCG，要求 0 警告 0 错误）。
+           KERNEL_ONE_SAMPLE 一份。改动涉及 driver/ 或 common/ 下的非文档文件且 driver/rk3588gpu.vcxproj 存在时，另选
+           一项 kernel-ltcg（经 --kernel-ltcg-msbuild 增量运行 64 位 MSBuild Release|ARM64 LTCG，要求 0 警告 0 错误）；
+           common/ 的头由 GPU 内核驱动包含，改了要重编驱动。
   mesa     改了 mesa/ 下的文件、tools/pkg/abi-headers.txt 或它列出的 driver/ 文件时：这些文件经
            tools/pkg/build-batch.py 的 dirty_components 求出组件，按 COMPONENT_SUITES 换成 meson 套件，用
            mesa/build.ps1 -D3d12 -Arch x64 -Test -Suites 只编选中测试依赖的目标并运行它们（增量编译检查与 meson test
@@ -162,8 +164,7 @@
         时刻（第一行减去启动时刻），即这一行报告的那一步花了多久；名字是那一行的原文（截到 CASE_NAME_MAX 个字符）。
         pwsh 写管道可能有缓冲，几条挤在一起时误差落在这一档，慢的那一行仍看得见。
 
-test-report.json（UTF-8 无 BOM）写到 tmp/ci-host/<运行>/，再复制为 tmp/ci-host/test-report.json；当前分支名是
-  iss-<文档号小写>-t<序号> 时另写 tmp/ISS-<文档号>-T<序号>/test-report.json（tools/slot.py 的续做包读它们）。
+test-report.json（UTF-8 无 BOM）写到 tmp/ci-host/<运行>/，再复制为 tmp/ci-host/test-report.json。
   tools/gc.py 把 tmp/ci-host/ 的每个子目录当作一次运行，按顶层 result 判通过，保留最近 3 次通过与 1 次失败。
   字段：schema（1）、tool（host-ci）、result（PASS | FAIL）、started、finished、seconds、root、branch、head、
   issue（推不出时为 ""）、scope（base | paths）、base、base_commit（合并基）、options（asan、analyze、fresh、skip、
@@ -572,17 +573,38 @@ CRIT_PREFIXES = (
     'tools/board/lc/', 'tools/install-resident.ps1',
     'tools/board/examples/', 'tools/test/samples/crit/', 'tools/test/test-crit-judge.sh', 'tools/test/test-crit-run.ps1')
 
+# 工具组拆分（拆分方案 v2：#48 kmtprobe、#107 kmtsmoke、#67 board-checks）要建的分文件按字面路径预登记在这几组里，
+# 拆分时不用再改本表；文件还不存在时只是匹配不到。两个 kmt 工具直接或经 kmtprobe_abi.h 包含 KMT_ABI_HEADERS。
+KMTPROBE_PARTS = ('tools/kmtprobe_priv.h', 'tools/kmtprobe_basic.c', 'tools/kmtprobe_alloc.c', 'tools/kmtprobe_seg.c',
+                  'tools/kmtprobe_diag.c', 'tools/kmtprobe_disp.c')
+KMTSMOKE_SOURCES = ('tools/kmtsmoke.c', 'tools/kmtsmoke_priv.h', 'tools/kmtsmoke_chain.c', 'tools/kmtsmoke_hang.c',
+                    'tools/kmtsmoke_sched.c', 'tools/kmtsmoke_procs.c', 'tools/kmtsmoke_va.c', 'tools/kmtsmoke_power.c')
+KMT_ABI_HEADERS = ('driver/rk3588gpu_wddm.h', 'driver/rk3588gpu_wddm_disp.h', 'driver/rk3588gpu_wddm_video.h',
+                   'driver/rk3588gpu_uapi.h')
+BOARD_CHECKS_LIBS = ('tools/ci/lib/board-checks.ps1', 'tools/ci/lib/board-checks-spec.ps1',
+                     'tools/ci/lib/board-checks-judge.ps1', 'tools/ci/lib/board-checks-plan.ps1')
+
 # 工具自测（tool）：路径前缀以 / 结尾的是目录，其余按整个路径比较。
 TOOL_TESTS = (
     ToolTest('test-env-dedup', 'tools/test/test-env-dedup.ps1', ('tools/env-dedup.ps1', 'tools/test/test-env-dedup.ps1')),
     # 开发板判据的运行器与判定库；改任何一份判据文件时也运行，核对它能读入、文档号在模块注册表里
     ToolTest('test-board-run', 'tools/test/test-board-run.ps1', (
-        'tools/ci/board-run.ps1', 'tools/ci/lib/', 'tools/ci/test/', 'tools/test/test-board-run.ps1'),
+        'tools/ci/board-run.ps1', 'tools/ci/lib/', 'tools/ci/test/', 'tools/test/test-board-run.ps1',
+        'tools/test/cases/board-run/'),
         leaf='board-checks.psd1'),
     # 运行器的执行层：板上代理、发给开发板的命令序列与板锁，经假开发板在电脑上运行
     ToolTest('test-board-exec', 'tools/test/test-board-exec.ps1', (
         'tools/ci/board-run.ps1', 'tools/ci/lib/', 'tools/ci/test/', 'tools/board/board-agent.ps1',
-        'tools/test/test-board-exec.ps1')),
+        'tools/test/test-board-exec.ps1', 'tools/test/cases/board-exec/')),
+    # 判据文件里交给 PowerShell 的命令能否解析（pwsh 7；写给 powershell.exe 的另交本机 Windows PowerShell 5.1）、判据
+    # 正则是否只用 ASCII（936 代码页的系统上非 ASCII 经步骤包装往返会坏），不执行任何步骤：判据按判定库的
+    # Import-BoardSpec 读入（它另从 tools/build.ps1 取 Parts 与 Package 的名字表），步骤脚本按执行层的 Get-BoardStepVars、
+    # New-BoardStepScript 生成；两份库载入时点源 kernel-faults.ps1 与 probe-err.ps1。改任一份判据文件（leaf）或这几份
+    # 文件时运行；约 20 秒。两份库按目录登记：tools/ci/lib/ 下只有这两份库和从它们拆出的分文件。
+    ToolTest('test-board-commands', 'tools/test/test-board-commands.ps1', (
+        'tools/ci/lib/', 'tools/lib/kernel-faults.ps1', 'tools/lib/probe-err.ps1', 'tools/build.ps1',
+        'tools/test/test-board-commands.ps1'),
+        leaf='board-checks.psd1'),
     # 切片 INS-ACPI-GPU:audio-dep 的 devices 一步的回归自测（tools/ci/test/ 下，电脑上运行，约 1 秒）：读
     # docs/install/acpi/gpu-node/board-checks.psd1 的命令原文与判定正则。改这份切片时运行它；board-checks.psd1
     # 一改，test-board-run 另按 -SpecsOnly 校验全部切片，两项各管一段。
@@ -602,12 +624,28 @@ TOOL_TESTS = (
     # 另按 -SpecsOnly 校验全部切片，两项各管一段。
     ToolTest('test-port0-handback-fail', 'tools/ci/test/test-port0-handback-fail.ps1', (
         'docs/display/scanout/port0-takeover/board-checks.psd1', 'tools/ci/test/test-port0-handback-fail.ps1')),
+    # 切片 D12-LAYR-ON12:d9on12-groups 的桌面合成前提与 VID-ENG-RST:slow-reset-decode 的收尾重启的回归自测（tools/ci/test/
+    # 下，电脑上运行，约 2 秒）：把 d3d9probe 2.17 -tri 写出的样子交判据判，核合成没在工作（tri_screen_pre live=0，即
+    # 2026-12-26 开发板实测那一次的读数）时 -tri 判 INVALID 而不是 FAIL、合成正常而帧没上屏时照旧 FAIL、旧探针没有这一行
+    # 时判 INVALID，以及 slow-reset-decode 末步是带 Finally 的 restart-gpu（手动整卡慢复位会留下 dwm 的死组，直到重启 GPU
+    # 设备）。改这两份判据时运行它；board-checks.psd1 一改，test-board-run 另按 -SpecsOnly 校验全部切片，两项各管一段。
+    ToolTest('test-d9on12-tri-premise', 'tools/ci/test/test-d9on12-tri-premise.ps1', (
+        'docs/d3d12/system-layers/on12/board-checks.psd1', 'docs/video/engine/engine-reset/board-checks.psd1',
+        'tools/ci/test/test-d9on12-tri-premise.ps1')),
     # 切片 KMD-SCH-PRMT:preempt-load 与 :preempt-mid 的判据的回归自测（tools/ci/test/ 下，电脑上运行，约 3 秒）：
     # 上一次上板那一次的读数（窗口里没有负载的行）交判据判，四条与两条新判据都判红；按每一步 klog 数出来的读数三条判绿；
     # 诊断行按 driver/submit.c 的原文判（第一处 %llu 没有括号，带括号的旧正则匹配不上，锁住这一处修的只是判据）；
     # preempt-mid 有/没有抢占请求两种读数；两份 scan、mark 与 spin 的步骤脚本都能解析。改这两片时运行它。
     ToolTest('test-prmt-preempt-load', 'tools/ci/test/test-prmt-preempt-load.ps1', (
         'docs/kmd/scheduling/preemption/board-checks.psd1', 'tools/ci/test/test-prmt-preempt-load.ps1')),
+    # 切片 KMD-RCV-TDR:softreset-fail-hard-reset 与 KMD-RCV-ENG:last-aborted 的 TdrDelay 前提读数的回归自测（tools/ci/test/
+    # 下，电脑上运行，约 4 秒）：电脑侧程序 tools/host/tdr-quiet.ps1 读三份开发板实测内核日志（12-25 tdr=1 2037 ms、12-26
+    # tdr=0 968 ms、last-aborted tdr=1 2052 ms）与几份构造的日志，经运行器的 host-run 跑一次，再把读数交两片的判据判：
+    # 前提成立照常判，tdr=0 且 maxgap_ms < 2000 只判 INVALID 不判 FAIL。改这两片、这支程序或它的登记表时运行它。
+    ToolTest('test-tdr-quiet', 'tools/ci/test/test-tdr-quiet.ps1', (
+        'docs/kmd/recovery/tdr/board-checks.psd1', 'docs/kmd/recovery/engine-reset/board-checks.psd1',
+        'tools/host/tdr-quiet.ps1', 'tools/host/registry.psd1', 'tools/ci/test/test-tdr-quiet.ps1',
+        'tools/ci/test/fixture/kmd-tdrq/')),
     ToolTest('test-kernel-faults', 'tools/test/test-kernel-faults.ps1', (
         'tools/lib/kernel-faults.ps1', 'tools/test/test-kernel-faults.ps1')),
     # 内核日志判法库 kernel-faults.ps1 的调用方：改库时连同各调用方的自测一起运行
@@ -639,6 +677,8 @@ TOOL_TESTS = (
         'tools/lib/kernel-faults.ps1', 'tools/board/perf-bench.ps1', 'tools/perf/pack-perf-kit.ps1',
         'tools/test/test-perf-bench.ps1')),
     # 另运行 out\kmtprobe\kmtprobe-x64.exe 的用法错路径：kmtprobe 的源文件改动时排在 build-kmtprobe 之后运行。
+    # 另运行 out\kmtsmoke\kmtsmoke-x64.exe 的计划与自测入口（程序不在时跳过）：kmtsmoke 的源文件改动时排在
+    # build-kmtsmoke 之后运行。tools/test/cases/tools/ 与 samples/uninstall/ 是本脚本拆出的用例文件与样本（拆分方案 v2 #3）。
     # pwsh-file-inproc.ps1 是它载入的运行器；test/data/board/20261027-pkg0034/ 是它读的两份板上原文（常驻升级的
     # 安装日志与回归日志）。单独运行时它另调用 test-components.ps1 与 test-crit-run.ps1；这里给 -NoNested 不调用：那两份
     # 各有一行，按各自的改动选中，同一轮不跑两遍（test-crit-run.ps1 一遍约 25 分钟）。
@@ -647,8 +687,10 @@ TOOL_TESTS = (
         'tools/gpudiag.ps1', 'tools/uninstall-gpu.ps1', 'tools/hrxdiag.ps1', 'tools/usbcdiag.ps1',
         'tools/run-stage0.ps1', 'tools/test/mock-ioctl.ps1', 'tools/test/pwsh-file-inproc.ps1',
         'tools/test/test-tools.ps1', 'tools/kmtprobe.c', 'tools/kmtprobe_abi.h', 'mesa/tests/common/probe_result.h',
-        'test/data/board/20261027-pkg0034/'), args=('-NoNested',)),
-    # 整树扫描 tools\*.ps1 与 tools\test\*.ps1 的写法；只对 tools/ 下的 .ps1/.psm1 触发，改 .py/.sh/.txt 不误跑。
+        'test/data/board/20261027-pkg0034/', 'tools/test/cases/tools/', 'tools/test/samples/uninstall/',
+        *KMTPROBE_PARTS, *KMTSMOKE_SOURCES), args=('-NoNested',)),
+    # 整树扫描 tools\*.ps1、tools\test\*.ps1 与 tools\test\cases\ 下各层 .ps1 的写法；只对 tools/ 下的 .ps1/.psm1 触发，
+    # 改 .py/.sh/.txt 不误跑。
     ToolTest('test-ps1-lint', 'tools/test/test-ps1-lint.ps1', ('tools/',), exts=('.ps1', '.psm1')),
     # 按组件装包的纯函数：组件表与内容标识取自 build.ps1 的语法树，装包判定取自 install-resident.ps1
     ToolTest('test-components', 'tools/test/test-components.ps1', (
@@ -716,16 +758,19 @@ TOOL_TESTS_EXCLUDED = {
                                        '"kit: __list-1.0.4.json and __list-2.0.1.json present")',
 }
 
-# 编译检查（build）：同一张表的写法；选中的项排在 host 与 tool 之前，后面的自测用到其中编出的程序（kmtprobe）。
+# 编译检查（build）：同一张表的写法；选中的项排在 host 与 tool 之前，后面的自测用到其中编出的程序（kmtprobe、kmtsmoke）。
 BUILD_CHECKS = (
     # 探针统一的 RESULT 末行由 probe_result.h 定义，kmtprobe.c 包含它
     ToolTest('build-kmtprobe -Arch x64', 'tools/build-kmtprobe.ps1', (
-        'tools/kmtprobe.c', 'tools/kmtprobe_abi.h', 'mesa/tests/common/probe_result.h', 'tools/build-kmtprobe.ps1'),
-        args=('-Arch', 'x64')),
+        'tools/kmtprobe.c', 'tools/kmtprobe_abi.h', 'mesa/tests/common/probe_result.h', 'tools/build-kmtprobe.ps1',
+        *KMTPROBE_PARTS, *KMT_ABI_HEADERS), args=('-Arch', 'x64')),
+    # 提交链冒烟工具 kmtsmoke 的 x64 目标（test-tools 运行它的计划与自测入口）
+    ToolTest('build-kmtsmoke -Arch x64', 'tools/build-kmtsmoke.ps1', (
+        *KMTSMOKE_SOURCES, 'tools/build-kmtsmoke.ps1', *KMT_ABI_HEADERS), args=('-Arch', 'x64')),
     # 按 x64、ARM64 编译核对驱动 ioctl 头文件的结构布局：查的是编进包的驱动源文件而不是工具脚本，归编译检查，出包自测也运行
     ToolTest('check-abi', 'tools/check-abi.ps1', (
         'tools/gpudiag.ps1', 'tools/check-abi.ps1', 'driver/rk3588gpu_ioctl.h', 'driver/rk3588gpu_wddm.h',
-        'idd/idd_vmon_policy.h')),
+        'driver/rk3588gpu_wddm_disp.h', 'driver/rk3588gpu_wddm_video.h', 'idd/idd_vmon_policy.h')),
 )
 
 # 主机自测另记的依赖：拆分之后脚本正文可能不再写出这两份文件名，原文件仍归各自的脚本。
@@ -735,60 +780,83 @@ HOST_EXTRA = {
 }
 
 # 脚本按目录取、正文不写文件名的源文件：run-kshim.ps1 用 Get-ChildItem 取 driver\ 下全部 .c 链接（Omit 列出改由测试
-# 给桩的那几个），驱动头由这些 .c 逐层包含。这两个通配同时是选中条件与结果缓存的输入（改动 driver\ 下的 .c 或 .h 时选中
-# 内核垫片测试），两处取自同一张表——只在一处写就会出现"选中了但指纹里没有这个文件"的假 PASS。
+# 给桩的那几个），驱动头由这些 .c 逐层包含；common\ 下的纯头由这些 .c 包含。这几个通配同时是选中条件与结果缓存的输入
+# （改动 driver\ 下的 .c 或 .h、common\ 下的 .h 时选中内核垫片测试），两处取自同一张表——只在一处写就会出现"选中了但
+# 指纹里没有这个文件"的假 PASS。
 DIRECTORY_SOURCES = {
-    'run-kshim.ps1': (('driver', '*.c'), ('driver', '*.h')),
+    'run-kshim.ps1': (('driver', '*.c'), ('driver', '*.h'), ('common', '*.h')),
 }
 
 # Python 单测（py）：tools/test/<file>，以 python -I -m unittest discover -s tools/test -p <file> 运行。
 PY_TESTS = (
-    PyTest('test_gw_new.py', ('tools/gw.py', 'tools/gwlib/', 'tools/new-doc.py', 'docs/project/templates/')),
-    PyTest('test_doc_lint.py', ('tools/doc-lint.py', 'tools/gwlib/', 'tools/hooks/')),
-    # 提交规则与钩子；开发侧的分支分配与合并工具在单测里经真实的钩子提交，改这两个工具时一并核
+    # gw.py 的子命令表与 quick.py 的选测（quick.py 经 import ci.host-ci 取改动文件）
+    PyTest('test_gw_new.py', ('tools/gw.py', 'tools/gwlib/', 'tools/new-doc.py', 'docs/project/templates/',
+                              'tools/quick.py', 'tools/ci/host-ci.py')),
+    PyTest('test_doc_lint.py', ('tools/doc-lint.py', 'tools/gwlib/', 'tools/hooks/', 'tools/test/_t36_fixtures.py')),
+    # 提交规则与钩子；开发侧的分支分配（gwlib/slots.py 的 open_branches）与合并工具在单测里经真实的钩子提交，改这两个工具时一并核
     PyTest('test_hooks.py', ('tools/commit-rules.py', 'tools/model-names.txt', 'tools/hooks/', 'tools/gwlib/',
-                             'tools/slot.py', 'tools/merge-batch.py')),
-    PyTest('test_slot.py', ('tools/slot.py', 'tools/context.py', 'tools/quick.py', 'tools/gwlib/')),
-    PyTest('test_status.py', ('tools/status.py', 'tools/now-template.html',
-                              'tools/gwlib/observe.py', 'tools/gwlib/ledger.py')),
-    # 开发侧的问题记录库（ledger.py）与它的命令行
-    PyTest('test_ledger.py', ('tools/gwlib/ledger.py', 'tools/ledger.py')),
+                             'tools/gwlib/slots.py', 'tools/merge-batch.py', 'tools/test/_t36_fixtures.py')),
+    # 开发侧的数据库：建表语句、连接与事务、操作表、认身份与槽位的 git 原语（gwlib 整个登记：ops.py 另导入 registry、schemas）
+    PyTest('test_db.py', ('tools/gwlib/',)),
+    # 开发侧的流程命令：work.py、wave.py、快验认槽位（quick.py，经 import ci.host-ci 取改动文件）、合并工具（merge-batch.py）、
+    # 开发流程用的两份模板；gwlib 整个登记（work.py 导入 registry，quick.py、merge-batch.py 导入 heavy、schemas）
+    PyTest('test_work.py', ('tools/work.py', 'tools/wave.py', 'tools/quick.py', 'tools/merge-batch.py',
+                            'tools/ci/host-ci.py', 'tools/gwlib/', 'tools/board/long-tests.txt',
+                            'docs/project/templates/dispatch.md', 'docs/project/templates/handback.md')),
+    # 开发流程端到端走一遍：从登记到完成、返工后重新回归与重新提交，队列用假后端（tools/test/_queue_fakes.py）；gwlib 同上整个登记
+    PyTest('test_flow.py', ('tools/work.py', 'tools/wave.py', 'tools/greenq.py', 'tools/status.py', 'tools/merge-batch.py',
+                            'tools/gwlib/', 'tools/board/long-tests.txt', 'tools/test/_queue_fakes.py',
+                            'docs/project/templates/')),
+    # 开发侧的状态总览；status.tool 按文件载入真的 wave.py（它导入 work.py），单测核对载入的是 tools/ 下的那一份
+    PyTest('test_status.py', ('tools/status.py', 'tools/now-template.html', 'tools/gwlib/', 'tools/wave.py',
+                              'tools/work.py')),
+    PyTest('test_codeidx.py', ('tools/code-index.py', 'tools/codeidx/', 'tools/test/fixture/codeidx/',
+                               'tools/gwlib/cpu.py')),
     # 采集图判读 linkr-pix.py：用例按 pytest 写（tmp_path 夹具），见下方 _EXTRA_XDIST_PY 经 pytest 运行
     PyTest('test_linkr_pix.py', ('tools/board/linkr-pix.py',)),
     # 合流后拼上板计划只拼本次合入的单
-    PyTest('test_merge_compose.py', ('tools/merge-batch.py', 'tools/board/compose-batch.py')),
-    # 合流一并合同名 mesa 分支、fix_commits 记 mesa:<号>
-    PyTest('test_merge_mesa.py', ('tools/merge-batch.py', 'tools/gwlib/fixcommits.py')),
-    PyTest('test_gc.py', ('tools/gc.py', ABI_LIST)),
+    PyTest('test_merge_compose.py', ('tools/merge-batch.py', 'tools/board/compose-batch.py',
+                                     'tools/test/_t36_fixtures.py')),
+    # 合流一并合同名 mesa 分支（git 环境变量取 gwlib/common.py 的 REPO_ENV）
+    PyTest('test_merge_mesa.py', ('tools/merge-batch.py', 'tools/gwlib/common.py', 'tools/test/_t36_fixtures.py')),
+    PyTest('test_gc.py', ('tools/gc.py', ABI_LIST, 'tools/test/_queue_db.py', 'tools/greenq.py', 'tools/gwlib/')),
     PyTest('test_privacy_scan.py', ('tools/release/privacy-scan.py',)),
+    # dispout_calc.c 原型生成器：夹具核解析、多源、排除 dispout_wb.h、--check 与重复定义。另有一条按真实的树跑 --check：
+    # 生成器的输入（定义源、排除表）与输出改动时都选中它；以后新增 driver/dispout_calc_*.c 时把新文件补进这一行（前缀按
+    # 整个路径比较，不认通配）
+    PyTest('test_gen_disp_calc_decls.py', ('tools/gen-disp-calc-decls.py', 'driver/dispout_calc.c',
+                                           'driver/dispout_calc.h', 'driver/dispout_calc_decls.h',
+                                           'driver/dispout_wb.h')),
     # build-batch.py 读 mesa/tests/build-tests.ps1 的程序表，单测也按真实的这份核对
-    PyTest('test_build_batch.py', ('tools/pkg/', 'tools/build.ps1', 'mesa/tests/build-tests.ps1')),
+    PyTest('test_build_batch.py', ('tools/pkg/', 'tools/build.ps1', 'mesa/tests/build-tests.ps1',
+                                   'tools/test/_git_template.py')),
     # 测试程序表的 InputDirs 是否写全：新增跨程序目录的 #include、改程序表或 build-batch.py 的解析时都要核
     PyTest('test_probe_includes.py', ('mesa/tests/', 'tools/pkg/build-batch.py')),
-    PyTest('test_triage.py', ('tools/board/compose-batch.py', 'tools/board/triage-run.py', 'tools/gwlib/', 'tools/status.py',
-                              'tools/ci/board-run.ps1', 'tools/ci/lib/board-checks.ps1', 'tools/ci/test/',
-                              'docs/project/templates/')),
-    # 开发侧状态汇总（green.py）的单测
-    PyTest('test_green.py', ('tools/green.py', 'tools/gwlib/ledger.py', 'tools/status.py')),
-    # 开发板请求队列单测
-    PyTest('test_greenq.py', ('tools/gwlib/greenq.py', 'tools/greenq.py', 'tools/greenq_serve.py',
-                              'tools/board/compose-batch.py', 'tools/ci/board-run.ps1', 'tools/ci/lib/board-checks.ps1')),
-    # 被测的四个脚本与 run-changed.ps1，加上单测导入或读取的真实输入：已知告警表、gwlib、slot.py、gc.py、doc-lint.py（check 一类的
+    # 按切片拼上板计划：切片目录从运行器现读（board-run.ps1 与它的库），出包参数取 build-batch.py
+    PyTest('test_compose.py', ('tools/board/compose-batch.py', 'tools/ci/board-run.ps1', *BOARD_CHECKS_LIBS,
+                               'tools/pkg/build-batch.py')),
+    # 开发板请求队列单测：队列进程、出包前的放行判断、数据库夹具与假后端，以及单测读的真板锁脚本与 find_git_bash
+    PyTest('test_greenq.py', ('tools/gwlib/', 'tools/greenq.py', 'tools/board/compose-batch.py',
+                              'tools/ci/board-run.ps1', *BOARD_CHECKS_LIBS, 'tools/test/_queue_db.py',
+                              'tools/test/_queue_fakes.py', 'tools/test/_t36_fixtures.py', 'tools/gc.py',
+                              'tools/board/long-tests.txt', 'tools/board/board-lock.sh', 'tools/pkg/build-batch.py')),
+    # 被测的四个脚本与 run-changed.ps1，加上单测导入或读取的真实输入：已知告警表、gwlib、gc.py、doc-lint.py（check 一类的
     # 范围）、build.ps1 的组件表、build-batch.py（组件映射与 find_git_bash）、build-total.sh（构建档的命令）、
     # abi-headers.txt、compose-batch.py（L3 合流）、crit-*.sh（board install）、board-run.ps1 与它的库（切片目录）、
     # 问题单模板与 ARCHITECTURE.md（建单）、断言了内容的主机自测脚本与源文件。test/ 下其余脚本与源文件只经整体映射
     # 读入，改它们时选中各自的主机自测，不连带本单测（约 120 秒）。
     PyTest('test_static_gates.py', (STATIC_GATES, UNREF_KNOWN, CCN_BASELINE)),
     PyTest('test_host_ci.py', ('tools/ci/host-ci.py', ANALYZE_KNOWN, ANALYZE_BASELINE, 'tools/merge-batch.py',
-                               'tools/gw.py', 'tools/context.py',
-                               'test/run-changed.ps1', 'tools/gwlib/', 'tools/slot.py', 'tools/gc.py', DOC_LINT,
+                               'tools/gw.py',
+                               'test/run-changed.ps1', 'tools/gwlib/', 'tools/gc.py', DOC_LINT,
                                'tools/build.ps1', BUILD_BATCH, 'tools/pkg/build-total.sh', ABI_LIST,
                                'tools/board/compose-batch.py', 'tools/board/crit-run.sh', 'tools/board/crit-judge.sh',
                                'tools/board/crit-board.sh', 'tools/board/crit-install.sh', 'tools/ci/board-run.ps1',
-                               'tools/ci/lib/board-checks.ps1', 'docs/project/templates/', 'test/run.ps1',
+                               *BOARD_CHECKS_LIBS, 'docs/project/templates/', 'test/run.ps1',
                                'test/run-core.ps1', 'test/run-rga3-oracle.ps1',
                                'test/rga3_oracle/extract_ref.py', 'test/run-usbc.ps1', 'test/run-regpeek.ps1',
-                               'test/run-hrx.ps1', 'test/run-kshim.ps1', 'tools/test/fixture/host-ci/')),
+                               'test/run-hrx.ps1', 'test/run-kshim.ps1', 'tools/test/fixture/host-ci/',
+                               'tools/test/_git_template.py')),
     # 看屏台：网页、状态机与流程核对；真实输入是 tools/test/samples/lc/ 下的场次流程
     PyTest('test_lc.py', ('tools/board/lc/', 'tools/test/samples/lc/')),
     # 全机名额与目录锁、慢测拒绝：被测的 heavy.py、它的 PowerShell 入口与出包脚本的接法，慢测名单与判法；单测核对名单里
@@ -798,7 +866,7 @@ PY_TESTS = (
                              'tools/lib/cpu-affinity.ps1',
                              'tools/pkg/build-total.sh', 'tools/test/_slow_guard.py', SLOW_TABLE,
                              'tools/test/test_greenq.py', 'tools/test/test_host_ci.py', 'tools/test/test_build_batch.py',
-                             'tools/test/test_triage.py', 'tools/test/test_slot.py',
+                             'tools/test/test_work.py',
                              'tools/test/test-crit-run.ps1', 'tools/test/test-tools.ps1',
                              'tools/test/test-board-exec.ps1', 'tools/test/test_sync_install.ps1',
                              'tools/test/test-board-run.ps1')),
@@ -1249,7 +1317,7 @@ def host_tests(root: Path) -> list:
             'idd/test/', 'idd/rk3588idd.cpp', 'idd/ccd-topo.ps1', 'idd/vmon-log.ps1', 'idd/vmon-config.ps1',
             'docs/virtual-display/driver/monitors/board-checks.psd1',
             'docs/virtual-display/config/policy/board-checks.psd1',
-            'tools/ci/lib/board-exec.ps1', 'tools/ci/lib/board-checks.ps1'), _asan_mode(_read(idd))))
+            'tools/ci/lib/'), _asan_mode(_read(idd))))
     return out
 
 
@@ -1427,8 +1495,10 @@ def _find_wdk_nuget(root: Path) -> tuple[Path, bool]:
 
 
 def kernel_ltcg_item(root: Path, files: list) -> Item | None:
-    """改动涉及 driver/ 下非文档文件且工程存在时，选中增量 Release|ARM64 LTCG 正式构建（0 警告）。"""
-    hits = [f for f in files if re.match(r'^driver/', f, re.I) and not f.lower().endswith('.md')]
+    """改动涉及 driver/ 或 common/ 下的非文档文件且工程存在时，选中增量 Release|ARM64 LTCG 正式构建（0 警告）。
+
+    common/ 的头由 GPU 内核驱动包含，改了要重编驱动。"""
+    hits = [f for f in files if re.match(r'^(driver|common)/', f, re.I) and not f.lower().endswith('.md')]
     if not hits or not (root / KERNEL_VCXPROJ).is_file():
         return None
     it = Item('kernel-ltcg', 'compile', 'python',
@@ -3472,7 +3542,7 @@ def item_files(root: Path, it: Item, index: set) -> set | None:
     if row is not None:
         if it.name == 'test-board-run' and '-SpecsOnly' in it.argv:
             specs = {f.lower() for f in it.covers if f.lower() in index}
-            return files | table_files(index, (row.script, 'tools/ci/lib/board-checks.ps1', 'ARCHITECTURE.md')) | specs
+            return files | table_files(index, (row.script, *BOARD_CHECKS_LIBS, 'ARCHITECTURE.md')) | specs
         return files | table_files(index, (row.script, *row.prefixes), row.leaf, row.exts)
     if it.kind == 'check':
         if it.name in STATIC_GATE_NAMES:
@@ -4101,15 +4171,13 @@ def issue_of(branch: str) -> str:
     try:
         from gwlib import schemas
         return schemas.work_of(branch)[0]
-    except Exception:  # noqa: BLE001  schemas 不可用时只是不写按问题单的副本
+    except Exception:  # noqa: BLE001  schemas 不可用时报告的 issue 字段为空
         return ''
 
 
 def write_report(root: Path, run_dir: Path, report: dict) -> list:
     text = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     paths = [run_dir / 'test-report.json', root / 'tmp' / 'ci-host' / 'test-report.json']
-    if report['issue']:
-        paths.append(root / 'tmp' / report['issue'] / 'test-report.json')
     for p in paths:
         tmp = p.with_suffix(f'.{os.getpid()}.tmp')
         common.write_text(tmp, text)
@@ -4149,7 +4217,7 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument('--analyze-baseline', action='store_true',
                     help='regenerate analyze-baseline.txt from driver/*.c')
     ap.add_argument('--fresh', action='store_true', help='run every selected item: ignore the cache')
-    # 帮助按 80 列折行不超过 30 行（AGENTS.md 第 4 节），各项说明尽量一行写完
+    # 帮助按 80 列折行不超过 30 行（AGENTS.md 第 5 节），各项说明尽量一行写完
     ap.add_argument('--testmon', action='store_true', help='py tests via pytest-testmon (default in fast mode)')
     ap.add_argument('--fast', action='store_true', help='default: skip indirect slow tool suites; use testmon')
     ap.add_argument('--full', action='store_true', help='run all transitive tool/py suites without testmon')
@@ -4259,14 +4327,17 @@ def main(argv=None) -> int:
             # 仅跳过跨工具间接级联的重型 py/tool 套件，并为 py 开启 testmon（除非已显式关闭）。
             _direct_py = {
                 'test_host_ci.py': ('tools/ci/host-ci.py', 'tools/merge-batch.py', 'tools/gw.py', 'test/run-changed.ps1'),
-                'test_greenq.py': ('tools/gwlib/greenq.py', 'tools/greenq.py', 'tools/greenq_serve.py',
-                                   'tools/gwlib/fixcommits.py'),
-                'test_green.py': ('tools/green.py', 'tools/gwlib/ledger.py', 'tools/status.py'),
-                'test_triage.py': ('tools/board/compose-batch.py', 'tools/board/triage-run.py', 'tools/gwlib/fixcommits.py',
-                                   'tools/gwlib/ledger.py', 'tools/status.py'),
-                'test_slot.py': ('tools/slot.py', 'tools/context.py', 'tools/quick.py', 'tools/gwlib/work.py'),
-                'test_status.py': ('tools/status.py', 'tools/now-template.html',
-                                   'tools/gwlib/observe.py', 'tools/gwlib/ledger.py'),
+                'test_greenq.py': ('tools/gwlib/greenq.py', 'tools/greenq.py', 'tools/test/_queue_db.py',
+                                   'tools/test/_queue_fakes.py'),
+                'test_compose.py': ('tools/board/compose-batch.py',),
+                'test_status.py': ('tools/status.py', 'tools/now-template.html', 'tools/gwlib/db.py',
+                                   'tools/gwlib/ops.py', 'tools/gwlib/slots.py'),
+                'test_db.py': ('tools/gwlib/db.py', 'tools/gwlib/ops.py', 'tools/gwlib/slots.py',
+                               'tools/gwlib/schema.sql'),
+                'test_work.py': ('tools/work.py', 'tools/wave.py', 'tools/quick.py', 'tools/gwlib/ops.py',
+                                 'tools/gwlib/slots.py'),
+                'test_flow.py': ('tools/work.py', 'tools/wave.py', 'tools/greenq.py', 'tools/gwlib/ops.py',
+                                 'tools/test/_queue_fakes.py'),
                 'test_build_batch.py': ('tools/pkg/', 'tools/build.ps1'),
                 'test_doc_lint.py': ('tools/doc-lint.py',),
                 'test_hooks.py': ('tools/commit-rules.py', 'tools/model-names.txt', 'tools/hooks/'),
@@ -4293,6 +4364,9 @@ def main(argv=None) -> int:
                     own = {it.table.script.lower(), it.table.prefixes[0].lower()}
                     if it.name in ('test-board-exec', 'test-board-run'):
                         own.update(it.table.prefixes)
+                    # 拆出去的用例文件与样本（tools/test/cases/、samples/uninstall/）算入口脚本本身的直接改动
+                    own.update(p.lower() for p in it.table.prefixes
+                               if p.lower().startswith(('tools/test/cases/', 'tools/test/samples/uninstall/')))
                     direct = any(
                         (p.endswith('/') and any(c.startswith(p) for c in changed_low)) or (p in changed_low)
                         for p in own

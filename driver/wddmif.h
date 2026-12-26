@@ -6,10 +6,10 @@
 //
 // 本文件的几组内容：
 //   * 上报给系统的节点 0 fence 号的判定（`RkgFenceReportCompleted` / `RkgFenceReportFaulted`），抢占请求按节点序分派，
-//     运行时电源 DDI 的入参与完成协议。这几项是纯判定：ddi.c 与 submit.c 用同一份，主机自测也编这一份。
+//     运行时电源 DDI 的入参与完成协议。这几项是纯判定：report.c、ddi.c 与 submit.c 用同一份，主机自测也编这一份。
 //     页错误上报与完成上报共用一个"最后上报值"。
 //   * DDI 入口 RkgDxgk* 的声明与 RKG_DDI_* 计数枚举——实现分布：ddi.c（A/B 类桩）、qai.c（QAI）、escape.c（Escape）、
-//     paging.c（分页五个）；DriverEntry 在 ddi.c 挂表。
+//     paging.c（分页五个；DestroyProcess 的编排在 ddi.c）；DriverEntry 在 ddi.c 挂表。
 //   * 诊断计数 RkgDiagCountQai/RkgDiagCountDdi/RkgDiagSnapshot——内联实现（存储在 GPU_DEVICE.Diag），
 //     ISR/DPC/NotifyInterrupt/Escape 的分段计数点在各实现文件。
 //   * RkgDxgkSynchronize（替代 WdfInterruptAcquireLock，实现在 hw.c）。
@@ -90,7 +90,7 @@ RkgFenceReportFaulted (uint32_t FaultedFenceId, uint32_t LastReportedId, uint32_
 
 // 抢占请求按节点序分派（ddi.c 的 RkgDxgkPreemptCommand）：节点 0 交 3D 的调度线程；报给系统的节点里的视频节点
 // （节点 1～11：在运行的 vdec0、AV1、编码核 0、VDPU121、rkjpegd、VEPU121 四核、RGA3 核 0 与 IEP2 按这个次序编号，跳过的
-// 单元不占号）交 vdec.c 的 RkgVidPreempt，由它按节点表取引擎；其余节点序（不小于报给系统的节点数，或超过视频节点
+// 单元不占号）交 vid_mcore.c 的 RkgVidPreempt，由它按节点表取引擎；其余节点序（不小于报给系统的节点数，或超过视频节点
 // 的上限）拒绝。
 // 抢占应答的载荷属于请求所在的节点 [SDK: shared/d3dkmddi.h 的 DXGKARGCB_NOTIFY_INTERRUPT_DATA：
 // DmaCompleted 与 DmaPreempted]，交错了节点就会带着别的节点的完成值应答。
@@ -99,7 +99,7 @@ RkgFenceReportFaulted (uint32_t FaultedFenceId, uint32_t LastReportedId, uint32_
 #define RKG_PREEMPT_ROUTE_VIDEO     1u
 #define RKG_PREEMPT_ROUTE_INVALID   2u
 // 视频节点的最大节点序，等于视频主引擎数（video_calc.h 的 RKG_VID_ENGINE_MASTER_COUNT）。本头不包含 video_calc.h（主机单测与
-//   各内核源文件各自包含本头），因此写字面量；ddi.c 的编译期断言要求两者相等，主引擎数加 1 时这里同改。
+//   各内核源文件各自包含本头），因此写字面量；report.c 的编译期断言要求两者相等，主引擎数加 1 时这里同改。
 //   第二引擎（vdec1、编码核 1 与 RGA3 核 1）不产生自己的节点，加它们的描述不改这里
 #define RKG_PREEMPT_VIDEO_NODE_MAX  11u
 
@@ -116,7 +116,7 @@ RkgPreemptRoute (uint32_t NodeOrdinal, uint32_t NodeCount)
 }
 
 // =====================================================================================================================
-// 0.5 运行时电源的 DDI 入参与完成协议（纯判定；video_rtpm.c 与主机单测用同一份）
+// 0.5 运行时电源的 DDI 入参与完成协议（纯判定；rtpm_hub.c 与主机单测用同一份）
 //     F 状态切换的入参：组件序不小于报告的组件数、或 F 状态不小于该组件的状态数时返回 STATUS_INVALID_PARAMETER，
 //     不调完成回调；组件 0 只有 F0，收到 F0 时收下但不动作、也不调完成回调。
 // =====================================================================================================================
@@ -255,7 +255,7 @@ DXGKDDI_QUERY_INTERFACE                  RkgDxgkQueryInterface;            // di
 DXGKDDI_CANCELCOMMAND                    RkgDxgkCancelCommand;             // d3dkmddi.h（PASSIVE）
 DXGKDDI_NOTIFY_ACPI_EVENT                RkgDxgkNotifyAcpiEvent;           // dispmprt.h
 
-// ---- video_rtpm.c（运行时电源的两个 DDI：无条件登记，能力位为假时系统不会调，见 d3dkmddi.h 的说明页） ----
+// ---- rtpm_hub.c（运行时电源的两个 DDI：无条件登记，能力位为假时系统不会调，见 d3dkmddi.h 的说明页） ----
 DXGKDDISETPOWERCOMPONENTFSTATE           RkgDxgkSetPowerComponentFState;   // d3dkmddi.h（不高于 DISPATCH）
 DXGKDDIPOWERRUNTIMECONTROLREQUEST        RkgDxgkPowerRuntimeControlRequest; // d3dkmddi.h（不高于 DISPATCH）
 
@@ -269,7 +269,7 @@ DXGKDDI_ESCAPE                           RkgDxgkEscape;                    // d3
 DXGKDDI_QUERYDIAGNOSTICTYPESSUPPORT      RkgDxgkQueryDiagnosticTypesSupport;  // dispmprt.h（PASSIVE）
 DXGKDDI_CONTROLDIAGNOSTICREPORTING       RkgDxgkControlDiagnosticReporting;   // dispmprt.h（PASSIVE）
 
-// ---- paging.c（分页五个；DDI 本体在 paging.c，挂表在 ddi.c） ----
+// ---- paging.c（分页五个；DDI 本体在 paging.c（DestroyProcess 的编排在 ddi.c），挂表在 ddi.c） ----
 DXGKDDI_CREATEPROCESS                    RkgDxgkCreateProcess;             // d3dkmddi.h
 DXGKDDI_DESTROYPROCESS                   RkgDxgkDestroyProcess;            // d3dkmddi.h
 DXGKDDI_SETROOTPAGETABLE                 RkgDxgkSetRootPageTable;          // d3dkmddi.h（VOID）
@@ -398,10 +398,10 @@ RkgDiagCountDdi (_Inout_ PGPU_DEVICE Dev, _In_ ULONG DdiIndex)
     InterlockedIncrement(&Dev->Diag.Ddi[DdiIndex]);
     return;
   }
-  // 运行时电源的第二个 DDI：0xE01 的 ddi[] 已满（64 项），超出的下标记在 GPU_VIDEO 的 RtpmDdi，只进 StopDevice 的
+  // 运行时电源的第二个 DDI：0xE01 的 ddi[] 已满（64 项），超出的下标记在 GPU_DEVICE 的 RtpmHub.Ddi，只进 StopDevice 的
   //   "ddi counts" 日志行（与 NewDdi、HwDdi 同法）。vid 不参与时没有调用者，这段不执行。
-  if ((DdiIndex - RKG_DIAG_DDI_SLOTS) < (ULONG)RKG_VID_RTPM_DDI_SLOTS) {
-    InterlockedIncrement(&Dev->Vid.RtpmDdi[DdiIndex - RKG_DIAG_DDI_SLOTS]);
+  if ((DdiIndex - RKG_DIAG_DDI_SLOTS) < (ULONG)RKG_RTPM_DDI_SLOTS) {
+    InterlockedIncrement(&Dev->RtpmHub.Ddi[DdiIndex - RKG_DIAG_DDI_SLOTS]);
   }
 }
 
@@ -771,24 +771,25 @@ VOID GpuLogSetNoOpen(_In_ BOOLEAN On);
 // =====================================================================================================================
 // 10. 普通上下文（WDDM 组）、普通提交、节点 fence 退役表、
 //     完成/抢占/页错误上报。组的建簿记与销毁在 group.c；作业、退役表、抢占、调度线程侧上报在 submit.c；
-//     中断上报原语在 ddi.c。
-//     锁序：CtlLock(L1) → Dev->PagingLock(L1.5) → HwGate(L2) → ProcessLock(L4)
-//     → SchedLock(L5) → AsLock(L6) → Dev->FlushLock(L7，清缓存与 GPU 软复位共用，持有时不拿别的锁) → EvtLock(L8) …；Eng->RetireLock 是自旋锁（谁都可以在持锁时拿，
+//     中断上报原语在 report.c。
+//     锁序：CtlLock(L1) → Dev->PagingLock(L1.5) → HwGate(L2) → ProcessLock(L4) / Eng->McuWinLock(L4，两者不同时持有)
+//     → SchedLock(L5) → AsLock(L6) → Dev->FlushLock(L7，清缓存与 GPU 软复位共用，持有时不拿别的锁) → EvtLock(L8)
+//     → Dev->ReqLock(L9，自旋锁，全局接口 req 的读改写) …；Eng->RetireLock 是自旋锁（谁都可以在持锁时拿，
 //     持它时只拿下面的上报锁）。持 HwGate / SchedLock / AsLock / ProcessLock 时不得拿 PagingLock。PagingLock 只护分页包的同步执行；
 //     节点 0 的退役表与三种中断上报（DMA_COMPLETED / DMA_PREEMPTED / DMA_PAGE_FAULTED）在 RetireLock 下做。
-//     每节点的上报锁 Dev->ReportLock[节点序]（ddi.c 的三个上报入口内部取）在 RetireLock 之下：谁都可以在持锁时拿它，
+//     每节点的上报锁 Dev->ReportLock[节点序]（report.c 的三个上报入口内部取）在 RetireLock 之下：谁都可以在持锁时拿它，
 //     持它时只调 RkgNotifyInterrupt；RkgNotifyInterrupt 失败时写日志，取日志环的锁。
 //     Dev->SysRunLock（PASSIVE，系统上下文硬件队列的执行与拆除串行化）在 PagingLock 之上：持 SysRunLock 可以再取
-//     PagingLock（submit.c 无组队列的执行），反过来不行。有组队列的拆除（hwq.c RkgHwqDestroyOne）持 SysRunLock 再取
+//     PagingLock（hwq_exec.c 无组队列的执行），反过来不行。有组队列的拆除（hwq.c RkgHwqDestroyOne）持 SysRunLock 再取
 //     HwGate 共享与 SchedLock（SysRunLock → HwGate → SchedLock）。SysRunLock 下还取 DevListLock 摘 SysHwQList，
 //     DevListLock 下取队列的 SubLock（SysRunLock → DevListLock → RKG_HWQ.SubLock）。
-//     叶子锁（持有时不拿别的锁，任意锁下可取）：日志环的锁、Dev->Vid.VidShadHeldLock。
+//     叶子锁（持有时不拿别的锁，任意锁下可取）：日志环的锁、Dev->Vid->VidShadHeldLock。
 //     虚拟机工作者进程对象的 ProcessLock 另护来宾登记链（VmGuestList）与 SetVirtualMachineData 的记录写入（paging.c、
 //     ddi.c）。这两处持它时不再取别的锁：虚拟机退出清理在放开它之后才取 HwGate 共享 → SchedLock 终止组；杀组路径在
 //     SchedLock 下只以 Interlocked 写工作者对象的计数，不取 ProcessLock。
 // =====================================================================================================================
 
-// ---- 10.1 ddi.c：中断上报原语（唯一合法路径：SynchronizeExecution → NotifyInterrupt → QueueDpc） ----------------------------
+// ---- 10.1 report.c：中断上报原语（唯一合法路径：SynchronizeExecution → NotifyInterrupt → QueueDpc） -------------------------
 // 经同步例程报一次中断事件；没送出去返回 FALSE 并记 'E'。≤ DISPATCH。
 BOOLEAN RkgNotifyInterrupt(_In_ PGPU_DEVICE Dev, _In_ const DXGKARGCB_NOTIFY_INTERRUPT_DATA *Data);
 // 每节点的上报器：三种节点完成通知只经这三个入口送出（节点 0、1、2；别的节点序写一次原因行、不送）。每个入口在该节点的

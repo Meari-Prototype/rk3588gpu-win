@@ -2,7 +2,7 @@
 
 上级：[资源访问降低](README.md)。设计与理由见 [design.md](design.md)。
 
-两个入口声明在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` 的"着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_shader.c`。调用方是 D3D12 前端（设备建成之后的第五步与计算管线状态）。当前只有单测直接调用。
+两个入口声明在 mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（子头 `panvk_d3d12_api_shader.h`）的"着色器"一节，实现在 `src/panfrost/vulkan/panvk_d3d12_shader.c`。调用方是 D3D12 前端（设备建成之后的第五步与计算管线状态）。当前只有单测直接调用。
 
 ## `panvk_d3d12_internal_binding_layouts_create`
 
@@ -64,7 +64,7 @@
 
 `panvk_d3d12_internal_shader_compile` 的 `binding_layouts` 取上面四套的句柄：
 
-- 结构 `struct panvk_d3d12_binding_layouts` 在 `panvk_d3d12.h` 里，成员是 `VkDescriptorSetLayout set_layouts[PANVK_D3D12_BINDING_LAYOUT_COUNT]`，`PANVK_D3D12_BINDING_LAYOUT_COUNT` 为 4。
+- 结构 `struct panvk_d3d12_binding_layouts` 在 `panvk_d3d12.h`（子头 `panvk_d3d12_api_shader.h`）里，成员是 `VkDescriptorSetLayout set_layouts[PANVK_D3D12_BINDING_LAYOUT_COUNT]`，`PANVK_D3D12_BINDING_LAYOUT_COUNT` 为 4。
 - 四个句柄都必须是建好的：为空的结构不合法，缺一套的结构也不合法，都在进编译器之前返回 `VK_ERROR_INITIALIZATION_FAILED`。
 - 编译按这四套算描述符集的信息。其余参数与返回见[编译接入的接口](../compile-hook/reference.md)。
 

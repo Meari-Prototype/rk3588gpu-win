@@ -18,6 +18,20 @@ This project provides a Windows 11 ARM64 graphics driver for the Mali-G610 GPU o
 | Status | Under development. The driver is test-signed; Windows test-signing mode must be enabled before installation. |
 | Module index | [docs/README.md](docs/README.md) (in Chinese): current status, design, interfaces, testing, and troubleshooting for each module |
 
+## Screenshots
+
+All screenshots were taken on a Radxa ROCK 5T running this driver and captured remotely through Radxa Linkr; the bottom line of each image is the capture tool's status bar. Task Manager shows RK3588 GPU utilization, memory, and the driver version. The screenshots were taken with development builds made within a day before the snapshot was published (for example 30.26.1226.2111), so the version shown differs from the published snapshot's.
+
+| D3D9 · VA-11 Hall-A | D3D11 · Hollow Knight: Silksong |
+|:---:|:---:|
+| ![D3D9 · VA-11 Hall-A](docs/images/showcase/d3d9-va-11-hall-a.jpg) | ![D3D11 · Hollow Knight: Silksong](docs/images/showcase/d3d11-hollow-knight-silksong.jpg) |
+| **D3D12 · Civilization VI** | **D3D12 · Minecraft Bedrock Edition** |
+| ![D3D12 · Civilization VI](docs/images/showcase/d3d12-civilization-vi.jpg) | ![D3D12 · Minecraft Bedrock Edition](docs/images/showcase/d3d12-minecraft-bedrock.jpg) |
+| **Vulkan · Satisfactory** | **OpenGL · Slay the Spire** |
+| ![Vulkan · Satisfactory](docs/images/showcase/vulkan-satisfactory.jpg) | ![OpenGL · Slay the Spire](docs/images/showcase/opengl-slay-the-spire.jpg) |
+| **H.264 8-bit hardware decoding · VLC** | **HEVC Main 10 hardware decoding · VLC** |
+| ![H.264 8-bit hardware decoding · VLC](docs/images/showcase/h264-8bit-evangelion.jpg) | ![HEVC Main 10 hardware decoding · VLC](docs/images/showcase/hevc-main10-the-godfather.jpg) |
+
 ## Currently Supported
 
 Features marked "(limited)" still have gaps, listed under [Not Yet Supported](#not-yet-supported) or [Known Limitations](#known-limitations). Registry switches are listed in [Switches](#switches).
@@ -243,7 +257,7 @@ Videos requiring the following protections cannot be played.
 - WHQL certification: requires full platform certification through the Hardware Lab Kit (HLK). HLK is used in this project solely to uncover defects. The three OPM tests in HLK (no vendor license or certificate) and the HVCI readiness check (virtualization-based security is not running on the board) are expected to fail.
 - WebGPU via D3D12 and Vulkan backends in default Edge: Edge's GPU process loads only Microsoft-signed modules, rejecting test-signed D3D12 and Vulkan user-mode drivers and falling back to software rendering. Passing `--allow-third-party-modules` lets pages use this GPU; because Chromium's WebGPU vendor list does not include this GPU, `--enable-unsafe-webgpu` is also required.
 - Hardware H.264 encoding for WebRTC and `MediaRecorder` in default Edge and Chrome: for the same reason, browser GPU processes refuse test-signed hardware MFTs and D3D12 user-mode drivers and fall back to OpenH264. With the browser sandbox disabled, both Chrome and Edge can use hardware encoding (this driver advertises 1 long-term reference frame and a DPB capacity of 2 by default for D3D12 H.264 encoding; Edge's D3D12 encoder path still has gaps).
-- Programs encoding through the Media Foundation Sink Writer: with a D3D12 device manager the Sink Writer does not pick this project's hardware encoder MFT and uses software encoding; with a D3D11 device manager and hardware transforms enabled it does. Edge falling back to FFmpeg for WebRTC decoding when the first frame carries a color space and the decoder is reinitialized is an Edge issue unrelated to this driver.
+- Programs encoding through the Media Foundation Sink Writer cannot use this project's hardware encoder MFT with a D3D12 device manager: the Sink Writer identifies the adapter by querying the device for `IDXGIDevice`, which a D3D12 device does not implement, so the Sink Writer falls back to the first encoder in merit order. This project's MFT has no merit (merit is assigned by Microsoft and requires a certificate) and sorts after the software encoders; board testing shows the inbox or Store software encoder being selected. With a D3D11 device manager and hardware transforms enabled, the Sink Writer selects this project's MFT. Edge falling back to FFmpeg for WebRTC decoding when the first frame carries a color space and the decoder is reinitialized is an Edge issue unrelated to this driver.
 
 ### Development Board
 
@@ -377,6 +391,7 @@ Defects in upstream tests and samples are not counted as failures of this driver
 | Directory | Contents |
 |---|---|
 | `driver/` | GPU kernel driver |
+| `common/` | Pure headers shared by the GPU kernel driver and the peripheral drivers (no kernel headers; included by relative path) |
 | `idd/` | Virtual display driver and installation scripts |
 | `hdmirx/` | HDMI input video capture driver |
 | `hdmirxaud/` | HDMI input audio driver |
@@ -511,8 +526,8 @@ To ensure developers who do not use AI coding agents can realistically participa
 | [docs/README.md](docs/README.md) | Module documentation entry point (in Chinese): status, design, interfaces, testing, troubleshooting, plus Windows display kernel and hardware facts |
 | [docs/testing/display-safety.md](docs/testing/display-safety.md) | Display testing safety rules (in Chinese): prohibition on flashing visuals, measurable limits, and permitted visuals |
 | [CONTRIBUTING.en.md](CONTRIBUTING.en.md) | Contributing guide ([中文](CONTRIBUTING.md)): development and merge policy, verification methods, and documentation conventions |
-| [SECURITY.md](SECURITY.md) | Security policy and private vulnerability reporting channel |
-| [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Inventory of third-party components, copyright holders, and licenses (in Chinese) |
+| [SECURITY.en.md](SECURITY.en.md) | Security policy and private vulnerability reporting channel ([中文](SECURITY.md)) |
+| [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md) | Inventory of third-party components, copyright holders, and licenses ([中文](THIRD-PARTY-NOTICES.md)) |
 | [driver/README.md](driver/README.md) | GPU kernel driver (in Chinese) |
 | [idd/README.md](idd/README.md) | Virtual display driver (in Chinese) |
 | [umdfwd/README.md](umdfwd/README.md) | Forwarder DLLs for D3D user-mode drivers (in Chinese) |
@@ -527,7 +542,7 @@ To ensure developers who do not use AI coding agents can realistically participa
 - External pull requests may be closed or rejected rather than merged verbatim, with the author instead integrating a version compatible with the internal mainline.
 - For hardware devices the author does not own, related pull requests will remain open and will only be considered for merging into mainline after the author obtains the hardware and completes end-to-end verification.
 
-See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) ([中文](CONTRIBUTING.md)) for verification commands, documentation conventions, display safety rules, and contribution details. Do not report security issues publicly; follow [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) ([中文](CONTRIBUTING.md)) for verification commands, documentation conventions, display safety rules, and contribution details. Do not report security issues publicly; follow [SECURITY.en.md](SECURITY.en.md).
 
 ## Support This Project
 
@@ -555,7 +570,7 @@ Key reasons this repository does not pursue a 100% clean-room rewrite from scrat
 - Hardware-dictated implementations where identical register values and sequences are unavoidable.
 - Staying as compatible as possible with existing infrastructure so the community can participate in future maintenance.
 
-The repository and driver packages also include third-party code, data, and binaries governed by their respective licenses. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the complete inventory (component, copyright holder, file location, and usage) and `LICENSES/` for full license texts. Driver packages carry copies of `LICENSE`, `THIRD-PARTY-NOTICES.md`, and `LICENSES/` in the package root. Summary by license category:
+The repository and driver packages also include third-party code, data, and binaries governed by their respective licenses. See [THIRD-PARTY-NOTICES.en.md](THIRD-PARTY-NOTICES.en.md) for the complete inventory (component, copyright holder, file location, and usage) and `LICENSES/` for full license texts. Driver packages carry copies of `LICENSE`, `THIRD-PARTY-NOTICES.md`, `THIRD-PARTY-NOTICES.en.md`, and `LICENSES/` in the package root. Summary by license category:
 
 - Used under MIT: Mesa; Linux `panthor` driver (upstream `GPL-2.0 or MIT`); Linux DRM EDID and ELD code; D3D9 code from `virtio-win-mesa` and Gallium Nine; dual-licensed `Apache-2.0 OR MIT` tables from Rockchip MPP; statically linked dxil-spirv and dxbc-spirv (D3D12 user-mode driver), DirectX-Headers (user-mode drivers), and the Rust standard library (OpenCL driver, upstream `MIT OR Apache-2.0`).
 - BSD-2-Clause-Patent: display code ported from EDK2-rockchip, marked `MIT AND BSD-2-Clause-Patent` in file headers with original copyright holders preserved.

@@ -4,6 +4,8 @@ title: 设备丢失
 paths:
   - mesa:src/panfrost/vulkan/panvk_vX_device.c
   - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue.c
+  - mesa:src/panfrost/vulkan/csf/panvk_vX_gpu_queue_wddm.c
+  - mesa:src/panfrost/vulkan/csf/panvk_gpu_queue_wddm.h
   - mesa:src/panfrost/vulkan/panvk_group_state.h
   - mesa:src/panfrost/vulkan/csf/panvk_vX_bind_queue.c
   - mesa:src/panfrost/vulkan/panvk_device.h
@@ -70,7 +72,7 @@ paths:
 
 | 调用 | 检查内容 |
 |---|---|
-| `vkCreateDevice` | 建队列的初始化命令流：提交、GPU 信号、CPU 等待任一步失败时，`-ENODEV` 返回 `VK_ERROR_DEVICE_LOST`，其余返回 `VK_ERROR_INITIALIZATION_FAILED`；调度组创建遇到 `-ENODEV` 也返回 `VK_ERROR_DEVICE_LOST`（`csf/panvk_vX_gpu_queue.c` 的 `init_subqueue` 与 `create_group`） |
+| `vkCreateDevice` | 建队列的初始化命令流：提交、GPU 信号、CPU 等待任一步失败时，`-ENODEV` 返回 `VK_ERROR_DEVICE_LOST`，其余返回 `VK_ERROR_INITIALIZATION_FAILED`；调度组创建遇到 `-ENODEV` 也返回 `VK_ERROR_DEVICE_LOST`（`csf/panvk_vX_gpu_queue.c` 的 `init_subqueue` 与 `csf/panvk_vX_gpu_queue_wddm.c` 的 `create_group`；提交钩子在 `csf/panvk_vX_gpu_queue_wddm.c`） |
 | `vkQueueSubmit` | 提交前的 GPU 等待、分页点等待、组提交失败时 `vk_queue_set_lost` 判丢队列；队列判丢之后再次提交直接返回 `VK_ERROR_DEVICE_LOST`（同文件的 `panvk_queue_submit_ioctl` 与 `gpu_queue_submit`） |
 | `vkGetFenceStatus`、`vkWaitSemaphores` 等 | 运行时先调驱动的 `panvk_device_check_status`，失败即把该结果返回应用（`src/vulkan/runtime/vk_fence.c`、`vk_semaphore.c`）[参考: src/vulkan/runtime/vk_fence.c:287-289、vk_semaphore.c:366-368] |
 | 取信号量计数值 | 底层 fence 读到饱和值 `UINT64_MAX`，返回 `VK_ERROR_DEVICE_LOST`（`vk_wddm_sync.c`） |
@@ -78,7 +80,7 @@ paths:
 
 `panvk_device_check_status`（`panvk_vX_device.c`）逐队列、逐 VM 查三样：
 
-- 各子队列上下文里的 CS 错误字段非零（读回显存，`CS_FAULT`），见 `csf/panvk_vX_gpu_queue.c` 的 `gpu_queue_check_status`。
+- 各子队列上下文里的 CS 错误字段非零（读回显存，`CS_FAULT`），见 `csf/panvk_vX_gpu_queue.c` 的 `gpu_queue_check_status`（WDDM 钩子在 `csf/panvk_vX_gpu_queue_wddm.c`）。
 - 调度组状态：Escape `GROUP_GET_STATE`（`0xC0A`，接口见 [GPU 内核驱动的渲染类 Escape](../../../kmd/uapi/render-escapes/README.md)）。判定见下文[组状态查询的判定](#组状态查询的判定)。
 - GPU 地址空间状态不再是可用（由 kmod 层的 `pan_kmod_vm_query_state` 查询）。
 
@@ -106,7 +108,7 @@ paths:
 
 - 判丢是终态：队列与设备判丢后不自动复位、不重建上下文，后续提交持续返回 `VK_ERROR_DEVICE_LOST`。
 - 设备移除之后应用仍会销毁对象。解除 GPU 映射、销毁分配等释放类调用在已移除的设备上失败时，kmod Windows 后端按已完成处理并返回成功，PanVK 销毁路径上对返回值的断言因此不触发，规则见 [kmod Windows 后端 › 设备移除之后的释放](../../../umd-common/kmod-win/device-memory/design.md#设备移除之后的释放)。
-- 销毁路径不再中止进程：tiler heap 销毁失败只记一条 debug 日志（`csf/panvk_vX_gpu_queue.c` 的 `cleanup_tiler`）；调试用的强制同步等待失败判丢队列，不触发断言（同文件的 `panvk_queue_submit_process_signals`）。
+- 销毁路径不再中止进程：tiler heap 销毁失败只记一条 debug 日志（`csf/panvk_vX_gpu_queue.c` 的 `cleanup_tiler`，WDDM 销毁钩子在 `csf/panvk_vX_gpu_queue_wddm.c`）；调试用的强制同步等待失败判丢队列，不触发断言（同文件的 `panvk_queue_submit_process_signals`）。
 - 应用可恢复：销毁 `VkDevice` 后在同一物理设备上重建即可继续。开发板实测：TDR 窗口内 `vkCreateDevice` 返回 `VK_ERROR_DEVICE_LOST`，重建后计算三项测试全过。
 - 不支持：设备内的自动复位与自动重建；绑定队列的状态检查；向应用通知丢失原因的查询接口。原因只在日志里：`vk_queue_set_lost` 的消息串与内核驱动的错误日志。
 

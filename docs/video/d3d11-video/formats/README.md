@@ -3,23 +3,27 @@ id: VID-D11V-FMT
 title: 视频格式资源
 paths:
   - mesa:src/rockchip/vcore/VideoFormat.h
-  - mesa:src/gallium/frontends/d3d10umd/VideoResource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoResource.cpp
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
   - mesa:src/panfrost/lib/pan_layout.c
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/rockchip/vcore/VideoCaps.h
   - mesa:src/rockchip/vcore/VideoProcessorState.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Format.cpp
-  - mesa:src/gallium/frontends/d3d10umd/VideoCoreVp.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoCoreVp.cpp
   - mesa:src/panfrost/lib/kmod/pan_kmod.c
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
+  - driver/rk_yuv420_layout.h
+  - driver/rk_yuv420_vectors.h
+  - mesa:src/gallium/frontends/d3d10umd/video/VideoResourceSlot.h
+  - mesa:src/rockchip/vcore/VideoFormatLayout.h
 ---
 # 视频格式资源
 
 NV12、P010、YUY2、AYUV 四种视频格式的平面构成、布局公式、视图格式兼容、映射起点与拷贝框拆分；CheckFormatSupport 位。解码缓冲资源。
 
-- 文档状态：现状。已就位：`VideoFormat.h` 的四种格式元信息、布局公式、视图兼容表、映射参数、拷贝框拆分与格式支持位（见 [布局与设计理由](design.md)、[接口参考](reference.md)）；建资源与初始数据的逐平面写入、平面视图、映射与拷贝已进入 `VideoResource.cpp`（`VideoResourceCreate`、`VideoViewResolve`、`VideoResourceMapFillRowDepth`、`VideoResourceCopy`、`VideoResourceCopyRegion`），平面按显式层距导入的路线在 `panfrost_resource_from_handle`（`pan_resource.c`）。
+- 文档状态：现状。已就位：`VideoFormat.h` 的四种格式元信息、视图兼容表、映射参数、拷贝框拆分与格式支持位，`VideoFormatLayout.h` 的布局公式（见 [布局与设计理由](design.md)、[接口参考](reference.md)）；建资源与初始数据的逐平面写入、平面视图、映射与拷贝已进入 `VideoResource.cpp`（`VideoResourceCreate`、`VideoViewResolve`、`VideoResourceMapFillRowDepth`、`VideoResourceCopy`、`VideoResourceCopyRegion`），平面按显式层距导入的路线在 `panfrost_resource_from_handle`（`pan_resource.c`）。
 
 ## 依赖
 

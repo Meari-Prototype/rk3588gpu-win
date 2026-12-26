@@ -12,10 +12,10 @@ paths: []
 | 小模块 | 管哪一处 | 与系统打交道的入口 | 代码 |
 |---|---|---|---|
 | [能力声明与观测日志](caps/README.md)（`VRT-KPV-CAPS`） | 置半虚拟化能力位；记三处带虚拟机标志的调用 | 开关读取、`QueryAdapterInfo` 的驱动能力、`CreateProcess` | `driver/device.c` 的 `GpuReadStartParams`、`driver/qai.c` 的 `RkgQaiDriverCaps` 与 `RkgQaiLogVirtual`、`driver/paging.c` 的 `RkgDxgkCreateProcess` |
-| [虚拟机进程的权限与优先级](vm-process/README.md)（`VRT-KPV-PROC`） | 虚拟机进程一律按非管理员；不按映像名提高优先级 | `CreateDevice`、`CreateContext` | `driver/ddi.c` 的 `RkgDxgkCreateDevice`、`RkgCreateUserContext` |
-| [虚拟机数据与安全虚拟机](vm-data/README.md)（`VRT-KPV-DATA`） | 收下虚拟机工作者进程；安全虚拟机只放行已知 Escape | `SetVirtualMachineData` | `driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData`、`driver/paging.c` 的 `RkgProcessVmRecord` |
+| [虚拟机进程的权限与优先级](vm-process/README.md)（`VRT-KPV-PROC`） | 虚拟机进程一律按非管理员；不按映像名提高优先级 | `CreateDevice`、`CreateContext` | `driver/ddi_ctx.c` 的 `RkgDxgkCreateDevice`、`RkgCreateUserContext` |
+| [虚拟机数据与安全虚拟机](vm-data/README.md)（`VRT-KPV-DATA`） | 收下虚拟机工作者进程；安全虚拟机只放行已知 Escape | `SetVirtualMachineData` | `driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData`、`driver/paging.c` 的 `RkgProcessVmRecord` |
 | [Escape 与诊断接口的限制](escape-policy/README.md)（`VRT-KPV-ESC`） | 虚拟机进程能发哪些 Escape | `Escape` | `driver/escape.c` 的 `RkgEscVmAllowed`、`RkgEscSecureKnownEscape` |
-| [提交与私有数据](submit-private/README.md)（`VRT-KPV-SUB`） | 来宾提交的私有数据格式与长度上限 | `SubmitCommandVirtual` | `driver/ddi.c` 的 `RkgPvNoteSubmit`、`driver/alloc.c` 的 `RkgAllocPvNote` |
+| [提交与私有数据](submit-private/README.md)（`VRT-KPV-SUB`） | 来宾提交的私有数据格式与长度上限 | `SubmitCommandVirtual` | `driver/ddi_submit.c` 的 `RkgPvNoteSubmit`、`driver/alloc.c` 的 `RkgAllocPvNote` |
 | [故障归属与虚拟机退出清理](fault-cleanup/README.md)（`VRT-KPV-FAULT`） | 页错误与超时复位记到哪个虚拟机进程；虚拟机强关时整组清理 | 页错误上报、TDR、销毁进程 | `driver/paging.c` 的 `RkgProcessVmAttr`、`RkgPvVmGuestTeardown`、`RkgPvVmWorkerCleanup`、`driver/group.c` 的 `RkgGroupsOfVmTerminate` |
 
 ## 一次来宾调用的顺序
@@ -23,14 +23,14 @@ paths: []
 | 序 | 系统调进来 | 哪个小模块接 | 代码 |
 |---|---|---|---|
 | 1 | `CreateProcess`，带虚拟机标志与进程名 | 能力声明与观测日志把标志与进程名记进进程对象，作为后面判"是不是虚拟机进程"的唯一来源 | `driver/paging.c` 的 `RkgDxgkCreateProcess` |
-| 2 | `CreateDevice`，`hKmdProcess` 指到那个进程对象 | 虚拟机进程的权限与优先级把管理员位判成假 | `driver/ddi.c` 的 `RkgDxgkCreateDevice` |
-| 3 | `CreateContext` | 虚拟机进程的权限与优先级跳过按映像名的优先级映射 | `driver/ddi.c` 的 `RkgCreateUserContext` |
-| 4 | `SetVirtualMachineData` | 虚拟机数据与安全虚拟机收下工作者进程，记下虚拟机 GUID 与安全、Linux 两个标志，返回成功 | `driver/ddi.c` 的 `RkgDxgkSetVirtualMachineData` |
-| 5 | `QueryAdapterInfo`、`SubmitCommandVirtual`，带虚拟机标志 | 能力声明与观测日志各记第一次；提交与私有数据管数据格式 | `driver/qai.c` 的 `RkgQaiLogVirtual`、`driver/ddi.c` 的 `RkgPvNoteSubmit` |
+| 2 | `CreateDevice`，`hKmdProcess` 指到那个进程对象 | 虚拟机进程的权限与优先级把管理员位判成假 | `driver/ddi_ctx.c` 的 `RkgDxgkCreateDevice` |
+| 3 | `CreateContext` | 虚拟机进程的权限与优先级跳过按映像名的优先级映射 | `driver/ddi_ctx.c` 的 `RkgCreateUserContext` |
+| 4 | `SetVirtualMachineData` | 虚拟机数据与安全虚拟机收下工作者进程，记下虚拟机 GUID 与安全、Linux 两个标志，返回成功 | `driver/ddi_misc.c` 的 `RkgDxgkSetVirtualMachineData` |
+| 5 | `QueryAdapterInfo`、`SubmitCommandVirtual`，带虚拟机标志 | 能力声明与观测日志各记第一次；提交与私有数据管数据格式 | `driver/qai.c` 的 `RkgQaiLogVirtual`、`driver/ddi_submit.c` 的 `RkgPvNoteSubmit` |
 | 6 | `Escape` | Escape 与诊断接口的限制按虚拟机进程收紧 | `driver/escape.c` 的 `RkgEscVmAllowed` |
 | 7 | 页错误、超时复位、虚拟机强关 | 故障归属与虚拟机退出清理记到对应进程并整组清理 | `driver/paging.c` 的 `RkgProcessVmAttr`、`RkgPvVmGuestTeardown` |
 
-第 1 步是整条链的地基。进程对象里的两个标志与进程名由它写下。第 2、3 步按这两个标志判定，第 6 步用第 2 步缓存的管理员位（`RKG_DEVICE.IsAdmin`，写入在 `driver/ddi.c` 的 `RkgDxgkCreateDevice`，读取在 `driver/escape.c` 的 `RkgDxgkEscape`：经 `driver/ddi.c` 的 `RkgDeviceLookup` 认出设备后读 `RKG_DEVICE.IsAdmin`）。
+第 1 步是整条链的地基。进程对象里的两个标志与进程名由它写下。第 2、3 步按这两个标志判定，第 6 步用第 2 步缓存的管理员位（`RKG_DEVICE.IsAdmin`，写入在 `driver/ddi_ctx.c` 的 `RkgDxgkCreateDevice`，读取在 `driver/escape.c` 的 `RkgDxgkEscape`：经 `driver/ddi_ctx.c` 的 `RkgDeviceLookup` 认出设备后读 `RKG_DEVICE.IsAdmin`）。
 
 ## 共用的规则
 
@@ -52,7 +52,7 @@ paths: []
 
 ### 只收紧，不放宽
 
-本中模块的每一处判定都只让虚拟机进程少一点权限。非虚拟机进程的结果与没有这些判定时逐字相同（`driver/ddi.c` 的 `RkgDxgkCreateDevice`、`RkgCreateUserContext`）。
+本中模块的每一处判定都只让虚拟机进程少一点权限。非虚拟机进程的结果与没有这些判定时逐字相同（`driver/ddi_ctx.c` 的 `RkgDxgkCreateDevice`、`RkgCreateUserContext`）。
 
 ## 不归本中模块
 

@@ -63,7 +63,7 @@ paths:
 | `hwq: set context scheduling on context <p> (owner kind <u>): no WDDM group (system / GDI context), band <u> <name> recorded in the log only …` | `I`，只写第一次 | 系统上下文与 GDI 空上下文没有组，只记录，返回成功 |
 | `hwq: focus present: the scheduler thread does one yield check now (focus #<n>)` | `I`，前 8 次 | 系统通知焦点出现 |
 | `sched: focus present: yield check #<n> rotated one in-slot group out without waiting a time slice` | `I` | 让出检查把一个在槽组换了出去 |
-| `sched: focus present: yield check #<n> found nothing to rotate …` | `D` | 没有可让的对象，计数加一 |
+| `sched: focus present: yield check #<n> found nothing to rotate … (skip #<n>)` | 首次与每 1024 次一行 `D`，行尾 `(skip #<n>)` 是累计数（[内核日志](../../diagnostics/kernel-log/reference.md)的“限频的行”） | 没有可让的对象，计数加一 |
 | `sched: fw prio reorder: <槽号>:<目标值> …` | `I` | 一次重排里各在槽组的目标值，按槽号升序；有槽因挂起在等 ack 没有写时行末写 `(CSG <槽号> not written: its suspend request is still waiting for the ack; …)` |
 | `sched: fw prio reorder ack timeout (sent <%02x> unacked <%02x>), kept in slots until reset` | `E` | 端点配置没在 100 ms 内确认，两个掩码写明发了哪些槽、哪些没有确认；随后排整卡复位 |
 

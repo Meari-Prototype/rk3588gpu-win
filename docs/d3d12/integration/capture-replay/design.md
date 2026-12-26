@@ -55,7 +55,8 @@ rk3588gpu D3D12 shader comment: <compute|graphics> pipeline state 0x<16 位地�
 
 `RK_D3D12_SHADER_ASM` 恰好为 `1` 时，建管线状态带 `VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA`，PanVK 生成 `asm_str` 并在反序列化时读回。开关在 `OpenAdapter12` 成功之后读一次，存进本进程的一份快照；同一个进程的适配器来自同一台机器，按最后一次打开记一份。
 
-- 计算与图形两个编译入口都按快照加标志；没打开时建管线的标志与之前逐字节相同。
+- 桥读快照、经 `capture_ir` 交给 PanVK：后端表的计算与图形两个编译项（`d3d12_shader_panvk.c`）各读一次快照，作为 PanVK 两个编译入口的 `capture_ir` 参数交下去，PanVK 按参数加标志；没打开时建管线的标志与之前逐字节相同。
+- PanVK 适配层不包含前端的头、不回调前端：快照只在桥里读，段表与 sink 在 PanVK 一侧另有同形结构，由桥换算（[reference.md](reference.md)的"后端表与 PanVK 一侧的接口"）。
 - 生效值写进适配器打开的关键行（`shader_asm=<0|1>`）。
 - 限制：开关只在建管线状态之前设置才有效；管线状态建好之后再改环境变量不改变它的注释。
 
@@ -110,17 +111,17 @@ rk3588gpu D3D12 shader comment: <compute|graphics> pipeline state 0x<16 位地�
 
 ### 两本账与预留范围
 
-逻辑设备的地址分配器平时只有主地址堆，`panvk_as_alloc` 从其中自选地址。按地址重建要求这些预留的地址只给回放的对象，因此加第二本账：
+逻辑设备有两个自选地址的堆：首窗（驱动自建的堆，`panvk_as_alloc`）与数据窗（运行时交下的应用堆，`panvk_as_alloc_data`，[GPU 地址](../../memory/gpu-va/design.md)的"两个地址堆与分界判据"）。抓帧进程里应用堆的地址因此落在某个数据窗里（从 `0x200000000` 起的第一个空窗）。按地址重建要求这些预留的地址只给回放的对象，因此另有一本账，预留池：
 
 | 这一步 | 做法 |
 |---|---|
-| 取整、裁剪与合并 | 运行时交下的范围可能不对齐、重叠或落在地址堆之外 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:185]。D3D12 前端按 64 KiB 向外取整、与地址堆求交集、排序并合并重叠与相邻的范围（[GPU 地址](../../memory/gpu-va/design.md)的"取整、裁剪与合并"） |
-| 移进预留池 | 合并后的每条范围先在主地址堆里占住，再移进预留池（第二个 `util_vma_heap`），并按起点登记进预留范围表（[内部设备](../../backend/device-mode/design.md)的"运行时要求预留的 GPU 地址"） |
-| 取址 | 整段落在一条预留范围里从预留池取，整段不与任何预留范围相交从主地址堆取，跨过预留范围的边界时取不到 |
-| 释放 | 按地址退回同一本账；预留范围表为空时与只有主地址堆的路径逐条相同 |
+| 取整、裁剪与合并 | 运行时交下的范围可能不对齐、重叠或落在地址堆之外 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:185]。D3D12 前端按 64 KiB 向外取整、排序并合并重叠与相邻的范围。后端能扩数据窗时（`address_stats` 的 `data_window_size` 非 0）按整个 64 位地址空间合并、不在前端裁剪；否则与首窗地址堆求交集（[GPU 地址](../../memory/gpu-va/design.md)的"取整、裁剪与合并"） |
+| 移进预留池 | PanVK 把每条范围按 4 GiB 窗切段：首窗那段裁到首窗地址堆、在首窗里占住；别的窗先按地址开数据窗（`pan_kmod_vm_add_va_window_at`），再在数据堆里占住。占住的段移进预留池（第二个 `util_vma_heap`），并按起点登记进预留范围表（[内部设备](../../backend/device-mode/design.md)的"运行时要求预留的 GPU 地址"） |
+| 取址 | 整段落在一条预留范围里从预留池取，整段不与任何预留范围相交且在首窗里从首窗取，跨过预留范围的边界、或在数据窗里却不在预留范围里时取不到 |
+| 释放 | 按地址分账（`panvk_va_free_app`）：落在预留范围里的还预留池，落在数据窗里的还数据堆，其余还首窗；预留范围表为空时与没有预留池的路径逐条相同 |
 
-- 取址与释放都按地址判定，取址方不必记地址取自哪本账。全部 GPU 地址的释放都经 `panvk_as_free` 一处，分账只在这一处。
-- 预留不成不使建设备失败：一条范围没有预留上，错误落在之后按这个地址建的对象上，回放工具能定位到哪一个对象。依据：规范写"must immediately reserve" [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:183]，但没有写预留不成时建设备怎样回答；对建堆与建缓冲写明"must return an error code" [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:48]。
+- 取址与释放都按地址判定，取址方不必记地址取自哪本账。全部 GPU 地址的释放都经 `panvk_as_free` 一处，分账只在这一处。预留池里会有数据窗内的地址，所以先判预留范围、再判数据窗。
+- 裁掉与开不了窗的部分不使建设备失败：这一段没有预留上，错误落在之后按这个地址建的对象上，回放工具能定位到哪一个对象。占住失败（这一段已被分出去）或预留范围表扩不出内存时建设备失败、回 `E_INVALIDARG`：运行时要求留空的地址没有真的留空，照旧建成会让重放的对象静默读到别人的内容。依据：规范写"must immediately reserve" [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:183]，但没有写预留不成时建设备怎样回答；对建堆与建缓冲写明"must return an error code" [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:48]。
 
 ### 建立路径的判定次序
 
@@ -130,7 +131,7 @@ rk3588gpu D3D12 shader comment: <compute|graphics> pipeline state 0x<16 位地�
 2. 资源类型不是缓冲：拒绝，原因写 `CreateAtVirtualAddress=0x… is set on a resource of type <类型号>; only heaps and buffers can be created at a given GPU virtual address`，回 `E_INVALIDARG`，不建堆。依据：非 0 地址只对堆与缓冲有效 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:44]。
 3. 缓冲且堆描述非空（提交缓冲，或应用建 `ID3D12Heap` 时连带建的覆盖整个堆的缓冲）：堆按这个地址建，缓冲在偏移 0、地址等于它。
 4. 缓冲且堆描述为空（放置缓冲）：解析出堆与偏移之后核对"堆的地址加偏移等于给定地址"，不等时写原因回 `E_INVALIDARG`。依据：放置资源的 GPU 地址必须等于给定地址 [参考: ext-src/DirectX-Specs/d3d/RecreateAtGpuva-public.md:46]。
-5. 建堆入口再判地址本身：对齐（64 KiB 或 4 MiB）与地址堆范围，两条都回 `E_INVALIDARG`。判过之后由后端按这个地址导入；地址已被占用或跨过预留范围时取址失败，写原因回 `E_INVALIDARG`，分配按导入失败的收尾拆掉，不出页错误（[堆](../../memory/heaps/design.md)的"按给定地址建堆"）。
+5. 建堆入口再判地址本身：对齐（64 KiB 或 4 MiB）与地址堆范围（后端能扩数据窗时只判回绕，地址在不在首窗、预留池里由 PanVK 判），两条都回 `E_INVALIDARG`。判过之后由后端按这个地址导入；地址已被占用或跨过预留范围时取址失败，写原因回 `E_INVALIDARG`，分配按导入失败的收尾拆掉，不出页错误（[堆](../../memory/heaps/design.md)的"按给定地址建堆"）。
 
 只建堆、资源描述为空时驱动收不到地址：调用里只有堆描述，堆描述没有地址字段。本驱动按下面的推断处理：能放缓冲的堆总有一份同宽的缓冲描述，地址可以经它的 `CreateAtVirtualAddress` 交下；只放纹理的堆照普通堆建、地址自选。参考与依据见[堆](../../memory/heaps/design.md)的"按给定地址建堆" [推断]。
 
@@ -142,7 +143,9 @@ rk3588gpu D3D12 shader comment: <compute|graphics> pipeline state 0x<16 位地�
 
 ### 已知限制
 
-- 抓帧进程与回放进程要选中同一个整窗。整窗按进程里第一个 GPU 设备选定：两个进程里先于目标设备建立的其他 GPU 设备个数相同时才相同；同一进程里先释放第一台设备再建第二台时复用同一个窗（探针的做法）。窗不同时，回放交下的地址不在本设备的地址堆里，建堆或建缓冲写原因回 `E_INVALIDARG`（[内部设备](../../backend/device-mode/design.md)的"限制"）。
+- 应用堆的地址在数据窗里，回放进程按地址重新开这个数据窗，不要求两个进程选中同一个首窗。仍有两种情形重建不了，建堆或建缓冲写原因回 `E_INVALIDARG`：
+  - 这个 4 GiB 窗在回放进程里已被占用：本进程别的设备的首窗或数据窗（`BUSY`）、别的驱动（`BUSY`）、窗口表或本设备的 4 个数据窗已满（`EXHAUSTED`）。建设备时那一段写 `dropped: opening the 4 GiB data window at 0x… at its address failed` 后丢弃，之后按这个地址建的对象写"neither inside the first-window GPU address heap … nor inside any reserved range"。
+  - 抓帧时数据窗不可用、应用堆退回了首窗，或对象本身是首窗里的：地址在首窗里，抓帧与回放仍要选中同一个首窗。首窗按进程里第一个 GPU 设备选定：两个进程里先于目标设备建立的其他 GPU 设备个数相同时才相同；同一进程里先释放第一台设备再建第二台时复用同一个窗（探针的做法）。窗不同时回放交下的地址不在本设备的地址堆里（[内部设备](../../backend/device-mode/design.md)的"限制"）。
 - 内部逻辑设备的 VM 带 `PAN_KMOD_VM_FLAG_AUTO_VA` 时，GPU 地址由 GPU 内核驱动自选，驱动无法在给定地址上建出对象。这一支写一行原因 `the device's VM picks GPU addresses itself, so the given address cannot be reserved`，回 `E_INVALIDARG`。本驱动建的 VM 不带这一位，这一支是防御。
 - 纹理不能按给定地址建：规范只允许堆与缓冲，驱动按第 2 条拒绝（[纹理资源](../../textures/texture-resources/design.md)）。
 

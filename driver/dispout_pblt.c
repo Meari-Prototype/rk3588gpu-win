@@ -35,8 +35,8 @@
 //      一个字节都不写，pDmaBuffer 不前移。
 //   4. DmaSize 不改：只前移 pDmaBuffer。系统按前移量算这次的 DMA 长度（开发板实测硬件队列提交的 DmaBufferSize
 //      等于前移量）。
-#include "wddmif.h"          // render.h（RKG_ENGINE 的 Csif）、rk3588gpu_wddm.h（RKG_SUB_PRIV）
-#include "jobseq.h"          // JsParamsFromCsif：队列的 CS 参数寄存器号（与环序言同源）
+#include "wddmif.h"          // rk3588gpu_wddm.h（RKG_SUB_PRIV）
+#include "host_gdi.h"        // RkgGpuCsParamRegs：队列的 CS 参数寄存器号（与环序言同源，实现在 hwq.c）
 #include "dispout.h"
 
 // 一次要写的字节按 8 字节对齐：RXGK 的指令流按 8 字节编码，CALL 的前一条 MOV48 也要按 8 字节写。
@@ -74,7 +74,7 @@ RkgDispPBltFirstSeen (PRKG_DISP Disp, ULONG Index)
   if (Disp == NULL || Index >= RKG_DISP_PBLT_I_COUNT) {
     return FALSE;
   }
-  return (InterlockedIncrement(&Disp->PBltReasons[Index]) == 1) ? TRUE : FALSE;
+  return (InterlockedIncrement(&Disp->Present.PBltReasons[Index]) == 1) ? TRUE : FALSE;
 }
 
 // 记一次纯函数判出的拒绝：格子照旧加一，回"这个原因码是不是第一次"（shape 那一格底下有十几种原因，
@@ -88,7 +88,7 @@ RkgDispPBltShapeSeen (PRKG_DISP Disp, ULONG Index, uint32_t Reason)
   if (Disp == NULL || Bit == 0) {
     return First;
   }
-  if ((InterlockedOr(&Disp->PBltShapeSeen, Bit) & Bit) == 0) {
+  if ((InterlockedOr(&Disp->Present.PBltShapeSeen, Bit) & Bit) == 0) {
     First = TRUE;
   }
   return First;
@@ -107,7 +107,7 @@ RkgDispPBltPresent (_In_ PGPU_DEVICE Dev, _In_ const RKG_PRESENT_BLT_REG *Reg,
   RKG_PRESENT_BLT_PARAMS   Params[RKG_DISP_PBLT_OPS_MAX];
   RKG_DISP_PBLT_STREAM     Stream;
   RKG_SUB_PRIV            *Priv;
-  JS_PARAMS                Jp;
+  RKG_GPU_CS_PARAM_REGS    Cs;
   NTSTATUS                 St = STATUS_INVALID_PARAMETER;
   NTSTATUS                 Qs;
   uint32_t                 Ops = 0;
@@ -254,21 +254,17 @@ RkgDispPBltPresent (_In_ PGPU_DEVICE Dev, _In_ const RKG_PRESENT_BLT_REG *Reg,
   }
 
   // ---- 4. 队列的 CS 参数寄存器号（与环序言同源；取不到就不写流） --------------------------------------------------
-  if (Dev->Eng == NULL ||
-      JsParamsFromCsif(&Jp, Dev->Eng->Csif.cs_reg_count, Dev->Eng->Csif.unpreserved_cs_reg_count,
-                       Dev->Eng->Csif.scoreboard_slot_count) != JS_OK) {
+  if (!RkgGpuCsParamRegs(Dev, &Cs)) {
     Idx = RKG_DISP_PBLT_I_REGS;
     St  = STATUS_INVALID_PARAMETER;
     if (RkgDispPBltFirstSeen(Disp, Idx)) {
       GpuLog('W', "disp.pblt: reject %s: cs regs %u, unpreserved %u, scoreboards %u (queue %u)",
-             RkgDispPBltWhyName(Idx), (Dev->Eng != NULL) ? Dev->Eng->Csif.cs_reg_count : 0u,
-             (Dev->Eng != NULL) ? Dev->Eng->Csif.unpreserved_cs_reg_count : 0u,
-             (Dev->Eng != NULL) ? Dev->Eng->Csif.scoreboard_slot_count : 0u, Reg->QueueIndex);
+             RkgDispPBltWhyName(Idx), Cs.CsRegCount, Cs.UnpreservedCount, Cs.ScoreboardCount, Reg->QueueIndex);
     }
     goto Reject;
   }
-  AddrReg = (uint32_t)Jp.AddrReg;                       // 本板 92：MOV48 / CALL 的地址寄存器
-  ValReg  = (uint32_t)Jp.ValReg;                        // 本板 94：MOV32 / CALL 的值寄存器
+  AddrReg = (uint32_t)Cs.AddrReg;                       // 本板 92：MOV48 / CALL 的地址寄存器
+  ValReg  = (uint32_t)Cs.ValReg;                        // 本板 94：MOV32 / CALL 的值寄存器
 
   // ---- 5. 算参数块：两块表面取自分配记录，两个矩形与子矩形在这里核 ------------------------------------------------
   RtlZeroMemory(&Frame, sizeof(Frame));
@@ -387,9 +383,9 @@ RkgDispPBltPresent (_In_ PGPU_DEVICE Dev, _In_ const RKG_PRESENT_BLT_REG *Reg,
   P->pDmaBuffer = (PUCHAR)P->pDmaBuffer + Advance;      // 参数块与指令区都在这次提交的 DMA 长度之内
 
   if (Disp != NULL) {
-    InterlockedIncrement(&Disp->PBltFrames);
-    InterlockedExchangeAdd(&Disp->PBltOps, (LONG)Ops);
-    InterlockedExchangeAdd(&Disp->PBltBytes, (LONG)StreamSize);
+    InterlockedIncrement(&Disp->Present.PBltFrames);
+    InterlockedExchangeAdd(&Disp->Present.PBltOps, (LONG)Ops);
+    InterlockedExchangeAdd(&Disp->Present.PBltBytes, (LONG)StreamSize);
   }
   Done->Ops          = Ops;
   Done->Bytes        = StreamSize;
@@ -414,7 +410,7 @@ Reject:
   // 计数与原因串：每种原因只在第一次写详情行，之后只计这一格；纯函数判出的原因按原因码分别记第一次
   // （PBltShapeSeen 位图），总数另计一格。
   if (Disp != NULL) {
-    InterlockedIncrement(&Disp->PBltRejects);
+    InterlockedIncrement(&Disp->Present.PBltRejects);
   }
   *Why = RkgDispPBltWhyName(Idx);
   return St;

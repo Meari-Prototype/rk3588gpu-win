@@ -17,8 +17,10 @@
 #   clone           源 0 同时接目标 1 与目标 0，都在 (0,0)。
 #   single -Target  只交本驱动那一个目标，接源 0，在 (0,0)。
 #   save -File      只读：把 QDC_ONLY_ACTIVE_PATHS 里本驱动的活动路径按目标写成 JSON。
-#   restore -File   按 JSON 重建路径与模式，适配器按设备路径重新匹配，VALIDATE → APPLY | SAVE_TO_DATABASE，
-#                   再按文件逐条核对。save 与 restore 都经会话 1：显示配置按会话各自一份。
+#   restore -File   按 JSON 重建路径与模式，适配器按设备路径重新匹配（LUID 取恢复时的），路径的旋转与缩放按文件定、
+#                   交了目标模式时路径的刷新率与扫描次序填 0（New-RestoreSupply），VALIDATE → APPLY | SAVE_TO_DATABASE，
+#                   再按文件逐条核对。VALIDATE 不过时退一步再验一次：源模式与位置照文件，目标模式交给系统挑，核对时
+#                   不核目标模式（New-RestoreRetrySupply）。save 与 restore 都经会话 1：显示配置按会话各自一份。
 #   detect          照显示设置里"检测"按钮调一次 D3DKMTPollDisplayChildren（hAdapter 0，标志 0x1A：SynchronousPolling、
 #                   PollAllAdapters、PollInterruptible；位定义见 WDK 10.0.26100.0 shared\d3dkmthk.h 的
 #                   D3DKMT_POLLDISPLAYCHILDREN）。标志取自本机 SettingsHandlers_PCDisplay.dll（10.0.26100）的反汇编：
@@ -134,9 +136,12 @@ if ($Help) {
   Say ''
   Say '  save writes one entry per target: adapter device path, source id, target id, position, source mode'
   Say '  width/height and pixel format, target mode (active size, total size, refresh, scan line ordering) and'
-  Say '  the two 64-byte mode records as hex. restore matches the adapter by the saved adapter device path (the'
-  Say '  LUID changes across a reboot), so the file can be restored after a restart. restore does not retry with'
-  Say '  all modes INVALID: the file carries the modes.'
+  Say '  the two 64-byte mode records as hex, path rotation and scaling. restore matches the adapter by the saved'
+  Say '  adapter device path and uses the LUID of now (the LUID changes across a reboot or a GPU restart), so the'
+  Say '  file can be restored after a restart; it supplies the rotation and scaling from the file (identity when'
+  Say '  the source and target sizes are the same) and refresh 0 and scan line ordering 0 in a path with a target'
+  Say '  mode. When VALIDATE rejects the file, restore validates once more with the source modes and positions'
+  Say '  from the file and every target mode INVALID; the verify then skips the target modes.'
   Say ''
   Say '  -Width N -Height N   source mode size, default 1920x1080; extend, clone and single only'
   Say '  -File P              JSON file for save and restore; both require it'
@@ -944,6 +949,10 @@ function New-TopoPathEntry([object]$R) {
     scanLineOrdering = $R.TargetScanLine
     sourceModeHex = $R.SourceModeHex
     targetModeHex = $R.TargetModeHex
+    # 路径的旋转与缩放（PATH_INFO 偏移 40、44）：restore 按它们交，不取恢复时 QDC_ALL_PATHS 里那条路径的现值
+    # （Get-RestorePathTransform）。没有这两项的旧文件照样能恢复。
+    rotation = $R.Rotation
+    scaling = $R.Scaling
   }
 }
 
@@ -961,7 +970,8 @@ function Get-SaveVerifyProblems([object]$Doc, [object]$Back) {
   }
   $fields = @('adapterPath', 'sourceId', 'targetId', 'positionX', 'positionY', 'sourceModeValid', 'sourceWidth',
     'sourceHeight', 'pixelFormat', 'targetModeValid', 'targetActiveWidth', 'targetActiveHeight', 'targetTotalWidth',
-    'targetTotalHeight', 'refreshNumerator', 'refreshDenominator', 'scanLineOrdering', 'sourceModeHex', 'targetModeHex')
+    'targetTotalHeight', 'refreshNumerator', 'refreshDenominator', 'scanLineOrdering', 'sourceModeHex', 'targetModeHex',
+    'rotation', 'scaling')
   for ($i = 0; $i -lt $a.Count; $i++) {
     foreach ($f in $fields) {
       $x = Get-TopoField $a[$i] $f
@@ -972,7 +982,42 @@ function Get-SaveVerifyProblems([object]$Doc, [object]$Back) {
   return , $bad.ToArray()
 }
 
+# restore 交的路径旋转与缩放（纯函数，自测从 AST 取出）。路径字节取自恢复时 QDC_ALL_PATHS 里同一 (源, 目标) 的那条，
+# 它的旋转与缩放是现状的，不是文件的：开发板实测（12-24 第 1 批批末，VALIDATE 回 87）切片与 GPU 设备重启之后
+# 源 1 接目标 0、1920x1080 的源模式拉伸到 3840x2160 的目标模式（内核日志 path 1->0 … scaling 3），文件要的源 0 → 目标 0、
+# 源 1 → 目标 1 在现状里都是不活动的路径，原样拿它们的旋转与缩放去配文件里 3840x2160 → 3840x2160 的模式。所以：
+#   旋转：文件有 1～4（DISPLAYCONFIG_ROTATION）时用文件的，否则现值是 1～4 时用现值，否则 1（IDENTITY）。
+#   缩放：只在交了目标模式时定。源模式与目标模式有效区同尺寸（旋转 90/270 时宽高对调再比）交 IDENTITY（系统对同尺寸
+#   只接受它，见文件头 clone 一条）；尺寸不同时取文件里不是 IDENTITY 的有效值，没有就取现值里不是 IDENTITY 的有效值，
+#   再没有就交 ASPECT（缺省档，与 -Scaling 一致）。没交目标模式时缩放用文件的有效值，没有就照现值（与 New-Supply 一致）。
+# 有效的缩放：1～5 与 128（DISPLAYCONFIG_SCALING 的 IDENTITY、CENTERED、STRETCHED、ASPECTRATIOCENTEREDMAX、CUSTOM、PREFERRED）。
+function Get-RestorePathTransform([uint32]$RawRotation, [uint32]$RawScaling, [object]$Entry, [bool]$TargetSupplied) {
+  $okRot = { param($v) $null -ne $v -and "$v" -match '^\d{1,9}$' -and [uint32]$v -ge 1 -and [uint32]$v -le 4 }
+  $okScale = { param($v) $null -ne $v -and "$v" -match '^\d{1,9}$' -and (([uint32]$v -ge 1 -and [uint32]$v -le 5) -or [uint32]$v -eq 128) }
+  $fRot = Get-TopoField $Entry 'rotation'
+  $fScale = Get-TopoField $Entry 'scaling'
+  $rot = if (& $okRot $fRot) { [uint32]$fRot } elseif (& $okRot $RawRotation) { $RawRotation } else { [uint32]1 }
+  if (-not $TargetSupplied) {
+    $sc = if (& $okScale $fScale) { [uint32]$fScale } else { $RawScaling }
+    return [pscustomobject]@{ Rotation = $rot; Scaling = $sc; Why = 'no target mode supplied' }
+  }
+  $sw = [uint32](Get-TopoField $Entry 'sourceWidth'); $sh = [uint32](Get-TopoField $Entry 'sourceHeight')
+  $tw = [uint32](Get-TopoField $Entry 'targetActiveWidth'); $th = [uint32](Get-TopoField $Entry 'targetActiveHeight')
+  if ($rot -eq 2 -or $rot -eq 4) { $x = $tw; $tw = $th; $th = $x }
+  if ($sw -eq $tw -and $sh -eq $th) {
+    return [pscustomobject]@{ Rotation = $rot; Scaling = $SCALING_IDENTITY; Why = 'same size' }
+  }
+  if ((& $okScale $fScale) -and [uint32]$fScale -ne $SCALING_IDENTITY) { return [pscustomobject]@{ Rotation = $rot; Scaling = [uint32]$fScale; Why = 'from the file' } }
+  if ((& $okScale $RawScaling) -and $RawScaling -ne $SCALING_IDENTITY) { return [pscustomobject]@{ Rotation = $rot; Scaling = $RawScaling; Why = 'current path' } }
+  [pscustomobject]@{ Rotation = $rot; Scaling = $SCALING_ASPECT; Why = 'default aspect' }
+}
+
 # 按文件重建一份要交的配置。找不到适配器或路径时写原因并返回 $null。
+# 适配器按设备路径认，LUID 取恢复时的：路径字节取自这次 QDC_ALL_PATHS，源模式与目标模式里的 adapterId（偏移 8）
+# 用那条路径里源、目标的 adapterId 改写，文件里记的 LUID（adapters[].luid 与模式字节里的）一概不用。同一 (源, 目标)
+# 有几条时先取源也在这块适配器上的。交了目标模式的路径，路径里的 refreshRate 与 scanLineOrdering 填 0：交了目标模式时
+# 系统用目标模式里的值，调用方应填 0 与 UNSPECIFIED（learn: DISPLAYCONFIG_PATH_TARGET_INFO），现状那条路径的值可能是
+# 别的时序的；旋转与缩放见 Get-RestorePathTransform。
 function New-RestoreSupply([object]$Snap, [object]$Doc, [string]$File = '') {
   $saved = Get-TopoField $Doc 'paths'
   if ($null -eq $saved) { $saved = @() } else { $saved = @($saved) }
@@ -998,7 +1043,8 @@ function New-RestoreSupply([object]$Snap, [object]$Doc, [string]$File = '') {
       return $null
     }
     $luid = $recs[0].AdapterLuid
-    $rec = @($recs | Where-Object { $_.SourceId -eq $srcId -and $_.TargetId -eq $tgtId }) | Select-Object -First 1
+    $pair = @($recs | Where-Object { $_.SourceId -eq $srcId -and $_.TargetId -eq $tgtId })
+    $rec = @($pair | Where-Object { $_.SourceLuid -eq $_.AdapterLuid }) + @($pair) | Select-Object -First 1
     if (-not $rec) {
       Say ('ERROR: no path source={0} -> target={1} on adapter "{2}"; paths of that adapter:' -f $srcId, $tgtId, $ap)
       foreach ($p in $recs) { Say ('  ' + (Format-PathLine $p)) }
@@ -1089,21 +1135,62 @@ function New-RestoreSupply([object]$Snap, [object]$Doc, [string]$File = '') {
     $path = [byte[]]$rec.Raw.Clone()
     Set-U32 $path 12 ([uint32]$si)
     Set-U32 $path 32 $ti
+    $xf = Get-RestorePathTransform (Get-U32 $path 40) (Get-U32 $path 44) $e $tgtValid
+    Set-U32 $path 40 $xf.Rotation
+    Set-U32 $path 44 $xf.Scaling
+    if ($tgtValid) {
+      Set-U32 $path 48 0; Set-U32 $path 52 0
+      Set-U32 $path 56 0
+    }
     Set-U32 $path 68 ((Get-U32 $path 68) -bor $DISPLAYCONFIG_PATH_ACTIVE)
     $paths.Add($path)
-    $pathText.Add(('path[{0}] adapter={1} source={2} -> target={3} want=({4},{5}) from the file; sourceMode=mode[{6}] targetMode={7}' -f
-      $n, $luid, $srcId, $tgtId, $px, $py, $si, $(if ($tgtValid) { "mode[$ti]" } else { 'INVALID' })))
+    $pathText.Add(('path[{0}] adapter={1} source={2} -> target={3} want=({4},{5}) from the file; was: active={6} rotation={7} scaling={8} refresh={9} scanline={10}; sourceMode=mode[{11}] targetMode={12}; suppliedRotation={13} suppliedScaling={14} ({15}){16}' -f
+      $n, $rec.AdapterLuid, $srcId, $tgtId, $px, $py, $rec.Active, $rec.Rotation, $rec.Scaling, $rec.Refresh, $rec.ScanLine, $si,
+      $(if ($tgtValid) { "mode[$ti]" } else { 'INVALID' }), $xf.Rotation, $xf.Scaling, $xf.Why,
+      $(if ($tgtValid) { ' refresh=0/0 scanline=0 (the target mode carries them)' } else { '' })))
     $expected.Add($e)
     $n++
   }
   return [pscustomobject]@{
     Chosen = @(); Paths = $paths; Modes = $modes; PathText = $pathText; ModeText = $modeText
-    SourceSupplied = @{}; Note = ''; Expected = $expected.ToArray()
+    SourceSupplied = @{}; Note = ''; Expected = $expected.ToArray(); NoTargetModes = $false
+  }
+}
+
+# restore 的 VALIDATE 不过时退一步的配置：路径照抄，目标模式下标标 INVALID，模式数组只留源模式（下标重排），源模式的
+# 宽高与位置仍是文件的，目标时序由系统按源模式挑。只多一次 VALIDATE（不上屏），APPLY 仍至多一次；核对时不核目标模式
+# （NoTargetModes）。与 New-RetrySupply 不同：位置与桌面尺寸照文件恢复，批末还原要的就是这两样。纯函数，自测从 AST 取出。
+function New-RestoreRetrySupply([object]$Sup) {
+  $paths = [Collections.Generic.List[byte[]]]::new()
+  $modes = [Collections.Generic.List[byte[]]]::new()
+  $pathText = [Collections.Generic.List[string]]::new()
+  $modeText = [Collections.Generic.List[string]]::new()
+  $map = @{}
+  for ($i = 0; $i -lt $Sup.Paths.Count; $i++) {
+    $p = [byte[]]$Sup.Paths[$i].Clone()
+    $old = [int](Get-U32 $p 12)
+    if (-not $map.ContainsKey($old)) {
+      $map[$old] = $modes.Count
+      $modes.Add([byte[]]$Sup.Modes[$old].Clone())
+      $modeText.Add(('mode[{0}] source id={1} {2}x{3} pixelFormat={4} position=({5},{6}) (from the file)' -f
+        $map[$old], (Get-U32 $Sup.Modes[$old] 4), (Get-U32 $Sup.Modes[$old] 16), (Get-U32 $Sup.Modes[$old] 20),
+        (Get-U32 $Sup.Modes[$old] 24), (Get-I32 $Sup.Modes[$old] 28), (Get-I32 $Sup.Modes[$old] 32)))
+    }
+    Set-U32 $p 12 ([uint32]$map[$old])
+    Set-U32 $p 32 $IDX_INVALID
+    $paths.Add($p)
+    $pathText.Add(($Sup.PathText[$i] -replace '; sourceMode=mode\[\d+\] targetMode=[^;]*', ('; sourceMode=mode[{0}] targetMode=INVALID' -f $map[$old])))
+  }
+  return [pscustomobject]@{
+    Chosen = @(); Paths = $paths; Modes = $modes; PathText = $pathText; ModeText = $modeText
+    SourceSupplied = @{}; Expected = $Sup.Expected; NoTargetModes = $true
+    Note = 'retry: the source modes and positions from the file, every target mode INVALID: the system picks the target timings'
   }
 }
 
 # 恢复后按文件逐条核对：目标在不在、接哪个源、位置、源模式宽高与像素格式、目标模式大小与刷新，外加多出来的路径。
-function Get-RestoreVerifyProblems([object]$After, [object[]]$Expected) {
+# SkipTargetModes：退一步重验过的配置没交目标模式，目标模式由系统挑，不核。
+function Get-RestoreVerifyProblems([object]$After, [object[]]$Expected, [switch]$SkipTargetModes) {
   $act = @($After.Records | Where-Object { $_.Active })
   $bad = [Collections.Generic.List[string]]::new()
   foreach ($e in $Expected) {
@@ -1144,7 +1231,7 @@ function Get-RestoreVerifyProblems([object]$After, [object[]]$Expected) {
     if ($a.PixelFormat -ne $pf) {
       $bad.Add(('target {0} (source {1}) pixel format is {2}, wanted {3}' -f $tgtId, $srcId, $a.PixelFormat, $pf))
     }
-    if ([bool](Get-TopoField $e 'targetModeValid')) {
+    if (-not $SkipTargetModes -and [bool](Get-TopoField $e 'targetModeValid')) {
       if (-not $a.TargetModeValid) {
         $bad.Add(('target {0}: the active path has no target mode in the query' -f $tgtId))
       } else {
@@ -1363,7 +1450,8 @@ function Invoke-Save {
 }
 
 # 恢复：按文件重建路径与模式，VALIDATE → APPLY | SAVE_TO_DATABASE，再按文件逐条核对。
-# 不退一步重验：退一步会把模式交给系统挑，恢复的就不是文件里的模式与位置。
+# VALIDATE 不过时只退一步：源模式与位置仍照文件（批末还原要的是桌面布局），只把目标时序交给系统挑
+# （New-RestoreRetrySupply）；不像 New-RetrySupply 那样连源模式与位置都放掉。APPLY 至多一次。
 function Invoke-Restore {
   $full = [IO.Path]::GetFullPath($File)
   if (-not (Test-Path -LiteralPath $full)) {
@@ -1392,8 +1480,16 @@ function Invoke-Restore {
   $sup = New-RestoreSupply $all $doc $full
   if (-not $sup) { Say-Result 'skipped'; return 2 }
   foreach ($e in $sup.Expected) { Say ('restore path: ' + (Format-TopoEntry $e)) }
+  # 交之前的活动路径打一遍：VALIDATE 不过时对照现状（哪条源接哪个目标、什么时序）用。
+  [void](Write-Active 'before')
   Write-Supply $sup
   $rc = Invoke-Supplied $sup
+  if ($rc -ne 0 -and @($sup.Paths | Where-Object { (Get-U32 $_ 32) -ne $IDX_INVALID }).Count) {
+    Say ('RETRY: VALIDATE rejected the config from the file: rc={0} ({1}); validating once more with the source modes and positions from the file and the target modes left to the system' -f $rc, (Get-RcText $rc))
+    $sup = New-RestoreRetrySupply $sup
+    Write-Supply $sup
+    $rc = Invoke-Supplied $sup
+  }
   if ($rc -ne 0) {
     Say ('ERROR: VALIDATE rejected the config from the file: rc={0} ({1}); APPLY not called' -f $rc, (Get-RcText $rc))
     Write-Supply $sup
@@ -1419,7 +1515,7 @@ function Invoke-Restore {
     Say-Result 'skipped'
     return 1
   }
-  $bad = Get-RestoreVerifyProblems $after $sup.Expected
+  $bad = Get-RestoreVerifyProblems $after $sup.Expected -SkipTargetModes:$sup.NoTargetModes
   if ($bad.Count -eq 0) {
     SayT ('VERIFY early ok (1500 ms after APPLY); checking again at {0} ms' -f $SettleMs)
     $late = Wait-Settled
@@ -1428,7 +1524,7 @@ function Invoke-Restore {
       Say-Result 'skipped'
       return 1
     }
-    $bad = Get-RestoreVerifyProblems $late $sup.Expected
+    $bad = Get-RestoreVerifyProblems $late $sup.Expected -SkipTargetModes:$sup.NoTargetModes
     if ($bad.Count -eq 0) {
       SayT ('VERIFY ok: active paths match the file {0} ms after APPLY: {1}' -f $SettleMs, (($sup.Expected | ForEach-Object { Format-TopoEntry $_ }) -join '; '))
       Say-Result 'ok'

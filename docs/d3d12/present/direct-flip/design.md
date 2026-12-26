@@ -44,7 +44,7 @@ D3D12 的适配器入口没有适配器 LUID：`D3D12DDIARG_OPENADAPTER` 只有�
 | 其余 | `min(MaxPlanes, MaxRGBPlanes)`，超过 8 截到 8 | 1 |
 
 - 8 是内核的平面上限 `D3DKMT_MAX_MULTIPLANE_OVERLAY_PLANES`（[SDK: shared/d3dkmthk.h:976]）。
-- 取两者的小值：内核的 `MaxPlanes` 含 YUV 平面，本驱动只做 RGB，照 `MaxPlanes` 原样报会让系统按做不了的 YUV 平面来查询。折算是与 D3D 用户态驱动共用的 `pan_wddm_mpo_caps_for`（mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`）。
+- 取两者的小值：内核的 `MaxPlanes` 含 YUV 平面，本驱动只做 RGB，照 `MaxPlanes` 原样报会让系统按做不了的 YUV 平面来查询。折算是与 D3D 用户态驱动共用的 `pan_wddm_mpo_caps_for`（mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`）。
 - 能力组报 1 组（只有 RGB 一类），组 0 的回答见下一节。
 - 开发板实测：注册表 `Parameters` 下没有 `Mpo`，即缺省 1，内核按每口的层池报告平面数，最多 3 个（含桌面）；`Mpo` 为 0 时每源 1 个平面。档位表见[多平面叠加 › 开关与档位](../../../display/mpo/README.md#开关与档位)。本模块照内核的答案转，不按开关另算。
 
@@ -103,7 +103,7 @@ D3D12 的适配器入口没有适配器 LUID：`D3D12DDIARG_OPENADAPTER` 只有�
 
 直接翻转指 dwm 不合成，直接把应用交换链的缓冲送交显示控制器扫描。能不能翻过去由三处决定：dwm 询问它的 D3D 用户态驱动（按打开缓冲时还原的私有数据回答）、内核按分配私有标志与格式选段、内核在翻页时按分配记录核对（[platform.md](platform.md)）。D3D12 一侧能保证的只有计划本身。纯函数 `d3d12_displayable_direct_flip_class` 回答"这份计划交给 dwm 的询问时能不能通过、内核会不会把它放进光圈段"，结论与不合格的第一项写进 `displayable resource:` 行。
 
-询问与能扫描的格式只有一份规则，在 mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`：D3D 用户态驱动回答 dwm 的 `CheckDirectFlipSupportFor` 调 `pan_wddm_dflip_check`，D3D12 的候选判定也调它。能扫描的格式按内核显示一侧的段选择：可显示分配的换算格式是 `A8R8G8B8`（21）、`X8R8G8B8`（22）、`A8B8G8R8`（32）时线性与 AFBC 都放进光圈段，`A2B10G10R10`（31）只在 AFBC 时放进光圈段，其余降回普通共享段（`driver/dispout_calc.c` 的 `RkgDispSegFormatScannable`）。
+询问与能扫描的格式只有一份规则，在 mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`：D3D 用户态驱动回答 dwm 的 `CheckDirectFlipSupportFor` 调 `pan_wddm_dflip_check`，D3D12 的候选判定也调它。能扫描的格式按内核显示一侧的段选择：可显示分配的换算格式是 `A8R8G8B8`（21）、`X8R8G8B8`（22）、`A8B8G8R8`（32）时线性与 AFBC 都放进光圈段，`A2B10G10R10`（31）只在 AFBC 时放进光圈段，其余降回普通共享段（`driver/dispout_calc.c` 的 `RkgDispSegFormatScannable`）。
 
 ### 三项条件
 

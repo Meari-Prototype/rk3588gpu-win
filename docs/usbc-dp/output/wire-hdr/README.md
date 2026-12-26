@@ -6,10 +6,11 @@ paths:
   - driver/dispout_dp.c
   - driver/dispout_dptgt.c
   - driver/dispout_vidpn.c
-  - driver/dispout.h
+  - driver/dispout_state.h
   - test/hosttest_dp.c
   - test/hosttest_disp.c
   - test/hosttest_mpo.c
+  - test/disp/mpo_cluster.c
   - test/dp_wire_ref.py
 ---
 # DP 线路格式与 HDR 信令
@@ -40,10 +41,10 @@ YCbCr 4:4:4、4:2:2、4:2:0 与 10 位输出，VSC SDP 色度信息与 HDR 静�
 | `driver/dispout_dp.c` | `RkgDpDetect`（读 DPCD `0x2210`）、`RkgDpLinkTrain`（按每像素位数判带宽与降速）、`RkgDpVideoEnable`（写视频参数、组 1 的 VSC SDP）、`RkgDpHdrSdpSet` 与 `RkgDpHdrSdpOff`（组 2） |
 | `driver/dispout_dptgt.c` | `RkgDispDpSetMode` 与 `RkgDispDpPowerRequest` 传给训练与开流的线路格式（取目标 2 记录的编码、位深与输出色彩空间，4:2:0 时按一半的 dclk 设 V0PLL）；`RkgDispDpTimingFormat`（VSC 与色度）、`RkgDispDpHdrSdpApply` 与 `RkgDispDpHdrTick`（组 2 的写与每一拍的重写） |
 | `driver/dispout_vidpn.c` | 换模式比较里输出色彩空间的一支（`RkgDpCalcCsRedo`）与切换结论的日志（`RkgDispHdrCsNote` 对目标 2 写 `switched` 或 `deferred to the next lightup`） |
-| `driver/dispout.h` | `RKG_DISP_DP_WIRE`（点亮时的编码、位深与输出色彩空间）与 `RKG_DISP_DP_HDR`（组 2 的已写与已试序号） |
+| `driver/dispout_state.h` | `RKG_DISP_DP_WIRE`（点亮时的编码、位深与输出色彩空间）与 `RKG_DISP_DP_HDR`（组 2 的已写与已试序号） |
 | `test/hosttest_dp.c` | `DPA-OUT-HDR` 组：映射与 `VsampleCtrl` 八种、MSA 的 MISC 九种、每 TU 字节数与初始阈值八行、VSC SDP 六种、`RkgDpCalcVscOk` 与对端能力的每一版与每一位 |
 | `test/hosttest_disp.c` | `DPA-OUT-HDR` 组：组 2 的三条真实帧与 SDP 载荷、色彩空间切换、元数据重写的四种序号；另一组是目标 2 的线路格式位与视频端口的 dclk |
-| `test/hosttest_mpo.c` | 目标 2 的 CLUSTER0 桌面窗口表（按编码与输出色彩空间并入 R2Y 与 CSC）与两个 HDMI 口的写表 |
+| `test/hosttest_mpo.c`、`test/disp/mpo_cluster.c` | （程序 `hosttest_mpo` 的骨架与本模块那一节 `TestDpHdrDesk` 所在的文件）目标 2 的 CLUSTER0 桌面窗口表（按编码与输出色彩空间并入 R2Y 与 CSC）与两个 HDMI 口的写表 |
 | `test/dp_wire_ref.py` | 上面各组的期望值的参考模型：映射、MISC、TU、VSC SDP、视频端口的 dclk 与 VP0 的 `DSP_CTRL`、`DSP_CLK_CTRL` |
 
 ## 依赖

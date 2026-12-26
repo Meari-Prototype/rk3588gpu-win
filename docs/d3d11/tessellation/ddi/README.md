@@ -3,7 +3,7 @@ id: D11-TESS-DDI
 title: 外壳与域着色器的接口
 paths:
   - mesa:src/gallium/frontends/d3d10umd/Shader.cpp
-  - mesa:src/gallium/frontends/d3d10umd/TessShaderPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/TessShaderPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/InputAssembly.cpp
   - mesa:src/gallium/frontends/d3d10umd/Draw.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
@@ -36,7 +36,7 @@ paths:
 |---|---|
 | 建与删的实现、签名拷贝、失败出口 | mesa `src/gallium/frontends/d3d10umd/Shader.cpp`（外壳与域一组，在计算着色器之后） |
 | 绑定的十个入口（八个绑定槽与两个带类接口绑定）、槽号越界的日志 | mesa `src/gallium/frontends/d3d10umd/Shader.cpp`（外壳与域的绑定一组，在计算着色器绑定之后） |
-| 程序类型、阶段能力与签名条数的判定、私有区大小、绑定的槽号范围、补丁拓扑的换算与绘制前的补丁检查 | mesa `src/gallium/frontends/d3d10umd/TessShaderPolicy.h`（纯逻辑） |
+| 程序类型、阶段能力与签名条数的判定、私有区大小、绑定的槽号范围、补丁拓扑的换算与绘制前的补丁检查 | mesa `src/gallium/frontends/d3d10umd/d3d11/TessShaderPolicy.h`（纯逻辑） |
 | 补丁拓扑落 `MESA_PRIM_PATCHES`、每补丁控制点数发给屏（`set_patch_vertices`） | mesa `src/gallium/frontends/d3d10umd/InputAssembly.cpp`（`IaSetTopology`） |
 | 七个绘制入口的补丁检查调用与原因行 | mesa `src/gallium/frontends/d3d10umd/Draw.cpp`（`TessDrawAllowed`） |
 | 着色器对象上的三段签名字段、字节码声明的输入控制点数（`tess_input_cp_count`）、绑着的外壳与域（`bound_hs` / `bound_ds`）、设备上记的拓扑值（`ia_topology`） | mesa `src/gallium/frontends/d3d10umd/State.h`（`Shader` 与 `Device` 结构） |

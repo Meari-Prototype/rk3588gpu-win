@@ -4,7 +4,7 @@
 
 ## 代码位置
 
-纯逻辑在 `src/gallium/frontends/d3d10umd/FlLimitCheck.h`，不依赖 WDK、D3D 与 gallium 头，也不读全局状态。单测 `FlLimitCheck_test.cpp` 由 `src/panfrost/lib/kmod/meson.build` 注册为 `d3d10umd_fl_limit`。系统侧读取开关与屏能力、写日志的部分在 `Adapter.cpp`、`Device.cpp` 与 `X3Smoke.cpp`。
+纯逻辑在 `src/gallium/frontends/d3d10umd/common/FlLimitCheck.h`，不依赖 WDK、D3D 与 gallium 头，也不读全局状态。单测 `FlLimitCheck_test.cpp` 由 `src/panfrost/lib/kmod/meson.build` 注册为 `d3d10umd_fl_limit`。系统侧读取开关与屏能力、写日志的部分在 `Adapter.cpp`、`Device.cpp` 与 `X3Smoke.cpp`。
 
 ## 检查表
 
@@ -54,7 +54,7 @@
 |---|---|---|
 | 回退开关 | `RK_UMD_FL100`、两处 `rk_umd_fl100.txt`、适配器键的 `REG_DWORD`（`X3Smoke.cpp` 的 `x3_fl100_switch` 第四处）或进程内退路 | 最高档为 10_0 |
 | D3D11.1 接口开关 | `RK_UMD_D3D11` 与两处关闭文件 | 关时为 10_1：11_x 的设备要经 11.x 的 DDI 接口收 |
-| 软件屏 | 屏种类（`X3Smoke.cpp` 的 `d3d10umd_screen_kind`，判定是 `UmdPolicy.h` 的 `ScreenKindFor`：`RK_D3D10_SW` 恰为 `1`；同时 `RK_D3D10_FAKE_SCREEN` 恰为 `pan10` 时是 pan10 仿真，按硬件屏回答） | 为 10_1：软件屏没有外壳阶段、域阶段与强制采样数 |
+| 软件屏 | 屏种类（`X3Smoke.cpp` 的 `d3d10umd_screen_kind`，判定是 `UmdCaps.h` 的 `ScreenKindFor`：`RK_D3D10_SW` 恰为 `1`；同时 `RK_D3D10_FAKE_SCREEN` 恰为 `pan10` 时是 pan10 仿真，按硬件屏回答；不带 panfrost 的构建一律软件屏，环境变量本来会得出硬件屏或 pan10 仿真时每进程写一行降级原因） | 为 10_1：软件屏没有外壳阶段、域阶段与强制采样数 |
 | 几何着色器 | `RK_GS` 恰为 `0` 时为 10_1 | 为 10_1：几何阶段是 11_0 的必需能力，`RK_GS=0` 时 `max_viewports` 也只有 1 |
 | 上一次整套核对的结论 | 进程缓存的原子量 | 不过的档及以上不报告 |
 

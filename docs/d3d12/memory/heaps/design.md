@@ -50,7 +50,7 @@ D3D12 运行时经 `pfnCreateHeapAndResource` 传入 `D3D12DDIARG_CREATEHEAP_000
 
 - 分配大小：`ByteSize` 按 64 KiB 向上取整。D3D12 的堆粒度是 64 KiB [推断]，取整后的大小同时用于运行时分配、GPU 地址长度与 PanVK 内存对象，三处取同一个值。
 - GPU 地址对齐：`Alignment` 为 4 MiB 的堆取 4 MiB 对齐，0 与 64 KiB 的堆取 64 KiB。`Alignment=0` 是缺省，D3D12 按 64 KiB 处理 [推断]。
-- 运行时分配的对齐与 GPU 地址对齐是两件事：前者是内核分配的页对齐，后者是 `panvk_as_alloc` 在逻辑设备地址堆里取地址时的对齐。分配私有数据里的 `Alignment` 填 0（4 KiB），GPU 地址对齐另由调用方传给地址分配器。
+- 运行时分配的对齐与 GPU 地址对齐是两件事：前者是内核分配的页对齐，后者是 PanVK 的地址分配器在逻辑设备地址堆（应用堆是数据窗，其余是首窗）里取地址时的对齐。分配私有数据里的 `Alignment` 填 0（4 KiB），GPU 地址对齐另由调用方传给地址分配器。
 
 ## 分配私有数据
 
@@ -102,7 +102,9 @@ D3D12 运行时经 `pfnCreateHeapAndResource` 传入 `D3D12DDIARG_CREATEHEAP_000
 
 `d3d12_heap_fits_address_range` 判定大小与对齐给定的堆能否放进 `[起点, 起点 + 长度)`：先把起点抬到对齐的整数倍，再核对剩余长度不小于堆大小。只比较大小是不够的——起点没有对齐时会先抬掉一段。
 
-开发板实测的地址堆是 `[0x102000000, 0x200000000)`，长 `0xFE000000`，起点与长度都是 4 MiB 的整数倍。因此一个 4 MiB 对齐、`0xFE000000` 字节的堆恰好放得下；`0xFE000001` 字节的堆取整后是 `0xFE010000`，放不下，由建堆入口回 `E_OUTOFMEMORY` 并写一行原因（堆大小、对齐与地址堆区间，见 [GPU 地址](../gpu-va/design.md)的"地址取用"）。地址堆区间由后端表的 `address_range` 读出；读不到时跳过判定，由导入入口的地址分配失败拒绝。
+开发板实测的首窗地址堆是 `[0x102000000, 0x200000000)`，长 `0xFE000000`，起点与长度都是 4 MiB 的整数倍。因此一个 4 MiB 对齐、`0xFE000000` 字节的内部堆恰好放得下；`0xFE000001` 字节的取整后是 `0xFE010000`，放不下，由建堆入口回 `E_OUTOFMEMORY` 并写一行原因（堆大小、对齐与地址堆区间，见 [GPU 地址](../gpu-va/design.md)的"地址取用"）。地址堆区间由后端表的 `address_range` 读出；读不到时跳过判定，由导入入口的地址分配失败拒绝。
+
+运行时交下的应用堆（带运行时堆句柄、不按给定地址建）的地址从数据窗取（[GPU 地址](../gpu-va/design.md)的"两个地址堆与分界判据"），容纳判定随之改口径：后端表的 `address_stats` 回真且 `data_window_size` 非 0 时，用 `d3d12_heap_fits_app_range` 按"放得进一个数据窗"判（`data_window_size` 是每窗可用的 `0xFFFF0000`），比首窗大、比一个数据窗小的应用堆建得出；`data_window_size` 为 0（退路单窗、没有预留入口）或后端没有这一项时退回首窗判定。驱动自建的堆照旧按首窗判。放不下那一行末尾写按哪种口径判的（`checked against one data window of …` 或 `checked against the first-window GPU address heap of …`）与 `failure #<n>`，按前 8 次与 2 的幂次限频（[GPU 地址的参考](../gpu-va/reference.md)的"失败行、跨档行与建成行"）。
 
 ## 堆对象的建删
 
@@ -117,11 +119,11 @@ memory 一区的设备核心表项在 `src/panfrost/d3d12/d3d12_memory_area.c` �
 ### 建立次序
 
 1. 校验堆描述（[校验规则](#校验规则)），失败回 `E_INVALIDARG`；`ByteSize` 取整回绕时回 `E_OUTOFMEMORY`。
-2. 判定堆放不放得进逻辑设备的地址堆（[地址堆的容纳判定](#地址堆的容纳判定)）：读后端表交来的地址堆区间，用 `d3d12_heap_fits_address_range` 判大小与对齐；放不下回 `E_OUTOFMEMORY` 并写一行原因，不建分配。后端读不到区间时跳过这一步。按给定地址建堆时改判地址本身（[按给定地址建堆](#按给定地址建堆)）：这一判定代替容纳判定。
+2. 判定堆放不放得进逻辑设备的地址堆（[地址堆的容纳判定](#地址堆的容纳判定)）：读后端表交来的地址堆区间，应用堆在数据窗口径下用 `d3d12_heap_fits_app_range` 按一个数据窗判，其余用 `d3d12_heap_fits_address_range` 按首窗判；放不下回 `E_OUTOFMEMORY` 并写一行原因，不建分配。后端读不到区间时跳过这一步。按给定地址建堆时改判地址本身（[按给定地址建堆](#按给定地址建堆)）：这一判定代替容纳判定。
 3. 堆描述带 `D3D12DDI_HEAP_FLAG_PRIMARY` 时只记下描述与运行时堆资源句柄，把分配留给同一次调用的资源入口（[PRIMARY 堆的两步建法](#primary-堆的两步建法)）；其余堆继续下面的步骤。
 4. 核心层 `pfnAllocateCb` 建一个分配：`NumAllocations` 为 1，`hResource` 填运行时堆资源句柄（驱动自己建的堆为空），`RKG_ALLOC_PRIV2` 放在这一条分配的私有数据里；资源一级是 200 字节的共享私有数据（普通堆头部全 0，`PRIMARY` 堆头部带计划的 `RKG_SURF_PRIV`），描述块接在头部之后（分配附加项，见[分配私有数据](#分配私有数据)与"PRIMARY 堆的两步建法"）。失败回它自己的 HRESULT，没有分配可收。
-5. 后端导入为 PanVK 内存对象：大小取分配的大小，GPU 地址对齐取 `d3d12_heap_gpu_va_alignment`，Vulkan 属性位取 `d3d12_heap_vk_memory_properties`。BO 以 owned 方式归 kmod，最后一次放 BO 时 kmod 按运行时堆资源句柄拆分配。
-6. 建成的堆把三类对象里的分配计数加一，并写一行关键行（大小、内存池、CPU 页属性、标志、`hAllocation`、GPU 地址、运行时堆资源句柄与是否归 kmod）。
+5. 后端导入为 PanVK 内存对象：大小取分配的大小，GPU 地址对齐取 `d3d12_heap_gpu_va_alignment`，Vulkan 属性位取 `d3d12_heap_vk_memory_properties`。后端表有 `memory_import_ex` 时经它导入：应用堆交 `app_data`（地址从数据窗取），其余交 `INTERNAL`（首窗），按给定地址建的堆另交地址；它交回地址来自哪本账与失败原因。BO 以 owned 方式归 kmod，最后一次放 BO 时 kmod 按运行时堆资源句柄拆分配。导入失败的那一行追加原因与两个地址堆的水位（[GPU 地址的参考](../gpu-va/reference.md)）；每次导入之后按两个地址堆的已用量写跨档行。
+6. 建成的堆把三类对象里的分配计数加一，并写一行关键行（大小、内存池、CPU 页属性、标志、`hAllocation`、GPU 地址、运行时堆资源句柄、是否归 kmod，末尾 `GPU address heap=<first|data|pool|unknown>`）。
 7. 放缓冲的堆另建 VkBuffer（[放缓冲的堆](#放缓冲的堆)）；`PRIMARY` 堆不建。
 
 分配日志的属主在导入成功之后设：运行时建的堆（带运行时堆资源句柄）记成这个堆的驱动句柄，驱动自己建的堆（句柄为空）保持 0、用途按 kmod 的标签；打开的堆在打开成功之后记成打开出的堆。与堆一起建出的资源随后把同一块分配的属主改成本资源（[缓冲资源](../buffers/design.md) 的"分配日志的属主与放置记录"）。属主经设备后端表的 `memory_set_log_owner` 交给 PanVK 一侧；属主本身记在 kmod 的 BO 记录里，堆对象只存"设过属主"一位。

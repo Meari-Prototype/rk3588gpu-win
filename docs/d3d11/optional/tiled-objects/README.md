@@ -2,16 +2,19 @@
 id: D11-OPT-TILE
 title: 平铺池与平铺资源
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/Tiled.cpp
-  - mesa:src/gallium/frontends/d3d10umd/TileLayout.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/Tiled.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/TileLayout.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
   - mesa:src/gallium/drivers/panfrost/pan_gpu_va_only.h
-  - mesa:src/gallium/frontends/d3d10umd/TileLayout_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/TileLayout_test.cpp
   - mesa:src/panfrost/lib/kmod/pan_wddm_kmod.c
   - mesa:src/panfrost/lib/kmod/pan_wddm_tiled.c
   - mesa:src/gallium/drivers/panfrost/pan_bo.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.c
+  - mesa:src/gallium/drivers/panfrost/pan_bo_wddm.h
+  - mesa:src/gallium/drivers/panfrost/pan_resource_wddm.c
   - mesa:src/gallium/drivers/panfrost/pan_cmdstream.c
   - mesa:src/gallium/drivers/panfrost/pan_job.c
   - mesa:src/gallium/drivers/panfrost/pan_gpu_va_only_test.c

@@ -7,31 +7,15 @@
 // 本文件不包含 rk3588gpu.h/ntddk.h，类型用 uint32_t 等，才能进主机单测 test/run-disp.ps1 的 hosttest_mpo。
 // 只算不写：窗口的启用、提交与撤回由 dispout_mpo.c 执行。混合器与槽的算法不在这里重写：
 //   两者都已经在 dispout_calc.c 里带单测（RkgDispCalcMixer、RkgDispCalcLayer*），这里只调用，
-//   免得两处各算一遍。原型写在下面（dispout.h 带内核头，本文件不包含它）。
+//   免得两处各算一遍。用到的 dispout_calc.c 函数（窗口与槽、混合器、缩放因子、桌面 MST 判据、蓝屏目的地的整面核对、
+//   叠加层路径换算、Esmart 桌面窗口的写表等）的原型取 dispout_calc.h 的生成段：本文件不包含带内核头的 dispout.h，
+//   在包含之前定义 RKG_DISP_CALC_PROTOTYPES 展开那一段（与 dispout_calc.c、test/disp/hosttest_mpo.h 同一做法），
+//   原型只有那一份，签名不一致时编译报错。
+#ifndef RKG_DISP_CALC_PROTOTYPES
+#define RKG_DISP_CALC_PROTOTYPES   // 展开 dispout_calc.h 的原型段（主机可编，不含内核头）
+#endif
 #include "dispout_mpo.h"
-#include "dispout_calc.h"   // 叠加层路径换算的纯输入、输出与 RkgDispCalcMpoPathMap
-
-uint32_t RkgDispCalcLayerWindow(uint32_t Window, RKG_DISP_LAYER_WIN *Out);
-uint32_t RkgDispCalcCursorWindowOf(uint32_t Port);   // 一个口的光标窗口（dispout_calc.c）
-uint32_t RkgDispCalcScanAddrUsable(uint64_t Pa);   // 桌面 MST 的可用判据（定义在 dispout_calc.c，本文件的构建也链接它）
-// 蓝屏目的地的整面核对（定义在 dispout_calc.c，本文件的构建也链接它）。
-uint64_t RkgDispCalcFlipSpan(uint32_t Width, uint32_t Height, uint32_t Pitch);
-uint64_t RkgDispCalcAfbcTotal(uint32_t Width, uint32_t Height);
-uint32_t RkgDispCalcLayerSlotRange(uint32_t PortSel, uint32_t Port, uint32_t *FirstSlot, uint32_t *LastSlot);
-uint32_t RkgDispCalcLayerFindSlot(uint32_t LayerSel, uint32_t FirstSlot, uint32_t LastSlot, uint32_t LayerSelId,
-                                  uint32_t *Slot);
-uint32_t RkgDispCalcLayerOwner(uint32_t PortSel, uint32_t PortOffset);
-uint32_t RkgDispCalcMixer(uint32_t PortSel, uint32_t LayerSel, uint32_t Vp, uint32_t LayerSelId,
-                          RKG_DISP_MIXER *Out);
-uint32_t RkgDispCalcScaleFactor(uint32_t Mode, uint32_t Src, uint32_t Dst);   // 与克隆模式共用的缩放因子算式
-uint32_t RkgDispCalcMpoPathMap(const RKG_DISP_MPO_PATH_IN *In, RKG_DISP_MPO_PATH_OUT *Out);
-const char *RkgDispCalcMpoPathName(uint32_t Result);
-// Esmart 桌面窗口的 11 笔写表（定义在 dispout_calc.c）：层 0 在 Esmart 桌面上的写表也按它排。
-uint32_t RkgDispCalcLayerWindowWrites(uint32_t Window, uint64_t Pa, const RKG_DISP_WIN_GEOM *Geom,
-                                      RKG_DISP_WIN_WRITE *Out, uint32_t Max);
-// 同上，多带一个横向放大的滤波码：层 0 的桌面按拉伸质量传 2（双三次）。
-uint32_t RkgDispCalcLayerWindowWritesFilter(uint32_t Window, uint64_t Pa, const RKG_DISP_WIN_GEOM *Geom,
-                                            uint32_t FilterX, RKG_DISP_WIN_WRITE *Out, uint32_t Max);
+#include "dispout_calc.h"   // 叠加层路径换算的纯输入、输出与 dispout_calc.c 的函数原型（生成段）
 
 // ---- 每口的窗口布局 -------------------------------------------------------------------------------------------------
 // 上下次序按 WDK 的层号：层 0 在最上（"The top plane (in the z-direction) has index zero"

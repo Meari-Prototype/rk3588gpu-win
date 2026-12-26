@@ -2,17 +2,17 @@
 id: D11-PIPE-GSIS
 title: 几何着色器实例化与多流
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ShaderTGSI_sm5.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderTGSI_sm5.c
   - mesa:src/poly/nir/poly_nir_lower_gs.c
   - mesa:src/gallium/drivers/panfrost/pan_gs.c
-  - mesa:src/gallium/frontends/d3d10umd/GsStreamPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/GsStreamPolicy.h
   - mesa:src/gallium/drivers/panfrost/pan_gs.h
   - mesa:src/gallium/drivers/panfrost/pan_context.h
-  - mesa:src/gallium/frontends/d3d10umd/ShaderSM5_test.c
-  - mesa:src/gallium/frontends/d3d10umd/GsStreamPolicy_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/QueryPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ShaderSM5_test.c
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/GsStreamPolicy_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/QueryPolicy.h
   - mesa:src/gallium/frontends/d3d10umd/Query.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Query.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Query.h
   - mesa:src/gallium/drivers/panfrost/pan_context.c
 ---
 # 几何着色器实例化与多流

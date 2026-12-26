@@ -3,7 +3,11 @@ id: KMD-DIAG-DESC
 title: 诊断类 Escape
 paths:
   - driver/escape.c
+  - driver/core_state.c
+  - driver/vm.c
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_disp.h
+  - driver/rk3588gpu_wddm_video.h
   - driver/rk3588gpu_ioctl.h
   - driver/ureq.c
   - driver/ureq.h
@@ -25,11 +29,11 @@ paths:
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 信封、权限与分发 | `KMD-DIAG-DESC-ENV` | 信封校验的顺序与返回值、两种参数风格、四级权限、按号段分发、引擎运行时的拦截、锁与有界等待 | `driver/escape.c` 的 `RkgDxgkEscape`、`RkgEscFind`、`RkgEscSegIndex`、`RkgEscCallerIsVm`、`RkgEscVmAllowed`、`RkgEscSecureKnownEscape`、`RkgEscClampMs`、`GpuGetIn`、`GpuGetOut`、`RkgEscEngineEnter`、`RkgEscEngineLeave`；`driver/escape_calc.h` 的 `RkgEscAdmit`；`driver/ddi.c` 的 `RkgCallerThreadIsElevatedAdmin`；`driver/rk3588gpu_wddm.h` 的 `RKGPU_ESC_TABLE` |
+| 信封、权限与分发 | `KMD-DIAG-DESC-ENV` | 信封校验的顺序与返回值、两种参数风格、四级权限、按号段分发、引擎运行时的拦截、锁与有界等待 | `driver/escape.c` 的 `RkgDxgkEscape`、`RkgEscFind`、`RkgEscSegIndex`、`RkgEscCallerIsVm`、`RkgEscVmAllowed`、`RkgEscSecureKnownEscape`、`RkgEscClampMs`、`GpuGetIn`、`GpuGetOut`、`RkgEscEngineEnter`、`RkgEscEngineLeave`；`driver/escape_calc.h` 的 `RkgEscAdmit`；`driver/ddi_ctx.c` 的 `RkgCallerThreadIsElevatedAdmin`；`driver/rk3588gpu_wddm.h` 的 `RKGPU_ESC_TABLE` |
 | 诊断段的核心查询与测试 | `KMD-DIAG-DESC-CORE` | 0x800～0x80F 的 8 个存活码：读状态、读日志环、读写寄存器、中断测试、PING、AS 走查、MCU 读 | `driver/escape.c` 的 `RkgEscDiag`（0x800～0x80F 分支）、`GPU_OPERATION` 宏、`GpuQueryState`、`GpuQueryReadReg`、`GpuQueryWriteReg`；`driver/hw.c` 的 `GpuOpIrqTest`；`driver/iface.c` 的 `GpuOpPing`；`driver/mmu.c` 的 `GpuQueryAsDump`、`GpuQueryMcuRead` |
-| 物理地址读写 | `KMD-DIAG-DESC-PHYS` | 0x811、0x812 的 2 个存活码：按物理地址读常开窗口、VOP2 只读窗口与两个 HDMI 控制器的 14 字只读窗口，写 PMU/CRU 常开窗口；两个码另要开关 `Parameters\DiagPhysAccess` 为 `REG_DWORD` 1 | `driver/escape.c` 的 `RkgEscDiag`（0x811、0x812 分支）、`GpuPhysWindow`、`GpuQueryReadPhys`、`GpuQueryWritePhys`、`GpuQueryReadPhysVop2`、`GpuQueryReadPhysHdmi`；`driver/dispout_hdmiqp.c` 的 `RkgDispHdmiQpPktRead`（本笔映射、时钟守卫、许可表、解映射）与 `driver/dispout_calc.c` 的 `RkgDispCalcHdmiDiagWindow`；`driver/device.c` 的 `GpuDiagPhysAccessRefresh` 在每笔 0x811、0x812 的判定之前重读开关；`driver/escape_calc.h` 的 `RkgEscPhysSwitch` |
+| 物理地址读写 | `KMD-DIAG-DESC-PHYS` | 0x811、0x812 的 2 个存活码：按物理地址读常开窗口、VOP2 只读窗口与两个 HDMI 控制器的 14 字只读窗口，写 PMU/CRU 常开窗口；两个码另要开关 `Parameters\DiagPhysAccess` 为 `REG_DWORD` 1 | `driver/escape.c` 的 `RkgEscDiag`（0x811、0x812 分支）、`GpuPhysWindow`、`GpuQueryReadPhys`、`GpuQueryWritePhys`、`GpuQueryReadPhysVop2`、`GpuQueryReadPhysHdmi`；`driver/dispout_hdmiqp.c` 的 `RkgDispHdmiQpPktRead`（本笔映射、时钟守卫、许可表、解映射）与 `driver/dispout_calc.c` 的 `RkgDispCalcHdmiDiagWindow`；`driver/core_state.c` 的 `GpuDiagPhysAccessRefresh` 在每笔 0x811、0x812 的判定之前重读开关；`driver/escape_calc.h` 的 `RkgEscPhysSwitch` |
 | 管理类：ACPI 求值、电源循环、显示恢复模拟与计数器采样 | `KMD-DIAG-DESC-MGMT` | 0x810、0x813、0x814、0x815 的 4 个存活码：ACPI 求值、电源循环、显示恢复模拟、取一个硬件计数器样本 | `driver/escape.c` 的 `RkgEscDiag`（0x810、0x813、0x814、0x815 分支）；`driver/acpi.c` 的 `GpuOpAcpiEval`；`driver/device.c` 的 `RkgPowerCycleTest`；`driver/dispout_resume.c` 的 `RkgDispResumeSim`；`driver/iface.c` 的 `GpuHwcSample`、`GpuHwcRefuse` |
-| 回环、计数快照、页表走查与显示状态 | `KMD-DIAG-DESC-WDDM` | 0xE00 回环、0xE01 计数快照、0xE02 页表走查、0xE03 显示状态 | `driver/escape.c` 的 0xE00～0xE03 分支、`RkgEscDiagCounters`、`RkgEscPtWalk`、`RkgEscReadPhys64`、`RkgEscPaIsRam`、`RkgEscDispState`、`RkgEscFillPaging`、`RkgEscFillPagingExt`、`RkgEscFillAlloc` |
+| 回环、计数快照、页表走查与显示状态 | `KMD-DIAG-DESC-WDDM` | 0xE00 回环、0xE01 计数快照、0xE02 页表走查、0xE03 显示状态 | `driver/escape.c` 的 0xE00～0xE03 分支、`RkgEscDiagCounters`、`RkgEscPtWalk`、`RkgEscDispState`、`RkgEscFillPaging`、`RkgEscFillPagingExt`、`RkgEscFillAlloc`（0xE03 末尾九块的块表 `RkgEscDispTail` 与一行的薄包装也在这里，其中 wire、Present、多平面计数、Gamma 与 DP 五块的填充在 `driver/dispout_diag.c` 的 `RkgDisp*StateFill`，原型在 `driver/dispout_diagout.h`，见 [reference.md](reference.md#0xe03%20末尾追加的九块)）；`driver/vm.c` 的 `RkgVmWalkGpuVa`、`RkgVmReadPhys64`、`RkgVmPaIsRam`（按物理地址逐级读描述符） |
 | 显示链路与 HDCP | `KMD-DIAG-DESC-DISP` | 0xE04 每口 HDMI 2.0 链路状态、0xE05 显示器 HDCP 接收端能力 | `driver/escape.c` 的 `RkgEscDispLink`、`RkgEscDispHdcp`；`driver/dispout_mode.c` 的 `RkgDispLinkQuery`；`driver/dispout_ddc.c` 的 `RkgDispHdcpQuery` |
 | GPU 时钟切换 | `KMD-DIAG-DESC-WDDM` | 0xE06 GPU_CLOCK：运行中把 GPU 频率切到指定档；本模块只做入口、权限与出参，切换体在 `driver/hw.c` 的 `GpuClockSetRuntime` | `driver/escape.c` 的 `RkgEscGpuClock`；`driver/hw.c` 的 `GpuClockSetRuntime` |
 | 视频单元的按需探测 | `VID-PLAT-DIAG` | 0xE07 按需为 vdec0 上电、读快照、下电（入口校验与分发，探测的全程在视频侧） | `driver/escape.c` 的 `RkgEscVideoProbe`；`driver/video_hw.c` 的 `RkgVidProbe` |
@@ -59,7 +63,7 @@ WDDM 段余下的 0xE08～0xE11 按码名分归各模块，归属清单见 [desi
 | 文件 | 内容 |
 |---|---|
 | `driver/escape.c` | 信封校验、码表与查表、权限、段分发、诊断段各码、0xE00～0xE11 |
-| `driver/rk3588gpu_wddm.h` | 信封 `rkgpu_esc_hdr`、码表 X 宏、诊断段参数结构（含 0x815 的 `rkgpu_esc_hwc_in`、`rkgpu_esc_hwc_out`）、0xE01 计数块、0xE02、0xE03、0xE04、0xE05、0xE06、0xE07 布局、ABI 版本 |
+| `driver/rk3588gpu_wddm.h`、`driver/rk3588gpu_wddm_disp.h`、`driver/rk3588gpu_wddm_video.h` | 信封 `rkgpu_esc_hdr`、码表 X 宏、诊断段参数结构（含 0x815 的 `rkgpu_esc_hwc_in`、`rkgpu_esc_hwc_out`）、0xE01 计数块、0xE02、0xE03、0xE04、0xE05、0xE06、0xE07 布局、ABI 版本 |
 | `driver/rk3588gpu_ioctl.h` | 同一批结构与常量的 `RK3588GPU_*` 名字（`rk3588gpu_wddm.h` 中定义的别名），以及第 0 段 KMDF 驱动包的 IOCTL 码 |
 | `driver/ureq.c`、`driver/ureq.h` | 渲染段的嵌套数据助手；诊断段不用嵌套 |
 | `driver/acpi.c` | ACPI 方法求值的执行体 |
@@ -69,7 +73,7 @@ WDDM 段余下的 0xE08～0xE11 按码名分归各模块，归属清单见 [desi
 
 ## 依赖
 
-- 依赖设备对象与锁：`Dev->CtlLock`、`Dev->HwRundown`、`Dev->DevList`（`driver/escape.c`、`driver/ddi.c` 的 `RkgDxgkCreateDevice`）。
+- 依赖设备对象与锁：`Dev->CtlLock`、`Dev->HwRundown`、`Dev->DevList`（`driver/escape.c`、`driver/ddi_ctx.c` 的 `RkgDxgkCreateDevice`）。
 - 依赖硬件访问：`GpuRd`、`GpuWr`、`GpuOpIrqTest`（`driver/hw.c`）。
 - 依赖固件与 MCU：`GpuOpPing`（`driver/iface.c`）。
 - 依赖 Mali 硬件性能计数器：`GpuHwcSample`、`GpuHwcRefuse`（`driver/iface.c`）。

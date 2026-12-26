@@ -7,6 +7,7 @@ paths:
   - driver/hw.c
   - driver/device.c
   - driver/ddi.c
+  - driver/ddi_misc.c
   - driver/qiname.h
   - driver/qai.c
 ---
@@ -101,7 +102,7 @@ paths:
 | `driver/regs.h` | TSADC 的寄存器偏移与位定义 |
 | `driver/hw.c` | `GpuThermalProbe` 映射 TSADC 并核对自动采样，`GpuThermalReadCode` 读 `DATA(5)`；`GpuUnmapAll` 解映射 |
 | `driver/device.c` | `GpuThermalProvideInterface` 提供散热接口，两个回调记录请求；`GpuDvfsThreadMain` 每 50 ms 读温度与 Windows 百分比、每 1 s 调温度上限档，把两个上限的较低者传给两个选档函数 |
-| `driver/ddi.c`、`driver/qiname.h` | 散热接口的 GUID 分派、接口名称与查询日志 |
+| `driver/ddi_misc.c`、`driver/ddi.c`、`driver/qiname.h` | 散热接口的 GUID 分派（`ddi_misc.c`）、查询日志（`ddi.c`）与接口名称 |
 | `driver/qai.c` | `RkgQaiAdapterPerfData` 报温度，`RkgQaiAdapterPerfDataCaps` 报两项温度上限 |
 
 ## 依赖

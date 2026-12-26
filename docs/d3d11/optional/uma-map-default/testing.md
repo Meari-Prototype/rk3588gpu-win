@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-`UmdPolicy_test.cpp` 三节：
+`UmdPolicyCaps_test.cpp`（第 18d 节）与 `UmdPolicyResource_test.cpp`（第 34、35 节）三节：
 
 - 第 18d 节：类型 145 进 2.0 的能力类型表，`DataSize` 取 0、3、4、8、12、16、96、104、232 逐个核字数与取值（`UMA=1`、`CacheCoherent=0`；`DataSize` 为 0 或 3 时一个字段都不写）；128～158 与 200 逐个输入时两个纯函数的应答范围互不重叠（145 只由 `Wddm20CapsAnswer` 回答）。
 - 第 34 节：`MappableDefaultVerdictFor` 逐值。真实输入取三份建资源参数（见 [设计](design.md) 的表）：电脑上 `-swdll 13` 运行 `opt_map_buf` 时运行时送的 SRV + CPU 写、UAV + CPU 读两份，以及开发板上 Edge 的 D3D11 后端送的一份（`BindFlags=0x100`、`MiscFlags=0x20`、`MapFlags=0x3`、缓冲、单采样）。`MapFlags` 取 0、1、2、3、4、`0x80000000`、`0xFFFFFFFF`；`Usage` 取 0～4 与表外值；维度取 0～6 与 7；绑定位逐位（允许的两位、其余 14 位逐个、混用、全 1）；`MiscFlags` 取放行的 `0x20` 与 `0x40`、其余每一位逐个、全 1；采样数取 0、1、2、4、8 与 `0xFFFFFFFF`；判定次序（维度、`MISC`、绑定、采样）；拒绝文本逐条非空且互不相同。

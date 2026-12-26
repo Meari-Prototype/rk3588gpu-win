@@ -1012,8 +1012,8 @@ TestLineFind (void)
  * 开发板实测：这一帧 fence 2959、0x02C 0x00000100（看门狗）、本进程 pid 0000000000000E14；复位计数（EncReset）在这一项
  * 之前已是 1（前一项页错误的复位工作项），一组结束时仍是 1；这一帧之后 10000 ms 内日志里没有 "video: venc engine reset ("
  * 各行。前一项页错误的复位完成行原文用来核对行首与 ") done: " 片段。
- * 失败行没有留在开发板证据里，按驱动 vdec.c 的格式串（vidLogVencFail、vidLogVenc1Fail）与上面的实测值拼成；
- * 复位开始行与失败行按 vdec.c 复位体的格式串写（设想）。
+ * 失败行没有留在开发板证据里，按驱动 video_venc_hw.c 的格式串（vidLogVencFail、vidLogVenc1Fail）与上面的实测值拼成；
+ * 复位开始行与失败行按 vid_reset.c 复位体的格式串写（设想）。
  */
 static void
 TestFailRst (void)

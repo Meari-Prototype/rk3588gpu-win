@@ -4,7 +4,7 @@
 
 ## 命令列表表的一项
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_rt.c`，声明在同目录 `d3d12_cmd_rt.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 48。入口没有返回值：参数不合法写一行原因、忽略（同一原因只写第一次）；不调用 `pfnSetErrorCb`，不进入出错态（本入口不经后端表）。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_bind_target`。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_rt.c`，声明在同目录 `d3d12_cmd_rt.h`；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 48。入口没有返回值：参数不合法写一行原因、忽略（同一原因只写第一次）；不调用 `pfnSetErrorCb`，不进入出错态（本入口不经后端表）。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_bind_target`。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|
@@ -12,7 +12,7 @@
 
 ## 绑定快照与访问器
 
-快照是 `struct d3d12_cmd_rt_targets`（`d3d12_cmd_rt.h`），约 520 字节，由命令列表持有：首次设渲染目标时按需堆分配，复位清内容不释放，销毁时释放；列表对象只持指针。访问器在 `d3d12_cmd_list.c` 实现、`d3d12_cmd_rt.h` 声明：
+快照是 `struct d3d12_cmd_rt_targets`（`d3d12_cmd_rt.h`），约 520 字节，由命令列表持有：首次设渲染目标时按需堆分配，复位清内容不释放，销毁时释放；列表对象只持指针。访问器在 `d3d12_cmd_list_state.c` 实现、`d3d12_cmd_rt.h` 声明：
 
 | 字段/访问器 | 内容 |
 |---|---|
@@ -32,7 +32,7 @@
 
 | 接口 | 所在 | 用途 |
 |---|---|---|
-| `d3d12_cmd_list_bind_target` | `d3d12_cmd_list.c` | 按转换表核对录制态，交出列表对象（与根参数十六项共用） |
+| `d3d12_cmd_list_bind_target` | `d3d12_cmd_list_state.c` | 按转换表核对录制态，交出列表对象（与根参数十六项共用） |
 | `d3d12_cmd_list_rt_targets_rw`、`d3d12_cmd_list_rt_targets_set` | 同上 | 快照的可写指针与分配后的登记 |
 | `d3d12_texture_target_record_read` | `d3d12_texture_view.c` | 由 CPU 句柄按 RTV 或 DSV 类型核对并整份读回记录 |
 

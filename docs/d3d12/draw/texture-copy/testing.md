@@ -30,5 +30,5 @@
 | `code` | 源码 | `mesa:src/panfrost/d3d12/d3d12_tcopy_rules.h`、`mesa:src/panfrost/d3d12/d3d12_cmd_tcopy.c`、`mesa:src/panfrost/d3d12/d3d12_cmd_tcopy.h` | — |
 | `copy` | 切片 | `D12-DRAW-TCOPY:copy` | — |
 
-- `code` 取前端的判定与录制三处。后端表与转接（`d3d12_device.h`、`d3d12_draw_panvk.c`、`panvk_d3d12_draw.c`）是各绘制模块共用的文件，写进这一行会让别的模块的改动把本模块的读数判旧，不写进来。
+- `code` 取前端的判定与录制三处。后端表与转接（`d3d12_cmd_backend.h`、`d3d12_device.h`、`d3d12_draw_panvk.c`、`panvk_d3d12_draw.c`）是各绘制模块共用的文件，写进这一行会让别的模块的改动把本模块的读数判旧，不写进来。
 - 本表暂不列 `L2` 行：单测 `d3d12_tcopy_rules_test.c` 与 `d3d12_cmd_tcopy_test.c` 在 mesa 的 D3D12 档构建目录里运行。

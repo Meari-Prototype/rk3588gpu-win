@@ -4,7 +4,7 @@
 
 ## 命令列表表的一项
 
-实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_barrier.c`，判定与换算的纯函数在同目录 `d3d12_barrier_rules.h`（header-only，声明在 `d3d12_cmd_barrier.h`）；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 17。入口没有返回值：参数不合法写一行原因、跳过该项（`pBarriers` 为空时跳过整次调用），录制中后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list.c` 的 `d3d12_cmd_list_recording_target`，后端失败的回报在同一个文件的 `d3d12_cmd_list_backend_failed`。
+实现在 mesa 的 `src/panfrost/d3d12/d3d12_cmd_barrier.c`，判定与换算的纯函数在同目录 `d3d12_barrier_rules.h`（header-only，声明在 `d3d12_cmd_barrier.h`）；`command_lists` 区的填表在 `d3d12_cmd_area.c` 的 `d3d12_ddi_area_command_lists`，写入 0108 命令列表表的下标 17。入口没有返回值：参数不合法写一行原因、跳过该项（`pBarriers` 为空时跳过整次调用），录制中后端失败进入出错态并经 `pfnSetCommandListErrorCb` 报一次（[命令列表](../command-lists/reference.md)）。公共的录制态核对在 `d3d12_cmd_list_state.c` 的 `d3d12_cmd_list_recording_target`，后端失败的回报在同一个文件的 `d3d12_cmd_list_backend_failed`。
 
 | 表项 | 入参 | 说明 |
 |---|---|---|

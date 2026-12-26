@@ -51,7 +51,7 @@ D3D9 的 DDI 有三个来源：应用线程（Lock/Unlock、Present）、运行�
 | 直接 | 用途不是解码目标 | 亮度平面的别名 | 该层亮度起点、行距、层大小 |
 | 暂存复制 | 用途是解码目标（`DecodeRenderTarget` 位的 NV12、P010） | 按逻辑高度排的单层暂存 | 暂存亮度起点、行距、层大小 |
 
-1. 暂存按建资源同一条建法（一次分配、按平面导入别名），形态由 `StagingShapeOf` 给出：同格式、同宽高、单层、不带解码绑定。布局仍只从 `VideoFormat.h` 取，暂存的色度平面因此落在 行距 × Height。
+1. 暂存按建资源同一条建法（一次分配、按平面导入别名），形态由 `StagingShapeOf` 给出：同格式、同宽高、单层、不带解码绑定。布局仍只从 `VideoFormatLayout.h` 取，暂存的色度平面因此落在 行距 × Height。
 2. 复制按平面做：`resource_copy_region` 从解码目标的这一层的别名拷到暂存的第 0 层，平面尺寸取 `vfmtPlaneExtent` 的逻辑尺寸。对齐出来的行不在程序的口径里，两边都不管。
 3. 映射整层的亮度平面；暂存的 usage 去掉 `Discard` 一类的丢弃位，因为内容是先复制进去的。
 4. Unlock：先 `texture_unmap`，可写锁按平面复制回解码目标的这一层，再放掉暂存；只读锁只放暂存。暂存是自建分配且不带运行时资源句柄，放掉时只放别名，分配由 kmod 在 BO 最后一次放时按分配句柄收回。
@@ -115,7 +115,7 @@ D3D9 的 DDI 有三个来源：应用线程（Lock/Unlock、Present）、运行�
 | 销毁归属对照 kmod 规则判定 | 自建分配 kmod 会代发，前端再发运行时返回失败；打开的分配生命周期归运行时。判定集中在一处纯函数，与 kmod 三态逐项互核 | 按"有没有 gallium 资源"分流 | `D3D9Lock.h` 的 `FrontendDealloc` 与 kmod `bo_free` 的对照 |
 | Unlock 不发 `Unlock2` | kmod 的映射缓存让整 BO 映射常驻，`Unlock2` 只在释放与让出时执行；部分区域锁去映射不发内核调用 | 每次 Unlock 同步发 `Unlock2` | kmod 后端的映射缓存设计（`pan_wddm_kmod.c`） |
 | 顶点缓冲快照用设备自己的上传管理器 | 运行时的工作线程运行绘制、应用线程运行 Unlock，两边共用 `pipe->stream_uploader` 会在重分配与引用之间把旧缓冲释放掉；分开后每条路径只由一个线程用 | 加一把设备锁把所有绘制与 Unlock 串起来 | 开发板实测的四项断言栈（`docs/d3d9/testing/apps/testing.md`）；`u_upload_mgr.c` 的 `u_upload_alloc` 与 `u_inlines.h` 的引用计数 |
-| 解码目标的锁经逻辑高度排的暂存复制 | D3D9 的 `Lock` 只交回一个指针与一个行距，程序按 行距 × Height 找色度平面；解码目标的色度平面在对齐高度处，直接映射会让程序读错色度平面 | 直接映射解码目标；按锁区裁指针 | `VideoFormat.h` 的 `vfmtComputeLayout`（对齐高度 64）与 `vfmtGetMapInfo`；开发板实测 320×240 解码目标的色度偏移 131,072 而 512 × 240 = 122,880 |
+| 解码目标的锁经逻辑高度排的暂存复制 | D3D9 的 `Lock` 只交回一个指针与一个行距，程序按 行距 × Height 找色度平面；解码目标的色度平面在对齐高度处，直接映射会让程序读错色度平面 | 直接映射解码目标；按锁区裁指针 | `VideoFormatLayout.h` 的 `vfmtComputeLayout`（对齐高度 64）与 `VideoFormat.h` 的 `vfmtGetMapInfo`；开发板实测 320×240 解码目标的色度偏移 131,072 而 512 × 240 = 122,880 |
 | 只读锁不复制回去，可写锁复制回去 | 只读锁的暂存只是给程序看的一份拷贝，复制回去等于把同一份内容再写一遍，白等一次 GPU | 两种锁都复制回去 | `D3D9VideoState.h` 的 `LockCopiesBack` 与 `D3D9Lock.h` 的 `PipeMapUsage` 三态 |
 | 暂存的映射去掉丢弃位 | 暂存的内容是先复制进去的，`Discard` 一类的位会把这份拷贝丢掉 | 原样把锁标志的 usage 交给暂存 | `D3D9VideoState.h` 的 `LockUsageKeepContents` |
 | 压缩缓冲任何 Pool 都只建 CPU 后备 | 压缩参数与帧数据是程序 Lock 写入、解码时读出的字节块，不经过 GPU，也不按像素排 | 按格式建纹理或按 Pool 分流 | `SDK: shared/d3dukmdt.h` 的九种 `D3DDDIFMT` 150～158 与 `DecodeCompressedBuffer` 位 |

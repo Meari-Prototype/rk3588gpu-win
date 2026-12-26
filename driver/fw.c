@@ -1,5 +1,6 @@
-// fw.c：固件装载（解析在 csffw.c，页表在 mcupt.c）、MCU 启停，以及设备启停层的固件一段（复位前停 MCU、复位后重载）。
-// 文档：KMD-FW-LOAD、KMD-FW-BOOT、KMD-FW-RELD
+// fw.c：固件装载（解析在 csffw.c，页表在 mcupt.c）、MCU 启停、第 0 段的 RESET 操作（GpuOpReset），以及设备启停层的
+//   固件一段（复位前停 MCU、复位后重载）。
+// 文档：KMD-FW-LOAD、KMD-FW-BOOT、KMD-FW-RELD、KMD-HW-RST
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Meari
 //
@@ -25,7 +26,8 @@
 #include "fwpath.h"                                  // RkgFwPathSame / RkgFwPathSibling（与主机自测 INS-PKG-FW 组同一份）
 #include "etw.h"                                     // 固件停、重载启动事件
 #include "wddmif.h"                                  // GpuFwLoadFromImageCopy 的原型
-#include "vopmmu.h"                                  // RkgVopMmuHandbackGet / RkgVopMmuStatusNow（启动失败的关联行）
+#include "vopmmu.h"                                  // RKG_VOPMMU_HANDBACK 与纯函数 RkgVopMmuCalcHandbackPick；四个读数经 RKG_CORE_HOOKS
+#include "core_hooks.h"                              // RKG_CORE_HOOKS：启动失败关联行的 vop_mmu 读数（VopHandbackGet 等四项）
 
 static const char *GpuMcuStatusName (ULONG S)
 {
@@ -371,10 +373,10 @@ GpuFwStartFailReport (PGPU_DEVICE Dev, MCUPT_FAULT *F)
   //   每一位是一路总线主，GPU 在 bit0，VOP 在 bit 13、14。
   //   交回记录优先用设备硬件键下那份：PnP 重启 GPU 设备会重载驱动映像、清掉文件级静态，只读这份映像里的记录时，注入
   //   复现成功的那次重启之后写不出任何读数。两份都没有时才写"没有交回记录"。
-  RkgVopMmuHandbackGet(&ThisImage);
-  StoredOk = RkgVopMmuHandbackLoad(Dev->Pdo, &Stored);
+  Dev->CoreHooks->VopHandbackGet(&ThisImage);
+  StoredOk = Dev->CoreHooks->VopHandbackLoad(Dev->Pdo, &Stored);
   Have = RkgVopMmuCalcHandbackPick(&ThisImage, (StoredOk != 0u) ? &Stored : NULL, &Hb);
-  Live = RkgVopMmuStatusNow(&VSt0, &VSt1);
+  Live = Dev->CoreHooks->VopStatusNow(&VSt0, &VSt1);
   PmuAck = GpuPmuRd(Dev, PMU_BUS_IDLE_ACK0);
   PmuIdle = GpuPmuRd(Dev, PMU_BUS_IDLE_ST0);
   if (Have != 0u) {
@@ -395,8 +397,8 @@ GpuFwStartFailReport (PGPU_DEVICE Dev, MCUPT_FAULT *F)
   }
   // 上一行的十六进制读法与先后：交回那一刻两组的位（"fault iova 0" 是 IOVA 0 的页错误还是没有
   //   页错误，看这里）、交回之前 GPU 电源域断没断电与断电那一刻两组的位、此刻与这份映像里最近一次 GPU 断电的位。
-  RkgVopMmuLogPowerOrder((Have != 0u) ? &Hb : NULL,
-                         (StoredOk != 0u) ? "read back from the device key" : "recorded in this adapter image");
+  Dev->CoreHooks->VopLogPowerOrder((Have != 0u) ? &Hb : NULL,
+                                   (StoredOk != 0u) ? "read back from the device key" : "recorded in this adapter image");
 
   for (i = 0; i < Info->SectionCount && i < CSF_FW_MAX_SECTIONS; i++) {
     if (Info->Section[i].Load && Dev->Fw.SecCpu[i] != NULL && Info->Section[i].VaStart == 0) {
@@ -569,6 +571,54 @@ StopMcu:
     }
   }
   Out->McuStatus = Dev->McuStatus;
+}
+
+// ---- 第 0 段操作 RESET（device.c 的 GpuHwUpLocked 在上电 bringup 时调） ------------------------------------------------
+
+// RESET：软复位或硬复位整颗 GPU。调用条件：HwState 为 ON 或 FW_LOADED，Type 为 SOFT/HARD，TimeoutMs ≤ 60000
+//   （0 取 GPU_TIMEOUT_RESET_MS）。FW_LOADED 时先清缓存再复位，成功后释放固件内存返回 ON。结果与失败步骤写在
+//   Out->Result（超时 STATUS_IO_TIMEOUT、STEP_RESET），复位后的读数也写回 Out。
+_Use_decl_annotations_
+VOID
+GpuOpReset (PGPU_DEVICE Dev, const RK3588GPU_RESET_IN *In, RK3588GPU_RESET_OUT *Out)
+{
+  ULONG    Timeout = In->TimeoutMs ? In->TimeoutMs : GPU_TIMEOUT_RESET_MS;
+  ULONG    ByIrq = 0;
+  NTSTATUS St;
+
+  if (Dev->HwState != RK3588GPU_HW_ON && Dev->HwState != RK3588GPU_HW_FW_LOADED) {
+    Out->Result.Status = STATUS_INVALID_DEVICE_STATE;
+    Out->Result.Step = RK3588GPU_STEP_STATE;
+    return;
+  }
+  if ((In->Type != RK3588GPU_RESET_SOFT && In->Type != RK3588GPU_RESET_HARD) || Timeout > 60000) {
+    Out->Result.Status = STATUS_INVALID_PARAMETER;
+    Out->Result.Step = RK3588GPU_STEP_STATE;
+    return;
+  }
+
+  if (Dev->HwState == RK3588GPU_HW_FW_LOADED) {
+    // AS0 还指着我们的内存、GPU L2 里可能有 MCU 写过的脏行：先清缓存（复位后才释放内存）
+    (VOID)GpuFlushCaches(Dev);
+  }
+  GpuLogPersist();
+  St = GpuGpuReset(Dev, (In->Type == RK3588GPU_RESET_HARD) ? GPU_HARD_RESET : GPU_SOFT_RESET, Timeout,
+                   (In->Flags & RK3588GPU_F_POLL) ? TRUE : FALSE, &ByIrq);
+  Out->ByIrq      = ByIrq;
+  Out->GpuRawStat = GpuRd(Dev, GPU_INT_BASE + INT_RAWSTAT);
+  Out->GpuStatus  = GpuRd(Dev, GPU_STATUS);
+  if (!NT_SUCCESS(St)) {
+    GpuDumpState(Dev, "reset timeout");
+    Out->Result.Status = STATUS_IO_TIMEOUT;     // 超时即失败，不自动硬复位
+    Out->Result.Step = RK3588GPU_STEP_RESET;
+    return;
+  }
+  if (Dev->HwState == RK3588GPU_HW_FW_LOADED) {
+    // 复位清掉了 AS0 和 MCU：段内存随之释放，返回 ON
+    Dev->Mmu.As0Enabled = FALSE;
+    GpuFwRelease(Dev);
+    Dev->HwState = RK3588GPU_HW_ON;
+  }
 }
 
 // ---- 设备启停层的固件一段 --------------------------------------------------------------------------------------------

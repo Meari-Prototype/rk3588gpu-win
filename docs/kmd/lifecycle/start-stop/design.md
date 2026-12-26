@@ -18,10 +18,10 @@
 
 | 入口 | 做什么 |
 |---|---|
-| `RkgDxgkAddDevice` | 分配清零的 `GPU_DEVICE`，记 PDO、`HwState = OFF`、`PowerState = PowerDeviceUnspecified`，初始化锁、事件、rundown、中断三路基址与诊断表，建引擎上下文。失败时释放设备上下文 |
+| `RkgDxgkAddDevice` | 分配清零的 `GPU_DEVICE`，紧接着分配清零的 `GPU_VIDEO`（`GPU_DEVICE.Vid`），记 PDO、`HwState = OFF`、`PowerState = PowerDeviceUnspecified`，初始化锁、事件、rundown、中断三路基址与诊断表，登记 `RKG_CORE_HOOKS`（见下面"核心文件调上层的表"），建引擎上下文。失败时释放已分配的 `GPU_VIDEO` 与设备上下文 |
 | `RkgDxgkStartDevice` | 清失败三项，记 DDI 计数，检查入参，分配 16 KiB 暂存区，存回调表与句柄，读故障注入开关，取系统特性接口并做硬件调度握手，取设备信息，解析资源，映射 PMU 与 CRU，定计时频率，读参数，建池与光圈段页表对象，建显示上下文，持 `CtlLock` 走 bringup，bringup 成功后按 `VideoEnable` 给视频单元上电，置三个状态字段，记实际频率 |
 | `RkgDxgkStopDevice` | 记 DDI 计数，输出计数行，`GpuShutdownTeardown(Release = TRUE)`（先给视频单元下电，再拆 GPU），释放暂存区 |
-| `RkgDxgkRemoveDevice` | 记 DDI 计数，让 TDR 弃权；还有映射、池或光圈段映射时先做一次拆除；放显示上下文、引擎上下文与残留设备簿记；落盘、存注册表、关日志；释放暂存区与设备上下文 |
+| `RkgDxgkRemoveDevice` | 记 DDI 计数，让 TDR 弃权；还有映射、池或光圈段映射时先做一次拆除；放显示上下文、引擎上下文与残留设备簿记；落盘、存注册表、关日志；释放暂存区、`GPU_VIDEO` 与设备上下文 |
 | `RkgDxgkUnload` | 记一行卸载日志，注销 ETW，落盘并关日志 |
 | `RkgDxgkResetDevice` | 只做一次原子计数 |
 | `RkgDxgkSetPowerState` | 设备号不是显示适配器时转给显示侧；D0 走 bringup（可先走温重启），bringup 成功后按 `VideoEnable` 给视频单元上电；D3 与关机走拆除（先给视频单元下电）；其余动作按 D3 处理 |
@@ -37,6 +37,29 @@
 - 持有的锁：启动、停止、D3 拆除与回到 D0 的 bringup 都在 `CtlLock` 下串行。同一时刻只允许一个调用改硬件状态。
 - `RemoveDevice` 遍历设备簿记不加锁：移除期间系统不再并发调用其它 DDI。
 - `ResetDevice` 不取锁、不写日志。
+
+### 核心文件调上层的表
+
+非 L4 的核心文件（`gpu_rtpm.c`、`fw.c`、`alloc.c`、`reset.c`、`hwq_exec.c`、`report.c`、`group.c`）不点名调用显示、视频与 L4（`ddi.c`、`escape.c`、`device.c`、`qai.c`）的函数，只经 `GPU_DEVICE.CoreHooks` 指向的表 `RKG_CORE_HOOKS`（`driver/core_hooks.h`）调。`RkgDxgkAddDevice` 在 `PgHooks` 之后登记一份静态常量表 `kRkgCoreHooks`，早于 `RkgEngineInit` 与交出设备上下文，设备生命期内不变；调用方不判表指针与表项为空。写法与 `hw.c` 的 `RKG_IRQ_SINKS`（`irq_sink.h`）、`vm.c` / `paging.c` 的 `RKG_PG_HOOKS`（`pg_hooks.h`）相同：新增一项只改结构与 `device.c` 的表，一律追加到结构末尾，kshim 的 `core-hooks-table` 按名字核每一项。
+
+| 项 | 提供方 | 调用方 |
+|---|---|---|
+| `GpuPowerOff`、`GpuPowerOn` | `device.c` 的 `GpuRtpmPowerOffLocked`、`GpuRtpmPowerOnLocked` | `gpu_rtpm.c` 的 `gpuRtpmDo`（切换工作项）与 `RkgGpuRtpmSuspend`（停止之前的同步唤醒），持 `CtlLock`、PASSIVE |
+| `VopHandbackGet`、`VopHandbackLoad`、`VopStatusNow`、`VopLogPowerOrder` | `vopmmu.c` 的 `RkgVopMmuHandbackGet`、`RkgVopMmuStatusNow`、`RkgVopMmuLogPowerOrder`，`dispout_core.c` 的 `RkgVopMmuHandbackLoad` | `fw.c` 的 `GpuFwStartFailReport`（MCU 启动失败时的 vop_mmu 关联行）；`VopStatusNow` 另有 `group.c` 的 `RkgCsgSuspStuckNoteLocked`（挂起卡住的现场行） |
+| `VopReady`、`VopTableDirPa` | `vopmmu.c` 的 `RkgVopMmuReady`、`RkgVopMmuTableDirPa` | `alloc.c` 的 `RkgDxgkCreateAllocation`（光圈段就绪位与页表目录）；`VopReady` 另有 `group.c` 的 `RkgCsgSuspStuckNoteLocked`（挂起卡住的现场行） |
+| `DispRefreshRate`、`DispRotation` | `dispout_vidpn.c` 的 `RkgDispCommitRefreshRate`、`RkgDispDescribeRotation` | `alloc.c` 的 `RkgDxgkDescribeAllocation`（共享表面的刷新率、每次的旋转） |
+| `VidSlowReset` | `vid_reset.c` 的 `RkgVidSlowReset` | `reset.c` 的 `RkgResetRun`（第 ⑧ 步之后清视频队列并复位视频单元，持 `CtlLock`、PASSIVE） |
+| `DispBltExec` | `dispout_blt.c` 的 `RkgDispBltExecute` | `hwq_exec.c` 的 `RkgHwqExecGdiRecord`（GDI 位块记录的执行端，持 `PagingLock`、PASSIVE） |
+| `VidNodeTable` | `video_hw.c` 的 `RkgVidNodeTableGet` | `report.c` 的 `RkgReportLastOf`（视频节点的主引擎，任意 IRQL） |
+| `VopFaultCount` | `vopmmu.c` 的 `RkgVopMmuFaultCount` | `group.c` 的 `RkgCsgSuspStuckNoteLocked`（挂起卡住的现场行，持 `SchedLock`） |
+
+取舍：
+
+- 一项都不下沉：被调函数读的都是显示或视频域自己的静态量、寄存器窗口或注册表（`vopmmu.c` 的就绪位、页表、错误计数与寄存器窗口，`dispout_core.c` 的交还记录，`dispout_vidpn.c` 的提交记录，`video_hw.c` 的节点表），没有与域无关的部分可以搬进核心。`GpuRtpmPower*Locked` 不搬出 `device.c`：它们连着 D 状态路径共用的温重启、拆除与 bringup 一串，只搬两个函数边还在。
+- 一张表、按调用方命名：表里每一项都是原来那个函数，固定表与点名调用逐字等价；按域登记要另做发布与撤回的同步，回归面大；调用方分散在多个核心文件，按域拆表会让同一个文件经几张表调。
+- 停机交回由 L4 决定停不停：DDI 外壳 `RkgDispStopDeviceAndReleasePostDisplayOwnership` 在 `device.c`，计 DDI 次数后调显示域的本体 `RkgDispPostStopAndRelease`，本体返回成功（交回已就绪）才由外壳调 `RkgDxgkStopDevice`；本体不回调 L4。返回成功就是"需要停设备"的上报，不另加出参。
+
+这样做之后整改计划 E-6 的前提之一成立：非 L4 核心文件不点名调用显示、视频与 L4，L4 成根，核心文件不再与显示、视频同在驱动的调用大环里。
 
 ## KMD-LC-START-RES 资源与启动参数
 

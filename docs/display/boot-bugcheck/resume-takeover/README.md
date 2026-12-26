@@ -5,6 +5,9 @@ paths:
   - driver/dispout_resume.c
   - driver/dispout_calc.c
   - driver/dispout.h
+  - driver/dispout_diagout.h
+  - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - driver/device.c
   - driver/dispout_mode.c
   - driver/dispout_cursor.c
@@ -34,7 +37,7 @@ paths:
 开发板没有触发过休眠恢复（原因见[休眠平台前提](../../../kmd/hibernate/platform/README.md)（`KMD-HIB-PLAT`））。因此验收使用一个不依赖休眠的入口。Escape `0x814` 让驱动按接管时记下的状态模拟一次固件接管：
 
 1. 判定模拟前的状态，记下两个口应当不应当出图。
-2. 第一个口写回接管时记下的固件帧缓冲（`FwScanPa`）与固件时序（`Disp->Timing` 的四个寄存器）。四个时序寄存器先进影子寄存器，由换扫描地址那一笔 `CFG_DONE` 与地址一起提交，因此这次模拟只提交一帧。
+2. 第一个口写回接管时记下的固件帧缓冲（`FwScanPa`）与固件时序（`Disp->Post.Timing` 的四个寄存器）。四个时序寄存器先进影子寄存器，由换扫描地址那一笔 `CFG_DONE` 与地址一起提交，因此这次模拟只提交一帧。
 3. 第二个口进待机（`RkgDispVpStandby` 端口 1），使下一次判定能判出“第二个口丢失”。
 4. 停 1 s，固定值，不做参数（`RkgDispCalcResumeHoldMs`，`driver/dispout_calc.c`）。停顿期间持 `Disp->Lock`，挡住 Commit 与热插拔线程。每帧翻页经过 `SetVidPnSourceAddress` 的 DIRQL 路径，不获取这把锁，可能在这 1 s 里把扫描地址写回主表面。停顿结束后、放锁前再读回核对一次；被抢回时记一条 `disp.resume: test: SIMULATE`，`Result.Step` 报告模拟失败，不报告完成。写回固件帧缓冲失败时不停留，直接接管。
 5. 放锁，调 `RkgDispAdapterPowerUp` 接管回来，再按当前读回计算接管后的判定与两个口是否重新点亮。
@@ -74,7 +77,8 @@ paths:
 |---|---|
 | `driver/dispout_resume.c` | `RkgDispAdapterPowerUp` 的全部实现：读回、判定、两个口的恢复、光标、中断与热插拔；文件末尾是模拟入口 `RkgDispResumeSim` |
 | `driver/dispout_calc.c` | 文件末尾：`RkgDispCalcResumeAcquireUsable`、`RkgDispCalcResumeClass`、`RkgDispCalcResumeName`、`RkgDispCalcResumeHoldMs`、`RkgDispCalcResumeTestAccept` |
-| `driver/dispout.h` | 文件末尾：五个原型、`RKG_DISP_RESUME_*`、`RKG_DISP_RESUME_SIM_HOLD_MS` 与日志前缀 `disp.resume:` |
+| `driver/dispout_diagout.h` | 恢复入口的原型（`RkgDispAdapterPowerUp`、`RkgDispAdapterPowerUpBody`、`RkgDispAdapterPowerUpLate`、`RkgDispResumeSim`）与日志前缀 `disp.resume:`；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_calc.h`、`driver/dispout_calc_decls.h` | `RKG_DISP_RESUME_*` 与 `RKG_DISP_RESUME_SIM_HOLD_MS`（`dispout_calc.h`）；判定纯函数的五个原型（生成的 `dispout_calc_decls.h`） |
 | `driver/device.c` | D0 分支放掉 `CtlLock` 之后调恢复入口；D3 分支只记一行 |
 | `driver/dispout_mode.c` | `RkgDispPortPowerOn` 的端口 0 与端口 1 恢复表、`RkgDispPort0SetMode` 的换模式六步 |
 | `driver/dispout_cursor.c` | `RkgDispCursorAfterPowerOn`：按当前形状与位置重写窗口 |

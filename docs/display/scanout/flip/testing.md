@@ -45,7 +45,7 @@ pwsh -NoProfile -File test\run-disp.ps1
   端口 1 的图层几何（`DSP-HDMI-VP layer geom`）归[视频端口与图层的测试](../../hdmi/vp-layers/testing.md)。
 - 目标 2（DP）的翻页在纯函数一层由 `DPA-OUT-TGT dp afbc`（`test/hosttest_disp.c`）核对：CLUSTER0 是 Cluster 窗口，8 位与
   10 位 AFBC 的主表面都放行（不再判"只收线性"），10 位 AFBC 在 Esmart 窗口上仍拒绝；CLUSTER0 的两张表（线性 13 笔、
-  AFBC 20 笔）由 `test/hosttest_mpo.c` 的 `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC cluster afbc` 与 CLUSTER1 逐笔对比（偏移差一个块，
+  AFBC 20 笔）由 `test/disp/mpo_cluster.c` 的 `DSP-MPO-AFBC cluster` 与 `DSP-MPO-AFBC cluster afbc` 与 CLUSTER1 逐笔对比（偏移差一个块，
   掩码与值相同）。整条翻页路径（`RkgDispFlipDp` 的寄存器写入与 VP0 提交）要真寄存器，没有主机单测，判据见
   [目标 2 的设计](../../../usbc-dp/output/target/design.md#DPA-OUT-TGT-SCAN%20扫描、翻页与中断)。
 

@@ -281,7 +281,7 @@ NV12 输出：
 
 ### 绘制前后的 pipe 状态保存与还原
 
-保存与还原的入口是公共层的 `VideoPipeStateSave`、`VideoPipeStateRestore`（`VideoCore.h`，10 位输出的转换也用这一对），它们转调 panfrost 的 `panfrost_wddm_video_state_save` 与 `panfrost_wddm_video_state_restore`（`drivers/panfrost/pan_wddm_video.c`）。前端经 `/alternatename` 弱链接这两个入口，纯软件构建落到回 `-ENOSYS` 的空实现，此时不绘制。
+保存与还原的入口是公共层的 `VideoPipeStateSave`、`VideoPipeStateRestore`（`VideoCore.h`，10 位输出的转换也用这一对），它们转调 panfrost 的 `panfrost_wddm_video_state_save` 与 `panfrost_wddm_video_state_restore`（`drivers/panfrost/pan_wddm_video.c`）。panfrost 档链真实现；纯软件构建由 meson 编入前端的 `PanfrostStubs.c`，其中的空实现回 `-ENOSYS`，此时不绘制。
 
 应用的绑定存进上下文里只给视频绘制用的一份快照 `ctx->video_saver`：一个只用保存槽与还原入口的 `u_blitter` 实例，与 `u_blitter` 自己清除、blit 用的 `ctx->blitter` 分开。两者用同一组保存槽时，清除与 blit 会把视频绘制的快照覆盖；分开之后保存窗口内可以调用清除与 blit。快照在第一次保存时建。
 

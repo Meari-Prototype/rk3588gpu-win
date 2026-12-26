@@ -4,7 +4,7 @@ title: panfrost 计算能力
 paths:
   - mesa:src/gallium/drivers/panfrost/pan_compute_caps.h
   - mesa:src/gallium/drivers/panfrost/pan_screen.c
-  - mesa:src/panfrost/lib/kmod/pan_compute_caps_test.c
+  - mesa:src/gallium/drivers/panfrost/pan_compute_caps_test.c
   - mesa:src/gallium/drivers/panfrost/pan_subgroup_caps.h
   - mesa:src/gallium/drivers/panfrost/pan_subgroup_caps_test.c
   - mesa:src/gallium/drivers/panfrost/pan_nir_lower_num_subgroups.h
@@ -35,7 +35,7 @@ paths:
 |---|---|
 | `src/gallium/drivers/panfrost/pan_compute_caps.h` | `pan_compute_limits_for_arch` 与 `struct pan_compute_limits`（`static inline`，单测只包含它） |
 | `src/gallium/drivers/panfrost/pan_screen.c` | `panfrost_init_compute_caps` 调用上面的函数填 `pipe_compute_caps` |
-| `src/panfrost/lib/kmod/pan_compute_caps_test.c` | 上面那个头的单测 |
+| `src/gallium/drivers/panfrost/pan_compute_caps_test.c` | 上面那个头的单测 |
 | `src/gallium/drivers/panfrost/pan_subgroup_caps.h` | `pan_subgroup_caps_for_arch`：子组能力的四个字段；单测 `pan_subgroup_caps_test.c` |
 | `src/gallium/drivers/panfrost/pan_nir_lower_num_subgroups.h` | `pan_nir_lower_num_subgroups`：子组数的降级；`pan_shader.c` 的 `panfrost_shader_compile` 对计算程序调用；单测 `pan_nir_lower_num_subgroups_test.c` |
 | `src/gallium/frontends/rusticl/util/math.rs` | `launch_grid_steps`、`launch_grid_pieces`：超大派发的分段步长与段数，单测在同一个文件 |

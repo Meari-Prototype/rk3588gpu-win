@@ -2,14 +2,14 @@
 id: D3D-PRES-SCANX
 title: 扫描变换与前缓冲渲染
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/ScanoutCaps.h
-  - mesa:src/gallium/frontends/d3d10umd/DeviceFuncsWddm.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ScanoutCaps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/DeviceFuncsWddm.cpp
   - mesa:src/gallium/frontends/d3d10umd/State.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/ResourceModifier.h
-  - mesa:src/gallium/frontends/d3d10umd/AfbcPrimary.h
-  - mesa:src/gallium/frontends/d3d10umd/UmdPolicy.h
-  - mesa:src/gallium/frontends/d3d10umd/ScanoutCaps_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/ResourceModifier.h
+  - mesa:src/gallium/frontends/d3d10umd/common/AfbcPrimary.h
+  - mesa:src/gallium/frontends/d3d10umd/common/UmdPolicy.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/ScanoutCaps_test.cpp
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
 # 扫描变换与前缓冲渲染
@@ -71,7 +71,7 @@ paths:
 
 | 内容 | 位置 |
 |---|---|
-| 判定次序与原因串 | `src/gallium/frontends/d3d10umd/ScanoutCaps.h` 的 `ScanoutCapsFor`、`ReasonName` |
+| 判定次序与原因串 | `src/gallium/frontends/d3d10umd/d3d11/ScanoutCaps.h` 的 `ScanoutCapsFor`、`ReasonName` |
 | 两个入口的实现与日志 | 同目录 `DeviceFuncsWddm.cpp` 的 `QueryScanoutCapsWddm2_6`、`PrepareScanoutTransformationWddm2_6` |
 | 资源的格式、mip 数与层数、KMT 分配 | 同目录 `State.h` 的 `Resource`（`Format`、`resource`、`hAllocation`）、`Resource.cpp` 的 `CreateSharedResource` |
 | 格式修饰符 | `ResourceModifier.h` 的 `ResourceModifierOf`；AFBC 族判据在 `AfbcPrimary.h` 的 `ModifierIsAfbcFamily` |

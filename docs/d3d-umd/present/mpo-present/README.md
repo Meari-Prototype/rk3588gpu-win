@@ -2,13 +2,13 @@
 id: D3D-PRES-MPO
 title: 用户态叠加呈现
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/MpoPresent.h
-  - mesa:src/panfrost/lib/kmod/pan_wddm_display.h
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoPresent.h
+  - mesa:src/panfrost/win32_umd_common/pan_wddm_display.h
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
-  - mesa:src/gallium/frontends/d3d10umd/MpoKernel.cpp
-  - mesa:src/gallium/frontends/d3d10umd/MpoKernel.h
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoKernel.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoKernel.h
   - mesa:src/gallium/frontends/d3d10umd/Device.cpp
-  - mesa:src/gallium/frontends/d3d10umd/MpoPresent_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/common/MpoPresent_test.cpp
 ---
 # 用户态叠加呈现
 
@@ -29,7 +29,7 @@ paths:
 
 - 能力与核对都按内核回答。本驱动自己的多平面开关是内核的 `Mpo`，缺省 1：内核按每口的层池报告平面数，核对按池放行，最多三个平面；`Mpo` = 0 时每源 1 个平面，仅放行单平面。档位表见[多平面叠加 › 开关与档位](../../../display/mpo/README.md#开关与档位)。本模块照内核的答案转。
 - 两种平面：RGB 与视频格式 NV12、YUY2。能力照内核的 `MaxPlanes` 报（它含 YUV 平面），能力组按内核的 `MaxYUVPlanes` 分：组 0 是 RGB 平面，组 1 是 YUV 平面（平面数与能力位各按内核的 `MaxRGBPlanes`、`MaxYUVPlanes` 换算，内核没报 `StretchYUV` 时组 1 的放大倍率为 1.0）。1.2 的平面属性只带 `YCbCrFlags`，核对与呈现按同一处换算定 YUV 平面的颜色空间；核对与呈现都不带 `STATIC_CHECK`（这一位只在 WDDM 3.0 起定义，本驱动报 2.6）。
-- DXGI 1.3 表起有 `pfnGetMultiplaneOverlayGroupCaps`：与能力查询同一次内核查询，组 0 与组 1 回平面数、两个倍率与按 SDK 头换算的能力位（规则与 D3D12 用户态驱动共用，mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`）。缺省 2.6 接口取得 1.6.1 表，运行时没有调用这一入口（开发板实测：日志里没有 `GetMultiplaneOverlayGroupCaps` 行）；接口档关闭时取得 1.2 表，没有这一槽。
+- DXGI 1.3 表起有 `pfnGetMultiplaneOverlayGroupCaps`：与能力查询同一次内核查询，组 0 与组 1 回平面数、两个倍率与按 SDK 头换算的能力位（规则与 D3D12 用户态驱动共用，mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`）。缺省 2.6 接口取得 1.6.1 表，运行时没有调用这一入口（开发板实测：日志里没有 `GetMultiplaneOverlayGroupCaps` 行）；接口档关闭时取得 1.2 表，没有这一槽。
 
 ## 边界
 
@@ -46,7 +46,7 @@ paths:
 | 内容 | 位置 |
 |---|---|
 | 纯逻辑：开关、能力折算、格式位、平面换算、叠加颜色空间、呈现清单 | `MpoPresent.h` |
-| 能力的 YUV 折算、叠加格式表与颜色空间收下集合（与 D3D12 用户态驱动共用） | `src/panfrost/lib/kmod/pan_wddm_display.h` |
+| 能力的 YUV 折算、叠加格式表与颜色空间收下集合（与 D3D12 用户态驱动共用） | `src/panfrost/win32_umd_common/pan_wddm_display.h` |
 | 开关读取 | `DxgiFns.cpp` 的 `d3d10umd_mpo_enabled`（经 `ReadProcessSwitch`） |
 | 内核查询（与 D3D9 一侧共用） | `MpoKernel.cpp`、`MpoKernel.h` 的 `MpoKmtFnsResolve`、`MpoKernelCaps`、`MpoKernelCheck3` |
 | 三个入口 | `DxgiFns.cpp` 的 `_GetMultiplaneOverlayCaps`、`_CheckMultiplaneOverlaySupport`、`_PresentMultiplaneOverlay` |

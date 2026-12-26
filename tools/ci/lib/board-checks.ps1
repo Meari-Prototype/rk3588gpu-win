@@ -73,7 +73,7 @@
 #              Quote = '<正则>'（两种 SkipWhen 都可选）：成立时原文之后接 '; read: <From 里第一条匹配 Quote 的行>'，
 #              写出判 SKIP 所依据的读数（例如被拒的那一行）；没有匹配的行时接 '; read: no line matching /<Quote>/'
 #   Checks   = @( @{ Id; From; Kind = 'match' | 'absent' | 'info' | 'klog-clean' | 'probe-result' | 'json-result' |
-#                    'value' | 'latency' | 'each' | 'errors' | 'order'; Pattern; Before; After; Key; Min; Count; Max; Allow; ForEach; AllowZeroPass }, … )
+#                    'value' | 'latency' | 'each' | 'errors' | 'order' | 'all' | 'any'; Pattern; Before; After; Key; Min; Count; Max; Allow; ForEach; AllowZeroPass; Of }, … )
 #              大小写：absent 区分大小写（同 Extract、SkipWhen、After、Until 的 .NET 正则缺省），match 与 info 不分大小写。
 #              absent 命中一行即判 FAIL，不分大小写会把驱动里一句正常的小写文字当成大写的那种结论；Pattern 的字面文字按
 #              驱动或程序写出的原样大小写写，开发侧的判据检查（board-absent-case 规则）核对它在源码的格式串里找得到。
@@ -216,6 +216,15 @@
 #     Until；可选 Key 指名两个正则共有的命名捕获组 (?<Key>…)，按每个键分别校验先后。两行均带同类时间戳（内核日志
 #     [秒.微秒] 或驱动日志 HH:MM:SS.mmm）时按开机纪元（KLOGR boot:）与时间戳比较先后（同时间戳按行序破平），否则按行序比较；
 #     缺少任一匹配、Before 未严格早于 After、或同键任一边缺失时判 FAIL；内核日志不完整（incomplete）判 INVALID。
+#   Kind = 'all' | 'any'：组合判定。不写 Pattern、Before、After、Key，写 Of = @( 子判据, … )，每项是哈希表，写 Kind、
+#     可选 Label（非空单行，展开 {名字} 后写进结果原文）与该 Kind 自己的键；子判据继承外层判据的 From、ForEach 与变量，
+#     不写 From、Id、Repeat、ForEach、After、Until、SkipWhen、Allow。可嵌套的子判据 Kind 为 match、absent、info、order、
+#     all、any（match/absent 写 Pattern，可选 Min、Count；order 写 Before、After，可选 Key；all/any 再写 Of）。
+#     all 要求所有非 info 子判据 PASS（有 FAIL 判 FAIL，否则有 INVALID 判 INVALID）；any 只要有一个非 info 子判据 PASS
+#     就 PASS（都不 PASS 时有 INVALID 判 INVALID，否则 FAIL）；Of 里至少要有一条非 info 子判据。
+#     Kind = 'info' 的子判据只作诊断记录，不影响合并结论，原文写进组合判据的原文（PASS 时只写判过的子判据，FAIL 或
+#     INVALID 时写出全部子判据的原文，用来区分命中了哪些、缺了哪些证据）。内核日志不完整（incomplete）时逐条子判据沿用
+#     原来的判法（例如 order 判 INVALID）再按上面的规则合并。
 #
 # 前提（Preflight，顶层或切片键）：@{ Steps = @(…); Checks = @(…) }，写法与步骤、判据相同，只认这两个键。
 #   整批开始时最先运行，一批里所有切片的前提合在一起先跑，一次列出全部不满足项。不是 PASS/INFO 的一条只拦它护着的
@@ -391,7 +400,8 @@ $script:BoardMakeMax = 400
 $script:BoardPlaceholder = [regex]'\{(#?[a-z][a-z0-9_]*)\}'
 $script:BoardSessions = @('service', 'console')
 $script:BoardKlogError = [regex]'^\[\s*[0-9.]+\]\s+E\s'
-$script:BoardKinds = @('match', 'absent', 'info', 'klog-clean', 'probe-result', 'json-result', 'value', 'latency', 'each', 'errors', 'order')
+$script:BoardKinds = @('match', 'absent', 'info', 'klog-clean', 'probe-result', 'json-result', 'value', 'latency', 'each', 'errors', 'order', 'all', 'any')
+$script:BoardNestedKinds = @('match', 'absent', 'info', 'order', 'all', 'any')
 $script:BoardActions = @('run', 'restart-gpu', 'disable-enable', 'pnp-check', 'reboot', 'verifier-oneboot', 'linkr-snap', 'window', 'join', 'host-run', 'host-agent')
 $script:BoardDumpActions = @('run', 'snapshot', 'drvlogs', 'default')
 $script:BoardDrvLogStreams = @('gpu', 'hdmirx', 'hdmirxaud', 'usbc', 'idd', 'd3d12umd', 'd3d10umd', 'all')
@@ -1829,6 +1839,11 @@ function Test-BoardRepeatModeKey {
         }
       }
     }
+    foreach ($e in @(Get-BoardNestedCheckTexts -Check $Obj)) {
+      if ("$($e.Text)".Contains('{iter}')) {
+        throw "board-checks: $Path ${Where}$What has Repeat = 'all' and refers to {iter} in its $($e.Key): an aggregate check combines all iterations into one"
+      }
+    }
   }
 }
 
@@ -1894,6 +1909,116 @@ function Test-BoardErrorsCheckKey {
       throw "board-checks: $Path ${Where}check '$($Check.Id)' Allow[$idx] has none of $($script:BoardErrAllowMatchers -join ', '): say which error line is allowed"
     }
   }
+}
+
+# Kind = 'all' / 'any' 的嵌套子判据（Of）读入校验：每项是哈希表，写 Kind、可选 Label 与这种 Kind 自己的键；
+# 子判据继承外层的 From、ForEach 与变量，只可嵌套 match、absent、info、order、all、any。返回这一层非 info 子判据的个数；
+# 一层里没有任何非 info 子判据（全是只作记录的 info）时读入报错，免得组合判据被一个只记录的项判成恒 PASS。
+function Test-BoardNestedChecksKey {
+  param([string]$Path, [string]$Where, [string]$Owner, $Of, [int]$Depth = 0)
+  if ($Depth -gt 8) { throw "board-checks: $Path ${Where}$Owner nests Kind 'all'/'any' more than 8 levels deep" }
+  if ($null -eq $Of -or $Of -is [string] -or $Of -is [bool] -or ($Of -isnot [hashtable] -and $Of -isnot [array])) {
+    throw "board-checks: $Path ${Where}$Owner has Of '$Of', want a non-empty list of nested checks @( @{ Kind = ... }, ... )"
+  }
+  $items = @($Of)
+  if (-not $items.Count) { throw "board-checks: $Path ${Where}$Owner has an empty Of list (list the nested checks to combine)" }
+  $decision = 0
+  for ($idx = 0; $idx -lt $items.Count; $idx++) {
+    $sub = $items[$idx]
+    $at = "Of[$idx]"
+    if ($sub -isnot [hashtable]) { throw "board-checks: $Path ${Where}$Owner $at is '$sub', want a hash table @{ Kind = ...; ... }" }
+    if (-not $sub.ContainsKey('Kind')) { throw "board-checks: $Path ${Where}$Owner $at lacks 'Kind'" }
+    $sk = "$($sub['Kind'])"
+    if ($script:BoardNestedKinds -cnotcontains $sk) {
+      throw "board-checks: $Path ${Where}$Owner $at has Kind '$sk', want one of $($script:BoardNestedKinds -join ', ')"
+    }
+    foreach ($k in 'Id', 'From', 'ForEach', 'Repeat', 'SkipWhen', 'Allow', 'Until') {
+      if ($sub.ContainsKey($k)) {
+        throw "board-checks: $Path ${Where}$Owner $at (Kind '$sk') has '$k': nested checks share the outer check's From and take no range, SkipWhen, Repeat, ForEach or Allow"
+      }
+    }
+    if ($sk -cne 'order' -and $sub.ContainsKey('After')) {
+      throw "board-checks: $Path ${Where}$Owner $at (Kind '$sk') has 'After': nested checks share the outer check's From and take no range, SkipWhen, Repeat, ForEach or Allow"
+    }
+    if ($sub.ContainsKey('Label')) {
+      if ($sub['Label'] -isnot [string] -or -not "$($sub['Label'])".Trim() -or "$($sub['Label'])" -match '[\r\n]') {
+        throw "board-checks: $Path ${Where}$Owner $at has invalid Label '$($sub['Label'])', want one non-empty single-line string"
+      }
+    }
+    $allowed = if ($sk -ceq 'order') { @('Kind', 'Label', 'Before', 'After', 'Key') }
+      elseif ($sk -ceq 'info') { @('Kind', 'Label', 'Pattern') }
+      elseif ($sk -ceq 'all' -or $sk -ceq 'any') { @('Kind', 'Label', 'Of') }
+      else { @('Kind', 'Label', 'Pattern', 'Min', 'Count') }
+    foreach ($k in @($sub.Keys)) {
+      if ($allowed -cnotcontains "$k") {
+        throw "board-checks: $Path ${Where}$Owner $at (Kind '$sk') has unknown key '$k', want only $($allowed -join ', ')"
+      }
+    }
+    if (@('match', 'absent', 'info') -ccontains $sk) {
+      if (-not $sub.ContainsKey('Pattern') -or $sub['Pattern'] -isnot [string] -or -not "$($sub['Pattern'])".Trim()) {
+        throw "board-checks: $Path ${Where}$Owner $at (Kind '$sk') lacks a non-empty 'Pattern' regular expression"
+      }
+      try { $null = [regex]::new(($script:BoardPlaceholder.Replace("$($sub['Pattern'])", 'x'))) }
+      catch { throw "board-checks: $Path ${Where}$Owner $at has Pattern /$($sub['Pattern'])/, which is not a regular expression: $($_.Exception.Message)" }
+      if ($sk -cne 'info') {
+        foreach ($mk in 'Min', 'Count') {
+          if ($sub.ContainsKey($mk) -and "$($sub[$mk])" -notmatch '^\d+$') {
+            throw "board-checks: $Path ${Where}$Owner $at has $mk '$($sub[$mk])', want a non-negative integer"
+          }
+        }
+        $decision++
+      }
+    } elseif ($sk -ceq 'order') {
+      foreach ($k in 'Before', 'After') {
+        if (-not $sub.ContainsKey($k) -or $sub[$k] -isnot [string] -or -not "$($sub[$k])".Trim()) {
+          throw "board-checks: $Path ${Where}$Owner $at is Kind 'order' without a non-empty '$k' regular expression"
+        }
+      }
+      $rxB = [regex]::new(($script:BoardPlaceholder.Replace("$($sub.Before)", 'x')))
+      $rxA = [regex]::new(($script:BoardPlaceholder.Replace("$($sub.After)", 'x')))
+      if ($sub.ContainsKey('Key')) {
+        if ($sub['Key'] -isnot [string] -or -not "$($sub['Key'])".Trim()) {
+          throw "board-checks: $Path ${Where}$Owner $at has Key '$($sub['Key'])', want a non-empty named capture group"
+        }
+        foreach ($rx in $rxB, $rxA) {
+          if (@($rx.GetGroupNames()) -cnotcontains "$($sub.Key)") {
+            throw "board-checks: $Path ${Where}$Owner $at has Key '$($sub.Key)', which is not a named group (?<$($sub.Key)>…) of both Before and After"
+          }
+        }
+      }
+      $decision++
+    } else {
+      if (-not $sub.ContainsKey('Of')) { throw "board-checks: $Path ${Where}$Owner $at is Kind '$sk' without 'Of' (the nested checks to combine)" }
+      $null = Test-BoardNestedChecksKey -Path $Path -Where $Where -Owner "$Owner $at" -Of $sub['Of'] -Depth ($Depth + 1)
+      $decision++
+    }
+  }
+  if ($decision -eq 0) {
+    throw "board-checks: $Path ${Where}$Owner has Of with only Kind 'info' nested checks: write at least one match, absent, order, all or any check that decides PASS or FAIL"
+  }
+  $decision
+}
+
+# 组合判据（Kind = 'all' / 'any'）里嵌套子判据的文本字段，供占位符（{名字}）、{iter}、作废 Extract 与取不到的 Capture
+# 统一核对：返回 @{ Key = 'Of[0].Pattern'; Text = '…' } 列表，Key 写进报错原文标明位置。
+function Get-BoardNestedCheckTexts {
+  param([hashtable]$Check)
+  $out = [Collections.Generic.List[object]]::new()
+  if (($Check['Kind'] -ceq 'all' -or $Check['Kind'] -ceq 'any') -and $Check.ContainsKey('Of')) {
+    $idx = 0
+    foreach ($sub in @($Check['Of'])) {
+      if ($sub -is [hashtable]) {
+        foreach ($k in 'Pattern', 'Min', 'Count', 'Before', 'After', 'Key', 'Label') {
+          if ($sub.ContainsKey($k)) { $out.Add([pscustomobject]@{ Key = "Of[$idx].$k"; Text = "$($sub[$k])" }) }
+        }
+        foreach ($e in @(Get-BoardNestedCheckTexts -Check $sub)) {
+          $out.Add([pscustomobject]@{ Key = "Of[$idx].$($e.Key)"; Text = "$($e.Text)" })
+        }
+      }
+      $idx++
+    }
+  }
+  $out.ToArray()
 }
 
 # 求步骤 SkipIf 的结果：State 为 'skip'（条件成立，跳过该步）、'run'（条件不成立，运行该步）或 'invalid'（引用的值读不到或不是数）。
@@ -2362,12 +2487,16 @@ function Test-BoardSliceBody {
   foreach ($st in @($Body.Steps)) { foreach ($cp in @(Get-BoardCaptureList $st)) { if ($cp -is [hashtable]) { $capNames["$($cp['Name'])"] = $true } } }
   foreach ($c in @($Body.Checks)) {
     if ($null -eq $c -or $c -isnot [hashtable] -or $c.ContainsKey('ForEach')) { continue }
+    $exTexts = [Collections.Generic.List[object]]::new()
     foreach ($k in 'Id', 'From', 'Pattern', 'Count', 'Value', 'Min', 'Max', 'Equals', 'Start', 'End', 'Trigger', 'Response', 'Before', 'After') {
-      if (-not $c.ContainsKey($k)) { continue }
-      foreach ($m in $script:BoardPlaceholder.Matches("$($c[$k])")) {
+      if ($c.ContainsKey($k)) { $exTexts.Add([pscustomobject]@{ Key = $k; Text = "$($c[$k])" }) }
+    }
+    foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) { $exTexts.Add($e) }
+    foreach ($e in $exTexts) {
+      foreach ($m in $script:BoardPlaceholder.Matches($e.Text)) {
         $n = $m.Groups[1].Value
         if ($exVars.ContainsKey($n) -and -not $capNames.ContainsKey($n)) {
-          throw "board-checks: $Path ${Where}check '$($c['Id'])' uses {$n} in $k, a variable of Extract '$($exVars[$n])' that only exists item by item: write ForEach = '$($exVars[$n])' on the check (or take the value with a Capture on the step)"
+          throw "board-checks: $Path ${Where}check '$($c['Id'])' uses {$n} in $($e.Key), a variable of Extract '$($exVars[$n])' that only exists item by item: write ForEach = '$($exVars[$n])' on the check (or take the value with a Capture on the step)"
         }
       }
     }
@@ -2482,6 +2611,17 @@ function Test-BoardSliceBody {
           }
         }
       }
+      $c['Pattern'] = ''
+    } elseif ($c.Kind -ceq 'all' -or $c.Kind -ceq 'any') {
+      # 组合判定：Of 列若干子判据（match、absent、info、order、all、any），按 all / any 合并；不写 Pattern、Before、After、Key。
+      if ($c.ContainsKey('Pattern') -and "$($c['Pattern'])") {
+        throw "board-checks: $Path ${Where}check '$($c.Id)' is Kind '$($c.Kind)', which takes Of, not 'Pattern'"
+      }
+      foreach ($k in 'Before', 'After', 'Key') {
+        if ($c.ContainsKey($k)) { throw "board-checks: $Path ${Where}check '$($c.Id)' is Kind '$($c.Kind)' with ${k}: write it in a nested check under Of" }
+      }
+      if (-not $c.ContainsKey('Of')) { throw "board-checks: $Path ${Where}check '$($c.Id)' is Kind '$($c.Kind)' without 'Of' (the nested checks to combine)" }
+      $null = Test-BoardNestedChecksKey -Path $Path -Where $Where -Owner "check '$($c.Id)'" -Of $c['Of']
       $c['Pattern'] = ''
     } elseif (-not $c.ContainsKey('Pattern')) { throw "board-checks: $Path ${Where}has a check without 'Pattern'" }
     if ($c.Kind -cne 'errors' -and $c.ContainsKey('Allow')) {
@@ -2685,6 +2825,13 @@ function Test-BoardSliceBody {
         $n = $m.Groups[1].Value
         if ($def.ContainsKey($n) -or ($n -ceq 'iter' -and $allowIter)) { continue }
         throw "board-checks: $Path ${Where}check '$($c.Id)' refers to the variable {$n} in its $k, which no Capture or Extract of the slice defines"
+      }
+    }
+    foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) {
+      foreach ($m in $script:BoardPlaceholder.Matches("$($e.Text)")) {
+        $n = $m.Groups[1].Value
+        if ($def.ContainsKey($n) -or ($n -ceq 'iter' -and $allowIter)) { continue }
+        throw "board-checks: $Path ${Where}check '$($c.Id)' refers to the variable {$n} in its $($e.Key), which no Capture or Extract of the slice defines"
       }
     }
     if ($c.ContainsKey('Allow') -and $null -ne $c['Allow']) {
@@ -3329,11 +3476,13 @@ function Get-BoardPrefix([hashtable]$Spec) { if ($Spec.ContainsKey('Prefix')) { 
 # 编号写进结果行，判据普查报告第 4 节：不满足项要在汇总里认得出是哪一条前提。
 function New-BoardPreflightSpec {
   param([Parameter(Mandatory)][hashtable]$Spec, [ValidateSet('module', 'slice')][string]$Level = 'slice')
-  # 切片的 Preflight 是它自己写的；模块顶层的在切片里记作 ModulePreflight（Import-BoardSpec 放的）。
-  $pf = if ($Spec.ContainsKey('Preflight') -and $Spec['Preflight']) { $Spec['Preflight'] }
-    elseif ($Spec.ContainsKey('ModulePreflight') -and $Spec['ModulePreflight']) { $Spec['ModulePreflight'] }
-    else { $null }
-  if (-not $pf) { throw "board-checks: the slice $($Spec.Key) has no Preflight to run" }
+  # 切片的 Preflight 是它自己写的；模块顶层的在切片里记作 ModulePreflight（Import-BoardSpec 放的）。按 Level 只取
+  # 对应的那一份：模块顶层写了、切片又写了自己的时，两份都要跑，模块的一份护着该模块各片，切片的一份只护这一片。
+  # 先前不看 Level、先取切片的一份：一批里该模块排第一的切片有自己的前提时，模块那一份被它顶掉、一次也不跑
+  # （DSP-HDMI-P0SW 的 takeover、VID-ENC-HMFT 的 d3d11-input 排第一时，sink 与模块前提都不判）。
+  $pk = if ($Level -ceq 'module') { 'ModulePreflight' } else { 'Preflight' }
+  $pf = if ($Spec.ContainsKey($pk) -and $Spec[$pk]) { $Spec[$pk] } else { $null }
+  if (-not $pf) { throw "board-checks: the slice $($Spec.Key) has no $(if ($Level -ceq 'module') { 'module ' })Preflight to run" }
   $mod = "$($Spec.Module)"
   if ($Level -ceq 'module') { $key = "$mod.preflight"; $dir = "preflight\$mod" }
   else { $key = "$mod`:$($Spec.Slice).preflight"; $dir = "preflight\$mod\$($Spec.Slice)" }
@@ -4358,6 +4507,49 @@ function Get-BoardFromSkipped {
   ''
 }
 
+# 组合判定（Kind = 'all' / 'any'）：Of 里每条子判据共享外层的来源与变量，递归用 Invoke-BoardSingleCheck 判；
+# Kind = 'info' 的子判据只作诊断记录，不影响合并结论，它的原文写进结果（PASS 只写判过的子判据，FAIL/INVALID 写全部子判据）。
+function Test-BoardCompositeCheck {
+  param([hashtable]$Check, $Src, [string]$From, [hashtable]$Vars = @{})
+  $isAll = ("$($Check.Kind)" -ceq 'all')
+  $items = [Collections.Generic.List[object]]::new()
+  $idx = 0
+  foreach ($sub in @($Check['Of'])) {
+    $idx++
+    $sk = "$($sub['Kind'])"
+    $label = if ($sub.ContainsKey('Label') -and "$($sub['Label'])".Trim()) { Expand-BoardText "$($sub['Label'])" $Vars } else { '' }
+    $r = Invoke-BoardSingleCheck -Check $sub -Vars $Vars -Id "#$idx" -From $From -Src $Src -PrefixText ''
+    $items.Add([pscustomobject]@{ Index = $idx; Kind = $sk; Label = $label; Info = ($sk -ceq 'info'); Verdict = "$($r.Verdict)"; Text = "$($r.Text)" })
+  }
+  $dec = @($items | Where-Object { -not $_.Info })
+  $pass = @($dec | Where-Object { $_.Verdict -ceq 'PASS' })
+  $fail = @($dec | Where-Object { $_.Verdict -ceq 'FAIL' })
+  $inv = @($dec | Where-Object { $_.Verdict -ceq 'INVALID' })
+  $fmtItem = {
+    param($it)
+    $tag = if ($it.Label) { "$($it.Label): " } else { "#$($it.Index) $($it.Kind): " }
+    "$tag$($it.Text)"
+  }
+  $joinDec = { param($list) (@($list | ForEach-Object { & $fmtItem $_ }) -join '; ') }
+  $joinAll = (@($items | ForEach-Object { & $fmtItem $_ }) -join '; ')
+  if ($isAll) {
+    if ($fail.Count) {
+      return [pscustomobject]@{ Verdict = 'FAIL'; Text = "$($fail.Count) of $($dec.Count) check(s) failed in ${From}: $joinAll" }
+    }
+    if ($inv.Count) {
+      return [pscustomobject]@{ Verdict = 'INVALID'; Text = "could not judge $($inv.Count) of $($dec.Count) check(s) in ${From}: $joinAll" }
+    }
+    return [pscustomobject]@{ Verdict = 'PASS'; Text = "all $($dec.Count) check(s) passed in ${From}: $(& $joinDec $dec)" }
+  }
+  if ($pass.Count) {
+    return [pscustomobject]@{ Verdict = 'PASS'; Text = "any of $($dec.Count) check(s) passed in ${From}: $(& $joinDec $pass)" }
+  }
+  if ($inv.Count) {
+    return [pscustomobject]@{ Verdict = 'INVALID'; Text = "none of $($dec.Count) check(s) passed in ${From} ($($inv.Count) could not be judged): $joinAll" }
+  }
+  return [pscustomobject]@{ Verdict = 'FAIL'; Text = "none of $($dec.Count) check(s) passed in ${From}: $joinAll" }
+}
+
 # 在一份已经读出的来源（单次或 Repeat='all' 合并来源）上执行非 value 判据；PrefixText 为空串时输出与未重复判据完全一致。
 function Invoke-BoardSingleCheck {
   param(
@@ -4377,7 +4569,7 @@ function Invoke-BoardSingleCheck {
   }
   $lines = $Src.Lines
   $fromNow = $From
-  if ($Check.Kind -cne 'order' -and ($Check['After'] -or $Check['Until'])) {
+  if (@('order', 'all', 'any') -cnotcontains "$($Check.Kind)" -and ($Check['After'] -or $Check['Until'])) {
     $rg = Select-BoardRange -Lines $lines -After "$($Check['After'])" -Until "$($Check['Until'])"
     if ($rg.Why) {
       $v = if ($Check.Kind -ceq 'info') { 'INFO' } elseif ($incomplete) { 'INVALID' } else { 'FAIL' }
@@ -4386,6 +4578,10 @@ function Invoke-BoardSingleCheck {
     }
     $lines = $rg.Lines
     $fromNow += $rg.Where
+  }
+  if ($Check.Kind -ceq 'all' -or $Check.Kind -ceq 'any') {
+    $r = Test-BoardCompositeCheck -Check $Check -Src $Src -From $fromNow -Vars $Vars
+    return (& $mk $r.Verdict $r.Text)
   }
   if ($Check.Kind -ceq 'order') {
     if ($incomplete) { return (& $mk 'INVALID' $Src.Why) }
@@ -4919,6 +5115,11 @@ function Invoke-BoardChecks {
         foreach ($f in 'Id', 'From', 'Pattern', 'Count', 'Value', 'Min', 'Max', 'Equals') {
           if ($c.ContainsKey($f) -and "$($c[$f])".Contains("{#$nk}")) { $skip = $noArch[$nk]; break }
         }
+        if (-not $skip) {
+          foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) {
+            if ("$($e.Text)".Contains("{#$nk}")) { $skip = $noArch[$nk]; break }
+          }
+        }
         if ($skip) { break }
       }
     }
@@ -4935,6 +5136,15 @@ function Invoke-BoardChecks {
           if ($capSkipped.ContainsKey($vn) -and -not $capBad.ContainsKey($vn)) { $skip = $capSkipped[$vn]; break }
         }
         if ($skip) { break }
+      }
+      if (-not $skip) {
+        foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) {
+          foreach ($m in $script:BoardPlaceholder.Matches("$($e.Text)")) {
+            $vn = $m.Groups[1].Value
+            if ($capSkipped.ContainsKey($vn) -and -not $capBad.ContainsKey($vn)) { $skip = $capSkipped[$vn]; break }
+          }
+          if ($skip) { break }
+        }
       }
       if (-not $skip -and $c.ContainsKey('Allow') -and $null -ne $c['Allow']) {
         foreach ($al in @($c['Allow'])) {
@@ -4966,7 +5176,10 @@ function Invoke-BoardChecks {
     # 引用作废 Extract 项数（{#名字}）的判据：Extract 那一行已写明原因，这条不再出行，与 ForEach 它时相同。不跳过时
     # 展开报 unknown placeholder，运行器整批停下（12-07 00:39 一批 D12-SHR-RES:share-ds 的 Count = '{#adapter}'）。
     $deadRef = @(foreach ($k in $broken.Keys) {
-        foreach ($f in 'Id', 'From', 'Pattern', 'Count', 'Value', 'Min', 'Max', 'Equals') { if ($c.ContainsKey($f) -and "$($c[$f])".Contains("{#$k}")) { $k } }
+        $deadHit = $false
+        foreach ($f in 'Id', 'From', 'Pattern', 'Count', 'Value', 'Min', 'Max', 'Equals') { if ($c.ContainsKey($f) -and "$($c[$f])".Contains("{#$k}")) { $deadHit = $true } }
+        foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) { if ("$($e.Text)".Contains("{#$k}")) { $deadHit = $true } }
+        if ($deadHit) { $k }
       })
     if ($deadRef.Count) { continue }
     $each = @(@{})
@@ -5001,6 +5214,11 @@ function Invoke-BoardChecks {
         if (-not $c.ContainsKey($k)) { continue }
         foreach ($m in $script:BoardPlaceholder.Matches("$($c[$k])")) { if ($capBad.ContainsKey($m.Groups[1].Value)) { $blocked += $m.Groups[1].Value } }
         foreach ($n in $capBad.Keys) { if ("$($c[$k])".Contains("{$n}") -and -not ($script:BoardPlaceholder.IsMatch("{$n}"))) { $blocked += $n } }
+      }
+      foreach ($e in @(Get-BoardNestedCheckTexts -Check $c)) {
+        $tx = "$($e.Text)"
+        foreach ($m in $script:BoardPlaceholder.Matches($tx)) { if ($capBad.ContainsKey($m.Groups[1].Value)) { $blocked += $m.Groups[1].Value } }
+        foreach ($n in $capBad.Keys) { if ($tx.Contains("{$n}") -and -not ($script:BoardPlaceholder.IsMatch("{$n}"))) { $blocked += $n } }
       }
       if ($c.ContainsKey('Allow') -and $null -ne $c['Allow']) {
         foreach ($al in @($c['Allow'])) {

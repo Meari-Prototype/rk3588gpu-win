@@ -64,7 +64,7 @@
 
 ## 覆盖哪些模块
 
-下表是注册在 `src/panfrost/lib/kmod/meson.build` 的本项目测试，只测纯逻辑。每个测试覆盖什么，写在被测模块的测试文档里；这里只列名字与去处。D3D12 用户态驱动的单测注册在 `src/panfrost/d3d12/meson.build`，按套件列在 [suites.md](suites.md)。
+下表是注册在 `src/panfrost/lib/kmod/meson.build` 的本项目测试，只测纯逻辑。每个测试覆盖什么，写在被测模块的测试文档里；这里只列名字与去处。D3D12 用户态驱动的单测注册在 `src/panfrost/d3d12/tests/meson.build`，按套件列在 [suites.md](suites.md)。
 
 | 测试 | 被测模块 |
 |---|---|
@@ -96,7 +96,7 @@
 - 上表的注册都在 `src/panfrost/lib/kmod/meson.build`，都带 `panfrost` 与一个模块套件（`kmod`、`d3d10umd-*`、`pan-gallium`）。
 - 上游自带的测试也一起运行：容器与格式描述（`util`、`format`）、NIR 与 SPIR-V 编译器（`compiler`、`nir`、`spirv`）、panfrost 的分块、genxml 命令流构造、属性、混合、清屏。注册在各目录的 `meson.build`。
 - `panvk symbols check` 是一个 python 主机脚本，检查 Vulkan 驱动的导出符号。它也在 `panfrost` suite 里。
-- 离线着色器编译 `offline_compile_compute`、`offline_compile_graphics`、`offline_compile_mesh`、`offline_compile_raytracing` 注册在 `src/panfrost/vulkan/meson.build`，套件 `offline-compile`，内容见 [suites.md](suites.md)。
+- 离线着色器编译 `offline_compile_compute`、`offline_compile_graphics`、`offline_compile_mesh`、`offline_compile_raytracing` 注册在 `src/panfrost/vulkan/tests/meson.build`，套件 `offline-compile`，内容见 [suites.md](suites.md)。
 
 ### `d3d10umd_shader` 在 `-Test` 里无法运行
 

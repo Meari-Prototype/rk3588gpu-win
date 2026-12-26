@@ -6,6 +6,13 @@
 
 生命周期 DDI 本身没有主机单测，启动、停止与撤销只能上板测。
 
+`AddDevice` 登记的核心文件调上层的表（`RKG_CORE_HOOKS`，见 [design.md](design.md) 的"核心文件调上层的表"）由 kshim 的 `test_kmd_disp` 覆盖（`pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_disp`）：
+
+| 用例 | 核什么 |
+|---|---|
+| `core-hooks-table` | 经 `KmdDevAdd` 建的设备上 `Dev->CoreHooks` 非空，每一项按名字就是原来点名调用的那个函数 |
+| `core-hooks-route` | 把 `Dev->CoreHooks` 换成记录表（转调原表）：建标准分配经 `VopReady` 读就绪位；描述标准分配经 `DispRotation` 恰好一次、旋转 -1、不经 `DispRefreshRate`；描述 UMD 共享表面经 `DispRefreshRate` 恰好一次、实参是 `(Dev->Disp, 宽, 高)`、回的就是它的返回值；登记过的 `'DBLT'` 记录经 `RkgHwqExecGdiRecord`（持 `PagingLock`）交 `DispBltExec` 恰好一次（记录表只记不转调），栅栏号与交来的记录都对，同一条记录再来（magic 已清）不再交；完成上报节点 0 不查节点表、节点 1 经 `VidNodeTable` 查一次，完成值落在节点表指向的引擎上 |
+
 残留状态恢复的复位后核对是纯函数（`driver/startleft.h` 的 `RkgStartLeftCheck` 与 `RkgStartLeftName`），由 `test\run-core.ps1` 的 `hosttest_core` 一组 `KMD-LC-START start leftover check` 覆盖：
 
 | 输入（`MCU_STATUS`、`GPU_STATUS`） | 来源 | 期望 |
@@ -71,10 +78,10 @@ pwsh -NoProfile -File tools\board\startfail.ps1 -SelfTest
 
    | 前缀 | 写出的位置 |
    |---|---|
-   | `start device`、`stop device`、`remove device`、`quiesce`、`bringup`、`BROKEN` | `driver/device.c`：启动失败的撤销（`start device: unwind …`）、停机与移除、`GpuQuiesce`、`GpuEnterBroken` |
+   | `start device`、`stop device`、`remove device`、`quiesce`、`bringup`、`BROKEN` | `driver/device.c`：启动失败的撤销（`start device: unwind …`）、停机与移除、`GpuQuiesce`；`driver/hw.c`：`GpuEnterBroken` |
    | `engine` | `driver/engine.c`：引擎强停 |
    | `mcu`、`glb`、`fw` | `driver/fw.c`、`driver/iface.c`：`GLB_HALT`、`MCU_CONTROL = DISABLE`、段与镜像副本的收回 |
-   | `mmu`、`vm` | `driver/mmu.c`、`driver/vm.c`：AS0 置 `UNMAPPED`、清缓存超时 |
+   | `mmu`、`vm` | `driver/mmu.c`、`driver/vm.c`：AS0 置 `UNMAPPED`；清缓存超时行由 `driver/hw.c` 的 `GpuDevFlushCaches` 按调用方给的前缀写 |
    | `gpu suspend`、`gpu`、`l2` | `driver/hw.c`：L2 下电、软复位 |
    | `power off`、`power P<n>`、`power P<n> rollback` | `driver/hw.c`：PMU 下电序列与上电回退 |
    | `mem`、`video` | `driver/mem.c`：内存池；`driver/video_hw.c`：撤销前先下电的视频单元 |

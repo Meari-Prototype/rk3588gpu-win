@@ -32,7 +32,7 @@
 - 第 2 版 IOMMU 的故障（引擎 0、引擎 2 与引擎 3）：ISR 认领页错误时先把这个 IOMMU 两组的 `INT_MASK` 写 0，再清 TLB，不发"页错误已处理"，与厂商的页错误回调同一次序：回调在中断里经 `rockchip_iommu_mask_irq` 屏蔽各组，随后 `rk_iommu_irq` 读到屏蔽为 0 就不发命令 5 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:715-738][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/iommu/rockchip-iommu.c:1542-1552]`。IOMMU 停在页错误状态、不再反复报同一个错误；复位重新打开分页之后，引擎 0 与引擎 3 由动作清单的 MASK 步、引擎 2 由 `RkgVidVencReset` 的末步、引擎 5、6 与 7～10 由 `RkgVidV121MaskOn`、`RkgVidJpgdMaskOn` 与 `RkgVidJpege<n>MaskOn`、引擎 11 与 12 由 `RkgVidRga3<n>MaskOn` 写回屏蔽。没有在执行的作业时（不会有硬件超时把它结束）DPC 排一次页错误那一档的复位，否则屏蔽一直为 0、之后的页错误不再上报。
 - 引擎 1 的故障同样送出 `DMA_PAGE_FAULTED`（节点序 2），载荷的字段与引擎 0 相同，只是栅栏号的单调性看 `Eng[1].VidLastFence`。VSI 的三个状态位不区分种类与读写方向：`RkgVidVsiFault` 把低 3 位原样记为种类、`0x380` 的读数为故障地址，`Write` 恒 0。
 - 归属用的"本应有没有映射"的判定与故障的计数也各引擎一份：`Eng[i]` 的 `VidPfRange`、`VidPfFenceRaised` 等只在那一份上累加。节点序按引擎查节点表（`RkgVidJobNodeOfEngine`：引擎 0 与引擎 3 → 节点 1，引擎 1 → 节点 2，引擎 2 → 编码节点的节点序）。
-- 十三个引擎走同一段代码（`driver/vdec.c` 的 `vidJobDpcRun`、`vidPfScene`、`vidPfReport`）。按引擎不同的部分都在引擎描述里：故障解码、页目录寄存器的读回、页错误行与事件的状态字段、时机（`PfWaitEnd`）、没有作业时要不要复位（`PfMasked`：ISR 屏蔽了中断的引擎要复位才能重新打开）与各行的行文。
+- 十三个引擎走同一段代码（`driver/vdec.c` 的 `vidJobDpcRun`，`driver/vid_reset.c` 的 `vidPfScene`、`vidPfReport`）。按引擎不同的部分都在引擎描述里：故障解码、页目录寄存器的读回、页错误行与事件的状态字段、时机（`PfWaitEnd`）、没有作业时要不要复位（`PfMasked`：ISR 屏蔽了中断的引擎要复位才能重新打开）与各行的行文。
 - 两引擎节点（节点 1 的 vdec1 在运行）：两个引擎的页错误共用节点 1 的上报器与上报表。肇事作业的完成还没有按提交次序报出时（先提交的作业正在另一引擎上执行、还没有结果），页错误上报推迟（`RkgVidMcPfReady`），故障作业成为上报表表头之后才上报；推迟中的现场与完成路径的补报在上报表锁内判完"取不取"并清"待上报位"，两边不会一个清 0、一个又置 1；两个核的页错误都推进节点 1 的同一个 `VidLastFence`（存在主引擎）。见[两核调度的设计](../../engine/multicore/design.md)的 `VID-ENG-MCORE-FAULT`。
 
 ## 编码核（引擎 2）
@@ -50,7 +50,7 @@
 | 没有正在执行的作业 | 只写日志与计数，不报告（没有可填的栅栏号）；有页错误位时排一次复位，重新打开分页并写回两组屏蔽 |
 | 软件超时（2 秒）先到 | 超时的复位体按超时收尾（写一行 `E`、按失败上报完成），再复位；这一次复位也报页错误（现场已经记下，复位之后没有别人再报它） |
 
-- 判定写成纯函数 `RkgVidPfAction`（`driver/video_calc.h`，四个引擎共用）：入参是时机（`WaitEnd`，编码核为 1）、"队首有正在执行的作业"、本引擎的"复位待处理"、故障种类、队首带不带"已判故障"、本次状态读数的硬件超时位（编码核是 `0x02C` 的 bit8）；出参是动作（不动作、只记日志、只计数、记录现场、收尾并复位）。单测按同一张表核对。
+- 判定写成纯函数 `RkgVidPfAction`（`driver/video_rst_calc.h`，四个引擎共用）：入参是时机（`WaitEnd`，编码核为 1）、"队首有正在执行的作业"、本引擎的"复位待处理"、故障种类、队首带不带"已判故障"、本次状态读数的硬件超时位（编码核是 `0x02C` 的 bit8）；出参是动作（不动作、只记日志、只计数、记录现场、收尾并复位）。单测按同一张表核对。
 - 看门狗那一次中断不带 IOMMU 读数：两组的屏蔽在第一次故障时已写 0，之后的中断只有 `0x02C`。因此已判故障的作业遇到 bit8 时，即使这一次没有故障种类也收尾；厂商同样在错误中断（含看门狗位）里结束任务，与 IOMMU 无关 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvenc2.c:151-154][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvenc2.c:1789-1795]`。复位期间到达的看门狗位不收尾，交给复位。
 - 屏蔽写在 ISR（`driver/video_hw.c` 的 `RkgVidMmuIsrGroup`，vdec0 与编码核共用）：两组的 `INT_MASK`（组基址 + 0x1C：编码核组 0 是 0x01C、组 1 是 0x05C）写 0，与打开分页的第 6 子步同一个值。
 - 复位的日志行：`video: venc page fault group <G> addr ...`、`video: venc page fault reported: ...`、`video: venc job <F> ended by the hardware watchdog after a page fault ...`、`video: venc page fault walk: ...`（读回诊断）。
@@ -170,7 +170,7 @@ IEP2 有一组同版的 IOMMU（本单元窗口 `+0x800`），与单元共用一
 
 - 归属用的作业信息在 DPC 里拷成值（进程指针、进程号、上下文指针、栅栏号、进程句柄），上报在锁外进行：从 DPC 到上报之间进程可能销毁，指针活不到那时。
 - 页错误的处理与复位不并发：本引擎的复位开始时清它自己的"页错误待处理"标志，复位完成之后到达的故障属于下一个作业。另一个引擎的"页错误待处理"与复位都不受影响。
-- 故障地址与状态先到先留（第 2 版 IOMMU 的每一组一份）：一组连续两次中断时，第二次的 ISR 可能早于 DPC 取走第一次的读数。待处理位里已经有页错误位时，ISR 不再重读 `PAGE_FAULT_ADDR` 与 `STATUS`，保留第一次的那一份——这两个读数是上报给系统的故障地址与读写标志，不只用于日志。被挡下的那一次照常清源、照常并位；判定是 `RkgVidMmuIsrKeepScene`（`driver/video_calc.h`）。
+- 故障地址与状态先到先留（第 2 版 IOMMU 的每一组一份）：一组连续两次中断时，第二次的 ISR 可能早于 DPC 取走第一次的读数。待处理位里已经有页错误位时，ISR 不再重读 `PAGE_FAULT_ADDR` 与 `STATUS`，保留第一次的那一份——这两个读数是上报给系统的故障地址与读写标志，不只用于日志。被挡下的那一次照常清源、照常并位；判定是 `RkgVidMmuIsrKeepScene`（`driver/video_life_calc.h`）。
 - 现场先到先留：本引擎已经有一份现场等着上报时，新的一次故障不覆写它，只计一次 `VidPfDropped` 并在第一次写一行 `W`。等着的那一份可能是推迟中的（两引擎节点的上报次序未到它），所以"有没有现场"与"能不能取"在同一段临界区里判完（`RkgVidPfTakeVerdict`，`driver/video_mcore_calc.h`）：分开判时，清 0 与判据之间有一段间隙，完成路径在这段间隙里读到 0 就不补报，现场一直留到下一次复位才报。
 
 ## 设计选择
@@ -179,10 +179,10 @@ IEP2 有一组同版的 IOMMU（本单元窗口 `+0x800`），与单元共用一
 |---|---|---|---|
 | 上报节点 1 的 `DMA_PAGE_FAULTED` | 视频节点在混合调度下也走驱动的软件调度，系统的软件调度路径认识这个通知 | 照 3D 在硬件调度下上报 `HWQUEUE_PAGE_FAULTED` | [故障与恢复](../../../kmd/recovery/page-faults/design.md) |
 | 故障的归属、现场与计数按引擎各一份 | 一次故障由读那几组寄存器的引擎引起：归属到另一个引擎的队首会报错栅栏号，并让那个引擎替它复位 | 一套设备级的现场，两个引擎共用 | [超时与单引擎复位](../../engine/engine-reset/design.md)的"按引擎" |
-| 引擎 1 的故障也上报 `DMA_PAGE_FAULTED`，节点序 2 | 节点 2 的作业已经执行，页错误必须让系统按栅栏号推进并让用户态知道哪一帧失败；只计数会让进程的等待停在那个栅栏上 | 引擎 1 的故障只写日志与计数（在它的作业路径接入之前） | `driver/vdec.c` 的 `vidPfReport` |
+| 引擎 1 的故障也上报 `DMA_PAGE_FAULTED`，节点序 2 | 节点 2 的作业已经执行，页错误必须让系统按栅栏号推进并让用户态知道哪一帧失败；只计数会让进程的等待停在那个栅栏上 | 引擎 1 的故障只写日志与计数（在它的作业路径接入之前） | `driver/vid_reset.c` 的 `vidPfReport` |
 | 节点 1 自己维护最后上报值 | 两个节点的完成序列各走各的，共用一处会互相挡住 | 复用 `RKG_DEVICE.LastCompletedFenceId` | [调度与提交 › 完成上报与栅栏](../../../kmd/scheduling/fences/design.md) |
 | 找不到肇事作业时不报告页错误 | `FaultedFenceId` 没有可填的值，上报之后会抬节点 1 的完成值，可能把一个正常作业判成失败 | 按 `FENCE_INVALID` 上报 | [故障与恢复](../../../kmd/recovery/page-faults/design.md) |
-| 上报在 `PASSIVE` 的工作项里 | 要经同步例程调用 `DxgkCbNotifyInterrupt` | 在 DPC 里上报 | `driver/ddi.c` 的 `RkgNotifyInterrupt` 写法 |
+| 上报在 `PASSIVE` 的工作项里 | 要经同步例程调用 `DxgkCbNotifyInterrupt` | 在 DPC 里上报 | `driver/report.c` 的 `RkgNotifyInterrupt` 写法 |
 | 页错误之后由本模块复位，不等硬件超时 | 故障地址可能是单元的写指针或参考帧指针，不复位则后续作业重复触发同一故障。厂商的做法是页错误时先屏蔽 IOMMU 中断以避免重复触发，作业一直执行到硬件超时，再由超时路径复位 `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iommu.c:486-487][参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvdec2.c:708-715]`；那一段要等一个硬件超时才结束，本驱动改成上报之后立刻走[单引擎复位](../../engine/engine-reset/design.md) | 只让这一个作业失败，或照厂商等硬件超时 | `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iommu.c:486-487]` |
 | 不置三个复位位 | 本模块自己复位视频引擎；置了会让系统再做一次整卡恢复 | 置 `ENGINE_RESET_REQUIRED` | [故障与恢复](../../../kmd/recovery/page-faults/design.md) |
 | 编码核的故障不在这一刻复位：屏蔽两组、等看门狗或软件超时 | 编码核没有单独的强制复位，故障时厂商把该 IOMMU 两组的中断屏蔽，作业执行到硬件看门狗之后由超时路径复位；中途拉复位线会把还在写码流的单元停在未知状态。屏蔽之后该组不再反复进 ISR，日志与计数按第一次的现场给出 | 与 vdec0 一样上报之后立刻复位 | `[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_rkvenc2.c:3053-3088]`、`[参考: ext-src/rockchip-kernel-6.1-mpp/drivers/video/rockchip/mpp/mpp_iommu.c:486-487]` |

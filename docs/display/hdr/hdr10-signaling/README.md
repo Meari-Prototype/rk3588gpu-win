@@ -4,7 +4,10 @@ title: HDR10 信令
 paths:
   - driver/dispout_regs.h
   - driver/dispout.h
+  - driver/dispout_state.h
+  - driver/dispout_mode_k.h
   - driver/dispout_calc.h
+  - driver/dispout_calc_decls.h
   - driver/dispout_calc.c
   - driver/dispout_core.c
   - driver/dispout_flip.c
@@ -119,7 +122,9 @@ HDR10 输出另有三个前提：
 | 文件 | 内容 |
 |---|---|
 | `driver/dispout_regs.h` | 开关的缺省值 `RKG_DISP_DEF_HDR_CAPS`、有效值的原因码 `RKG_DISP_HDR_EFF_*`、色彩空间切换的结果码 `RKG_DISP_HDR_SWITCH_*` |
-| `driver/dispout.h` | 开关名、类型 16 两位的位值、链路能力位（位 1/位 2）的位值、上下文的 `HdrCaps` 字段（有效值）；纯函数的原型在 `driver/dispout_calc.h` |
+| `driver/dispout.h` | 开关名；纯函数的原型在生成的 `driver/dispout_calc_decls.h`（由 `driver/dispout_calc.h` 包含） |
+| `driver/dispout_state.h` | 上下文的 `HdrCaps` 字段（有效值，`RKG_DISP` 的 `Output.HdrCaps`）；只经 `driver/dispout.h` 包含 |
+| `driver/dispout_mode_k.h` | 类型 16 两位的位值 `RKG_DISP_HDR_CAP_*`、链路能力位（位 1/位 2）的位值 `RKG_DISP_MLINK_CAP_*`；只经 `driver/dispout.h` 包含 |
 | `driver/dispout_calc.c` | 纯函数 `RkgDispCalcHdrCapsEffective`：开关原值、`GpuDisplay` 与新入口挂没挂定有效值；`RkgDispCalcHdrCaps`：按编译级别与有效值算类型 16 要报的位；`RkgDispCalcMonitorLinkCaps`：按 EDID 的两个块算链路能力位；`RkgDispCalcHdrSwitchGate`：色彩空间切换后这个口能不能现在写硬件 |
 | `driver/dispout_core.c` | `RkgDispCreate` 读开关一次，定有效值，写启动日志 |
 | `driver/dispout_flip.c` | 第 3 版设扫描地址的 DDI 入口在翻页本体之前处理 `pHDRMetaData`（`RkgDispHdrMetaNote`）：纯函数收取、28 字节拷贝、`InterlockedIncrement` 加序号；不收时每源每原因只写第一行原因 |

@@ -325,7 +325,7 @@ cd C:\cts\<产物目录>\math_brute_force
 | `MESA: error: panfrost: resource read-back waits refused (rsc=… alloc=… size=…, context point …, fence value …, submit failed …); map returns NULL`、`… context fence wait ret …); map returns NULL` | 读回之前的等待没等到点：本上下文记过提交失败，或本上下文的提交栅栏没到点（后一种行末给出等待的返回码）。这次映射不交出，OpenCL 一侧的映射事件转 `CL_OUT_OF_RESOURCES`。行里有资源、分配句柄、字节数、本上下文等待点与同一栅栏的当前值 |
 | `MESA: error: panfrost: map refused: map after a read-back wait that did not reach its point …` | 上一条对应的映射拒绝行，给出资源、格式、修饰符与范围 |
 | `MESA: error: panfrost_context_reinit failed (ret=…)`、`csf_wddm_group_create failed (ret=%d)` | 重建上下文失败，组句柄已清 0；`ret` 是建组返回的 gallium 侧返回码（0 成功，负值 `-errno` 或 `-1`），内核返回码看下一行 |
-| `MESA: error: pan_wddm_kmod: D3DKMT…CreateContextVirtual(group) failed (nt=…, live groups in this process …); no group handle is handed out` | 组（WDDM 上下文）没有建出来，不交出组句柄；`nt` 是内核返回码：`0xC0000017` 是分配失败（`driver/ddi.c` 的 `RKG_CONTEXT` 分配），组数上限回 `STATUS_DEVICE_BUSY`；`live groups in this process` 是本进程活着的组数 |
+| `MESA: error: pan_wddm_kmod: D3DKMT…CreateContextVirtual(group) failed (nt=…, live groups in this process …); no group handle is handed out` | 组（WDDM 上下文）没有建出来，不交出组句柄；`nt` 是内核返回码：`0xC0000017` 是分配失败（`driver/ddi_ctx.c` 的 `RKG_CONTEXT` 分配），组数上限回 `STATUS_DEVICE_BUSY`；`live groups in this process` 是本进程活着的组数 |
 | `clEnqueueMapBuffer … failed! err: -5`、`clFinish failed:-5` | 修复后的正确结果：等待按 `CL_OUT_OF_RESOURCES` 失败，程序不再读回未写入的缓冲 |
 
 判据：出现确认未写入的输出（`0xffffdead`、`0xacdc` 或结合输入与映射证据确认的异常 `-nan`）、页错误或设备丢失即不通过；整组在 5000 秒内运行完毕，失败仅剩精度类，逐条记录。

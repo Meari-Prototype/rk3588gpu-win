@@ -18,7 +18,7 @@
 
 ## `RkgDxgkQueryInterface` 的核对与填写
 
-`driver/ddi.c` 的 `RkgDxgkQueryInterface` 在 3.2 特性接口一段之后处理第 1 版 I2C GUID。第 2 版 GUID 没有分支，按未提供的接口返回 `STATUS_NOT_SUPPORTED`。
+`driver/ddi_misc.c` 的 `RkgDxgkQueryInterface` 在 3.2 特性接口一段之后处理第 1 版 I2C GUID。第 2 版 GUID 没有分支，按未提供的接口返回 `STATUS_NOT_SUPPORTED`。
 
 1. 核对第 1 版 GUID 的请求：`Version` = 1、`Size` 不小于 48。
 2. `Version` 不符回 `STATUS_NOT_SUPPORTED`；`Interface` 为空或 `Size` 不够回 `STATUS_BUFFER_TOO_SMALL`。这两种情况一个字节都不写。
@@ -27,7 +27,7 @@
 
 只计算变体（`RKG_MCDM=1`）没有显示输出，不提供这个接口：两个 GUID 都返回 `STATUS_NOT_SUPPORTED`，不写入任何字节，两个收发 DDI 不参与编译。第 1 版 GUID 第一次被查询时写一行 `W ddi: QueryInterface I2C {<GUID>}: version <v> size <s> requested, the compute-only variant has no display output and does not provide this interface -> 0xc00000bb; further queries are only counted`，之后仅计数。
 
-两个 DDI 在 `driver/ddi.c` 里是薄包装：从 `MiniportDeviceContext` 取 `Dev->Disp`，为空时回 `STATUS_GRAPHICS_I2C_NOT_SUPPORTED`，否则把 `VidPnTargetId` 当端口号交给 `driver/dispout_ddcci.c` 的 `RkgDispDdcciTransmit` / `RkgDispDdcciReceive`。
+两个 DDI 在 `driver/ddi_misc.c` 里是薄包装：从 `MiniportDeviceContext` 取 `Dev->Disp`，为空时回 `STATUS_GRAPHICS_I2C_NOT_SUPPORTED`，否则把 `VidPnTargetId` 当端口号交给 `driver/dispout_ddcci.c` 的 `RkgDispDdcciTransmit` / `RkgDispDdcciReceive`。
 
 ## 两个 DDI
 
@@ -66,9 +66,9 @@
 
 | 文件 | 内容 |
 |---|---|
-| `driver/ddi.c` | `RkgDxgkQueryInterface` 的第 1 版 GUID 分支、两个 DDI 薄包装、引用与解除引用 |
+| `driver/ddi_misc.c` | `RkgDxgkQueryInterface` 的第 1 版 GUID 分支、两个 DDI 薄包装、引用与解除引用 |
 | `driver/qiname.h` | 接口名表的 `I2C` 与 `I2C v2` 两项 |
 | `driver/dispout_ddcci.h` | 地址与长度核对、位序列、应答判读的纯函数 |
 | `driver/dispout_ddcci.c` | `RkgDispDdcciTransmit`、`RkgDispDdcciReceive`：引脚切换、位操作、切回与日志 |
-| `driver/dispout_ddc.c` | `RkgDispDdcI2cmInvalidate`：切回 HDMI 功能后把本口 I2CM 记为要重新初始化 |
+| `driver/dispout_mode_k.h` | `RkgDispDdcI2cmInvalidate`（内联）：切回 HDMI 功能后把本口 I2CM 记为要重新初始化 |
 | `tools/board/ddcci.ps1` | 板级只读查询：能力串与 VCP 0x10 |

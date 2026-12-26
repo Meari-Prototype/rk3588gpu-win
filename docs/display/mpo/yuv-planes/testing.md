@@ -2,7 +2,7 @@
 
 ## 单元测试
 
-内核一侧在 `test/hosttest_mpo.c`，随 `test/run-disp.ps1` 的 `hosttest_mpo` 一支编译运行。
+内核一侧在 `test/disp/mpo_win.c`（`assign` 在 `test/disp/mpo_check.c`，`yuv board` 在 `test/disp/mpo_flip.c`），随 `test/run-disp.ps1` 的 `hosttest_mpo` 一支编译运行。
 
 | 组名 | 覆盖 |
 |---|---|
@@ -19,7 +19,7 @@
 `H22` 核可显示 YUV 表面的降回表与段集合，`H23` 核翻页快照的 72 字节与色度起点。
 
 D3D 用户态驱动一侧在 mesa 的单测：`MpoPresent_test.cpp`（格式位、能力组、1.4 叠加颜色空间核对、1.2 呈现的颜色空间换算）、
-`UmdPolicy_test.cpp`（`DisplayableFormatOk`、`VideoAllocPlanFor` 的私有标志、`Primary` 与 `NO_SCANOUT`）、
+`UmdPolicyResource_test.cpp`（`DisplayableFormatOk`、`VideoAllocPlanFor` 的私有标志、`Primary` 与 `NO_SCANOUT`；骨架 `UmdPolicy_test.cpp`）、
 `VideoFormat_test.cpp`（视频格式的分配布局）、`RotateIdentity_test.cpp`（含 `video` 身份的双缓冲与多缓冲轮换及归位销毁）与
 `VideoResourceSlot_test.cpp`（双缓冲 NV12 与 YUY2 交换链连续轮换多次时输出视图的亮度、色度与 `packed422` 别名每次跟随当前槽切换、
 奇偶次轮换后归位释放计数成对）。六支可执行文件的通过末行分别是 `d3d10umd_mpo_present: all passed`、
@@ -96,7 +96,7 @@ Linkr 所在的口。可见画面只有桌面与 `d3d11probe -mpo`、`-mpoyuv` �
 
 本表列出本模块的源码范围、本机单测（`L2`）与开发板判据切片（`切片`）：`L2` 可直接在本机运行表中命令，`切片` 可用 `pwsh -NoProfile -File tools\ci\board-run.ps1 -Run -Module DSP-MPO-YUV[:<切片名>]` 在开发板上单独运行，详见[开发板测试 › 单独运行判据](../../../testing/board/README.md#单独运行判据)。
 
-`源码` 行只列本模块的三个驱动文件；`test/hosttest_mpo.c` 是单测，`src/panfrost/lib/kmod/pan_wddm_display.h` 是两个用户态驱动共用的头，`tools/gpudiag.ps1` 是各模块共用的诊断工具，都不写进来。用户态的格式位、能力组与可显示的共享视频表面分别归[多平面叠加呈现](../../../d3d-umd/present/mpo-present/README.md)与[共享资源](../../../d3d-umd/resources/shared-resources/design.md)，也不写进本表。`driver/dispout_mpo_calc.c` 与 `driver/dispout_mpo.h` 同时含[多平面翻页](../plane-flip/README.md)的实现，两个模块的改动互相让对方的读数变旧。
+`源码` 行只列本模块的三个驱动文件；`test/hosttest_mpo.c` 与 `test/disp/` 下的 `mpo_*.c` 是单测，`src/panfrost/win32_umd_common/pan_wddm_display.h` 是两个用户态驱动共用的头，`tools/gpudiag.ps1` 是各模块共用的诊断工具，都不写进来。用户态的格式位、能力组与可显示的共享视频表面分别归[多平面叠加呈现](../../../d3d-umd/present/mpo-present/README.md)与[共享资源](../../../d3d-umd/resources/shared-resources/design.md)，也不写进本表。`driver/dispout_mpo_calc.c` 与 `driver/dispout_mpo.h` 同时含[多平面翻页](../plane-flip/README.md)的实现，两个模块的改动互相让对方的读数变旧。
 
 `wb-nv12` 的画面由写回取帧判（`capprobe -method wb`，连拍 12 帧判“先动后停”与居中）；切片不带 `Attended`，自动批次收它。
 

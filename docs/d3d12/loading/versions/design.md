@@ -125,7 +125,7 @@
 
 - 应用以两个导出常量启用：`D3D12SDKVersion`（应用面向的 SDK 版本）与 `D3D12SDKPath`（`D3D12Core.dll` 相对 exe 的目录，UTF-8）。系统的 `d3d12.dll` 读到它们后，从 exe 目录下的这个子目录装载 `D3D12Core.dll` [参考: ext-src\DirectX-Specs\d3d\D3D12Redistributable.md:177-215]。
 - 另一种做法是运行时选版本的接口（`D3D12GetInterface` 取 `ID3D12SDKConfiguration`，再 `SetSDKVersion`），它只在开发者模式下可用 [参考: 同文件:228-286]。开发板不开开发者模式，因此用导出常量。
-- 探针 `d3d12probe-agility.exe` 与 `d3d12probe.exe` 是同一份源文件 `mesa\tests\d3d12probe\d3d12probe.c`，编译时多一个宏 `D12P_AGILITY=620`，打开两个导出：`D3D12SDKVersion = 620`、`D3D12SDKPath = ".\D3D12\"`。620 是运行时包 `microsoft.direct3d.d3d12` 1.620.2 的 SDK 版本（包内 `build\native\include\d3d12.h` 的 `D3D12_SDK_VERSION`）。
+- 探针 `d3d12probe-agility.exe` 与 `d3d12probe.exe` 是同一组源文件（`mesa\tests\d3d12probe\d3d12probe.c`、`d3d12probe_core.c`、`d3d12probe_device.c`、`d3d12probe_usage.c` 与 `d3d12probe_priv.h`），编译时多一个宏 `D12P_AGILITY=620`，打开两个导出：`D3D12SDKVersion = 620`、`D3D12SDKPath = ".\D3D12\"`。620 是运行时包 `microsoft.direct3d.d3d12` 1.620.2 的 SDK 版本（包内 `build\native\include\d3d12.h` 的 `D3D12_SDK_VERSION`）。
 - `d3d12probe.exe` 不带导出，照旧使用系统运行时。带导出的程序在 `D3D12\` 下找不到版本相符的 `D3D12Core.dll` 时建设备失败 [参考: 同文件:283]；把导出加进 `d3d12probe.exe` 会改变它其余全部判据的条件。
 - 两个程序在第一次建出设备之后各打印一行实际装载的运行时：`D12P loader core=<D3D12Core.dll 的全路径> sdk=<导出的 D3D12SDKVersion 或 none>`（`GetModuleHandleW(L"D3D12Core.dll")` 与 `GetModuleFileNameW`）。`D3D12Core.dll` 由 `d3d12.dll` 在第一次建设备时装载，因此在建设备之后取；没有装载时写 `core=not-loaded` 与 `GetLastError` 的值。
 - 生成驱动包（`tools\build.ps1` 缺省打包）时，`d3d12probe-agility.exe` 与 `d3d12probe.exe` 放在同一处（ARM64 在包根，x64、x86 在 `probe-x64\`、`probe-x86\`），对应架构的 `D3D12Core.dll` 放在同目录的 `D3D12\` 下。`D3D12SDKLayers.dll`（调试层）不放：判据不开调试层。

@@ -15,13 +15,13 @@ paths:
   - driver/dispout_mpo.c
   - driver/dispout_blt.c
   - driver/dispout_cursor.c
-  - mesa:src/gallium/frontends/d3d10umd/StereoPrimary.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/StereoPrimary.h
   - mesa:src/gallium/frontends/d3d10umd/Resource.cpp
   - mesa:src/gallium/frontends/d3d10umd/DxgiFns.cpp
   - test/hosttest_s3d.c
   - test/edid_test.c
   - test/hosttest_disp.c
-  - mesa:src/gallium/frontends/d3d10umd/StereoPrimary_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d11/StereoPrimary_test.cpp
   - mesa/tests/d3d11probe/d3d11probe.c
 ---
 # 立体 3D
@@ -53,7 +53,7 @@ HDMI 1.4 帧封装（frame packing）与 WDDM 立体主表面的一条链：EDID
 | 模式与信息帧 | `DSP-TOP-S3D-MODE` | 帧封装时序、输出时钟、VSI 状态与读回 | `RkgS3dTiming`、`RkgS3dVsiPack/Words`、`RkgDispCalcFpOutClockKhz`；`RkgDispModeProgram`（`driver/dispout_mode.c`）；`RkgDispHdmiQpVsi*`（`driver/dispout_hdmiqp.c`） |
 | 立体分配 | `DSP-TOP-S3D-SURF` | 布局核对、分配记录与中断级快照 | `RkgS3dRightOffset`、`RkgS3dSurfCheck`；`RkgSurfValidate`（`driver/surfdesc.h`）；`RkgAllocNoteSurf`、`RkgAllocQueryFlip`（`driver/alloc.c`） |
 | 翻页与 blit | `DSP-TOP-S3D-FLIP` | 两个窗口几何、右窗借还、同组提交、单目口取视图 | `RkgS3dWindows`；`RkgDispFlipApply`、`RkgDispDeskRewrite`（`driver/dispout_flip.c`）；`RkgDispMpoStereo*`（`driver/dispout_mpo.c`）；`driver/dispout_blt.c` |
-| 用户态分量 | `DSP-TOP-S3D-UMD` | 立体主表面建立/打开、呈现、blit、轮换 | `StereoPrimary.h`、`Resource.cpp`、`DxgiFns.cpp`（mesa 的 `src/gallium/frontends/d3d10umd/`） |
+| 用户态分量 | `DSP-TOP-S3D-UMD` | 立体主表面建立/打开、呈现、blit、轮换 | `d3d11/StereoPrimary.h`、`Resource.cpp`、`DxgiFns.cpp`（mesa 的 `src/gallium/frontends/d3d10umd/` 下；后两个是上游原有文件，在目录根） |
 
 ## 代码位置
 
@@ -68,8 +68,8 @@ HDMI 1.4 帧封装（frame packing）与 WDDM 立体主表面的一条链：EDID
 | `driver/surfdesc.h`、`driver/alloc.c` | 表面核对与分配快照 |
 | `driver/dispout_flip.c`、`driver/dispout_mpo.c`、`driver/dispout_blt.c` | 两窗口翻页、右窗借还与 blit 选视图 |
 | `driver/dispout_cursor.c` | 立体期间硬件光标让出 |
-| mesa `src/gallium/frontends/d3d10umd/StereoPrimary.h`、`Resource.cpp`、`DxgiFns.cpp` | 用户态立体主表面与 DXGI 入口 |
-| `test/hosttest_s3d.c`、`test/edid_test.c`、`test/hosttest_disp.c`、mesa `StereoPrimary_test.cpp` | 主机单测 |
+| mesa `src/gallium/frontends/d3d10umd/d3d11/StereoPrimary.h`、`src/gallium/frontends/d3d10umd/Resource.cpp`、`src/gallium/frontends/d3d10umd/DxgiFns.cpp` | 用户态立体主表面与 DXGI 入口 |
+| `test/hosttest_s3d.c`、`test/edid_test.c`、`test/hosttest_disp.c`、mesa `src/gallium/frontends/d3d10umd/d3d11/StereoPrimary_test.cpp` | 主机单测 |
 | `mesa/tests/d3d11probe/d3d11probe.c` | `-stereo` 开发板探针 |
 
 ## 依赖

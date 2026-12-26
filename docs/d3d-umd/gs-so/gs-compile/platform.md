@@ -24,4 +24,4 @@
 | 工作组大小 | 计算派发按 64 线程一个工作组，允许合并工作组。多出来的线程由程序自己返回 | `pan_gs.h` 的工作组大小与 `panfrost_gs_guard_threads` |
 | IDVS 会执行两段 | 位置段与 varying 段都执行同一份顶点着色器。含副作用的写只在位置段执行，见[几何着色器加流输出](../gs-with-so/README.md)的"流输出只在位置段写一次"一节 | `pan_gs.c` 的 `guard_rast_xfb_stage` |
 | 越界地址的行为 | 驱动专用的越界地址读到 0、写入被丢弃。poly 的只读汇点使用这个地址 | `pan_gs.c` 的 `lower_ro_to_rw` |
-| 线程本地存储 | 各段程序共用本批次的线程本地存储，取各段（含软件变体与 count）里最大的一个 | `pan_cmdstream.c` 的 `panfrost_gs_single_draw` |
+| 线程本地存储 | 各段程序共用本批次的线程本地存储，取各段（含软件变体与 count）里最大的一个 | `pan_cmdstream_gs.c` 的 `panfrost_gs_single_draw` |

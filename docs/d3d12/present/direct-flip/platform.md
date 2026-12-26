@@ -17,7 +17,7 @@
 dwm 在尝试直接翻转前、每次模式切换后与重建自己的交换链后，向 D3D 用户态驱动查询一次：`hResource1` 是应用的交换链缓冲，`hResource2` 是 dwm 的交换链缓冲，`pSupported` 回 `TRUE` 表示可以省掉拷贝（[D3D11.1 接口](../../../d3d-umd/loading/d3d11-1/design.md)）。
 
 - D3D12 的交换链缓冲由 dwm 经 D3D 用户态驱动的 `OpenResource` 打开。宽高、格式、行距、`BindFlags` 与 `MiscFlags` 由资源级私有数据 `RKG_SURF_PRIV` 还原，内核在打开时核一遍这份不可信输入（`wddm_shared_priv_check`）。
-- 判定是纯函数 `CheckDirectFlipSupportFor`，它调与 D3D12 用户态驱动共用的 `pan_wddm_dflip_check`（mesa 的 `src/panfrost/lib/kmod/pan_wddm_display.h`）。条件按次序：两份资源的句柄与 KMT 分配都在、都是二维单级单层单采样、同宽同高、同格式、同修饰符、同行距（行距不为 0）、格式在这种布局下能扫描、查询不带 `D3D11_1DDI_CHECK_DIRECT_FLIP_IMMEDIATE`。条件按 rosumd 的 `CheckDirectFlipSupport`（[参考: ext-src/graphics-driver-samples/render-only-sample/rosumd/RosUmdDevice.cpp:888-914]），不判资源的主表面身份。
+- 判定是纯函数 `CheckDirectFlipSupportFor`，它调与 D3D12 用户态驱动共用的 `pan_wddm_dflip_check`（mesa 的 `src/panfrost/win32_umd_common/pan_wddm_display.h`）。条件按次序：两份资源的句柄与 KMT 分配都在、都是二维单级单层单采样、同宽同高、同格式、同修饰符、同行距（行距不为 0）、格式在这种布局下能扫描、查询不带 `D3D11_1DDI_CHECK_DIRECT_FLIP_IMMEDIATE`。条件按 rosumd 的 `CheckDirectFlipSupport`（[参考: ext-src/graphics-driver-samples/render-only-sample/rosumd/RosUmdDevice.cpp:888-914]），不判资源的主表面身份。
 - 能扫描的格式按内核的段选择（下一节）：六个 32 位 RGB 格式线性与 AFBC 都能扫描，`R10G10B10A2_UNORM` 只在 AFBC 时能扫描。
 - 行距取资源的行距：打开方按 `RKG_SURF_PRIV.Pitch` 还原，AFBC 是 ⌈宽 ÷ 16⌉ × 64，线性是 256 字节对齐的每行字节数。1920 宽的两种布局行距都是 7680，行距相同不代表布局相同，修饰符必须另比。
 - 应用缓冲在开发板上的实测取值：`MiscFlags=0x20002`、`BindFlags=0xa8`、1920×1080、行距 7680；dwm 自己的缓冲是 `MiscFlags=0x0`、`BindFlags=0xa8`。

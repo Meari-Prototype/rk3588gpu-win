@@ -7,9 +7,11 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_queue_area.c
   - mesa:src/panfrost/vulkan/panvk_d3d12_queue.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_queue.h
   - mesa:src/panfrost/d3d12/d3d12_queue_panvk.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_test.c
   - mesa:src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c
+  - mesa:src/panfrost/d3d12/d3d12_device_backend.h
 ---
 # 提交
 
@@ -36,10 +38,11 @@ paths:
 | mesa 的 `src/panfrost/d3d12/d3d12_queue.c` | `pfnExecuteCommandLists` 的实现：校验、拼接、队列锁、错误回报 |
 | mesa 的 `src/panfrost/d3d12/d3d12_queue_area.c` | 把 `pfnExecuteCommandLists` 装进命令队列表 |
 | mesa 的 `src/panfrost/vulkan/panvk_d3d12_queue.c` | `panvk_d3d12_internal_queue_submit` 的实现（与建拆队列在同一个文件） |
-| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h` | 入口的声明与调用规则（"队列"一节） |
+| mesa 的 `src/panfrost/vulkan/panvk_d3d12.h`（本模块的节在子头 `panvk_d3d12_api_queue.h`） | 入口的声明与调用规则（"队列"一节） |
 | mesa 的 `src/panfrost/d3d12/d3d12_queue_panvk.c` | 设备后端表的提交项 `queue_submit`，转给 PanVK 一侧的入口 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_test.c` | 前端提交的用例：一张、三张、0 张；拒绝；后端失败；同一队列两个线程各提交 50 次 |
 | mesa 的 `src/panfrost/d3d12/tests/d3d12_queue_panvk_cases.c` | PanVK 一侧的提交用例：0 个命令缓冲、一个空命令缓冲、提交失败；经后端表提交一次空批 |
+| mesa 的 `src/panfrost/d3d12/d3d12_device_backend.h` | 设备后端表的主表 `struct d3d12_device_backend`（分节头，由 `d3d12_device.h` 在原位置包含）：本模块的 `query_pool_create`、`queue_submit`、`queue_submit_markers` |
 
 ## 本目录的文件
 

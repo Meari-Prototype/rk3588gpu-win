@@ -4,11 +4,19 @@
 
 ## 1. 主机自测
 
-页错误的代码在 `vm.c`、`group.c` 与 `submit.c`，都依赖硬件寄存器与调度线程。这条路径本身没有主机测试，只能上板；关 AS0 的 MMU 中断屏蔽位与温恢复之后重新打开这一段例外，由下面的 kshim 用例覆盖。上报顺序的纯函数 `RkgPsRetireReportPlan` 由 KMD-RCV-PF（开发板实测 1874707、1874774、1874775 的回放：先报 1874774 完成，再报 1874775 故障，故障已抬到的完成不重报）与 H32（冷丢失）覆盖；肇事作业的挑法 `RkgFaultCulpritPick` 由 H44 覆盖。硬件队列故障的载荷判定、归属来源的优先级与肇事作业的挑法是纯函数（`RkgHwqFaultPlan`、`RkgHwqFaultAttribute`、`RkgFaultCulpritPick`），由主机单测 H44 覆盖，含"连续推入两笔、表头已退役、后一笔出错"（报出的是出错那一笔的进度值）。那里的真实输入是开发板实测的进度栅栏 1 与运行时队列句柄 `FFFFAD8820C1D990`（包 30.0.1106.1358，「progress fence 1 -> group 4130 CSG 0 CS 1」与「create hw queue … rt FFFFAD8820C1D990」两行）。AS5、va `0x111000`、status `0x7cd002c3` 是故障现场的字段，不进这两个函数的入参（它们只出现在 `pagefault:` 行里）。
+页错误的代码在 `vm.c`、`group.c` 与 `submit.c`，都依赖硬件寄存器与调度线程。处置次序（`group.c` 的 `RkgSchedHandleMmuFaults` 与 `vm.c` 的分段入口）由下面的 kshim 用例在登记了 GPU MMIO 窗口的主机现场上走通：AS0 屏蔽位、同一批里 AS0 复位请求的先后、杀组与放引用、`PfScan` 开时的行序；上报到 dxgkrnl 与真实固件下的杀组仍只能上板。上报顺序的纯函数 `RkgPsRetireReportPlan` 由 KMD-RCV-PF（开发板实测 1874707、1874774、1874775 的回放：先报 1874774 完成，再报 1874775 故障，故障已抬到的完成不重报）与 H32（冷丢失）覆盖；肇事作业的挑法 `RkgFaultCulpritPick` 由 H44 覆盖。硬件队列故障的载荷判定、归属来源的优先级与肇事作业的挑法是纯函数（`RkgHwqFaultPlan`、`RkgHwqFaultAttribute`、`RkgFaultCulpritPick`），由主机单测 H44 覆盖，含"连续推入两笔、表头已退役、后一笔出错"（报出的是出错那一笔的进度值）。那里的真实输入是开发板实测的进度栅栏 1 与运行时队列句柄 `FFFFAD8820C1D990`（包 30.0.1106.1358，「progress fence 1 -> group 4130 CSG 0 CS 1」与「create hw queue … rt FFFFAD8820C1D990」两行）。AS5、va `0x111000`、status `0x7cd002c3` 是故障现场的字段，不进这两个函数的入参（它们只出现在 `pagefault:` 行里）。
 
-AS0 页错误关掉 MMU 中断屏蔽第 0 位、判死之后照常处理、温恢复之后重新打开，这三段由 kshim 用例 `as0-fault-masks-mmu-irq`（`test/kshim/test_kmd_sched.c`）覆盖。用法与 kshim 的取值：`kshim_mmio_add` 登记 GPU 的 MMIO 窗口并把 `Dev->Regs` 指向它，`Dev->HwOn` 置真、`HwState` 置 `FW_RUNNING`，按固件启动之后的样子打开第 0 位，写入故障状态与地址之后调 `RkgVmHandleFaults`。断言依次是：不产生用户 AS 的现场（`*Count` 为 0）、引擎判死且原因是 MCU 页错误（6）、`Info.Mask` 与 `INT_MASK` 寄存器的第 0 位都为 0、`INT_CLEAR` 写过这一位、日志里有 `E vm: unhandled page fault in AS0` 与 [reference.md](reference.md#2.%20日志行) 的 `W vm: AS0 (MCU) page fault …` 一行；再调一次（模拟屏蔽生效之前已经排着的故障）不再写屏蔽行、第 0 位仍为 0；随后按挂起时记下的屏蔽（第 0 位是关的）调 `RkgEngineResume`，返回成功且 `Info.Mask` 与寄存器的第 0 位重新为 1。真实输入：故障状态字 `0x047002c2` 取开发板实测的用户 AS 页错误（[进程地址空间 › 测试](../../memory/process-vm/testing.md)）；AS0 页错误在开发板上没有触发过，地址 `0x04010000` 是设想值，取 MCU 的 shared 段 `[0x04000000, 0x04010000)` 之后的第一页（[固件地址空间 › 平台](../../firmware/address-space/platform.md)）。
+AS0 页错误关掉 MMU 中断屏蔽第 0 位、判死之后照常处理、温恢复之后重新打开，这三段由 kshim 用例 `as0-fault-masks-mmu-irq`（`test/kshim/test_kmd_sched_tdr.c`）覆盖。用法与 kshim 的取值：`kshim_mmio_add` 登记 GPU 的 MMIO 窗口并把 `Dev->Regs` 指向它，`Dev->HwOn` 置真、`HwState` 置 `FW_RUNNING`，按固件启动之后的样子打开第 0 位，写入故障状态与地址之后调 `RkgSchedHandleMmuFaults`。断言依次是：不产生用户 AS 的现场（`*Count` 为 0）、引擎判死且原因是 MCU 页错误（6）、`Info.Mask` 与 `INT_MASK` 寄存器的第 0 位都为 0、`INT_CLEAR` 写过这一位、日志里有 `E vm: unhandled page fault in AS0` 与 [reference.md](reference.md#2.%20日志行) 的 `W vm: AS0 (MCU) page fault …` 一行；再调一次（模拟屏蔽生效之前已经排着的故障）不再写屏蔽行、第 0 位仍为 0；随后按挂起时记下的屏蔽（第 0 位是关的）调 `RkgEngineResume`，返回成功且 `Info.Mask` 与寄存器的第 0 位重新为 1。真实输入：故障状态字 `0x047002c2` 取开发板实测的用户 AS 页错误（[进程地址空间 › 测试](../../memory/process-vm/testing.md)）；AS0 页错误在开发板上没有触发过，地址 `0x04010000` 是设想值，取 MCU 的 shared 段 `[0x04000000, 0x04010000)` 之后的第一页（[固件地址空间 › 平台](../../firmware/address-space/platform.md)）。
 
-归属行与命令流转储的纯函数（`driver/pfscene_calc.c`）由 `test/run-sched.ps1`（`test/hosttest_sched.c`）覆盖：
+处置次序的另三条 kshim 用例在 `test/kshim/test_kmd_sched_state.c`（原 `test_kmd_sched.c` 第 18 节）。现场：引擎 `READY`、登记 GPU 的 MMIO 窗口、`HwOn` 置真、固件接口不置就绪（`RkgSchedHwOk` 为假：杀组不发 `TERMINATE`、直接离槽）；进程经 `RkgDxgkCreateProcess` 真建，`RkgVmSetRoot` 给根表 PA `0x100000`（不在 kshim 的假物理地址空间里，现场扫描按物理地址读不到、只扫 0 页），`RkgVmActive` 让它的 VM 占 AS1。故障状态字同上取开发板实测的 `0x047002c2`，地址 `0x12345000` 是设想值。
+
+- `mmu-fault-as0-reason-first`：`AsBits = 0x3`，AS0 与 AS1 同一批；AS1 的 `AS_STATUS` 一直置 `AS_ACTIVE`，停用发 `UPDATE` 之前等不到空闲，`GpuDevAsSendCmd` 超时、排第二个复位请求（`AS_TIMEOUT`）。断言 `FaultReason` 是 MCU 页错误（6）、AS1 的现场照常进 `Out`（1 项、`As == 1`），且日志里 `vm: AS1 AS_ACTIVE bit stuck` 一行在 AS0 的页错误行之后（第二个复位请求确实发生过）。
+- `sched-mmu-fault-kills-group`：在槽 0 上摆一个 `ACTIVE` 组（`CsgWaitingGroup`，一条队列、没有待发作业），组的 VM 是故障 VM；`AsBits = 0x2`。断言该组 `Fatal`、`FatalQueues = 0x1`、`TERMINATED` 且已离槽，日志有 `sched: group <g> on faulting VM <v>: FATAL_FAULT`，`Out` 一项，VM 的 `UnhandledFault` 置位，VM 引用计数回到调用前。
+- `sched-mmu-fault-pfscan-order`：同一现场、`Eng->PfScan = 1`。断言行序：`pfscan #<n> cs`（固件接口不可用，写"no group of this vm is on a CSG slot"那一行）< `vm: unhandled page fault in AS1` < `vm: fault va 12345000` < `pfscan #<n> done (vm …` < `FATAL_FAULT`，扫描完成行带同一出错地址。`<n>` 是文件级计数、不随用例复位，从日志读出再配对。
+
+`test/kshim/test_kmd_mem.c` 的 `vm-as-suspend-resume` 第 4 步经同一入口走用户 AS 页错误（AS1）：现场进出参、VM 的故障字段置位、AS 关成 `UNMAPPED`，收 AS 时不再停用第二次。
+
+归属行与命令流转储的纯函数（`driver/pfscene_calc.c`）由 `test/run-sched.ps1`（`test/sched/test_pfs.c`）覆盖：
 
 - `RkgPfsHistFind`（节 `KMD-RCV-PF mapping history lookup`）。开发板实测输入：`glbench -s fill` 缺省模式出错的组，出错前四次叶级更新依次是解除 `[0x1e40a0000, +0x10000)`、映射同一段（分配 #7100）、解除 `[0x1e4060000, +0x10000)`、映射同一段（分配 #7104），时刻取各 `pg upd#` 行首。查 `0x1e4060100` 得现状"映射分配 7104"、最近解除第 3 条；查出错地址 `0x1ce98024b00` 两项都为空；查段尾之后的 `0x1e4070000` 两项都为空（区间右开）。另有段首、段内最后一个字、最新一条是解除、空表，以及写 300 条后最旧 44 条不可见、最新一条下标 43 的设想值。
 - `RkgPfsMov48Targets`（节 `KMD-RCV-PF mov48 targets`）。开发板实测输入：`JsPrepare` 按推入行 `stream 1e4060000+2416 sync 202020`、`latest_flush` 0、CSIF 96/4/8（寄存器 92 / 94）生成的 16 条里，目标恰为 `0x1e4060000` 与 `0x202020`，`MOVE48 r94, #1` 不计。另有重复立即数只计一次、跨两段流去重、`0xFFF` 与 `0x1000` 的边界、`MOVE32` / `CALL` / 操作码 `0x81` 不计、40 个目标截到 32 个的设想值。
@@ -23,7 +31,7 @@ AS0 页错误关掉 MMU 中断屏蔽第 0 位、判死之后照常处理、温�
 
 - `RkgPfsScanMatch` 的低 48 位比较（节 `KMD-RCV-PF scan match`）。开发板实测输入：30.0.1207.848 包推出的记录字 `e40001ce980416d2` 对出错地址 `0x1ce98041680`、`3c00010463000000` 对 `0x10463000000`，都命中；同一串记录里相邻的字不命中；接近 48 位上限时上界不回绕。
 
-平铺器上下文一段的写行（`submit.c` 的 `RkgPfdTilerLog`）由 kshim 用例 `pfdump-tiler-ctx`（`test/kshim/test_kmd_sched.c`，`test/run-kshim.ps1 -Only test_kmd_sched`）覆盖：读 GPU 内存换成一张按地址查的内存表，表里没有的地址按没有映射处理。核对 `cs1` 经帧缓冲描述符 `0x1e4011000`（指针带标志 1）找到上下文 `0x1e4030000` 并写出字段与字 0～13 的原文；Polygon List 是开发板实测的出错地址 `0x10463000000` 时两行都写 `not mapped`；描述符读不到写 `fbd … not mapped`；只清屏的通道写 `tiler ctx 0 … null, not read`；`MOVE48 r38` 不跟。`cs0` 的上下文 `0x1e4030080` 的 Polygon List 在开发板实测的增长块 `0x800000`（`TILER_OOM … vt_start 4 vt_end 3 frag_end 3 -> reply chunk 800200`）块头之后的 `0x800040`，第一行读出、第二行 `not mapped`；上下文读不到写 `not mapped`；Polygon List 为 0 时写 `null, not read`。计算子队列不写；流里没有 r40 时写一行 `none`。`cs1` 一组的出错地址是 `0x10463000000`，`cs0` 一组是 0（`source` 行写 `not searched`），两组的多边形列表都多 `-80`、`-40` 两行与 `source` 一行（13 行、14 行）。另有 30.0.1207.848 包 D 段一组：帧缓冲描述符 `0x1e3fa01c0` → 上下文 `0x1e3fa0140`，两行上下文、堆描述符（`base 600000 bottom 731b40 top 7bc800`）与 `polygon list +0/+40` 都是原文，`-80`、`-40` 两行是按记录步长推出的值，出错地址 `0x1ce98041680`。核对四行 `polygon list` 都按 `9f5480` 读出；`scan` 行写 `128 of 43904 byte(s) read, …; 0 zero, 0 in completed chunk(s), 0 in the current chunk 600000, 16 other: …`；`source` 行写 `in 3 chunk(s) [800000 400000 600000(current)]: 320 of 6291456 byte(s) read, 1 hit(s): 9f5430 (-50) e40001ce980416d2`；共 10 行。每种情况核对返回的行数与日志行数相同。
+平铺器上下文一段的写行（`submit.c` 的 `RkgPfdTilerLog`）由 kshim 用例 `pfdump-tiler-ctx`（`test/kshim/test_kmd_sched_oom.c`，`test/run-kshim.ps1 -Only test_kmd_sched`）覆盖：读 GPU 内存换成一张按地址查的内存表，表里没有的地址按没有映射处理。核对 `cs1` 经帧缓冲描述符 `0x1e4011000`（指针带标志 1）找到上下文 `0x1e4030000` 并写出字段与字 0～13 的原文；Polygon List 是开发板实测的出错地址 `0x10463000000` 时两行都写 `not mapped`；描述符读不到写 `fbd … not mapped`；只清屏的通道写 `tiler ctx 0 … null, not read`；`MOVE48 r38` 不跟。`cs0` 的上下文 `0x1e4030080` 的 Polygon List 在开发板实测的增长块 `0x800000`（`TILER_OOM … vt_start 4 vt_end 3 frag_end 3 -> reply chunk 800200`）块头之后的 `0x800040`，第一行读出、第二行 `not mapped`；上下文读不到写 `not mapped`；Polygon List 为 0 时写 `null, not read`。计算子队列不写；流里没有 r40 时写一行 `none`。`cs1` 一组的出错地址是 `0x10463000000`，`cs0` 一组是 0（`source` 行写 `not searched`），两组的多边形列表都多 `-80`、`-40` 两行与 `source` 一行（13 行、14 行）。另有 30.0.1207.848 包 D 段一组：帧缓冲描述符 `0x1e3fa01c0` → 上下文 `0x1e3fa0140`，两行上下文、堆描述符（`base 600000 bottom 731b40 top 7bc800`）与 `polygon list +0/+40` 都是原文，`-80`、`-40` 两行是按记录步长推出的值，出错地址 `0x1ce98041680`。核对四行 `polygon list` 都按 `9f5480` 读出；`scan` 行写 `128 of 43904 byte(s) read, …; 0 zero, 0 in completed chunk(s), 0 in the current chunk 600000, 16 other: …`；`source` 行写 `in 3 chunk(s) [800000 400000 600000(current)]: 320 of 6291456 byte(s) read, 1 hit(s): 9f5430 (-50) e40001ce980416d2`；共 10 行。每种情况核对返回的行数与日志行数相同。
 
 缺省的堆现场（`heap.c` 的 `RkgHeapPfLog`，行首 `pfheap`）由 kshim 用例 `heap-chain-board`（`test/kshim/test_kmd_mem.c`）里的一项覆盖：开发板实测的堆（上下文 `0x200000`，块 `0x400000`、`0x600000`、增长块 `0x800000`，2048 KiB，上限 64，target in flight 65535），块头换成页错误时的实测读数（`0x600000` 的 next 是 `0000000000800200`，另两块为 0），出错地址 `0x10463000000`。核对一行上下文与三行块头、块按从旧到新写成 `chunk 0`～`chunk 2`、`600000` 的 next 解成 `800000` 与 `2048 KiB`，共 4 行，没有 `pfscan` 行。
 
@@ -59,7 +67,7 @@ AS0 页错误关掉 MMU 中断屏蔽第 0 位、判死之后照常处理、温�
 
 复现用 `glbench.exe -s fill`（Zink，缺省模式），每次运行取一段内核日志。判据：
 
-- 每次有页错误的运行，在 `E vm: unhandled page fault` 之后有一行 `W vm: fault va <va> in vm <id>: …`。出错地址不属于任何分配时，这一行写 `no mapping change covers it …` 与 `never unmapped in the recorded window`。
+- 每次有页错误的运行，在 `E vm: unhandled page fault` 之后有一行 `W vm: fault va <va> in vm <id>: …`。出错地址不属于任何分配时，这一行写 `no mapping change covers it …` 与 `never unmapped since the vm was created …` 或 `not unmapped in the last …`（写法见 [reference.md §2.1](reference.md#2.1%20归属行的取值)）。
 - 每次设备启动的前 4 次 `CS_FATAL` 各有一组 `pfdump #<n>` 行，以 `pfdump #<n> done:` 结束；`stream` 一段的地址与同一 fence 推入行的 `stream <va>+<size>` 相同（例如 `1e4060000+2416`）。
 - 第 5 次 `CS_FATAL` 起只有一行 `I sched: CS_FATAL … command stream not dumped: only the first 4 …`（之后每 64 次一行）。
 - 杀组、`FATAL_FAULT`、`DMA_PAGE_FAULTED` 的行与次序与没有诊断时相同；`glbench -s fill -r 3` 的结果不变。
@@ -68,6 +76,7 @@ AS0 页错误关掉 MMU 中断屏蔽第 0 位、判死之后照常处理、温�
 - 每组 `pfdump #<n>` 的 `done` 之前，有同组另外两条子队列各一行 `peer cs<k>`（报 `CS_FATAL` 的是 `CS 2` 时是 `peer cs0` 与 `peer cs1`）；有覆盖作业的那一条之后是平铺器上下文一段：`cs1 fbd … tiler_ctx <va>`、`cs<k> tiler ctx <va> (…): polygon_list …`、`tiler ctx <va> +40`、`heap desc`、四行 `polygon list <va> -80/-40/+0/+40`、`polygon list <va> scan …, <c> in the current chunk <块>, …` 与 `polygon list <va> source (…): fault va <va>; …`，或写明读不到的原因；`source` 行的 `fault va` 与同一次 `E vm: unhandled page fault` 行的地址相同。格式与读法见 [reference.md §2.2](reference.md#2.2%20命令流转储（`pfdump`）)。
 - 开关 `PfScan` 关时（缺省），每次设备启动的前 4 次页错误各有一组 `pfheap #<n>` 行：每个堆一行 `heap <h> ctx`、每块一行 `heap <h> chunk <i> seq <s> at <va> (vm <v>): next <va> size <k> KiB; hdr …`，以 `pfheap #<n> done (vm <v> fault va <va>)` 结束，`vm` 与出错地址和同一次的 `E vm: unhandled page fault` 行相同；第 5 次起只有一行 `I pfheap: only the first 4 …`。
 - 另以 `PfPreRead = 1` 运行同一复现：有一行 `I pfdump pre-read: on`；出错的运行里 `line` 行之后有同样多的 `pre` 行（或一行说明快照不是这一次的）。判读见 [reference.md §2.3](reference.md#2.3%20提交前快照)。两种模式的复现率分别记录。
+- 现场扫描（`PfScan = 1`）的处置次序由切片 `pfscan-kmt` 判（见"判据汇总"）：`kmtsmoke -Fault` 确定地触发一次用户 AS 页错误，`pfscan #1 cs` 在页错误行之前，`pfscan #1 done` 在归属行 `vm: fault va` 之后、`FATAL_FAULT` 之前，且与页错误行同 vm、同一出错地址。这是 `driver/group.c` 的 `RkgSchedHandleMmuFaults` 的次序：`RkgVmPfScanClaim` → `RkgGroupPfSceneLog` → `RkgVmFaultsTake` → `RkgVmFaultDiag` → 杀组。
 
 ### 2.4 Zink 片元作业读多边形列表的页错误
 
@@ -149,6 +158,28 @@ D 只记读数：真实复现率 2.5% 时 40 次全不出现的概率为 0.36，
 
 每次出错的运行另外核对：`mmu:` 行的请求者、`vm: fault va` 行、三个队列 `pfscan #<n> cs<k>:` 行的 `extract`（落在哪个作业的哪一条指令），以及距同一 fence 推入行的时间。
 
+### 2.5 增量渲染页错误的探针开关
+
+用途：保留在代码里的诊断开关，缺省关，只供上板取证。现象是 D3D12DynamicIndexing 每帧把分块堆用满、靠增量渲染画完，偶发 `requester 6 (plr)` 读页错误。两个开关都在服务键 `Parameters` 下，`REG_DWORD`，设备启动时读一次；缺省 0（关），非 0 按 1 打开；改后重启 GPU 设备生效。缺省关时不改变行为（`PushTrace` 只多一次调用）：
+
+| 键 | 取值与缺省 | 开后的作用 |
+|---|---|---|
+| `PfHeapAll` | `REG_DWORD`，缺省 0（关）；非 0 按 1 | 页错误的堆行每个堆写到 64 块（关时每堆 16 块；各行格式不变，超出时提示行里的 at most 上限随开关变）；命令流转储（`pfdump`）对每个解出的 Polygon List 另写其所在块头尾各 256 字节；带硬件队列且队列数不少于 6 的组（D3D12，以及硬件调度下的 Vulkan）按 CS 3 顶点与分块、CS 4 片元认角色（关时仍 CS 0/1，不读 CS 4）。只供上板取证/诊断，其余路径不变 |
+| `PushTrace` | `REG_DWORD`，缺省 0（关）；非 0 按 1 | 每个写进环的作业记一条推入记录（环满覆盖最旧）；页错误时写出推入记录；`vm: unhandled page fault` 行尾加 GPU 时间戳（与 `tiler_oom_diag` 是同一个计数器）。缺省关时不记不写，只多一次调用 |
+
+开后多出的行（除 vm fault 行是 E 级外都是 W 级；开关缺省关时这些行都不写）：
+
+- 启动行：`PfHeapAll` 与 `PushTrace` 任一为 1 时写一行 `start device: PfHeapAll <0|1> PushTrace <0|1> (page fault diagnostics: …)`；两个都是 0 时不写，缺省的启动日志不变。
+- 堆行：`pfheap #<n> heap <h> chunk <k> seq <s> at <va> (vm <v>): next <va> size <KiB> KiB; hdr <8 个字>`，`PfHeapAll` 开时每个堆至多 64 行（关时 16 行），超出的写一行 `… more chunk(s) not shown`。现场扫描（`PfScan` 非 0）写同形的 `pfscan #<n> heap …` 行。
+- 块头尾（`PfHeapAll` 开）：`pfdump #<n> cs<k> polygon list <pl> chunk <块地址> head +<偏移>: <8 个字>` 与 `… tail +<偏移>: …`，头尾各 4 行；地址不在任何块里时写一行 `pfdump #<n> cs<k> polygon list <pl>: not in a tiler heap chunk of vm <v>`。
+- 带硬件队列且队列数不少于 6 的组的转储角色（`PfHeapAll` 开，D3D12 与硬件调度下的 Vulkan）：CS 3 按顶点与分块读寄存器，CS 4 按片元先读帧缓冲描述符；CS 5 与建组时的 CS 0/1/2 不认。关时仍按 CS 0/1，不读 CS 4。行里写的仍是真实的 CS 号。
+- 推入记录（`PushTrace` 开；环满覆盖最旧）：先写头行 `pushtrace #<n>: <m> push(es) of this GPU before the fault (vm <v> fault va <va>; gpu timestamp <ticks>)`，再从旧到新每条一行 `pushtrace #<n> <k>/<m>: t <100ns> gpu_ts <ticks> group <g> cs <c> fence <f> seqno <s> preamble 0x<233|033|011>|none flush_id 0x<x> wait_frag <0|1> hwq <0|1>`。头行的时间戳取自取快照的时刻。普通提交在提交线程上就地推入，快照里可能有页错误之后的推入，先后按 `gpu_ts` 与 vm fault 行的时间戳比。
+- vm fault 行（`PushTrace` 开）：`vm: unhandled page fault …` 行尾追加 `; gpu timestamp <十进制>`；关时行格式逐字节不变。它与推入记录、Vulkan 驱动 `tiler_oom_diag` 环的时间戳（`X-ISS-VK-CMD-GFX-T560 oomdiag` 各行，读法见 [docs/vulkan/commands/graphics/testing.md](../../../vulkan/commands/graphics/testing.md)）是同一个计数器。
+
+次数：推入记录与块头尾每次设备启动至多写 `PfFirst` 组（`PfFirst` 为 0 时取内建上限 4），堆行另受 2.3 节的 `pfheap` 次数限制。需要多写时把 `PfFirst` 调大，最大 1024。
+
+设置：开关都在服务键 `Parameters` 下（`REG_DWORD`），写值后需重启 GPU 设备生效。手工设过时，用完删掉 `PfHeapAll` 与 `PushTrace` 两个值，再重启 GPU 设备。
+
 ## 3. 验证记录
 
 | 日期 | 驱动包 | 结论 |
@@ -176,23 +207,25 @@ D 只记读数：真实复现率 2.5% 时 40 次全不出现的概率为 0.36，
 - 软件调度下 `FENCE_INVALID` 分支没在板上出现。
 - AS0 页错误没在板上触发。
 - 同一轮多个用户 AS 同时故障没在板上出现。
-- 引擎判死或 TDR 进行中到达的用户 AS 页错误不处理；这条门没有单独用例。AS0 的一支（判死之后仍关掉屏蔽位）由主机用例 `as0-fault-masks-mmu-irq` 覆盖。
+- 引擎判死或 TDR 进行中到达的用户 AS 页错误不处理；这条门没有单独用例。AS0 的一支（判死之后仍关掉屏蔽位）由主机用例 `as0-fault-masks-mmu-irq` 覆盖；同一批 AS0 与用户 AS 一起出错时复位原因的先后由 `mmu-fault-as0-reason-first` 覆盖。
 - 硬件调度下 `HWQUEUE_PAGE_FAULTED` 已在板上上报。系统收到之后没有发起复位，适配器之后仍能打开、建设备；更长时间的行为没有观察。
 - 硬件调度下 `-Fault` 的判定用肇事组的 `GROUP_GET_STATE`（`FATAL_FAULT` 且 `fatal_queues` 非 0），板上通过。
-- 来源解码与现场扫描（`PfScan`）已在 `glbench -s fill` 上走通（见验证记录）。主机单测 `test/hosttest_sched.c` 覆盖解码（四个实测状态字得核 0、2、16、18 与请求者 6）、值匹配的边界（出错地址 ±0x80）与哨兵的编码解码。
+- 来源解码与现场扫描（`PfScan`）已在 `glbench -s fill` 上走通（见验证记录）。主机单测 `test/sched/test_pfs.c` 覆盖解码（四个实测状态字得核 0、2、16、18 与请求者 6）、值匹配的边界（出错地址 ±0x80）与哨兵的编码解码。
 - 提交前快照没有板上判据；快照表被别的队列挤出、硬件队列提交没有快照两种情况没有单独用例。归属行、命令流转储与时间戳链的板上判据见“判据汇总”，节点邻近的行只记录。
 
 ## 判据汇总
 
 | 项 | 类 | 内容 | 通过 |
 |---|---|---|---|
-| `code` | 源码 | `gpu-win:driver/vm.c` `gpu-win:driver/group.c` `gpu-win:driver/submit.c` `gpu-win:driver/heap.c` `gpu-win:driver/pfscene_calc.c` `gpu-win:driver/pfscene.h` | `—` |
+| `code` | 源码 | `gpu-win:driver/vm.c` `gpu-win:driver/vmfault.h` `gpu-win:driver/group.c` `gpu-win:driver/submit.c` `gpu-win:driver/heap.c` `gpu-win:driver/pfscene_calc.c` `gpu-win:driver/pfscene.h` | `—` |
 | `sched` | L2 | `pwsh -NoProfile -File test\run-sched.ps1` | `^RESULT: PASS$` |
-| `kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
+| `kshim` | L2 | `pwsh -NoProfile -File test\run-kshim.ps1 -Only test_kmd_sched,test_kmd_mem` | `^SELFTEST-KSHIM: PASS \([0-9]+ ok, 0 warnings\)$` |
 | `pfdump-kmt` | 切片 | `KMD-RCV-PF:pfdump-kmt` | `—` |
 | `pfdump-vkgfx` | 切片 | `KMD-RCV-PF:pfdump-vkgfx` | `—` |
+| `pfscan-kmt` | 切片 | `KMD-RCV-PF:pfscan-kmt` | `—` |
 
-- `sched` 跑归属行与命令流转储的纯函数（`test/hosttest_sched.c`），`kshim` 跑 AS0 屏蔽位与平铺器上下文一段的写行（第 1 节）。
+- `sched` 跑归属行与命令流转储的纯函数（`test/sched/test_pfs.c`），`kshim` 跑 AS0 屏蔽位、处置次序的三条用例（`mmu-fault-as0-reason-first`、`sched-mmu-fault-kills-group`、`sched-mmu-fault-pfscan-order`）、`test_kmd_mem` 的 `vm-as-suspend-resume` 与平铺器上下文一段的写行（第 1 节）。
+- `pfscan-kmt` 是第 2.3 节末条：开关 `PfScan = 1` 由运行器设置并重启 GPU 设备、切片结束时删掉并重启，`kmtsmoke -Fault` 确定地触发一次用户 AS 页错误。判据覆盖启动行 `start device: PfScan 1, PfFirst 0`、`fault` 一步自己的 `RESULT PASS mode=fault`、子队列现场 `W pfscan #1 cs` 早于页错误行、`W pfscan #1 done` 与页错误行同 vm 同地址且晚于归属行 `W vm: fault va`、早于 `FATAL_FAULT`，页错误之外的 `E` 级行、没有超时恢复，以及出错之后设备仍可用。`hits` 与子队列现场的原文只记录。
 - `pfdump-kmt` 是第 2.3 节的确定性一种：先重启一次 GPU 设备，让本片的转储是这次启动的第 1 组；判据覆盖页错误行、同一地址同一 VM 的 `vm: fault va` 归属行与两者的先后、`CS_FATAL`、`pfdump #1` 的组行与 `done` 行、`FATAL_FAULT`、页错误之外的 `E` 级行、没有超时恢复，以及出错之后设备仍可用（`RESULT PASS`）。`kmtsmoke` 的流不是 PanVK 录的、没有子队列上下文，`chain`、`pfheap` 与转储首行只记录；开发板读数就是这一行的原文：30.26.1212.1450 上的 `KMD-RCV-PF:pfdump-kmt.chain` 记的是 `W pfdump #1 chain: no subqueue context (no MOVE48 r90 in the init stream)`。
 - PanVK 录的流里的时间戳链与子队列上下文原来由切片 `pfdump-zink` 判，现在没有板上切片：那一片的前提是 `glbench -s fill` 在 40 次里自然复现一次片元页错误，而 30.26.1212.1425 的整轮因蓝屏作废、.1450 上模式 O 是 `ZFILL done runs=40 ok=40`，两次都没取到一组转储；此前同一负载的复现率是缺省 8/40、模式 O 15/40，现在已是 0/40，这个前提随时不成立。确定能触发的办法只有 `kmtsmoke -Fault` 写的未映射地址那一类，它录的流不是 PanVK 的；GL 一侧（`glbench`、PanVK）没有把某条命令改成读未映射地址的注入接口，驱动侧也只有启动失败的 `StartFailAt` 与引擎的 `FAULT_INJECT`（不是页错误），没有既确定触发又保留子队列上下文的办法。因此删去那一片，不把偶发复现留作前提。子队列上下文与两条时间戳链的读法仍写在第 2.3 节与 [reference.md §2.2](reference.md#2.2%20命令流转储（`pfdump`）)，解析它们的主机单测是 `sched` 一组（`RkgPfsCtxChains`、`RkgPfsChainWalk` 等），平铺器上下文的写行由 kshim 用例 `pfdump-tiler-ctx` 覆盖；现在缺的只是这些读数的板上实测。这一条现在由 `pfdump-vkgfx` 以注入的方式补上（见上一条），不再依赖自然复现。
 - `pfdump-vkgfx` 是同一节的另一种，触发是注入而不是自然复现：探针 `vkgfx --pf` 在六项测试与 noattach 各项之后按测试 3 的管线再画一次，顶点取自一块只给这一笔用的缓冲，录完命令、提交之前把它销毁并释放内存，顶点作业取到的地址在本进程的 VM 里已没有映射，MMU 报页错误（原来按绑定偏移 `0x40000000` 注入：带断言编的 Vulkan 运行时在 `vkCmdBindVertexBuffers` 里断言 `offset <= buffer->size`（`vk_buffer.h`）退出，包 30.26.1214.613 上 `exit 10`、一笔也没提交）；命令缓冲由 PanVK 录，所以出错那一笔作业的转储带子队列上下文与时间戳链。判据取注入行 `-- pf inject: draw test 3…`、页错误行 `E vm: unhandled page fault in AS<n> (vm <n>) at va <地址>: `、同一地址的归属行 `W vm: fault va <地址> in vm <n>: ` 与两者的先后、`W sched: CS_FATAL group <g> CSG <s> CS <c>: exception 0x…`、`W pfdump #1: group …` 与 `W pfdump #1 done: <n> line(s)`、`FATAL_FAULT`、页错误之外没有 `E` 级行、没有 `tdr: ResetFromTimeout`，以及注入之后设备仍可用（紧接着一次不带 `--pf` 的 `vkgfx` 打 `RESULT pass=<n> fail=0 exit=0`）。转储的 `pfheap` 与首行只记录。时间戳链按第 2.3 节与 reference.md §2.2 的读法判三条自洽的读数：两条链各一行（`chain ts` 与 `chain ts_done`，各恰好一行）；非空链的第一个节点就是这一行的 `head`（`driver/submit.c` 的 `RkgPfdChainLog` 只在 `head` 为 0 时写 ` empty`，否则从 `head` 起顺链，两个地址都按 `%llx` 写，所以判据用反向引用比对同一行里的两个地址）；有节点就有 `line` 行（§2.2 的 `line` 行按节点写）。两条链都为空（两个 `head` 都是 0）时这三条判 SKIP，这一次没有节点可读。节点里的 `next`、`reports`、`avail` 与链尾的五种结尾（` end`、`empty`、`loop back to …`、`…{not mapped}`、`more from …`）随负载而变，仍只记录。注入能不能让顶点作业读到未映射地址取决于释放内存时那段 GPU 地址是否随即解除映射、提交之前没有被别的分配占用；这一点只有开发板能确认：主机上跑 `vkgfx --pf` 只会走到 `PF wait:` 就退出 0，判不出注入是否生效，所以本片在主机侧不判；板上若只有注入行 `-- pf inject:` 而没有页错误行 `E vm: unhandled page fault`，按本片判据算失败而不是只记录，因为它说明这次注入没打中，后面那组转储也就没有可判的对象。

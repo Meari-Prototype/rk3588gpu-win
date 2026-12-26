@@ -3,6 +3,10 @@ id: KMD-MEM-PT
 title: GPU 页表与分页操作
 paths:
   - driver/paging.c
+  - driver/pgproc.h
+  - driver/ddi_misc.c
+  - driver/ddi_submit.c
+  - driver/pg_hooks.h
   - driver/rk3588gpu.h
   - driver/device.c
   - driver/resvlink.h
@@ -24,21 +28,24 @@ paths:
 - 不负责：决定 GPU VA、建 AS 槽、绑槽，归[进程地址空间](../process-vm/README.md)（`KMD-MEM-VM`）。
 - 不负责：光圈段的映射、`vop_mmu` 页表与故障中断处理，归[光圈段与 vop_mmu 映射](../scanout-segment/README.md)（`KMD-MEM-SCAN`）。
 - 不负责：分配的创建、打开和驻留簿记，归[分配与共享](../allocations/README.md)（`KMD-MEM-ALLOC`）。本模块只查询分配私有标志。
-- 不负责：页错误、TDR 和 AS 槽回收。页错误入口在 `driver/vm.c`。
+- 不负责：页错误、TDR 和 AS 槽回收。页错误的处置在 `driver/group.c` 的 `RkgSchedHandleMmuFaults`，读现场、关 AS 在 `driver/vm.c`。
 
 ## 组成
 
 | 微模块 | 文档号 | 职责 | 代码 |
 |---|---|---|---|
-| 进程对象与根表 | `KMD-MEM-PT-PROC` | `CreateProcess`/`DestroyProcess`、根表记录与大小应答、分页进程 | `driver/paging.c` 的 `RkgDxgkCreateProcess`、`RkgDxgkDestroyProcess`、`RkgDxgkSetRootPageTable`、`RkgDxgkGetRootPageTableSize` |
-| 记录生成与格式 | `KMD-MEM-PT-EMIT` | `BuildPagingBuffer` 的记录生成、记录格式与令牌写出、生成时锁住页表页 | `driver/paging.c` 的 `RkgPgEmit`、`RkgPgPtLock`、`RkgPgBuildUpdate`、`RkgPgBuildCopy`、`RkgPgBuildFlushTlb`、`RkgPgBuildAperture` |
+| 进程对象与根表 | `KMD-MEM-PT-PROC` | `CreateProcess`/`DestroyProcess`、根表记录与大小应答、分页进程 | `driver/paging.c` 的 `RkgDxgkCreateProcess`、`RkgPgDestroyBegin`（DestroyProcess 的前半）、`RkgPgProcLiveRemove`、`RkgDxgkSetRootPageTable`、`RkgDxgkGetRootPageTableSize`；DestroyProcess 的编排在 `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess` |
+| 记录生成与格式 | `KMD-MEM-PT-EMIT` | `BuildPagingBuffer` 的记录生成、记录格式与令牌写出、生成时锁住页表页 | `driver/paging.c` 的 `RkgPgEmit`、`RkgPgPtLock`、`RkgPgBuildUpdate`、`RkgPgBuildCopy`、`RkgPgBuildFlushTlb`；光圈段 `MAP`/`UNMAP` 经 `RKG_PG_HOOKS.Aperture` 交 `driver/dispout_core.c` 的 `RkgDispPagingAperture` |
 | 执行与提交分派 | `KMD-MEM-PT-UPD` | 各操作的执行、提交时的分派、按令牌打开与结束页表锁、丢弃路径 | `driver/paging.c` 的 `RkgPagingExecute`、`RkgPgPtOpen`、`RkgPgPtUnlock`、`RkgPagingDropRecords`、`RkgPagingPtLocksDrain`、`RkgPgExecUpdate`、`RkgPgExecCopy`、`RkgPgExecFlush`、`RkgDxgkBuildPagingBuffer` |
 | PTE 翻译与缓存清理 | `KMD-MEM-PT-XLAT` | `DXGK_PTE` 到 LPAE 的翻译、分页日志的 PTE 记录、DC 清理 | `driver/paging.c` 的 `RkgPteFromDxgk`、`RkgPgLogUpdate`、`RkgDcCleanRange` |
 | 预留区叶表与链接 | `KMD-MEM-PT-RESV` | KMD 叶表与 level-1 表的分配、上级项改写、静默释放后的接回与脱链 | `driver/paging.c` 的 `RkgPgLeavesAlloc`、`RkgProcessRelease`、`RkgPgResvSlots`、`RkgPgLinkSet`、`RkgProcessResvLinked`、`RkgPgEvictHook`；`driver/resvlink.h` 的 `RkgResvLinkDecide` |
 
 ## 代码位置
 
-- `driver/paging.c`：分页 DDI、记录生成与执行、PTE 翻译、预留区叶表、光圈段 MAP/UNMAP 应答；排队记录的页表锁与旁表也在这里（第 2 节）。
+- `driver/paging.c`：分页 DDI、记录生成与执行、PTE 翻译、预留区叶表；排队记录的页表锁与旁表也在这里（第 2 节）。光圈段 MAP/UNMAP 的应答经 `RKG_PG_HOOKS.Aperture` 交 `driver/dispout_core.c` 的 `RkgDispPagingAperture`。
+- `driver/pgproc.h`：DestroyProcess 在 `driver/paging.c` 的两段（前半 `RkgPgDestroyBegin`、摘出活进程表 `RkgPgProcLiveRemove`）的原型；只给 `driver/ddi_misc.c` 的编排 `RkgDxgkDestroyProcess` 包含（见设计的 `KMD-MEM-PT-PROC`）。
+- `driver/ddi_misc.c` 的 `RkgDxgkDestroyProcess`：DestroyProcess 的编排（L4）。调 `RkgPgDestroyBegin`，持 `PagingLock` 摘出活进程表（`RkgPgProcLiveRemove`）、清本进程的视频作业、还影子页表，放锁后调 `driver/vm.c` 的 `RkgVmProcessDestroy`；`paging.c` 因此不点名调视频。
+- `driver/pg_hooks.h`：`vm.c` 与 `paging.c` 调上层的表 `RKG_PG_HOOKS`（9 项），`driver/device.c` 的 AddDevice 登记；`driver/rk3588gpu.h` 的 `GPU_DEVICE.PgHooks` 指向它（见设计的"调上层的表"）。
 - `driver/rk3588gpu.h` 的 `GPU_DEVICE`：旁表的自旋锁 `PgPtLock` 与链 `PgPtList`，令牌发放 `PgPtNextToken`，三个计数 `PgPtLocked` / `PgPtUnlocked` / `PgPtInFlight`（`driver/device.c` 建链、停止设备与卸载时核对归零）。
 - `driver/resvlink.h`：Level 2、Level 3 更新时预留区链接位的判定（纯逻辑）。
 - 描述符位、页描述符属性模板 `McuPtAttr` 与 AS 锁定区计算 `McuPtLockRegion` 复用 `driver/mcupt.c`、`driver/mcupt.h`，与 MCU 地址空间同一格式。
@@ -53,8 +60,9 @@ paths:
 被依赖：[扫描与翻页](../../../display/scanout/README.md)（`DSP-SCAN`）、[调度与提交](../../scheduling/README.md)（`KMD-SCH`）
 <!-- docs-tree:deps:end -->
 
-- 上层：`driver/ddi.c` 的提交路径按记录调用 `RkgPagingExecute`。
-- 下层：`driver/vm.c` 的根表与 AS 刷新、`driver/alloc.c` 的分配查询、`driver/gem.c` 的表页缓存。
+- 上层：`driver/ddi_submit.c` 的提交路径按记录调用 `RkgPagingExecute`。
+- 下层：`driver/vm.c` 的根表与 AS 刷新、`driver/gem.c` 的表页缓存。
+- 调上层的表 `RKG_PG_HOOKS`（`driver/pg_hooks.h`）：`driver/alloc.c` 的分配查询与驻留簿记、`driver/group.c` 的组挂起与组终止、`driver/hwq.c` 的写栅栏执行端、`driver/vmmu.c` 的影子页表同步、`driver/vopmmu.c` 的光圈换算与 `driver/dispout_core.c` 的光圈应答都经它分派，本模块不点名调用它们。
 - 内核对象映射：`driver/vm.c` 直接写 KMD 叶表 PTE。
 - 诊断：`driver/escape.c` 的 0xE02 走表调用 `RkgProcessQueryPt`。
 

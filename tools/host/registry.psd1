@@ -50,6 +50,12 @@
       Description = 'Host-side registered adb helper (G7 / M9).'
       Agent       = $false
     }
+    'tdr-quiet.ps1' = @{
+      Kind        = 'ps1'
+      Path        = 'tools/host/tdr-quiet.ps1'
+      Description = 'Read a step kernel log on the host PC: longest gap of node progress before the OS TDR (KMD-RCV-TDR / KMD-RCV-ENG premise).'
+      Agent       = $false
+    }
     'host-stub.ps1' = @{
       Kind        = 'ps1'
       Path        = 'tools/host/host-stub.ps1'

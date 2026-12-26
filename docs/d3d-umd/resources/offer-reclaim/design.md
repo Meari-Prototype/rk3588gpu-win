@@ -148,7 +148,7 @@ BO 缓存清理过期 BO 时也是直接释放，不先收回：`panfrost_bo_cac
 
 ### 触发条件
 
-当应用调 `IDXGIDevice2::OfferResources` 或 `IDXGIDevice4::OfferResources1` 时，DXGI 入口按 `hResource` 找到资源，调 `pan_resource.c` 的 `panfrost_resource_offer`。收回对应 `panfrost_resource_reclaim`。
+当应用调 `IDXGIDevice2::OfferResources` 或 `IDXGIDevice4::OfferResources1` 时，DXGI 入口按 `hResource` 找到资源，调 `pan_resource_wddm_offer.c` 的 `panfrost_resource_offer`。收回对应 `panfrost_resource_reclaim`。
 
 ### 流程
 
@@ -226,7 +226,7 @@ DXGI 1.2 的 `pDiscarded` 只有"内容完好"与"已丢弃"两态。当收回�
 | 最早的回调返回 `E_PENDING` 时按失败处理 | 这一版回调不返回分页 fence，没有可等的点。因此把 pending 折算成失败，并写明缺少 `PagingFenceValue`。 | 当成已受理 | `[SDK: um/d3dumddi.h:3736-3753]` |
 | 传输层先挡下越界优先级与按资源句柄的请求 | 本后端没有分配句柄与运行时资源句柄的映射，越界优先级到 VidMm 也只是返回 `0xC000000D`。先挡下可省一条内核设备命令，并写明原因。 | 原样转发，由 VidMm 拒 | `pan_wddm_xport_d3dddi.c` 的 `rt_offer_allocations` |
 | 资源级让出前按 1～4 整单检查优先级 | 当优先级越界时，逐 BO 让出会一块块被拒，每块都发一条内核命令。整单先挡下，一个 BO 都不动。 | 逐块试 | `DxgiOffer.h` 的 `PriorityAccepted` |
-| 有共享 BO 时整单拒绝让出 | 导入的 BO 还被另一个进程或另一个资源使用，驱动无法判断让出会不会影响别人。因此不让出，资源保持驻留。 | 按引用计数决定 | `pan_resource.c` 的 `panfrost_resource_offer` |
+| 有共享 BO 时整单拒绝让出 | 导入的 BO 还被另一个进程或另一个资源使用，驱动无法判断让出会不会影响别人。因此不让出，资源保持驻留。 | 按引用计数决定 | `pan_resource_wddm_offer.c` 的 `panfrost_resource_offer` |
 | 收回报丢弃时清三项有效标记 | 当内容已丢弃时，旧标记会让下一次渲染回读失效的 AFBC 头，可能页错误或画面错乱。因此 `valid.data`、`valid.crc`、`valid_buffer_range` 一起清。 | 只清 `valid.data` | `pan_resource.h` 的 `pan_resource_discard_contents_all` |
 | BO 缓存的让出加阈值 | 当 dwm 常驻、缓存里的 BO 小而多时，每次让出都要提交一条内核设备命令。因此只让出不小于阈值的块。 | 全部让出，不设阈值 | `pan_wddm_kmod.c` 的 `pan_wddm_kmod_offer_min_bytes` |
 | 取出时收回失败的 BO 直接释放，并在同一个桶里继续找 | 当收回失败时，这块 BO 仍记为已让出，内容不确定。继续使用会把未换入的页送进 GPU。因此交给 `panfrost_bo_free`，再找下一块。 | 保留这块 BO，等下次收回 | `pan_bo.c` 的 `panfrost_bo_cache_fetch` |

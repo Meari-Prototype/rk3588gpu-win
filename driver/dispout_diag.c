@@ -6,6 +6,8 @@
 // 两层分工与每个字段的取法见 docs/kmd/diagnostics/display-diag/design.md，快照逐项的来源见同目录的 reference.md。
 // 本文件只取数、不做判定：连接态、链路训练结果、开关与寄存器读数按原值填进快照，算成枚举值的工作全在
 // dispout_diag_calc.c 的纯函数里。
+// 另填 0xE03 的线路、Present、多平面翻页计数、Gamma 与 DP 五块（escape.c 的块表转调，本文件末节）：只搬 RKG_DISP 的
+// 记录与计数，Gamma 块在调用方判定能读时另读 VOP2 的三个寄存器（只读）。
 //
 // 取数的次序：
 //   1. Disp->Lock 里一次拷完软件状态，锁里只有内存拷贝与 RkgDispVpLit 的状态位读：不读寄存器、不发 DDC/AUX、
@@ -205,31 +207,31 @@ RkgDispDiagCollect (_In_opt_ PRKG_DISP Disp, _In_ ULONG Target, _In_ BOOLEAN Int
 
   if (Target == RKG_DISP_TGT_DP) {
     // DP 一侧的软件记录：接上、训练与关输出时由 DP 模块改，这里在 Disp->Lock 里逐字段取值，用于诊断。
-    Snap->DpCapsValid = (Disp->Dp.CapsValid != FALSE) ? 1u : 0u;
+    Snap->DpCapsValid = (Disp->DpTgt.Dp.CapsValid != FALSE) ? 1u : 0u;
     // 拓扑要用的是 DPCD 0x005 的 bit0（DOWNSTREAM_PORT_PRESENT），DP 模块把它解析在 Caps.IsBranch。
-    Snap->DpDownstreamPort = (Disp->Dp.CapsValid != FALSE && Disp->Dp.Caps.IsBranch != 0) ? 1u : 0u;
-    Snap->DpTrained = (Disp->Dp.Trained != FALSE) ? 1u : 0u;
-    Snap->DpLanes = Disp->Dp.Lanes;
-    Snap->DpRateKhz = Disp->Dp.Rate;
-    Snap->DpClockKhz = Disp->Dp.Timing.ClockKhz;
+    Snap->DpDownstreamPort = (Disp->DpTgt.Dp.CapsValid != FALSE && Disp->DpTgt.Dp.Caps.IsBranch != 0) ? 1u : 0u;
+    Snap->DpTrained = (Disp->DpTgt.Dp.Trained != FALSE) ? 1u : 0u;
+    Snap->DpLanes = Disp->DpTgt.Dp.Lanes;
+    Snap->DpRateKhz = Disp->DpTgt.Dp.Rate;
+    Snap->DpClockKhz = Disp->DpTgt.Dp.Timing.ClockKhz;
     Snap->DpBitsPerPixel = RKG_DIAG_DP_BITS_PER_PIXEL;
-    Snap->DpStreamOn = (Disp->Dp.StreamOn != FALSE) ? 1u : 0u;
-    RtlCopyMemory(Snap->DpLinkStatus, Disp->Dp.LinkStatus, sizeof(Snap->DpLinkStatus));
+    Snap->DpStreamOn = (Disp->DpTgt.Dp.StreamOn != FALSE) ? 1u : 0u;
+    RtlCopyMemory(Snap->DpLinkStatus, Disp->DpTgt.Dp.LinkStatus, sizeof(Snap->DpLinkStatus));
   } else {
     // 出图判据与 0xE04 的 Lit 同源：在下一段由 RkgDispLinkQuery 算，见那里的赋值。
-    Snap->PortPowerOff = (Disp->PortPowerOff[Target] != 0) ? 1u : 0u;
+    Snap->PortPowerOff = (Disp->Mon.PortPowerOff[Target] != 0) ? 1u : 0u;
   }
 
   // 伽马 LUT 与颜色矩阵只有侵入读法要用；非侵入读法一份都不拷。
   if (Intrusive != FALSE) {
-    if (Disp->TgtGammaCount[Target] != 0) {
+    if (Disp->Color.TgtGammaCount[Target] != 0) {
       Snap->GammaValid = 1u;
-      RtlCopyMemory(Snap->Gamma, Disp->TgtGamma[Target], sizeof(Snap->Gamma));
+      RtlCopyMemory(Snap->Gamma, Disp->Color.TgtGamma[Target], sizeof(Snap->Gamma));
     }
     // 颜色变换按口存（RKG_DISP_CTM.Port）。目标 2 没有 3D 表路径，CtmValid 保持 0，映射函数写单位矩阵。
-    if (Target < RKG_DISP_PORT_COUNT && Disp->Ctm.Port[Target].On != 0 && Disp->Ctm.Port[Target].Valid != 0) {
+    if (Target < RKG_DISP_PORT_COUNT && Disp->Color.Ctm.Port[Target].On != 0 && Disp->Color.Ctm.Port[Target].Valid != 0) {
       Snap->CtmValid = 1u;
-      RtlCopyMemory(Snap->Ctm, Disp->Ctm.Port[Target].Matrix.Matrix, sizeof(Snap->Ctm));
+      RtlCopyMemory(Snap->Ctm, Disp->Color.Ctm.Port[Target].Matrix.Matrix, sizeof(Snap->Ctm));
     }
   }
   RkgLockRelease(&Disp->Lock);
@@ -269,7 +271,7 @@ RkgDispDiagCollect (_In_opt_ PRKG_DISP Disp, _In_ ULONG Target, _In_ BOOLEAN Int
       } else if (Snap->RegsRead != 0) {
         UCHAR Power = 0;
 
-        if (NT_SUCCESS(RkgDpDpcdRead(&Disp->Dp, RKG_DP_DPCD_SET_POWER, &Power, 1))) {
+        if (NT_SUCCESS(RkgDpDpcdRead(&Disp->DpTgt.Dp, RKG_DP_DPCD_SET_POWER, &Power, 1))) {
           Snap->DpcdSetPowerValid = 1u;
           Snap->DpcdSetPower = (uint32_t)Power;
         }
@@ -566,4 +568,222 @@ RkgDispDiagProvideInterface (_In_ PGPU_DEVICE Dev, _In_ PQUERY_INTERFACE QueryIn
   GpuLog('I', "ddi: QueryInterface display diagnostics version %u (%u bytes) handed out: context %p, targets %u",
          RKG_DISP_DIAG_IFACE_VERSION_1, (ULONG)sizeof(*F), Dev, RKG_DISP_TGT_COUNT);
   return STATUS_SUCCESS;
+}
+
+// =====================================================================================================================
+// 0xE03 追加块的五个填充（escape.c 的块表转调）
+//
+// 块表、偏移断言与"能不能读 VOP2"的判定（Regs，RkgEscDispRegsReadable）都在 escape.c；这里只按 Disp 与 Regs 填块。
+// Disp 为空（两个显示开关都为 0）时整块清 0，只写 Size、Version（另有说明的除外）。PASSIVE。
+// =====================================================================================================================
+
+// 每口的线路编码、位深、色彩空间与内容类型。没有显示上下文时色彩空间写"未定"、内容类型写"没有请求"。
+_Use_decl_annotations_
+VOID
+RkgDispWireStateFill (PRKG_DISP Disp, RKG_DISP_WIRE_STATE *Out)
+{
+  PRKG_DISP_WIRE_STATE W = Out;
+  ULONG                i;
+
+  RtlZeroMemory(W, sizeof(*W));
+  W->Size = sizeof(*W);
+  W->Version = RKG_DISP_WIRE_STATE_VERSION;
+  for (i = 0; i < RKG_DISP_PORT_COUNT; i++) {
+    W->Port[i].ColorSpace = RKG_DISP_WIRE_CS_NOT_SET;
+    W->Port[i].ContentType = RKG_DISP_CONTENT_NONE;
+  }
+  if (Disp == NULL) {
+    return;
+  }
+  W->SetTimings = RkgDispVidpnSetTimings(Disp);
+  W->FirstPortModeset = Disp->FirstPortModeset;
+  for (i = 0; i < RKG_DISP_PORT_COUNT; i++) {
+    W->Port[i].Valid = Disp->Output.Wire.Port[i].Valid;
+    W->Port[i].Encoding = Disp->Output.Wire.Port[i].Encoding;
+    W->Port[i].Bits = Disp->Output.Wire.Port[i].Bits;
+    // SetTimings = 0 或这条路径没被收下时，目标记录里的 0 与 G22_P709 同值，所以写"未定"。
+    if (W->SetTimings != 0u && Disp->Tgt[i].SetTimingValid != 0u) {
+      W->Port[i].ColorSpace = Disp->Tgt[i].SetTimingColorSpace;
+    }
+    if (Disp->Tgt[i].ContentValid != 0u) {
+      W->Port[i].ContentType = Disp->Tgt[i].ContentType;
+    }
+    W->Port[i].ContentItc = Disp->Output.Wire.Port[i].ContentItc;
+    W->Port[i].ContentCn = Disp->Output.Wire.Port[i].ContentCn;
+  }
+}
+
+// Present 计数：ddi.c 在 Disp 非空时累加，这里原子读
+_Use_decl_annotations_
+VOID
+RkgDispPresentStateFill (PRKG_DISP Disp, RKG_DISP_PRESENT_STATE *Out)
+{
+  RKG_DISP_PRESENT_STATE *P = Out;
+  ULONG                   i;
+
+  RtlZeroMemory(P, sizeof(*P));
+  P->Size = sizeof(*P);
+  P->Version = RKG_DISP_PRESENT_STATE_VERSION;
+  if (Disp == NULL) {
+    return;
+  }
+  P->Calls = (ULONG64)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Present.PresentCalls, 0, 0);
+  P->Reject = (ULONG64)(ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Present.PresentReject, 0, 0);
+  for (i = 0; i < RKG_DISP_PRESENT_KINDS; i++) {
+    P->Kinds[i] = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->Present.PresentKinds[i], 0, 0);
+  }
+}
+
+// 两版多平面翻页 DDI 的计数。第 3 版的 Reject 就是源 1 每帧翻页被拒的次数；gpudiag disp 打这一组。
+_Use_decl_annotations_
+VOID
+RkgDispMpoCountStateFill (PRKG_DISP Disp, RKG_DISP_MPO_COUNT_STATE *Out)
+{
+  RKG_DISP_MPO_COUNT_STATE *M = Out;
+
+  RtlZeroMemory(M, sizeof(*M));
+  M->Size = sizeof(*M);
+  M->Version = RKG_DISP_MPO_COUNT_STATE_VERSION;
+  if (Disp == NULL) {
+    return;
+  }
+  M->V1Count = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoCount, 0, 0);
+  M->V1Off = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoOff, 0, 0);
+  M->V1Reject = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.MpoReject, 0, 0);
+  M->V3Count = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.Mpo3Count, 0, 0);
+  M->V3Off = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.Mpo3Off, 0, 0);
+  M->V3Reject = (ULONG)InterlockedCompareExchange((volatile LONG *)&Disp->PlaneDiag.Mpo3Reject, 0, 0);
+}
+
+// 驱动加载以来 Gamma 块因不能读 VOP2 而没读寄存器的次数（第一次写一行 W，之后只计数，计数报在块里）
+static volatile LONG RkgEscGammaRegsSkipped;
+
+// Gamma 查找表：每口的结果码、是否装表、装表次数取装表层的记录；LUT_PORT_SEL 与每口 DSP_CTRL 的两位现场读 VOP2。
+// 只在 Regs 为 TRUE（RkgEscDispRegsReadable）时读，否则 RegsValid 为 0、寄存器字段留 0，并写原因；同一次查询的
+// 多平面叠加块也按这个 Regs 决定读不读寄存器，RegsValid 因此同样说明那一块的寄存器字段读没读。装表状态不加锁：
+// 写侧持 Disp->Lock，这里是一份非原子快照，两次装表之间可能读到混合值，只用于诊断。
+_Use_decl_annotations_
+VOID
+RkgDispGammaStateFill (PGPU_DEVICE Dev, PRKG_DISP Disp, BOOLEAN Regs, RKG_DISP_GAMMA_DIAG *Out)
+{
+  RKG_DISP_GAMMA_DIAG *G = Out;
+  ULONG                 Port;
+
+  RtlZeroMemory(G, sizeof(*G));
+  G->Size = sizeof(*G);
+  G->Version = RKG_DISP_GAMMA_DIAG_VERSION;
+  if (Disp == NULL) {
+    return;
+  }
+  G->Valid = 1u;
+  for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
+    G->Port[Port].Last = Disp->Color.GammaPortLast[Port];
+    G->Port[Port].On = Disp->Color.GammaPortOn[Port] ? 1u : 0u;
+    G->Port[Port].Count = Disp->Color.GammaPortCount[Port];
+  }
+  if (!Regs) {
+    LONG Nth = InterlockedIncrement(&RkgEscGammaRegsSkipped);
+
+    if (Nth == 1) {
+      GpuLog('W', "escape 0xE03: gamma block: VOP2 registers not read (adapter power D%d, VOP2 window %s); "
+             "LUT_PORT_SEL and DSP_CTRL are reported as not read, later queries only count",
+             (int)Dev->PowerState - 1, (Disp->Vop2 != NULL) ? "mapped" : "not mapped");
+    }
+  } else {
+    G->RegsValid = 1u;
+    if (RKG_DISP_VOP2_LUT_PORT_SEL + sizeof(ULONG) <= Disp->Vop2Len) {
+      G->LutPortSel = (READ_REGISTER_ULONG(&Disp->Vop2[RKG_DISP_VOP2_LUT_PORT_SEL / sizeof(ULONG)]) >>
+                       RKG_DISP_VOP2_LUT_PORT_SEL_SHIFT) & 3u;
+    }
+    for (Port = 0; Port < RKG_DISP_PORT_COUNT; Port++) {
+      ULONG Off = RKG_DISP_VOP2_VP_DSP_CTRL(RkgDispPortHw[Port].Vp);
+      ULONG Ctrl;
+
+      if (Off + sizeof(ULONG) > Disp->Vop2Len) {
+        continue;
+      }
+      Ctrl = READ_REGISTER_ULONG(&Disp->Vop2[Off / sizeof(ULONG)]);
+      G->Port[Port].LutEn = (Ctrl & RKG_DISP_VOP2_VP_DSP_LUT_EN) ? 1u : 0u;
+      G->Port[Port].GammaUpdate = (Ctrl & RKG_DISP_VOP2_VP_DSP_GAMMA_UPDATE) ? 1u : 0u;
+    }
+  }
+  G->RegsSkipped = (ULONG)InterlockedCompareExchange(&RkgEscGammaRegsSkipped, 0, 0);
+}
+
+// 目标 2（DP）的状态块：从 RKG_DP、RKG_DPCONN、Tgt[2] 与 DpStats 搬记录，不读寄存器、不发 AUX，因此不看 Regs。
+// 连接器快照、接上与断开的次数、训练与 AUX 的计数、最近一次失败由热插拔处置记进 DpStats；没有显示上下文、或热插拔
+// 线程还没有取过快照时，那几个快照字段写 RKG_DISP_DP_UNREAD：这是"读不到"，与读到的 0 分开。RKG_DP 与 DpStats 的
+// 字段在别的线程改动，这里不持锁，只用于诊断，可能读到半更新的一份（与本文件其他块的口径相同）。
+_Use_decl_annotations_
+VOID
+RkgDispDpStateFill (PRKG_DISP Disp, RKG_DISP_DP_STATE *Out)
+{
+  RKG_DISP_DP_STATE *S = Out;
+
+  RtlZeroMemory(S, sizeof(*S));
+  S->Size = sizeof(*S);
+  S->Version = RKG_DISP_DP_STATE_VERSION;
+  if (Disp == NULL) {
+    // 没有显示上下文：快照与两个连接计数由热插拔线程记，一个都没有；其余字段是 0 或"没有记录失败"。
+    S->Available = RKG_DISP_DP_UNREAD;
+    S->DpConfigured = RKG_DISP_DP_UNREAD;
+    S->PinAssignment = RKG_DISP_DP_UNREAD;
+    S->DpLanes = RKG_DISP_DP_UNREAD;
+    S->HpdHigh = RKG_DISP_DP_UNREAD;
+    S->HpdSeq = RKG_DISP_DP_UNREAD;
+    S->IrqHpdSeq = RKG_DISP_DP_UNREAD;
+    S->PhyFailed = RKG_DISP_DP_UNREAD;
+    S->Connects = RKG_DISP_DP_UNREAD;
+    S->Disconnects = RKG_DISP_DP_UNREAD;
+    return;
+  }
+  S->Valid = 1u;
+  S->DpPort = Disp->DpPort;
+  S->Mapped = (Disp->DpTgt.Dp.Regs != NULL) ? 1u : 0u;
+  S->Bound = (Disp->DpTgt.DpConn.Bound != 0) ? 1u : 0u;
+  S->Binds = Disp->DpTgt.DpConn.Binds;
+  if (Disp->DpTgt.DpStats.SnapValid != 0u) {
+    S->Available = Disp->DpTgt.DpStats.Available;
+    S->DpConfigured = Disp->DpTgt.DpStats.DpConfigured;
+    S->PinAssignment = Disp->DpTgt.DpStats.PinAssignment;
+    S->DpLanes = Disp->DpTgt.DpStats.DpLanes;
+    S->HpdHigh = Disp->DpTgt.DpStats.HpdHigh;
+    S->HpdSeq = Disp->DpTgt.DpStats.HpdSeq;
+    S->IrqHpdSeq = Disp->DpTgt.DpStats.IrqHpdSeq;
+    S->PhyFailed = Disp->DpTgt.DpStats.PhyFailed;
+  } else {
+    // 热插拔线程没有起来（PortMask 不含 bit2、或者线程没建起来）：连接器快照一次都没查过。
+    S->Available = RKG_DISP_DP_UNREAD;
+    S->DpConfigured = RKG_DISP_DP_UNREAD;
+    S->PinAssignment = RKG_DISP_DP_UNREAD;
+    S->DpLanes = RKG_DISP_DP_UNREAD;
+    S->HpdHigh = RKG_DISP_DP_UNREAD;
+    S->HpdSeq = RKG_DISP_DP_UNREAD;
+    S->IrqHpdSeq = RKG_DISP_DP_UNREAD;
+    S->PhyFailed = RKG_DISP_DP_UNREAD;
+  }
+  S->Powered = Disp->DpTgt.Dp.Powered ? 1u : 0u;
+  S->DpcdRevision = Disp->DpTgt.Dp.Dpcd[0];
+  S->MaxRate = Disp->DpTgt.Dp.MaxRate;
+  S->MaxLanes = Disp->DpTgt.Dp.MaxLanes;
+  S->Rate = Disp->DpTgt.Dp.Rate;
+  S->Lanes = Disp->DpTgt.Dp.Lanes;
+  S->Trained = Disp->DpTgt.Dp.Trained ? 1u : 0u;
+  S->StreamOn = Disp->DpTgt.Dp.StreamOn ? 1u : 0u;
+  S->EdidLen = Disp->DpTgt.Dp.EdidLen;
+  S->Connected = Disp->Tgt[RKG_DISP_TGT_DP].Connected;
+  S->ModeW = Disp->DpTgt.Dp.Timing.HActive;
+  S->ModeH = Disp->DpTgt.Dp.Timing.VActive;
+  S->ModeKhz = Disp->DpTgt.Dp.Timing.ClockKhz;
+  S->Connects = (ULONG)Disp->DpTgt.DpStats.Connects;
+  S->Disconnects = (ULONG)Disp->DpTgt.DpStats.Disconnects;
+  S->TrainOk = (ULONG)Disp->DpTgt.DpStats.TrainOk;
+  S->TrainFail = (ULONG)Disp->DpTgt.DpStats.TrainFail;
+  S->Retrain = (ULONG)Disp->DpTgt.DpStats.Retrains;
+  S->AuxFail = (ULONG)Disp->DpTgt.DpStats.AuxFails;
+  S->FailStage = Disp->DpTgt.DpStats.FailStage;
+  S->FailRead = Disp->DpTgt.DpStats.FailRead;
+  S->AuxLastAddress = Disp->DpTgt.Dp.AuxLastAddress;
+  S->AuxLastStatus = Disp->DpTgt.Dp.AuxLastStatus;
+  S->AuxLastResult = Disp->DpTgt.Dp.AuxLastResult;
 }

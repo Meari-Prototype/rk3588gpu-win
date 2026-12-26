@@ -2,12 +2,12 @@
 id: D9-RES-QRY
 title: 查询
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Query.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Query.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Query_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Private.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Caps.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Adapter.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Query.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Query.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Query_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Adapter.cpp
 ---
 # 查询
 
@@ -70,11 +70,11 @@ D3D9 的事件、遮挡与时间戳查询，翻成 gallium 查询由 GPU 计数�
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Query.cpp` | 四个查询入口与类型名 |
-| `src/gallium/frontends/d3d10umd/D3D9Query.h` | 类型翻译、issue 标志、结果布局的纯判定（单测同源） |
-| `src/gallium/frontends/d3d10umd/D3D9Query_test.cpp` | 纯判定的 PC 单测 |
-| `src/gallium/frontends/d3d10umd/D3D9Private.h` | 查询对象的 gallium 私有数据 `D3D9QueryData` 与入口声明 |
-| `src/gallium/frontends/d3d10umd/D3D9Caps.h` | 能力表的查询类型清单 `QUERY_TYPES`（`D3D9Adapter.cpp` 的 `D3D9GetCaps` 应答） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Query.cpp` | 四个查询入口与类型名 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Query.h` | 类型翻译、issue 标志、结果布局的纯判定（单测同源） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Query_test.cpp` | 纯判定的 PC 单测 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Private.h` | 查询对象的 gallium 私有数据 `D3D9QueryData` 与入口声明 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Caps.h` | 能力表的查询类型清单 `QUERY_TYPES`（`D3D9Adapter.cpp` 的 `D3D9GetCaps` 应答） |
 
 ## 依赖
 

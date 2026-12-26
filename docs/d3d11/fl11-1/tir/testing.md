@@ -4,7 +4,7 @@
 
 ## 单元测试
 
-测名 `d3d10umd_umd_policy`，源码 `src/gallium/frontends/d3d10umd/UmdPolicy_test.cpp` 第 21 组。覆盖：
+测名 `d3d10umd_umd_policy`，源码 `src/gallium/frontends/d3d10umd/common/UmdPolicyCaps_test.cpp` 第 21 组。覆盖：
 
 - `ForcedSampleCount` 取 0～17 与 `0xFFFFFFFF`：panfrost 屏上只收 0、1、4、8、16（2 拒），软件屏上只收 0 与 1；`0xFFFFFFFF` 与 32 拒。
 - 板上 dwm 实际送的 1（单采样目标）两种屏都收。

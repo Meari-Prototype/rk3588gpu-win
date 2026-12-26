@@ -5,9 +5,12 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_fl_rules.h
   - mesa:src/panfrost/d3d12/d3d12_fsc_rules.h
   - mesa:src/panfrost/d3d12/d3d12_caps.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_options.c
+  - mesa:src/panfrost/d3d12/d3d12_caps_switches.c
   - mesa:src/panfrost/d3d12/d3d12_caps_rules.h
   - mesa:src/panfrost/d3d12/d3d12_adapter.c
   - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx.c
+  - mesa:src/panfrost/d3d12/d3d12_pipeline_gfx_check.c
   - mesa:src/panfrost/d3d12/d3d12_shader_panvk.c
   - mesa:src/panfrost/d3d12/d3d12_device.c
   - mesa:src/panfrost/d3d12/d3d12_cmd_pass.c
@@ -42,10 +45,10 @@ paths:
 |---|---|
 | mesa 的 `src/panfrost/d3d12/d3d12_fl_rules.h` | 三档的逐项判定、最终等级的取法与绑定层级 3 的等级前提（纯函数，不引 WDK 与 Vulkan 头） |
 | mesa 的 `src/panfrost/d3d12/d3d12_fsc_rules.h` | 强制采样数计划、无附件采样数上限（纯函数） |
-| mesa 的 `src/panfrost/d3d12/d3d12_caps.c` | 判定输入的组装、两遍判定与四行判定日志；1006 的 `OutputMergerLogicOp`；1082 的无输出采样数 |
+| mesa 的 `src/panfrost/d3d12/d3d12_caps.c`、`src/panfrost/d3d12/d3d12_caps_options.c`、`src/panfrost/d3d12/d3d12_caps_switches.c` | 1082 的无输出采样数（`d3d12_caps.c`）；1006 的 `OutputMergerLogicOp`（`d3d12_caps_options.c`）；判定输入的组装、两遍判定与四行判定日志（`d3d12_caps_switches.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_caps_rules.h` | 等级数值与名称、开关原文的判定、1082 的运行时判定 |
 | mesa 的 `src/panfrost/d3d12/d3d12_adapter.c` | 打开适配器时把开关存进快照、算一次最终等级、写关键行 |
-| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c` | 建管线状态时按计划收强制采样数与无附件采样数、写未定义组合的说明、把加宽位交给编译与缓存键 |
+| mesa 的 `src/panfrost/d3d12/d3d12_pipeline_gfx.c`、`src/panfrost/d3d12/d3d12_pipeline_gfx_check.c` | 建管线状态时按计划收强制采样数与无附件采样数、写未定义组合的说明、把加宽位交给编译与缓存键（采样数与校验在 `d3d12_pipeline_gfx_check.c`） |
 | mesa 的 `src/panfrost/d3d12/d3d12_shader_panvk.c` | 把强制采样数交给图形着色器编译入口 |
 | mesa 的 `src/panfrost/d3d12/d3d12_device.c` | 建设备之后的五项核对；后端表强制采样数入口的探测 |
 | mesa 的 `src/panfrost/d3d12/d3d12_cmd_pass.c`、`.h` | 通道状态里的取值与"已绘制"标志；绘制前的取值下发与切分 |

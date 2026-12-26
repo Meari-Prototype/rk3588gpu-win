@@ -20,6 +20,7 @@ paths:
   - mesa:src/rockchip/venc/venc_h265_parse_test.c
   - mesa:src/rockchip/venc/venc_h265_frame_test.c
   - mesa:meson.build
+  - mesa:src/rockchip/venc/venc_roi.h
 ---
 # HEVC 编码寄存器
 

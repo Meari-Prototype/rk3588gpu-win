@@ -4,7 +4,7 @@ title: 画面回读
 paths:
   - driver/dispout_regs.h
   - driver/dispout_wb.h
-  - driver/dispout_calc.c
+  - driver/dispout_wb_calc.c
   - driver/dispout_wb.c
   - driver/escape.c
   - driver/dispout_core.c
@@ -13,6 +13,7 @@ paths:
   - driver/vopmmu.c
   - driver/vopmmu_calc.c
   - driver/rk3588gpu_wddm.h
+  - driver/rk3588gpu_wddm_disp.h
 ---
 # 画面回读
 
@@ -40,7 +41,7 @@ paths:
 |---|---|
 | `driver/dispout_regs.h` | 写回寄存器偏移与位：`WB_CTRL0`、`WB_XSPD_FACTOR`、`WB_YRGB_MST`、`WB_CBR_MST`、`LUT_PORT_SEL` 的 `[9:8]`、`CFG_DONE` 的写回提交位、`VAR_FREQ_CTRL` 与系统中断 0 的三位 |
 | `driver/dispout_wb.h` | 纯函数原型、计划与尾段结构、极性码、校准结论码、拒绝原因码 |
-| `driver/dispout_calc.c` | 纯函数实现：`RkgDispCalcWbPlan`、`RkgDispCalcWbLutPortSel`、`RkgDispCalcWbCalibVerdict`、`RkgDispCalcWbTailCheck`、`RkgDispCalcWbWhyName`、`RkgDispCalcWbArg`、`RkgDispCalcWbGate`、`RkgDispCalcWbReadRange` |
+| `driver/dispout_wb_calc.c` | 纯函数实现：`RkgDispCalcWbPlan`、`RkgDispCalcWbLutPortSel`、`RkgDispCalcWbCalibVerdict`、`RkgDispCalcWbTailCheck`、`RkgDispCalcWbWhyName`、`RkgDispCalcWbArg`、`RkgDispCalcWbGate`、`RkgDispCalcWbReadRange` |
 | `driver/dispout_wb.c` | 执行层与 Escape 0xE10：取 8 MiB 缓冲、校准、取帧、读出、释放；停设备与进休眠时释放缓冲 |
 | `driver/escape.c` | WDDM 段的分发：`RkgEscDispWb` 一项 |
 | `driver/dispout_core.c` | 停设备的路径在关分页之前释放取帧缓冲 |
@@ -48,7 +49,7 @@ paths:
 | `driver/vopmmu.h` | 取帧缓冲的固定 IOVA `RKG_VOPMMU_WB_BASE` / `RKG_VOPMMU_WB_SIZE` 与区间编号 `RKG_VOPMMU_SELF_WB` |
 | `driver/vopmmu.c` | 自管缓冲的槽位数（3：光标、蓝屏与取帧缓冲） |
 | `driver/vopmmu_calc.c` | `RkgVopMmuCalcSelfInterval` 认出取帧缓冲这一段 |
-| `driver/rk3588gpu_wddm.h` | 0xE10 的码表一行与 §16i 的入出参 |
+| `driver/rk3588gpu_wddm.h`、`driver/rk3588gpu_wddm_disp.h` | 0xE10 的码表一行与 §16i 的入出参 |
 
 ## 开关
 

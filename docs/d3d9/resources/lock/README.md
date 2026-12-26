@@ -2,12 +2,12 @@
 id: D9-RES-LOCK
 title: Lock 与上传
 paths:
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Resource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Lock.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9Lock_test.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoResource.cpp
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState.h
-  - mesa:src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Lock.h
+  - mesa:src/gallium/frontends/d3d10umd/d3d9/D3D9Lock_test.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoResource.cpp
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState.h
+  - mesa:src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp
   - mesa:src/gallium/drivers/panfrost/pan_resource.c
   - mesa:src/panfrost/lib/kmod/meson.build
 ---
@@ -72,7 +72,7 @@ D3D9 的 `pfnLock`/`pfnUnlock` 在 `D3D9Resource.cpp`。锁标志到 gallium 映
 | 解码目标（带 `DecodeRenderTarget` 位的 NV12、P010，按对齐高度排） | 先按平面把这一层复制进一份逻辑高度排的暂存（单层），再映射暂存 | 暂存的亮度起点；行距同上；色度平面在 行距 × Height |
 | 压缩缓冲（九种格式之一、设有 `DecodeCompressedBuffer` 位，任何 Pool） | 只有 CPU 后备存储，宽度即字节数 | 后备存储里的指针；`Pitch` 与 `SlicePitch` 都回本次锁出的字节数（整块锁是后备的字节数，区间锁是区间长度，行距的规则与依据见[解码设备与帧](../../../video/dxva2/decode/design.md#压缩缓冲的锁)） |
 
-- 解码目标为什么要复制：它的色度平面在 行距 × align(Height, 64)，而 D3D9 的 `Lock` 只返回一个指针与一个行距，程序按 行距 × Height 找色度平面。暂存按逻辑高度排，色度平面正好落在程序按 行距 × Height 计算的位置。布局仍只从 `VideoFormat.h` 取：暂存的形态由 `D3D9VideoState.h` 的 `StagingShapeOf` 给出（同格式、同宽高、单层、不带解码绑定）。
+- 解码目标为什么要复制：它的色度平面在 行距 × align(Height, 64)，而 D3D9 的 `Lock` 只返回一个指针与一个行距，程序按 行距 × Height 找色度平面。暂存按逻辑高度排，色度平面正好落在程序按 行距 × Height 计算的位置。布局仍只从 `VideoFormatLayout.h` 取：暂存的形态由 `D3D9VideoState.h` 的 `StagingShapeOf` 给出（同格式、同宽高、单层、不带解码绑定）。
 - 解码目标的 `Unlock`：先 `texture_unmap`；可写锁（`WriteOnly` 与两位都不置的缺省锁）按平面把整层复制回解码目标的这一层，再放掉暂存；只读锁只放掉暂存。`NotifyOnly` 的锁不映射、不复制。
 - 暂存的一次分配不带运行时资源句柄，放掉时只放平面别名；分配由 kmod 在 BO 最后一次放时按分配句柄收回，前端不发 `pfnDeallocateCb`。
 - 暂存的映射要去掉 `Discard` 一类的丢弃位：内容是先复制进去的，丢掉了就没有可读的帧。其余位（读写、`NoOverwrite`、`DoNotWait`）照旧。
@@ -142,12 +142,12 @@ kmod 的 CPU 映射是整 BO 的 `Lock2`，映射缓存保证同一 BO 反复映
 
 | 文件 | 内容 |
 |---|---|
-| `src/gallium/frontends/d3d10umd/D3D9Resource.cpp` | `D3D9Lock`、`D3D9Unlock` 及异步入口、CPU 后备与打包 mip 辅助、`D3D9DeallocateResource`；视频格式表面与压缩缓冲的分流 |
-| `src/gallium/frontends/d3d10umd/D3D9Lock.h` | 标志映射、返回码、销毁归属、拒绝记账的纯判定 |
-| `src/gallium/frontends/d3d10umd/D3D9Lock_test.cpp` | 上述判定的单测 |
-| `src/gallium/frontends/d3d10umd/D3D9VideoResource.cpp` | 视频格式表面的两条映射路（直接映射与暂存复制）、NotifyOnly 锁的按层记账、压缩缓冲的 CPU 后备与锁 |
-| `src/gallium/frontends/d3d10umd/D3D9VideoState.h` | 两条路的判据、暂存形态、复制回去的判据、NotifyOnly 的配对、压缩缓冲的字节数与锁区 |
-| `src/gallium/frontends/d3d10umd/D3D9VideoState_test.cpp` | 上述视频判定的单测（含开发板实测的 320×240 三组取值） |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Resource.cpp` | `D3D9Lock`、`D3D9Unlock` 及异步入口、CPU 后备与打包 mip 辅助、`D3D9DeallocateResource`；视频格式表面与压缩缓冲的分流 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Lock.h` | 标志映射、返回码、销毁归属、拒绝记账的纯判定 |
+| `src/gallium/frontends/d3d10umd/d3d9/D3D9Lock_test.cpp` | 上述判定的单测 |
+| `src/gallium/frontends/d3d10umd/video/D3D9VideoResource.cpp` | 视频格式表面的两条映射路（直接映射与暂存复制）、NotifyOnly 锁的按层记账、压缩缓冲的 CPU 后备与锁 |
+| `src/gallium/frontends/d3d10umd/video/D3D9VideoState.h` | 两条路的判据、暂存形态、复制回去的判据、NotifyOnly 的配对、压缩缓冲的字节数与锁区 |
+| `src/gallium/frontends/d3d10umd/video/D3D9VideoState_test.cpp` | 上述视频判定的单测（含开发板实测的 320×240 三组取值） |
 | `src/gallium/drivers/panfrost/pan_resource.c` | 丢弃锁换 BO 与共享 BO 的判忙行为（屏侧） |
 | `src/panfrost/lib/kmod/meson.build` | 单测注册（x64 主机档） |
 

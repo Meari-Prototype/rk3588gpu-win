@@ -14,6 +14,8 @@ paths:
   - mesa:src/panfrost/d3d12/d3d12_fsc_rules.h
   - mesa:src/panfrost/vulkan/panvk_d3d12_draw.c
   - mesa:src/panfrost/vulkan/panvk_d3d12.h
+  - mesa:src/panfrost/vulkan/panvk_d3d12_api_draw.h
+  - mesa:src/panfrost/d3d12/d3d12_cmd_backend.h
 ---
 # 渲染通道推断
 

@@ -25,6 +25,7 @@ paths:
   - mesa:src/panfrost/vulkan/panvk_video_vp9.c
   - mesa:src/panfrost/vulkan/panvk_video_b10.c
   - mesa:src/panfrost/vulkan/panvk_video_av1.c
+  - mesa:src/vulkan/runtime/vk_video.c
 ---
 # 视频队列与解码
 
@@ -72,7 +73,6 @@ paths:
 本模块在 Windows 档编进 `libpanvk` 静态库，Vulkan 驱动与 D3D12 用户态驱动各链接一份。构建依赖：
 
 - `idep_rkvcore`：`src/rockchip/vcore` 的解码器公共层与 C 外壳 `vcore_c.h`。节点映射、`0xE08` 的信封、profile 计划、按格式的尺寸界、`VideoCoreDecEndFrame`、`VideoCoreDecBuild` 与块的生命周期都在这里。
-- `src/gallium/frontends/d3d10umd` 的包含目录：`panvk_video_core.cpp` 经 `vcore_decode.h` 带入 `VideoCaps.h`，其中引用该目录的 `UmdPolicy.h` 与 `TileLayout.h`。`idep_rkvcore` 不导出这个目录。
 - `src/panfrost/lib/kmod` 的视频一层：`pan_wddm_kmod_video*.c/.h` 提供视频命令缓冲、视频上下文的建拆、提交、组栅栏、32 位映射与分页点。本模块只调用，不修改。
 
 运行时一侧：会话参数与结果状态查询池的写入沿用 `src/vulkan/runtime/vk_video.c`；本模块只实现把记录里的结果交给查询池、以及视频队列上的事件。

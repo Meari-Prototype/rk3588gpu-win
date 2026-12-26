@@ -171,7 +171,7 @@ struct _RKG_VM {
 // 预留区的算术：256 MiB 预留 = 128 张叶表 × 每张 512 项 × 4 KiB = 128 × 2 MiB；叶表页 128 × 4 KiB = 512 KiB/进程。
 #define RKG_PROCESS_MAGIC        0x50474B52u                  // 'R','K','G','P'
 // DEAD 进程的 magic 取 'RKGX'，不与任何对象重合（RKG_DEVICE_MAGIC 是 0x44474B52）：DEAD 进程因此不能通过设备句柄的
-// magic 核对。RkgPgProc 仅认 RKG_PROCESS_MAGIC。
+// magic 核对。RkgProcessFromHandle 仅认 RKG_PROCESS_MAGIC。
 #define RKG_PROCESS_MAGIC_DEAD   0x58474B52u                  // 'R','K','G','X'：DestroyProcess 之后（分页执行按 magic 复核时跳过）
 #define RKG_RESV_SIZE            (256ull << 20)               // 每进程定量预留 256 MiB
 #define RKG_RESV_ALIGN           (2u << 20)                   // 叶表覆盖 = 4 级 × 9 位 × 4 KiB → 2 MiB
@@ -556,7 +556,7 @@ typedef struct _RKG_WSTAT {
 // 64 位乘加、按 2^64 取模，只用来判断计数有没有变化。返回值不是对外可比的标识。
 ULONG64 RkgWStatSigCalc(_In_reads_(N) const volatile LONG *P, ULONG N, LONG Completed, LONG Submitted);
 
-// ---- 页错误上报的现场（vm.c RkgVmHandleFaults 填，调度线程在锁外上报 DMA_PAGE_FAULTED） ----------------------------
+// ---- 页错误上报的现场（vm.c 的 RkgVmFaultsTake 填，group.c 的 RkgSchedHandleMmuFaults 调；调度线程在锁外上报 DMA_PAGE_FAULTED） ----
 typedef struct _RKG_FAULT_INFO {
   ULONG           As;            // 1..7（AS0 = MCU 故障整机复位，不报）
   ULONG           Status;        // AS_FAULTSTATUS
@@ -588,7 +588,7 @@ typedef struct _RKG_PF_CARRY {
 } RKG_PF_CARRY;
 
 // ---- 页错误归属到上报之间按 AS 传的记号（RKG_ENGINE.PfMark[AS 号]；只由调度线程读写） ---------------------------
-// vm.c 先调 RkgHwqFaultPlanFor 归属（记下肇事项的位置），再杀组，随后调度线程调 RkgSchedReportFaults 按记号定去向。
+// group.c 的 RkgSchedHandleMmuFaults 先调 RkgHwqFaultPlanFor 归属（记下肇事项的位置），再杀组，随后调度线程调 RkgSchedReportFaults 按记号定去向。
 typedef struct _RKG_PF_MARK {
   BOOLEAN         Valid;         // 1 = 本轮这个 AS 的页错误已归属到软件调度的作业
   UCHAR           Where;         // pfplan.h 的 RKG_PFP_AT_*：RETIRE、HELD（故障已记到项上）或 CLEARED（要记给下一次提交）
@@ -606,7 +606,7 @@ typedef struct _RKG_PF_MARK {
 //  - 节点 0 上次进展（RkgReportCompleted / RkgReportPreempted 报出的时刻，GPU_DEVICE.Node0ProgressAt）之后
 //    RKG_PREEMPT_PROGRESS_LIMIT_US：系统判超时看节点的进展标记，完成与抢占完成都算进展，标记 TdrDelay（缺省 2 s）
 //    不变才进 TDR（docs/external/dxgkrnl/tdr.md 的"进展与抢占"）。多个上下文轮转时抢占紧跟在进展之后发出，
-//    窗口约 2 s：开发板 cts-rtp（logs/board/20261211-1700-board-run/D12-ADV-RT/cts-rtp）上 900 ms 升级之后，
+//    窗口约 2 s：开发板 cts-rtp（2026-12-11）上 900 ms 升级之后，
 //    5 次里 4 次仍在请求后 2.17～2.29 s 才 ResetEngine，成功的确认最长 802 ms，深递归光追的单个工作组超过 900 ms
 //    就被提前终止。取 1.7 s，给升级后的应答留 300 ms 以上。
 // 两个截止时刻都过了仍未确认时把这个 CSG 升级为 TERMINATE（只丢这一个组），随后应答或交系统复位。
@@ -784,7 +784,7 @@ struct _RKG_GROUP {
   // 非 0 = 正在收尾一个随后要作废硬件上下文的组，取值是暂扣的来源（hwq_calc.h 的 RKG_HWQ_HOLD_SRC_*）：其间带错退役的
   // 作业不写进度栅栏，记进 hwq.c 的暂扣表（RkgHwqHoldJob），等 ResetHwEngine 拿到作废结果再丢弃或补写。只在 SchedLock
   // 下、一段收尾的前后置与恢复：group.c 的 RkgSchedTerminateVictimsLocked（RESET，复位核心的受害组）与
-  // RkgGroupKillExLocked（KILL，杀组并报 GPU_ENGINE_TIMEOUT），submit.c 的 RkgHwqDrainSubmitLocked（WAITCTX，待作废组的提交）。
+  // RkgGroupKillExLocked（KILL，杀组并报 GPU_ENGINE_TIMEOUT），hwq_exec.c 的 RkgHwqDrainSubmitLocked（WAITCTX，待作废组的提交）。
   UCHAR           HwqHoldArm;
   // ---- 调度日志（SchedLock） ----
   HANDLE          SchedLogContext;// 条目里的 hKmdContext：CreateContext 回的 RKG_CONTEXT* 或 CreateHwContext 回的 RKG_HWCTX*
@@ -891,7 +891,7 @@ typedef struct _RKG_PV_OBS {
 // 只拷值，读内存在调度线程放锁之后。报 CS_FATAL 的 CS 本身不进这张表。
 #define RKG_PF_DUMP_PEERS  2u
 typedef struct _RKG_PF_DUMP_PEER {
-  ULONG           Cs;            // 同组的 CS 号（RKG_PFS_CS_VT 或 RKG_PFS_CS_FRAG）
+  ULONG           Cs;            // 同组的 CS 号（角色是顶点与分块或片元的队列，见 pfscene.h 的 RkgPfsCsRole）
   BOOLEAN         Covered;       // 未完成表里有作业覆盖 Extract；FALSE 时只写一行现场，不读流
   ULONG           InFlight;      // 这条队列的未完成作业数
   ULONG64         Extract;       // 环的取出点（没有接口时为 0）
@@ -920,6 +920,8 @@ typedef struct _RKG_PF_DUMP_REQ {
   ULONG           Exception;     // CS fatal 的异常码
   ULONG64         Info;          // CS fatal_info
   ULONG64         FaultVa;       // 请求时 VM 记下的最近一次页错误的出错地址（RKG_VM.PfFaultVa）；0 = 这个 VM 没有页错误
+  ULONG           QueueCount;    // 组的队列数（G->QueueCount）：与 PfHeapAll 一起定各 CS 的角色（pfscene.h 的 RkgPfsCsRole）
+  ULONG           PfHeapAll;     // 请求时的 Eng->PfHeapAll：非 0 时认带硬件队列的组的 CS 3/4，并写 Polygon List 所在块的头尾
   ULONG           PeerCount;     // Peer[] 的有效项数
   RKG_PF_DUMP_PEER Peer[RKG_PF_DUMP_PEERS];
 } RKG_PF_DUMP_REQ;
@@ -972,8 +974,7 @@ struct _RKG_ENGINE {
   // 全部 AS 之后统一放；引擎对象清零分配，空链 = NULL
   PVOID           KmapDeferred;
   ULONG           KmapDeferredCount;
-  // ---- 锁（层次：CtlLock(L1) > HwGate(L2) > McuWinLock(L4) > SchedLock(L5)
-  //      > AsLock(L6) > FlushLock(L7) > EvtLock(L8) > ReqLock(L9)；WaitLock 一律是 RKG_LOCK（KMUTEX），
+  // ---- 锁（层次全序见 wddmif.h 第 10 节，只写那一份；下面各字段注释里的 Ln 是那里的层号。WaitLock 一律是 RKG_LOCK（KMUTEX），
   //      没有 IrqLock：单入口 ISR 下的同步由 DxgkCbSynchronizeExecution 完成）
   ERESOURCE       HwGate;        // L2：共享 = IOCTL 线程访问 GPU 寄存器；独占 = 复位、引擎停止（RkgHwGate* 内联函数）
   RKG_LOCK        McuWinLock;    // L4：MCU 内核窗口 VA 分配器与 AS0 页表改动
@@ -1145,6 +1146,13 @@ struct _RKG_ENGINE {
                                  //   RKG_PF_HEAP_FIRST 次；非 0 = 四项都取这个值（至多 RKG_PF_FIRST_MAX）
   ULONG           KboInit;       // Parameters\KboInit（DWORD，缺省 RKG_KBO_INIT_FLUSH）：内核缓冲建成后的初始化方式（gem.c、heap.c）
   ULONG           HeapCtxShare;  // Parameters\HeapCtxShare（DWORD，缺省 RKG_HEAP_CTX_SHARE_NONE）：heap context 页表项的共享属性（heap.c）
+  // ---- 增量渲染页错误的探针（StartDevice 读一次，读不到或 0 是 0，其余归一为 1；只供上板取证） ----
+  ULONG           PfHeapAll;     // Parameters\PfHeapAll（DWORD，缺省 0 = 关）：页错误的堆行每个堆写到 RKG_HEAP_PF_CHUNKS_ALL 块、
+                                 //   pfdump 写 Polygon List 所在块的头尾各 256 字节、带硬件队列的组按 CS 3/4 认角色（pfscene.h）
+  ULONG           PushTrace;     // Parameters\PushTrace（DWORD，缺省 0 = 关）：每个写环的作业记进 PushRing，页错误时写 pushtrace 行，
+                                 //   vm fault 行尾加 GPU 时间戳（submit.c 的 RkgPushTraceNote / RkgPushTraceLog，vm.c）
+  RKG_PFS_PUSH_RING PushRing;    // SchedLock：推入记录环（PushTrace = 0 时一条都不写）
+  volatile LONG   PushTraceLogged; // 已写过 pushtrace 的页错误次数（每次设备启动至多 RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX)）
 };
 
 // Parameters\HeapCtxShare 的取值。表外的值按缺省处理。建 heap 池时读，已建的池不变。
@@ -1176,11 +1184,26 @@ RkgPfFirstLimit (_In_ PRKG_ENGINE Eng, _In_ ULONG Dflt)
 #define RKG_SCHED_PHASE_HOUSEKEEP 4u   // tiler OOM、组释放、看门狗、孤儿检查与计数行
 #define RKG_SCHED_PHASE_LOG       5u   // 轮末的日志落盘
 
-// 引擎上下文是 adapter 的成员（GPU_DEVICE.Eng）；9 处调用点签名不变
+// 引擎上下文是 adapter 的成员（GPU_DEVICE.Eng）；RkgEng 只取这个成员
 FORCEINLINE PRKG_ENGINE
 RkgEng (PGPU_DEVICE Dev)
 {
   return Dev->Eng;
+}
+
+// 64 位计数器（GPU_TIMESTAMP 一类）：先读高、再读低、再读高，两次高位不等就重来 [参考: panthor_device.h gpu_read64_counter()]。
+// engine.c（DEVICE_INFO 的时间戳、CalibrateGpuClock）、submit.c 的推入记录与 vm.c 的 vm fault 行共用；调用者保证硬件可用。
+FORCEINLINE ULONG64
+RkgReadCounter64 (PGPU_DEVICE Dev, ULONG Off)
+{
+  ULONG Lo, Hi1, Hi2;
+
+  do {
+    Hi1 = GpuRd(Dev, Off + 4);
+    Lo = GpuRd(Dev, Off);
+    Hi2 = GpuRd(Dev, Off + 4);
+  } while (Hi1 != Hi2);
+  return Lo | ((ULONG64)Hi2 << 32);
 }
 
 // L2 HwGate（ERESOURCE 要求临界区）
@@ -1204,6 +1227,15 @@ RkgHwGateRelease (PRKG_ENGINE Eng)
   ExReleaseResourceLite(&Eng->HwGate);
   KeLeaveCriticalRegion();
 }
+
+// HwGate 的持锁断言（写法同 rk3588gpu.h 的 RkgLockAssertHeld）：Held = 共享或独占都算，Exclusive = 必须独占
+#ifdef GPUWIN_HOST_KSHIM
+#define RkgHwGateAssertHeld(E)       kshim_lock_assert_held(&(E)->HwGate, FALSE, __FUNCTION__, "&" #E "->HwGate")
+#define RkgHwGateAssertExclusive(E)  kshim_lock_assert_held(&(E)->HwGate, TRUE, __FUNCTION__, "&" #E "->HwGate")
+#else
+#define RkgHwGateAssertHeld(E)       NT_ASSERT(ExIsResourceAcquiredSharedLite(&(E)->HwGate) != 0)
+#define RkgHwGateAssertExclusive(E)  NT_ASSERT(ExIsResourceAcquiredExclusiveLite(&(E)->HwGate))
+#endif
 
 // ---- 一个第 1 段请求（escape.c 建在栈上，交给处理函数；带 Escape 上下文） ----------------
 typedef struct _RKG_REQ {
@@ -1275,9 +1307,8 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgBoPut(_In_ RKG_BO *Bo);
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgKboCreate(_In_ PRKG_ENGINE Eng, _In_opt_ RKG_VM *Vm, _In_ ULONG Size, _In_ ULONG Flags,
                                                      _Outptr_ RKG_KBO **Out);       // Vm = NULL → MCU 内核窗口
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgKboDestroy(_In_ RKG_KBO *Kbo);
-// 表页缓存（WC、PA < 2^40、发出前清零）。也发 KMD 叶表：paging.c 的 CreateProcess 每进程 128 张 = 8 个 64 KiB 块；缓存无上限、按需要块
-_IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgTablePageAlloc(_In_ PRKG_ENGINE Eng, _Out_ PVOID *Cpu, _Out_ PULONG64 Pa);
-_IRQL_requires_(PASSIVE_LEVEL) VOID RkgTablePageFree(_In_ PRKG_ENGINE Eng, _In_ PVOID Cpu, _In_ ULONG64 Pa);
+// 表页缓存的取还页入口（RkgTablePageAlloc、RkgTablePageFree、RkgTablePageAllocBelow4G）在宿主窄头里，视频文件只包含它
+#include "host_tblpage.h"
 
 // ---- vm.c（AS 的激活与回收、内核对象映射、页错误与 TLB 失效） ----------
 VOID RkgVmGet(_In_ RKG_VM *Vm);
@@ -1299,7 +1330,7 @@ _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgVmMapKernel(_In_ PRKG_ENGINE Eng, _In
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmUnmapKernel(_In_ PRKG_ENGINE Eng, _In_opt_ RKG_VM *Vm, _In_ ULONG64 GpuVa, _In_ ULONG64 Size);
 // paging.c 调：CreateProcess 建本进程 VM（Ref = 1 归进程）
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgVmCreateForProcess(_In_ PRKG_ENGINE Eng, _In_ PRKG_PROCESS Process, _Outptr_ RKG_VM **Out);
-// paging.c 调：DestroyProcess：置 Destroyed → 放 AS（无组在槽时）→ heap 池 → 放进程持有的引用（可能是最后一个）
+// ddi.c 的 RkgDxgkDestroyProcess 调：置 Destroyed → 放 AS（无组在槽时）→ heap 池 → 放进程持有的引用（可能是最后一个）
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmProcessDestroy(_In_ RKG_VM *Vm);
 // paging.c 的 SetRootPageTable 调：持 AsLock 记 RootPa/RootNumEntries；该 VM 已占 AS → HwGate 共享 +
 // AsLock 下 RkgAsEnable（TRANSTAB + UPDATE）。*AsUpdated = 是否发了 UPDATE
@@ -1321,10 +1352,6 @@ VOID RkgVmMapHistNote(_In_ RKG_VM *Vm, _In_ ULONG64 Va, _In_ ULONG64 Size, _In_ 
 // 调用者持 HwGate 且硬件可用
 NTSTATUS RkgAsEnable(_In_ PRKG_ENGINE Eng, _In_ ULONG As, _In_ ULONG64 Transtab);
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgFlushCaches(_In_ PRKG_ENGINE Eng);          // FlushLock：L2/LSC clean+inv、其他 inv，100 ms
-// 调度线程：页错误。用户 AS 的故障现场另写进 Out[]（*Count 项，≤ GPU_AS_COUNT），调用者在锁外上报
-// DMA_PAGE_FAULTED；AS0 故障仍按整机复位处理、不进 Out
-_IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmHandleFaults(_In_ PRKG_ENGINE Eng, _In_ ULONG AsBits,
-                                                      _Out_writes_(GPU_AS_COUNT) RKG_FAULT_INFO *Out, _Out_ PULONG Count);
 // TRUE = 引擎停止（关 AS）；FALSE = 复位⑤（只改账）。收回之后放延迟链上的内核映射（硬件没有确认停下时留到下一次；
 // 引擎停止时 AS0 仍启用，MCU 窗口的项留到复位或引擎对象释放）。调用者持 HwGate 独占
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmReleaseAllAs(_In_ PRKG_ENGINE Eng, _In_ BOOLEAN TouchHw);
@@ -1335,6 +1362,23 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmKmapDrainIdle(_In_ PRKG_ENGINE Eng);
 // 两者都持 AsLock；挂起访问 AS 寄存器，调用者持 HwGate 独占、硬件可用。挂起回解绑的槽数。
 _IRQL_requires_(PASSIVE_LEVEL) ULONG RkgVmSuspendAllAs(_In_ PRKG_ENGINE Eng);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmResumeAllAs(_In_ PRKG_ENGINE Eng);
+// 只读走 GPU 页表（与 Escape 0xE02 PT_WALK 共用：escape.c 的 RkgEscPtWalk 与 vid_reset.c 的视频页错误读回都调它）：从 RootPa 起
+//   按物理地址逐级读 Va 的 8 字节描述符，四级（根、1 GiB、2 MiB、叶）。表描述符继续往下，无效或块描述符停；叶有效时置
+//   MAPPED、OutPa 是叶描述符的物理地址加页内偏移。某一级的地址不在 Windows 管的物理内存里或读失败时置 READ_FAIL 并停。
+//   Ram 是 MmGetPhysicalMemoryRanges 的表，为 NULL 时自己取并释放。只读、不改任何表。PASSIVE。视频页错误的读回诊断用它
+//   取同一地址在 GPU 页表里的物理地址。
+#define RKG_GPU_WALK_LEVELS     4u
+#define RKG_GPU_WALK_MAPPED     0x1u   // 走到叶并且叶有效
+#define RKG_GPU_WALK_READ_FAIL  0x2u   // 有一级没有读到（物理内存表取不到、地址不在内存里或复制失败）
+typedef struct _RKG_GPU_WALK {
+  ULONG64 TablePa[RKG_GPU_WALK_LEVELS];   // 每一级读的那张表的物理地址
+  ULONG64 Desc[RKG_GPU_WALK_LEVELS];      // 每一级读到的描述符（没有走到的级为 0）
+  ULONG64 OutPa;                          // MAPPED 时的物理地址
+  ULONG   Levels;                         // 读到的级数（0～4）
+  ULONG   Flags;                          // RKG_GPU_WALK_*
+} RKG_GPU_WALK;
+_IRQL_requires_(PASSIVE_LEVEL) VOID RkgVmWalkGpuVa(_In_opt_ const PHYSICAL_MEMORY_RANGE *Ram, _In_ ULONG64 RootPa, _In_ ULONG64 Va,
+                                                   _Out_ RKG_GPU_WALK *W);
 
 // ---- paging.c（RKG_PROCESS 的释放与只读查询；DDI 本体的原型在 wddmif.h） --------------------
 // vm.c 的 VM 最后一个引用调：放 RKG_RESV_LEAVES（128）张 KMD 叶表（表页缓存）、区内 VA 分配器与 RKG_PROCESS 本体（后两步）
@@ -1353,9 +1397,18 @@ _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgProcessQueryPt(_In_opt_ HANDLE hKmdPr
 // Escape 的管理员位直接读认出的设备上缓存的 RKG_DEVICE.IsAdmin；管理级码另在现场复核调用线程的有效令牌
 // （RkgCallerThreadIsElevatedAdmin），判定次序见 escape_calc.h 的 RkgEscAdmit。
 PRKG_DEVICE RkgDeviceLookup(_In_opt_ PGPU_DEVICE Dev, _In_opt_ HANDLE hDevice);
-// hKmdProcess（= RKG_DEVICE.hKmdProcess）→ RKG_PROCESS；不认识 / 已 DestroyProcess → NULL。
-// 不加引用：调用者在持有该进程设备的 DDI 里用（CreateContext），要长期持有的拿 P->Vm 的引用（RkgVmGet）。任意 IRQL
-PRKG_PROCESS RkgProcessFromHandle(_In_opt_ HANDLE hKmdProcess);
+// hKmdProcess / hProcess（= RKG_DEVICE.hKmdProcess，本驱动 CreateProcess 交回的 RKG_PROCESS*）→ 进程对象；不是本驱动的
+// 对象，或已 DestroyProcess（magic 不是 RKG_PROCESS_MAGIC）→ NULL。只核 magic，不加引用：调用者在持有该进程设备的 DDI
+// 里用（CreateContext），要长期持有的拿 P->Vm 的引用（RkgVmGet）。任意 IRQL。
+// 定义放在头里：paging.c 以外有 6 个驱动文件调它，其中 cpuev.c、vdec.c 调 paging.c 只为这一个函数；定义放在 paging.c
+// 会让只查句柄的文件依赖分页引擎，把 cpuev.c 拉进调用大环。只读 Magic，不要在这里调任何 .c 里的函数。
+static __inline PRKG_PROCESS
+RkgProcessFromHandle (_In_opt_ HANDLE hKmdProcess)
+{
+  PRKG_PROCESS P = (PRKG_PROCESS)hKmdProcess;
+
+  return (P != NULL && P->Magic == RKG_PROCESS_MAGIC) ? P : NULL;
+}
 // 虚拟机数据（vm-data）：由来宾进程对象取所属虚拟机的记录。经 P->VmWorker 读工作者进程对象（来宾对象持它的引用，
 // 内存恒有效）：不是来宾进程、没有登记到工作者对象、工作者对象没有记录都返回 FALSE（判不出）。工作者进程已销毁时
 // 记录仍可读（记录收下之后不变）。GUID 与安全位写 *Guid / *Secure。判定组合见 vmpolicy.h 的 RkgPvVmResolve。
@@ -1449,14 +1502,25 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgSchedPreReset(_In_ PRKG_ENGINE Eng, _In_ 
 // 测试注入 Parameters\TermAckDrop 的两个文件级量（被丢确认的槽号、已写的注入行数）回到初始值：每次设备启动由 device.c 的
 // GpuReadTermAckDropSwitch 调一次，跨适配器与跨开机都不带上一次的状态。正式包里开关缺省 0，没有注入时是空操作。PASSIVE。
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgSchedResetTermAckDrop(VOID);
+// ENGINE_CTL op 5（DEFER_FATAL）的设定入口：推迟调度线程读到的下一个 CS 致命错误，最多 Ms 毫秒，一次性、盖掉旧设定。
+// 推迟状态与调度线程的事件收尾同在 group.c，SchedLock 下改（本函数自己取）。engine.c 的 RkgIo_ENGINE_CTL 核过入参范围
+// （1..500）与引擎状态后调；返回 STATUS_SUCCESS。PASSIVE。
+NTSTATUS RkgSchedDeferFatalArm(_In_ PRKG_ENGINE Eng, _In_ ULONG Ms);
 #ifdef GPUWIN_HOST_KSHIM
 // 主机单测用：关掉注入的开机后静默期（RKG_TERMACK_ARM_DELAY_MS；0 = 不设静默期，别的值当起点）。生产内核不编入。
 VOID RkgHostTermAckDropArmAt(ULONG64 At100ns);
 // 主机单测用：崩溃现场定位探针的行数预算按设备启动重来（板上由 RkgSchedResetTermAckDrop 在 StartDevice 时清）。
 VOID RkgHostT501SnapReset(VOID);
+// 主机单测用（submit.c 的主机导出，test/kshim/test_kmd_sched.c 调）：不启动调度线程，直接走作业超时到期的改判
+// （RkgSchedTimeoutExpiryLocked）、端点持有者查找（RkgSchedTimeoutEndpointOwnerLocked）与整趟作业超时检查
+// （RkgSchedCheckTimeoutsLocked）。调用条件同这三个 static 函数：SchedLock，硬件可用。
+uint32_t RkgHostSchedTimeoutExpiry(PRKG_ENGINE Eng, ULONG Slot, ULONG q, ULONG64 Now, ULONG64 Tmo);
+uint32_t RkgHostSchedEndpointOwner(PRKG_ENGINE Eng, ULONG Slot, ULONG64 Now, ULONG64 Tmo, ULONG *Group, ULONG *EpCur,
+                                   ULONG *EpHeld);
+VOID RkgHostSchedCheckTimeouts(PRKG_ENGINE Eng);
 #endif
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgSchedPostReset(_In_ PRKG_ENGINE Eng, _In_ BOOLEAN Failed); // 复位⑦（panthor_sched_post_reset）
-// ---- 单引擎复位的受害组快照（ddi.c 的核心填；ResetHwEngine 按它作废硬件上下文） --------------------------------
+// ---- 单引擎复位的受害组快照（engreset.c 的核心填；ResetHwEngine 按它作废硬件上下文） --------------------------------
 // Innocent = 1 = 不是主因的受害组（用复位前已置的 Timedout 认主因），作废时置连带位；hHwContext = 建组时系统给的硬件上下文句柄
 // （NULL = 旧式上下文，不调回调）。
 #define RKG_ER_VICTIM_OUT_CAP 16u   // = engreset.h 的 RKG_ER_MAX_VICTIMS
@@ -1476,13 +1540,13 @@ _IRQL_requires_(PASSIVE_LEVEL) ULONG RkgSchedTerminateVictimsLocked(_In_ PRKG_EN
                                                                   _Out_writes_opt_(VicCap) RKG_ER_VICTIM_OUT *Vic,
                                                                   _In_ ULONG VicCap);
 
-// ---- 单引擎复位的核心（ddi.c；ResetEngine 与 ResetHwEngine 共用） ---------------------------------------------
-// ddi.c：单引擎复位的全部步骤（1～11 步）。PASSIVE；自己拿
+// ---- 单引擎复位的核心（engreset.c；ResetEngine 与 ResetHwEngine 共用） -----------------------------------------
+// engreset.c：单引擎复位的全部步骤（1～11 步），只做节点 0；视频节点在 ddi.c 的 RkgDxgkResetEngine 分走。PASSIVE；自己拿
 // HwGate 独占 → SchedLock → RetireLock。开关 EngineReset 关闭、引擎不在 READY、判死、整卡 TDR、PING 超时、受害组
 // TERMINATE 不应答、有分页包等情形返回 STATUS_UNSUCCESSFUL（系统改走整卡复位）；不设两次复位之间的最小间隔。LastAborted
 // 可空（ResetHwEngine 的入参没有这个出参）；Vic 非空时记下本次收尾的组，*VicCount 是实际数（Vic 为空时也写）。
-NTSTATUS RkgErRunReset(_In_ PGPU_DEVICE Dev, _In_ ULONG Node, _In_ ULONG Engine, _Out_opt_ PULONG LastAborted,
-                       _Out_writes_opt_(VicCap) RKG_ER_VICTIM_OUT *Vic, _In_ ULONG VicCap, _Out_opt_ PULONG VicCount);
+NTSTATUS RkgEngineResetRun(_In_ PGPU_DEVICE Dev, _In_ ULONG Node, _In_ ULONG Engine, _Out_opt_ PULONG LastAborted,
+                           _Out_writes_opt_(VicCap) RKG_ER_VICTIM_OUT *Vic, _In_ ULONG VicCap, _Out_opt_ PULONG VicCount);
 // "没有未完成包"的连续计数（见 engreset.h 的 RKG_ER_NOTHING_STREAK_MAX）。收到新作业时清 0：连续计数只统计
 // "这期间没有任何新提交、也没有终止过组"的应答。任意 IRQL，只做一次原子交换。
 _IRQL_requires_max_(HIGH_LEVEL) VOID RkgErNothingStreakReset(VOID);
@@ -1515,6 +1579,14 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHeapPoolPut(_In_ RKG_HEAP_POOL *Pool);
 _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgHeapPfFind(_In_ RKG_VM *Vm, _In_ ULONG64 Va, _Out_ PULONG HeapId, _Out_ PULONG ChunkSeq,
                                                      _Out_ PULONG64 ChunkVa);
 _IRQL_requires_(PASSIVE_LEVEL) VOID RkgHeapPfLog(_In_ RKG_VM *Vm, _In_z_ PCSTR Tag, _In_ ULONG Nth, _In_ ULONG64 FaultVa);
+// Parameters\PfHeapAll 开时（Vm->Eng->PfHeapAll 非 0）RkgHeapPfLog 每个堆至多写 RKG_HEAP_PF_CHUNKS_ALL 块（关时仍是
+// RKG_HEAP_PF_CHUNKS_MAX，行逐字节不变）。
+#define RKG_HEAP_PF_CHUNKS_ALL  64u
+// RkgHeapPfChunkEdges：Va 落在某个堆的块里时，写这一块头尾各 RKG_HEAP_PF_EDGE_BYTES 字节（每行 8 个字，各 4 行），行形
+// "pfdump #<Nth> cs<Cs> polygon list <Va> chunk <块地址> head|tail +<偏移>: <8 个字>"；不在任何块里时写一行 not in a tiler heap chunk。
+// 经内核映射读，锁同 RkgHeapPfLog。返回写的行数。调用方是 submit.c 的命令流转储（PfHeapAll 开时）。
+#define RKG_HEAP_PF_EDGE_BYTES  256u
+_IRQL_requires_(PASSIVE_LEVEL) ULONG RkgHeapPfChunkEdges(_In_ RKG_VM *Vm, _In_ ULONG64 Va, _In_ ULONG Nth, _In_ ULONG Cs);
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgHeapGrow(_In_ RKG_HEAP_POOL *Pool, _In_ ULONG64 HeapGpuVa, _In_ ULONG RenderpassesInFlight,
                                                     _In_ ULONG PendingFragCount, _Out_ PULONG64 NewChunkGpuVa);   // panthor_heap_grow
 _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgHeapReturnChunk(_In_ RKG_HEAP_POOL *Pool, _In_ ULONG64 HeapGpuVa, _In_ ULONG64 ChunkGpuVa);
@@ -1541,8 +1613,10 @@ _IRQL_requires_(PASSIVE_LEVEL) NTSTATUS RkgResetManual(_In_ PRKG_ENGINE Eng, _In
 _IRQL_requires_(PASSIVE_LEVEL) BOOLEAN RkgTdrSoftResetFailArmed(_In_ PGPU_DEVICE Dev);
 
 // =====================================================================================================================
-// 5. group.c ↔ submit.c 之间的调度内部接口（仅给这两个文件用；别的模块继续仅用跨模块原型）。
-//    "Locked" = 调用者持 HwGate（共享或独占）+ SchedLock；会访问 CSG/CS 接口区或写门铃寄存器的都要求硬件可用（RkgSchedHwOk）。
+// 5. group.c ↔ submit.c 之间的调度内部接口（仅给调度器的 group.c、submit.c、hwq_exec.c 与 engreset.c 用；别的模块继续仅用
+//    跨模块原型）。
+//    "Locked" = 调用者持 SchedLock；原型另写明 HwGate 的还要持 HwGate（共享或独占）；会访问 CSG/CS 接口区或写门铃寄存器的
+//    都要求持 HwGate 且硬件可用（RkgSchedHwOk）。原型在头里的 *Locked 函数入口用 RkgLockAssertHeld、RkgHwGateAssert* 核前两条。
 // =====================================================================================================================
 
 // ---- group.c ----
@@ -1675,8 +1749,17 @@ _IRQL_requires_(PASSIVE_LEVEL) VOID RkgSchedPfDumpRun(_In_ PRKG_ENGINE Eng, _In_
 // Words[0..NWords) 是流的内容；Read/Arg 是读 GPU 内存的函数（内核里按进程页表读物理内存，单测里是一张内存表）。Frag 不为
 // NULL 时把片元流（Cs 为 RKG_PFS_CS_FRAG）找到的平铺器上下文地址加进去（RkgPfdPlistSnapLog 按它挑槽）。返回写的行数。
 // PASSIVE，不持锁。
-ULONG RkgPfdTilerLog(_In_ ULONG Nth, _In_ ULONG Cs, _In_reads_(NWords) const ULONG64 *Words, _In_ ULONG NWords,
-                     _In_ ULONG64 FaultVa, _In_ RKG_PFS_READ Read, _In_opt_ void *Arg, _Inout_opt_ RKG_PFS_CTX_SET *Frag);
+// Role 是这条流的角色（pfscene.h 的 RkgPfsCsRole：RKG_PFS_CS_VT、RKG_PFS_CS_FRAG 或 RKG_PFS_ROLE_NONE），寄存器号与是否先读
+// 帧缓冲描述符都按它判，行里的 cs<k> 写 Cs。Vm 不为 NULL 时（Parameters\PfHeapAll 开）每个解出的 Polygon List 另写它所在块的
+// 头尾各 256 字节（heap.c 的 RkgHeapPfChunkEdges）；NULL 时不写，与开关关时逐字节相同。
+ULONG RkgPfdTilerLog(_In_ ULONG Nth, _In_ ULONG Cs, _In_ ULONG Role, _In_reads_(NWords) const ULONG64 *Words, _In_ ULONG NWords,
+                     _In_ ULONG64 FaultVa, _In_ RKG_PFS_READ Read, _In_opt_ void *Arg, _Inout_opt_ RKG_PFS_CTX_SET *Frag,
+                     _In_opt_ RKG_VM *Vm);
+// 推入记录（Parameters\PushTrace，缺省关；增量渲染页错误的一次性探针）：RkgQueuePushLocked 写环之后无条件调 submit.c 的
+// static RkgPushTraceNote（持 SchedLock；PushTrace 为 0 时直接返回，开时往 Eng->PushRing 记一条）。
+// RkgPushTraceLog：group.c 的 RkgSchedHandleMmuFaults 在归属行之后、杀组之前调（不持锁）。PushTrace 为 0 或本次设备启动已写满
+// RkgPfFirstLimit(Eng, RKG_PF_DUMP_MAX) 次时不写；否则按 HwGate 共享 → SchedLock 取环的快照，放锁后写一个头行与从旧到新各条。
+_IRQL_requires_(PASSIVE_LEVEL) VOID RkgPushTraceLog(_In_ PRKG_ENGINE Eng, _In_ const RKG_FAULT_INFO *F);
 // PanVK 片元作业开始时的快照环（判别实验 frag_plist_snap，取证读法见 pfscene.h）：Syncobjs 是子队列上下文的第一个字。
 // 头一行读不到写 not mapped，magic、槽数或槽大小对不上写一行 off；对得上时写头一行，每个写过的槽一行（快照里平铺器
 // 上下文的字段，ctx 与 table 各 16 个字与此刻内存逐字比的结果），再对 Frag 里的每个平铺器上下文取 tiler ctx 相同、
